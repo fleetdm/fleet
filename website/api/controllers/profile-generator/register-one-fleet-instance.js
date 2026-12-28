@@ -61,8 +61,9 @@ module.exports = {
 
     // Store only a hash of the secret, so that reading the database does not hand out credentials that spend AI tokens.
     await ProfileGeneratorRegistration.create({
+      tier: 'free',
       fleetServerUrl,
-      fleetServerSecretHash: crypto.createHash('sha256').update(fleetServerSecret).digest('hex'),
+      credentialHash: crypto.createHash('sha256').update(fleetServerSecret).digest('hex'),
       // Behind Heroku's router, this is the client's address because production sets `trustProxy`.
       registeredFromIpAddress: this.req.ip,
     });

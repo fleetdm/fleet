@@ -1062,7 +1062,8 @@ func (c *TestAppleMDMClient) Authenticate() error {
 		payload["SerialNumber"] = c.SerialNumber
 		payload["DeviceName"] = "testdevice" + c.SerialNumber
 	}
-	if strings.HasPrefix(c.Model, "iPhone") || strings.HasPrefix(c.Model, "iPod") || strings.HasPrefix(c.Model, "iPad") {
+	if strings.HasPrefix(c.Model, "iPhone") || strings.HasPrefix(c.Model, "iPod") || strings.HasPrefix(c.Model, "iPad") ||
+		strings.HasPrefix(c.Model, "AppleTV") {
 		payload["ProductName"] = c.Model
 	}
 	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
@@ -1139,6 +1140,24 @@ func (c *TestAppleMDMClient) UserTokenUpdate() error {
 		payload["UDID"] = c.UUID
 	}
 
+	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
+	return err
+}
+
+// UserChannelAuthenticate sends the Authenticate message with the simulated user's UserID.
+func (c *TestAppleMDMClient) UserChannelAuthenticate() error {
+	if c.UUID == "" || c.UserUUID == "" {
+		return errors.New("UUID and user UUID must be set for UserChannelAuthenticate")
+	}
+	payload := map[string]any{
+		"MessageType":  "Authenticate",
+		"Model":        c.Model,
+		"Topic":        c.PushTopic(),
+		"UDID":         c.UUID,
+		"UserID":       c.UserUUID,
+		"SerialNumber": c.SerialNumber,
+		"DeviceName":   "testdevice" + c.SerialNumber,
+	}
 	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
 	return err
 }

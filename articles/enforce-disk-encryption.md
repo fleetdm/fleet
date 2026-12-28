@@ -20,7 +20,7 @@ For Windows, currently disk encryption is enforced on the C: volume (default sys
 
 ## End user interaction
 
-- **Windows**: Automatic. Fleet turns on BitLocker and escrows the recovery key without any end user action. If you require a BitLocker PIN, end users are prompted to set one on their **My device** page.
+- **Windows**: Automatic. Fleet turns on BitLocker and escrows the recovery key without any end user action. If you require a BitLocker PIN, end users are prompted to set one on their **My device** page. If the disk is already encrypted, for example on a host migrated from another MDM solution, Fleet doesn't decrypt it. Fleet replaces the existing recovery key with a new one and escrows it, so a key stored by the previous MDM solution no longer works.
 - **macOS**: Usually automatic. Hosts that automatically enroll turn on FileVault during Setup Assistant, and the key is escrowed right away. Hosts that manually enroll, or that are [migrated](#migrate-macos-hosts) from another MDM solution, need the end user to log out and log back in before Fleet can escrow the key.
 - **Linux**: Requires the end user. The disk must be encrypted during OS setup, and Fleet Desktop prompts the end user to enter their disk password so Fleet can escrow a key. [Learn more](#escrow-disk-encryption-key-on-linux).
 
@@ -138,6 +138,8 @@ Requirements:
 - The host is enrolled in Fleet MDM.
 - Key escrow is turned on for the host's fleet.
 - The host's current key is escrowed and decryptable by Fleet.
+
+> Fleet doesn't rotate BitLocker recovery keys on Windows yet ([feature request](https://github.com/fleetdm/fleet/issues/59145)). As a workaround, you can run a script from Fleet to rotate the key. See [Rotate BitLocker recovery keys with a script](https://fleetdm.com/guides/rotate-bitlocker-recovery-keys-with-a-script).
 
 #### Fleet UI:
 

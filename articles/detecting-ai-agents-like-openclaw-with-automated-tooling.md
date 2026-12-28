@@ -58,7 +58,7 @@ Looking in these locations will capture dormant threats that may not appear in p
 
 Active AI tools manifest as running processes with recognizable signatures:
 
-- **Desktop applications:** Claude Desktop, Cursor, Windsurf, LM Studio
+- **Desktop applications:** Claude Desktop, Grok Build, Windsurf, LM Studio
 - **CLI tools:** GitHub Copilot CLI, Aider, Continue.dev
 - **Autonomous agents:** OpenClaw, Clawdbot, Moltbot, ollama
 

@@ -1,0 +1,1 @@
+- Blocked non macOS devices from calling the `/mdm/apple/manual_enrollment_profile` device authenticated endpoint.

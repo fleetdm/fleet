@@ -203,13 +203,9 @@ WHERE eun.status = ?
 	AND h.platform = 'darwin'
 	AND NOT EXISTS (
 		-- Exclude hosts with a dispatched notification that hasn't displayed yet.
-		-- Fleet Desktop doesn't return an exit code when a notification is already displaying, so also exclude hosts whose displayed notification hasn't been automatically hidden yet.
 		SELECT 1 FROM notifications_end_user neu
 		WHERE neu.host_id = eun.host_id AND neu.uuid != eun.uuid
-			AND (
-				(neu.status = ? AND neu.displayed_at IS NULL)
-				OR NOW(6) < neu.displayed_at + INTERVAL 10 MINUTE
-			)
+			AND neu.status = ? AND neu.displayed_at IS NULL
 	)
 ORDER BY eun.id
 LIMIT ?

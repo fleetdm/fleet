@@ -39,7 +39,7 @@ const statusIconNameMapping: Record<IndicatorStatus, IconNames> = {
   pending: "pending",
   pendingPartial: "pending",
   error: "error",
-  failure: "error",
+  failure: "error-outline",
   actionRequired: "error",
 };
 
@@ -58,10 +58,7 @@ const StatusIndicatorWithIcon = ({
   });
   const valueContent = (
     <span className={valueClasses}>
-      <Icon
-        name={statusIconNameMapping[status]}
-        color={status === "failure" ? "ui-fleet-black-50" : undefined}
-      />
+      <Icon name={statusIconNameMapping[status]} />
       <span>{value}</span>
     </span>
   );

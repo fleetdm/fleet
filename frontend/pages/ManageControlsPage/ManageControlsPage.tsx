@@ -47,6 +47,9 @@ const subNavQueryParams = [
   "order_key",
   "order_direction",
   "status",
+  "query",
+  "label_ids",
+  "exclude_label_ids",
 ] as const;
 
 interface IManageControlsPageProps {

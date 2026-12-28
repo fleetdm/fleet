@@ -22,6 +22,23 @@ func ChmodRestrictFile(path string) error {
 	return nil
 }
 
+// CreateRestrictedFile opens path for writing, creating it if needed. It applies ChmodRestrictFile, then truncates.
+func CreateRestrictedFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, constant.DefaultFileMode)
+	if err != nil {
+		return nil, err
+	}
+	if err := ChmodRestrictFile(path); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if err := f.Truncate(0); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // ChmodExecutableDirectory sets the appropriate permissions on an executable
 // file. On POSIX this is a normal chmod call.
 func ChmodExecutableDirectory(path string) error {

@@ -1,0 +1,1 @@
+- Limited `/commands/run` to 2k Apple hosts at once.

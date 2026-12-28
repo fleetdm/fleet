@@ -1,0 +1,1 @@
+- Added the experimental `websocket.desktop_enabled` server setting: hosts connected over the agent WebSocket transport are notified when a policy result changes their failing policies count. Fleet Desktop then stops pinging Fleet and fetches its summary every 10 minutes (`websocket.desktop_poll_interval`, minimum 5 minutes) as a fallback instead of every 5 minutes.

@@ -25,10 +25,10 @@ module.exports = {
       isIn: [
         '1 - Unaware',
         '2 - Aware',
-        '3 - Intrigued',
-        '4 - Has use case',
-        '5 - Personally confident',
-        '6 - Has team buy-in'
+        '3 - Skeptical',
+        '4 - Enthusiastic',
+        '5 - Serious',
+        '6 - Proud'
       ]
     },
     psychologicalStageChangeReason: {

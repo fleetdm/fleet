@@ -1,0 +1,13 @@
+{
+  "name": "Balsamiq Wireframes",
+  "slug": "balsamiq-wireframes/windows",
+  "package_identifier": "Balsamiq.Wireframes",
+  "unique_identifier": "Balsamiq Wireframes",
+  "open_process_names": ["balsamiqwireframes.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/balsamiq-wireframes_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/balsamiq-wireframes_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

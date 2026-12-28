@@ -419,10 +419,11 @@ func TestManagerKeepsRetryingWhenEverythingIsDown(t *testing.T) {
 func TestManagerOrbitConfigNotifications(t *testing.T) {
 	ws := newWSTestServer(t, "orbit-key")
 	fc := &countingClient{}
-	var orbitConfigs, osqueryConfigs, connects, disconnects atomic.Int64
+	var orbitConfigs, osqueryConfigs, desktops, connects, disconnects atomic.Int64
 	m := newTestManager(t, ws.srv.URL, fc, NewQueryCache(), func(o *Options) {
 		o.OnOrbitConfig = func() { orbitConfigs.Add(1) }
 		o.OnOsqueryConfig = func() { osqueryConfigs.Add(1) }
+		o.OnDesktop = func() { desktops.Add(1) }
 		o.OnConnect = func() { connects.Add(1) }
 		o.OnDisconnect = func() { disconnects.Add(1) }
 	})
@@ -441,6 +442,12 @@ func TestManagerOrbitConfigNotifications(t *testing.T) {
 	require.Eventually(t, func() bool { return osqueryConfigs.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, reads, fc.readCount())
 	assert.EqualValues(t, 1, orbitConfigs.Load())
+
+	// Same for a desktop notification.
+	ws.notify(t, fleet.AgentWSMessage{Type: fleet.AgentWSMessageTypeDesktop, Reason: fleet.AgentWSReasonPolicy})
+	require.Eventually(t, func() bool { return desktops.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, reads, fc.readCount())
+	assert.EqualValues(t, 1, osqueryConfigs.Load())
 
 	// Dropping the connection reports it, and the reconnect too.
 	ws.closeAll()

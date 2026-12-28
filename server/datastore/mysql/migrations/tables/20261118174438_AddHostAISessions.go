@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261118174438, Down_20261118174438)
+	MigrationClient.AddMigration("Add host AI sessions tables", Up_20261118174438)
 }
 
 func Up_20261118174438(tx *sql.Tx) error {
@@ -78,9 +78,5 @@ CREATE TABLE IF NOT EXISTS host_ai_session_events (
 	if err != nil {
 		return fmt.Errorf("create host_ai_session_events table: %w", err)
 	}
-	return nil
-}
-
-func Down_20261118174438(tx *sql.Tx) error {
 	return nil
 }

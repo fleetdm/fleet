@@ -48,9 +48,9 @@ software:
     - path: ../lib/windows/scripts/floor2-laserjet.ps1
       display_name: Floor 2 printer
       self_service: true
+      uninstall_script:
+        path: ../lib/windows/scripts/floor2-laserjet-uninstall.ps1
 ```
-
-> **Note:** GitOps doesn't currently expose a field for an uninstall script on script-only packages. If you need one, set it once from the Fleet UI after the package exists; re-running GitOps won't remove it.
 
 ## Use a vendor driver instead
 
@@ -73,7 +73,7 @@ pnputil /add-driver "$infPath" /install
 Exit $LASTEXITCODE
 ```
 
-This uses [`pnputil /add-driver`](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/pnputil-examples) to stage the driver into the Windows driver store.
+This uses [`pnputil /add-driver`](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-examples) to stage the driver into the Windows driver store.
 
 5. After the driver installs on a test host, run [`Get-PrinterDriver`](https://learn.microsoft.com/en-us/powershell/module/printmanagement/get-printerdriver) on that host to get the exact driver name Windows registered. Vendor documentation often doesn't match this string exactly.
 6. Add a second software package for the printer itself, as a [script-only package](https://fleetdm.com/guides/deploy-software-packages#script-only-packages) following the same steps as the IPP printer above, but with this script instead:
@@ -121,7 +121,7 @@ software:
 
 ## Verify
 
-1. On the host's **Host details** page in Fleet, open the **Activity** tab and confirm the script or package install shows a success status.
+1. On the host's **Host details** page in Fleet, check the **Activity** card on the **Details** tab and confirm the script or package install shows a success status.
 2. On the host, open **Settings > Bluetooth & devices > Printers & scanners** and confirm the printer appears.
 3. Print a test page from the host to confirm the driver and connection both work, not just that the queue was created.
 

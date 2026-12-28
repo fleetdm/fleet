@@ -49,14 +49,13 @@ interface ICheckerboardVizProps {
   compact?: boolean;
 }
 
-// Baseline cell size, tuned around a 580px scroll-wrapper. Cells grow past
-// this to fill the wrapper (so the grid's right edge lines up with the card's
-// right padding on wide dashboards) but never exceed CELL_MAX_SCALE — with
-// few-column views (7 / 14 days) the alternative would be oversized cells on
-// wide layouts.
+// Minimum cell width and fixed cell height. Cells grow wider (not taller) to
+// fill the wrapper so the grid's right edge lines up with the card's padding.
 const CELL_W = 16.75;
-const CELL_H = 19;
-const CELL_MAX_SCALE = 2;
+const CELL_H = 20;
+// Eight rows of CELL_H cells with CELL_GAP between them. HostsEnrolledCard's
+// bar plot uses the same height so the two cards line up.
+export const PLOT_HEIGHT = 174;
 const COMPACT_MIN_SCALE = 0.93;
 const CELL_GAP = 2;
 const Y_AXIS_WIDTH = 40; // space for y-axis labels on the left
@@ -236,19 +235,18 @@ const CheckerboardViz = ({
   const numCols = is24h ? hourRows : numDays;
   const numRows = is24h ? 1 : hourRows;
 
-  // Fill the scroll-wrapper, clamped at the readability floor (lower in
-  // compact mode) and CELL_MAX_SCALE × baseline ceiling. Fall back to the
-  // floor before ResizeObserver measures.
+  // Cells stretch horizontally to fill the scroll-wrapper (becoming
+  // rectangles on wide cards) but keep a fixed height, so the chart's height
+  // never changes with card width or when switching datasets. Falls back to
+  // the floor before ResizeObserver measures.
   const minCellW = compact ? CELL_W * COMPACT_MIN_SCALE : CELL_W;
   const idealCellW =
     wrapperWidth > 0 && numCols > 0
       ? (wrapperWidth - CELL_GAP * (numCols - 1)) / numCols
       : minCellW;
-  const cellW = Math.max(
-    minCellW,
-    Math.min(idealCellW, CELL_W * CELL_MAX_SCALE)
-  );
-  const cellH = cellW * (CELL_H / CELL_W);
+  const cellW = Math.max(minCellW, idealCellW);
+  const cellH =
+    numRows > 1 ? (PLOT_HEIGHT - CELL_GAP * (numRows - 1)) / numRows : CELL_H;
   const gridWidth = cellW * numCols + CELL_GAP * (numCols - 1);
   const gridHeight = cellH * numRows + CELL_GAP * (numRows - 1);
 

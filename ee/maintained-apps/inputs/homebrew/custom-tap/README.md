@@ -1,5 +1,7 @@
 # Fleet custom-tap casks
 
+> **Internal use only.** This folder is reserved for apps the Fleet team maintains directly. Don't add or change casks here in a contribution. If an app isn't in [`Homebrew/homebrew-cask`](https://github.com/Homebrew/homebrew-cask), contribute the cask upstream first, then add the app with the standard flow in [`../../../README.md`](../../../README.md).
+
 This directory is a **self-contained source of truth** for Fleet-maintained apps that
 don't exist in `Homebrew/homebrew-cask` and therefore can't be ingested from
 `https://formulae.brew.sh/api/`.

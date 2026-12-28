@@ -35,7 +35,7 @@ export const parseFile = async (file: File): Promise<IParseFileResult> => {
       };
     }
     case "mobileconfig": {
-      return { name, platform: "macOS, iOS, iPadOS", ext };
+      return { name, platform: "macOS, iOS, iPadOS, tvOS", ext };
     }
     case "json": {
       return { name, platform: "Android or macOS(DDM)", ext };
@@ -355,32 +355,6 @@ export const getErrorMessage = (
 
   if (
     apiReason.includes(
-      "The configuration profile can't include BitLocker settings."
-    )
-  ) {
-    return (
-      <span>
-        {couldnt} The configuration profile can&apos;t include BitLocker
-        settings. To control these settings, go to <b>Disk encryption</b>.
-      </span>
-    );
-  }
-
-  if (
-    apiReason.includes(
-      "The configuration profile can't include FileVault settings."
-    )
-  ) {
-    return (
-      <span>
-        {couldnt} The configuration profile can&apos;t include FileVault
-        settings. To control these settings, go to <b>Disk encryption</b>.
-      </span>
-    );
-  }
-
-  if (
-    apiReason.includes(
       "The configuration profile can't include Windows update settings."
     )
   ) {
@@ -500,7 +474,7 @@ export const getErrorMessage = (
     return generateGenericLearnMoreErrMsg(apiReason);
   }
 
-  const advancedOptions = "Organization settings > Advanced options";
+  const advancedOptions = "Organization settings > Advanced";
   if (apiReason.includes(advancedOptions)) {
     const [before, ...rest] = apiReason.split(advancedOptions);
     return (

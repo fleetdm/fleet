@@ -37,7 +37,7 @@ type Service interface {
 	ScrubDatasetGlobal(ctx context.Context, dataset string) error
 
 	// ScrubDatasetFleet clears bits for every host currently in any of
-	// fleetIDs from every host_scd_data row for the dataset. Invoked by the
+	// fleetIDs from every host set stored for the dataset. Invoked by the
 	// chart_scrub_dataset_fleet worker after an admin disables the dataset
 	// for one or more fleets in a single operation. Idempotent.
 	ScrubDatasetFleet(ctx context.Context, dataset string, fleetIDs []uint) error

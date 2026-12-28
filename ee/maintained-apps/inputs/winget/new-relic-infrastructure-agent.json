@@ -1,0 +1,10 @@
+{
+  "name": "New Relic Infrastructure Agent",
+  "slug": "new-relic-infrastructure-agent/windows",
+  "package_identifier": "NewRelic.InfrastructureAgent",
+  "unique_identifier": "New Relic Infrastructure Agent",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

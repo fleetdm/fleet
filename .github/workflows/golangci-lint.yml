@@ -21,7 +21,7 @@ on:
       - '.custom-gcl.yml'
   workflow_dispatch: # Manual
   schedule:
-    - cron: '0 4 * * *' # Daily 4 AM UTC, runs the full OS lint matrix
+    - cron: '0 4 * * 1-5' # Weekdays 4 AM UTC, runs the full OS lint matrix
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:

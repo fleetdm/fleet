@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "24.2.1",
+      "version": "24.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Advanced Installer %' AND publisher = 'Caphyon';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Advanced Installer %' AND publisher = 'Caphyon' AND version_compare(version, '24.2.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Advanced Installer %' AND publisher = 'Caphyon' AND version_compare(version, '24.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'advanced installer.exe');"
       },
-      "installer_url": "https://storage.advancedupdater.cloud/downloads/24.2.1/advinst.msi",
+      "installer_url": "https://storage.advancedupdater.cloud/downloads/24.3/advinst.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "39225de9",
-      "sha256": "339962a606722b9458961023288fc899363a5acd2bc1699e8c49e8e619d757b1",
+      "sha256": "eb1690b71b2a8a5499647a1779466f0db1be3592dfb3c9e79f78df4131e20779",
       "default_categories": [
         "Developer tools"
       ],

@@ -1,0 +1,12 @@
+{
+  "name": "ksnip",
+  "slug": "ksnip/windows",
+  "package_identifier": "ksnip.ksnip",
+  "unique_identifier": "ksnip",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/ksnip_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/ksnip_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

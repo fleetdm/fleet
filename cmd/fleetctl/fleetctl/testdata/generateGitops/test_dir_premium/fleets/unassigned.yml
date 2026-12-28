@@ -29,10 +29,16 @@ controls:
     minimum_version: "15.1"
     update_new_hosts: true
   name_template: No team Mac $FLEET_VAR_HOST_UUID
+  only_allow_android_zero_touch_enrollment: false
   only_allow_apple_business_enrollment: false
   scripts:
   - path: ../lib/unassigned/scripts/Script Z.ps1
   setup_experience: 'TODO: update with your setup_experience configuration'
+  tvos_updates:
+    deadline:
+    deadline_days:
+    minimum_version:
+    update_new_hosts:
   windows_entra_client_ids:
   - 7c1de9aa-9b2c-4d3e-8f10-2233445566aa
   windows_entra_tenant_ids:

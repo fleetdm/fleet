@@ -1,0 +1,4 @@
+- Fixed an issue where notify-before-patching rows on a policy's Automation runs table showed the software title instead of the admin-set display name.
+- Fixed an issue where the My device > Self service Uninstall confirmation modal showed the raw software name instead of the admin-set display name.
+- Fixed an issue where the My device > Self service "Couldn't update" failure toast after a batched Update all showed the raw software name instead of the admin-set display name.
+- Fixed an issue where the admin Edit software (VPP) success toast and the Edit configuration modal header + "couldn't read version" tooltip showed the raw software name instead of the admin-set display name.

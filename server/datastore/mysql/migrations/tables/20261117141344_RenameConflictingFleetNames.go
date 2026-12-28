@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261117141344, Down_20261117141344)
+	MigrationClient.AddMigration("Rename fleets whose names conflict or are reserved", Up_20261117141344)
 }
 
 const fleetNameMaxLength20261117141344 = 255
@@ -327,9 +327,5 @@ func rewriteFleetNameCopies20261117141344(tx *sql.Tx, renamed []renamedFleet2026
 			return fmt.Errorf("update fleet name at %s in app config: %w", c.path, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261117141344(tx *sql.Tx) error {
 	return nil
 }

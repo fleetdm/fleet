@@ -71,6 +71,23 @@ parasails.registerPage('basic-documentation', {
           pagesBySectionSlug[slug] = pages;
         }
       }
+      // Add links to pages that live outside of the docs/ folder to the sidebar sections they belong in (before any FAQ).
+      let LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG = {
+        'get-started': [
+          { title: 'MDM commands', url: '/mdm-commands' },
+        ],
+        'api': [
+          { title: 'Vitals', url: '/vitals' },
+          { title: 'Software inventory', url: '/guides/software-inventory-reference' },
+          { title: 'Reports', url: '/reports' },
+          { title: 'Data tables', url: '/tables' },
+        ],
+      };
+      for (let slug in LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG) {
+        let pages = pagesBySectionSlug[slug];
+        let faqIndex = pages.findIndex((page) => page.title === 'FAQ');
+        pages.splice(faqIndex === -1 ? pages.length : faqIndex, 0, ...LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG[slug]);
+      }
 
       return pagesBySectionSlug;
     })();

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.14",
+      "version": "4.15",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Proxifier %' AND publisher = 'VentoByte SL';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Proxifier %' AND publisher = 'VentoByte SL' AND version_compare(version, '4.14') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Proxifier %' AND publisher = 'VentoByte SL' AND version_compare(version, '4.15') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'proxifier.exe');"
       },
       "installer_url": "https://www.proxifier.com/download/ProxifierSetup.exe",
       "install_script_ref": "2dbbb94c",
       "uninstall_script_ref": "c5ebb4e8",
-      "sha256": "db20473361892bef8a3516b7017ea414790edd12ba2ef1b41a7350375c31b4c4",
+      "sha256": "0dfe0030c0f7ee6f9a717a695ae54de85fa946d86ae6f39c29064cb9df2fcf6d",
       "default_categories": [
         "Developer tools"
       ]

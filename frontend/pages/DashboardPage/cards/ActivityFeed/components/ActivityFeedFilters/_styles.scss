@@ -37,12 +37,5 @@
     grid-template-areas:
       "type type"
       "date sort";
-
-    margin-bottom: $pad-large;
-  }
-
-  // this is needed to make the activity type dropdown full width in the 2-column layout
-  .activity-feed-filters__type-filter-dropdown .activity-type-select__menu {
-    width: 100%;
   }
 }

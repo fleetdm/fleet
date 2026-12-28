@@ -13,8 +13,8 @@ import { HumanTimeDiffWithDateTip } from "components/HumanTimeDiffWithDateTip";
 import Icon from "components/Icon";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
@@ -415,7 +415,7 @@ const MicrosoftGraphPage = () => {
       return <PremiumFeatureMessage />;
     }
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (isError) {
       return <DataError />;

@@ -24,8 +24,8 @@ export const ensurePeriod = (str: string) => {
  * doesn't match a known pattern so callers can fall back to generic handling.
  */
 export const formatAlreadyAvailableInstallMessage = (msg: string) => {
-  // Strip the legacy "Couldn't add software." prefix if present.
-  const cleaned = msg.replace(/^Couldn't add software\.?\s*/, "");
+  // Strip the backend's "Couldn't add." or legacy "Couldn't add software." prefix if present.
+  const cleaned = msg.replace(/^Couldn't add(?: software)?\.?\s*/, "");
 
   const fmaMatch = cleaned.match(
     /^(.+?) already has a Fleet-maintained app on the (.+?) fleet\./
@@ -75,17 +75,48 @@ export const formatAlreadyAvailableInstallMessage = (msg: string) => {
     );
   }
 
-  // Legacy generic conflict — kept as a fallback in case a code path still
-  // emits it. Matches "<title> already has an installer available for the
-  // <fleet> fleet."
-  const legacyInstallerMatch = cleaned.match(
-    /^(.+?) already has an installer available for the (.+?) fleet\./
+  // Microsoft Store conflict. Captures both the short form the BE emits from
+  // contexts that can't surface the Add-version modal (GitOps batches) and
+  // the long form that ends with "To add another version…" The leading
+  // "Couldn't add. " prefix is stripped by the top-of-function cleanup in
+  // most BE paths, but match optionally in case a caller surfaces the raw
+  // message. Trailing content (recovery sentence, trailing period) survives
+  // via the third capture group.
+  const msStoreMatch = cleaned.match(
+    /^(?:Couldn't add\.\s+)?(.+?) already has a Microsoft Store app on the (.+?) fleet\.(.*)$/
   );
-  if (legacyInstallerMatch) {
+  if (msStoreMatch) {
     return (
       <>
-        {ADD_SOFTWARE_ERROR_PREFIX} <b>{legacyInstallerMatch[1]}</b> already has
-        an installer available for the <b>{legacyInstallerMatch[2]}</b> fleet.
+        {ADD_SOFTWARE_ERROR_PREFIX} <b>{msStoreMatch[1]}</b> already has a
+        Microsoft Store app on the <b>{msStoreMatch[2]}</b> fleet.
+        {msStoreMatch[3]}
+      </>
+    );
+  }
+
+  const conflictMatch = cleaned.match(
+    /^(.+?) already has a package available for the (.+?) fleet\./
+  );
+  if (conflictMatch) {
+    return (
+      <>
+        {ADD_SOFTWARE_ERROR_PREFIX} <b>{conflictMatch[1]}</b> already has a
+        package available for the <b>{conflictMatch[2]}</b> fleet.
+      </>
+    );
+  }
+
+  const addVersionMatch = cleaned.match(
+    /^(.+?) already has (an App Store app|a Microsoft Store app) on the (.+?) fleet\. To add another version, go to the software's details page and select Add version\./
+  );
+  if (addVersionMatch) {
+    return (
+      <>
+        {ADD_SOFTWARE_ERROR_PREFIX} <b>{addVersionMatch[1]}</b> already has{" "}
+        {addVersionMatch[2]} on the <b>{addVersionMatch[3]}</b> fleet. To add
+        another version, go to the software&apos;s details page and select Add
+        version.
       </>
     );
   }

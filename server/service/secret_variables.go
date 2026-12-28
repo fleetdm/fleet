@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
@@ -29,16 +30,6 @@ func (svc *Service) CreateSecretVariables(ctx context.Context, secretVariables [
 	// Do authorization check first so that we don't have to worry about it later in the flow.
 	if err := svc.authz.Authorize(ctx, &fleet.SecretVariable{}, fleet.ActionWrite); err != nil {
 		return err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.Wrap(ctx,
-			&fleet.BadRequestError{Message: "Couldn't save secret variables. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"})
 	}
 
 	// Preprocess: strip FLEET_SECRET_ prefix from variable names
@@ -64,11 +55,23 @@ func (svc *Service) CreateSecretVariables(ctx context.Context, secretVariables [
 	// Emit an activity per created/updated variable so secret changes are
 	// auditable.
 	user := authz.UserFromContext(ctx)
+	var createdIDs map[string]uint
+	if len(created) > 0 {
+		createdVariables, err := svc.ds.GetSecretVariables(ctxdb.RequirePrimary(ctx, true), created)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "get created secret variables")
+		}
+		createdIDs = make(map[string]uint, len(createdVariables))
+		for _, secretVariable := range createdVariables {
+			createdIDs[secretVariable.Name] = secretVariable.ID
+		}
+	}
 	for _, name := range created {
 		if err := svc.NewActivity(
 			ctx,
 			user,
 			fleet.ActivityCreatedCustomVariable{
+				CustomVariableID:   createdIDs[name],
 				CustomVariableName: name,
 			},
 		); err != nil {
@@ -108,18 +111,6 @@ func createSecretVariableEndpoint(ctx context.Context, request interface{}, svc 
 func (svc *Service) CreateSecretVariable(ctx context.Context, name string, value string) (id uint, err error) {
 	if err := svc.authz.Authorize(ctx, &fleet.SecretVariable{}, fleet.ActionWrite); err != nil {
 		return 0, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return 0, ctxerr.Wrap(ctx,
-			&fleet.BadRequestError{
-				Message: "Couldn't save secret variable. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-			})
 	}
 
 	if err := fleet.ValidateSecretVariableName(name); err != nil {

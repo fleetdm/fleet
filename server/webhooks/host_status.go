@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleethttp "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/hashicorp/go-multierror"
 )
 
@@ -66,9 +66,9 @@ func processWebhook(ctx context.Context, ds fleet.Datastore, teamID *uint, setti
 			payload["data"].(map[string]any)["fleet_id"] = *teamID
 		}
 
-		err = server.PostJSONWithTimeout(ctx, url, &payload, logger)
+		err = fleethttp.PostJSONWithTimeout(ctx, url, &payload, logger)
 		if err != nil {
-			return ctxerr.Wrapf(ctx, err, "posting to %s", url)
+			return ctxerr.Wrap(ctx, err, "posting host status webhook")
 		}
 	}
 

@@ -30,7 +30,7 @@ Agents that implement the Agent Skills standard discover the skill automatically
   - `declaration-profiles/`: Apple DDM declarations (`.json`)
   - `enrollment-profiles/`: Apple automated enrollment profiles
   - `commands/`: MDM commands
-  - `managed-app-configurations/`: Android per-app managed configurations
+  - `managed-app-configurations/`: per-app managed configurations (`.xml` for iOS and iPadOS, `.json` for Android)
   - `icons/`: custom software icons (`platforms/all` only)
 
 A fleet's YAML file pulls files from these platform folders with glob patterns, for example `paths: ../platforms/macos/policies/*.yml`. Dropping a new file into the right folder is usually enough; check the fleet's YAML to confirm which globs apply before assuming a file needs to be wired up by hand.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
@@ -100,7 +101,13 @@ func (c *Client) ApplyTeamProfiles(tmName string, profiles []fleet.MDMProfileBat
 		query.Add("assume_profile_validation", strconv.FormatBool(opts.DryRunAssumptions.EnableProfileValidation.Value))
 	}
 	err = c.authenticatedRequestWithQuery(map[string]any{"profiles": profiles}, verb, path, nil, query.Encode())
-	return rewrapProfileBatchNameErr(err, profiles)
+	if err != nil {
+		return rewrapProfileBatchNameErr(err, profiles)
+	}
+	if opts.DryRun {
+		return c.checkDryRunProfileCANames(profiles, opts.DryRunAssumptions)
+	}
+	return nil
 }
 
 // applyDDMAssets sets the complete desired set of Apple DDM assets for the
@@ -178,7 +185,12 @@ func (c *Client) applyAppStoreAppsAssociation(vppBatchPayload []fleet.VPPBatchPa
 func matchAppStoreAppCustomIcons(request []fleet.VPPBatchPayload, response []fleet.VPPAppResponse) []fleet.VPPAppResponse {
 	byAdamID := make(map[string]fleet.VPPBatchPayload)
 	for _, clientSide := range request {
-		byAdamID[clientSide.AppStoreID] = clientSide
+		id := clientSide.AppStoreID
+		// The server stores Microsoft Store IDs in uppercase; fleetctl apply sends them as written.
+		if clientSide.Platform == fleet.WindowsPlatform {
+			id = strings.ToUpper(id)
+		}
+		byAdamID[id] = clientSide
 	}
 
 	for i := range response {

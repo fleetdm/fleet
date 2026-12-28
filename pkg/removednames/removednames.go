@@ -64,6 +64,8 @@ type Entry struct {
 	// parameter, form field, JSON key, sort key, or target type, KeyFormat for a YAML key, NounFormat for a flag, command, environment
 	// variable, flag value, SAML attribute, or Fleet variable, and ReplacedFormat for the rest.
 	Format Format
+	// Bool marks a KindConfigKey that was a boolean option, so its bare flag form (--name, without a value) still parses.
+	Bool bool
 }
 
 // Message returns the error message for the removed name, for example

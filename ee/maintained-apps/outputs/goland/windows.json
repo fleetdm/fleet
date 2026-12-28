@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'GoLand %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'GoLand %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.7307.354') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'GoLand %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.9005.82') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('goland.exe','goland64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/go/goland-2026.3.0.1.exe",
+      "installer_url": "https://download.jetbrains.com/go/goland-2026.3.2.exe",
       "install_script_ref": "77ae4cd5",
       "uninstall_script_ref": "f2b296c7",
-      "sha256": "0d0206b0cd126bd7dfadfb7b179d7e5917e6ae9b01ec5e2b096fdef5a227ce9f",
+      "sha256": "f0d34a4edcf943167b9f958f8e68c247b8feb748c579c42e3495228b828b4d56",
       "default_categories": [
         "Developer tools"
       ]

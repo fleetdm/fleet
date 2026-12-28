@@ -26,7 +26,7 @@ on:
         type: number
         default: 0
   schedule:
-    - cron: '0 5 * * *' # Nightly 5AM UTC
+    - cron: '0 5 * * 1-5' # Weekdays 5AM UTC
   pull_request:
     paths:
       - '.github/workflows/e2e-agent.yml'

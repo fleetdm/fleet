@@ -1,0 +1,2 @@
+- Added optional `email` parameter to the create API-only user endpoint (`POST /api/v1/fleet/users/api_only`), so `fleetctl user create --api-only --email` now creates the user with the supplied email instead of a generated one.
+- `fleetctl user create --api-only` now fails if `--password` is provided, instead of silently ignoring it (API-only users always get a generated password).

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,6 +22,9 @@ type Route struct {
 	Versions []string
 	// Prefix routes match the whole subtree under Path.
 	Prefix bool
+	// Request is the type the route's kit endpoint decodes requests into. It is nil for a route registered with a plain
+	// http.Handler.
+	Request reflect.Type
 }
 
 // Template returns the route template: Path with the version placeholder spelled as the list of versions. API-only

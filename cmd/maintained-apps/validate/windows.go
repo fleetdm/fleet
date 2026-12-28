@@ -32,7 +32,7 @@ var preInstalled = []string{
 // refuses to touch that bundle again (exit 3010, nothing changed) until the
 // restart clears it. The runner can't restart before the uninstall check, so
 // clear the markers in its place.
-func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, _ string) error {
+func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, _ []string) error {
 	for _, uninstallKey := range []string{
 		`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
 		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,
@@ -227,6 +227,16 @@ func appExists(ctx context.Context, logger *slog.Logger, appName, uniqueIdentifi
 				(strings.HasPrefix(result.Name, "Microsoft 365 Apps") ||
 					strings.HasPrefix(result.Name, "Microsoft Office")) {
 				logger.InfoContext(ctx, "Microsoft Office detected - version mismatch but app is installed, skipping version check due to Click-to-Run always installing the latest build")
+				found = true
+				continue
+			}
+			// The Microsoft 365 Copilot installer is a bootstrapper that provisions the
+			// latest published MSIX, which is usually newer than the winget manifest.
+			if catalogName == "Microsoft 365 Copilot" &&
+				result.Name == "Microsoft 365 Copilot" &&
+				result.Publisher == "Microsoft Corporation" &&
+				strings.Contains(result.InstallLocation, `\WindowsApps\Microsoft.MicrosoftOfficeHub_`) {
+				logger.InfoContext(ctx, "Microsoft 365 Copilot detected - version mismatch but app is installed, skipping version check because the bootstrapper installs the latest build")
 				found = true
 				continue
 			}

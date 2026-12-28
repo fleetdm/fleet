@@ -1,6 +1,6 @@
 cask "druva-insync" do
-  version "8.1.9,110999"
-  sha256 "d03fb6c6ea4824afd70d42188970dbc1367255881cb641551244a4625a8086d2"
+  version "8.2.1,111006"
+  sha256 "2ef80d94ab158a097d9d8c3eeb02b7cfc7a17dfa68ced3109d4ea6a06bc5200f"
 
   url "https://downloads.druva.com/downloads/inSync/MAC/#{version.csv.first}/inSync-#{version.csv.first}-r#{version.csv.second}.dmg"
   name "Druva inSync"
@@ -32,6 +32,7 @@ cask "druva-insync" do
 
   zap trash: [
     "~/Library/Application Support/Druva",
+    "~/Library/Application Support/inSync",
     "~/Library/Caches/com.druva.inSyncClient",
     "~/Library/Logs/Druva",
     "~/Library/Preferences/com.druva.inSyncClient.plist",

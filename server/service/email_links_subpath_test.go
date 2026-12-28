@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/WatchBeam/clock"
@@ -123,15 +122,6 @@ func TestModifyEmailAddressLinkSubpath(t *testing.T) {
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: subpathServerURL}}, nil
 	}
-	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
-		return nil, sql.ErrNoRows
-	}
-	ds.InviteByEmailFunc = func(ctx context.Context, email string) (*fleet.Invite, error) {
-		return nil, sql.ErrNoRows
-	}
-	ds.PendingEmailChangeFunc = func(ctx context.Context, userID uint, newEmail, token string) error {
-		return nil
-	}
 
 	var sent fleet.Email
 	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { sent = e; return nil }}
@@ -145,8 +135,8 @@ func TestModifyEmailAddressLinkSubpath(t *testing.T) {
 		logger:      discardLogger(),
 	}
 
-	user := &fleet.User{ID: 1, Email: "old@acme.co"}
-	require.NoError(t, svc.modifyEmailAddress(t.Context(), user, "new@acme.co", nil))
+	_, err := svc.sendEmailChangeLink(t.Context(), "new@acme.co")
+	require.NoError(t, err)
 	require.True(t, mailer.Invoked)
 
 	m, ok := sent.Mailer.(*mail.ChangeEmailMailer)

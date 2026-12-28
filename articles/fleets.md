@@ -2,7 +2,7 @@
 
 > Fleets are available in Fleet Premium.
 
-In Fleet, you can organize hosts into fleets to apply queries, policies, scripts, and other configurations tailored to their specific risk and compliance requirements.
+In Fleet, you can organize hosts into fleets to apply reports, policies, scripts, and other configurations tailored to their specific risk and compliance requirements.
 
 A host can only belong to one fleet. You can give users access to mutiple fleet.
 
@@ -42,4 +42,4 @@ Changing the host's enroll secret after enrollment will not cause the host to be
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="publishedOn" value="2024-07-11">
 <meta name="articleTitle" value="Fleets">
-<meta name="description" value="Learn how to group hosts in Fleet to apply specific queries, policies, and agent options using fleets.">
+<meta name="description" value="Learn how to group hosts in Fleet to apply specific reports, policies, and agent options using fleets.">

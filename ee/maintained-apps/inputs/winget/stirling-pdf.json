@@ -1,0 +1,13 @@
+{
+  "name": "Stirling PDF",
+  "slug": "stirling-pdf/windows",
+  "package_identifier": "StirlingTools.StirlingPDF",
+  "unique_identifier": "Stirling PDF",
+  "program_publisher": "Stirling PDF Inc.",
+  "open_process_names": ["stirling-pdf.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "exists_query": "SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software');",
+  "default_categories": ["Productivity"]
+}

@@ -26,7 +26,7 @@ When evaluating enrollment methods, sysadmins must consider organizational secur
 
 ## Resolving enrollment discrepancies
 
-Sysadmins must adopt a collaborative approach to addressing enrollment discrepancies, engaging with IT teams and end-users to standardize enrollment processes. Verifying device presence in ABM and implementing manual enrollment procedures where necessary are essential steps in bolstering device management strategies.
+Sysadmins must adopt a collaborative approach to addressing enrollment discrepancies, engaging with IT teams and end-users to standardize enrollment processes. Verifying device presence in AB and implementing manual enrollment procedures where necessary are essential steps in bolstering device management strategies.
 
 Looking ahead, sysadmins must remain vigilant in monitoring advancements in device management technologies. Staying informed and adaptable will be paramount in maintaining robust device security protocols.
 

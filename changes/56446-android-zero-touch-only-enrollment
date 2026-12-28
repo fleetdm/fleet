@@ -1,0 +1,1 @@
+- Added the `only_allow_android_zero_touch_enrollment` setting (Fleet Premium). When it is on, Android hosts can only enroll with zero-touch enrollment: the fully managed QR code and work profile enrollment are blocked.

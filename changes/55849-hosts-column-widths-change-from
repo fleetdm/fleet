@@ -1,0 +1,1 @@
+- Fixed Hosts table columns shifting when paging through hosts: the Host, Hostname, and Computer name columns now keep a fixed width, and long names are truncated with the full name in a tooltip.

@@ -155,11 +155,6 @@ func reconcileAppleMDMAPNsAndSCEPAssets(
 	if !cfg.MDM.IsAppleAPNsSet() && !cfg.MDM.IsAppleSCEPSet() {
 		return
 	}
-	if len(cfg.Server.PrivateKey) == 0 {
-		initFatal(errors.New("inserting MDM APNs and SCEP assets"),
-			"missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-		return
-	}
 
 	// First check if the APNs and SCEP assets are already in the database
 	// and only insert config values if they're not already present.
@@ -249,11 +244,6 @@ func reconcileAppleMDMABMAssets(
 	initFatal func(err error, msg string),
 ) {
 	if !cfg.MDM.IsAppleBMSet() {
-		return
-	}
-	if len(cfg.Server.PrivateKey) == 0 {
-		initFatal(errors.New("inserting MDM ABM assets"),
-			"missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 		return
 	}
 

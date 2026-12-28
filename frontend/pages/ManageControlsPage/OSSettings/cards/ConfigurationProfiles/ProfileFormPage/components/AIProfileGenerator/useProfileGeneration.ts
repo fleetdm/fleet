@@ -7,6 +7,7 @@ import autofillAPI, {
   IAutofillConfigProfileContentResponse,
   IAutofillConfigProfileNameDescriptionResponse,
 } from "services/entities/autofill";
+import { getAIProviderErrorReason } from "utilities/ai_provider_errors";
 
 /** How long "Reading request" shows before the next step, per the design. */
 export const READING_STEP_MS = 1000;
@@ -26,12 +27,16 @@ export const GENERATION_STEP_LABELS: Record<GenerationStep, string> = {
 };
 
 export interface IGenerationError {
-  /** "decline" when the AI couldn't make this profile, "limit" when Fleet
-   * Free's prompt limit is reached, "failure" otherwise. */
-  kind: "decline" | "limit" | "failure";
+  /** "decline" when the AI couldn't make this profile, "limit" when the
+   * monthly prompt limit is reached, "provider" when the customer's AI provider
+   * failed, "failure" otherwise. */
+  kind: "decline" | "limit" | "provider" | "failure";
   reason: string;
   /** For "limit": whole days until the limit resets, if Fleet said. */
   retryAfterDays?: number;
+  /** For "limit": the monthly limit fleetdm.com reported, for this license
+   * or registration. */
+  limit?: number;
 }
 
 export type GenerationStatus = "idle" | "generating" | "done" | "error";
@@ -68,7 +73,9 @@ const isLimitError = (e: unknown) =>
 /** The UI branches on the field the API reports the error on, except for the
  * limit, which reports on "base" like other failures. */
 export const toGenerationError = (e: unknown): IGenerationError => {
-  const response = e as AxiosResponse<IApiError> | undefined;
+  const response = e as
+    | AxiosResponse<IApiError & { limit?: number }>
+    | undefined;
   const firstError = response?.data?.errors?.[0];
   if (isLimitError(e)) {
     const seconds = Number(response?.headers?.["retry-after"]);
@@ -77,10 +84,15 @@ export const toGenerationError = (e: unknown): IGenerationError => {
       reason: firstError?.reason ?? "",
       retryAfterDays:
         seconds > 0 ? Math.ceil(seconds / SECONDS_PER_DAY) : undefined,
+      limit: response?.data?.limit,
     };
   }
   if (firstError?.name === "natural_language_instructions") {
     return { kind: "decline", reason: firstError.reason };
+  }
+  const providerReason = getAIProviderErrorReason(e);
+  if (providerReason !== undefined) {
+    return { kind: "provider", reason: providerReason };
   }
   return { kind: "failure", reason: firstError?.reason ?? "" };
 };
@@ -161,10 +173,14 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
       autofillAPI
         .getConfigProfileNameDescription({ instructions, platform, signal })
         .then((nameDescription) => update({ nameDescription }))
-        // The limit ends the run whichever request reports it; aborting
-        // then keeps the other request's limit from showing twice.
+        // The limit and a provider error end the run whichever request
+        // reports them, so a Low model setting that isn't found doesn't go
+        // unseen; aborting then keeps the other request's error from showing
+        // twice.
         .catch((e: unknown) =>
-          isLimitError(e) ? fail(e) : update({ nameDescription: null })
+          isLimitError(e) || getAIProviderErrorReason(e) !== undefined
+            ? fail(e)
+            : update({ nameDescription: null })
         );
 
       autofillAPI

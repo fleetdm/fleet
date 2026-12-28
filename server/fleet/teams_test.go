@@ -527,3 +527,26 @@ func TestReservedTeamNameReason(t *testing.T) {
 		assert.Equal(t, want, ReservedTeamNameReason(name), name)
 	}
 }
+
+func TestTeamPayloadMDMAppleOSUpdatesConfigured(t *testing.T) {
+	configured := &AppleOSUpdateSettings{
+		MinimumVersion: optjson.SetString("18.0"),
+		Deadline:       optjson.SetString("2026-12-31"),
+	}
+	versionOnly := &AppleOSUpdateSettings{MinimumVersion: optjson.SetString("18.0")}
+
+	var nilMDM *TeamPayloadMDM
+	assert.False(t, nilMDM.AppleOSUpdatesConfigured())
+	assert.False(t, (&TeamPayloadMDM{}).AppleOSUpdatesConfigured())
+	assert.False(t, (&TeamPayloadMDM{MacOSUpdates: versionOnly}).AppleOSUpdatesConfigured())
+	assert.False(t, (&TeamPayloadMDM{WindowsUpdates: &WindowsUpdates{DeadlineDays: optjson.SetInt(3), GracePeriodDays: optjson.SetInt(1)}}).AppleOSUpdatesConfigured())
+
+	for name, mdm := range map[string]*TeamPayloadMDM{
+		"macos":  {MacOSUpdates: configured},
+		"ios":    {IOSUpdates: configured},
+		"ipados": {IPadOSUpdates: configured},
+		"tvos":   {TvOSUpdates: configured, MacOSUpdates: versionOnly},
+	} {
+		assert.True(t, mdm.AppleOSUpdatesConfigured(), name)
+	}
+}

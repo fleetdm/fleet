@@ -17,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
@@ -100,6 +101,9 @@ func (svc *Service) GetFleetDesktopSummary(ctx context.Context) (fleet.DesktopSu
 
 type initiateDeviceSSORequest struct {
 	Token string `url:"token"`
+	// A query parameter, not a body field: a body field would make the body
+	// mandatory, and pages loaded before this parameter existed send none.
+	NativeCallback bool `query:"native_callback,optional"`
 }
 
 func (r *initiateDeviceSSORequest) deviceAuthToken() string { return r.Token }
@@ -123,7 +127,7 @@ func (r initiateDeviceSSOResponse) SetCookies(_ context.Context, w http.Response
 
 func initiateDeviceSSOEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*initiateDeviceSSORequest)
-	initiation, err := svc.InitiateDeviceSSO(ctx, "/device/"+req.Token)
+	initiation, err := svc.InitiateDeviceSSO(ctx, "/device/"+req.Token, req.NativeCallback)
 	if err != nil {
 		return initiateDeviceSSOResponse{Err: err}, nil
 	}
@@ -134,9 +138,59 @@ func initiateDeviceSSOEndpoint(ctx context.Context, request any, svc fleet.Servi
 	}, nil
 }
 
-func (svc *Service) InitiateDeviceSSO(ctx context.Context, deviceURL string) (*fleet.DeviceSSOInitiation, error) {
+func (svc *Service) InitiateDeviceSSO(ctx context.Context, deviceURL string, nativeCallback bool) (*fleet.DeviceSSOInitiation, error) {
 	svc.authz.SkipAuthorization(ctx)
 	return nil, fleet.ErrMissingLicense
+}
+
+func (svc *Service) DeviceSSONativeCallback(ctx context.Context, sessionID string, samlResponse []byte) string {
+	// skipauth: No authorization check needed due to implementation
+	// returning only license error.
+	svc.authz.SkipAuthorization(ctx)
+	return apple_mdm.FleetDesktopSSOCallbackURL + "?error=error"
+}
+
+/////////////////////////////////////////////////////////////////////////////////
+// POST /device/{token}/sso/exchange
+/////////////////////////////////////////////////////////////////////////////////
+
+type exchangeDeviceSSOCodeRequest struct {
+	Token string `url:"token"`
+	Code  string `json:"code"`
+}
+
+func (r *exchangeDeviceSSOCodeRequest) deviceAuthToken() string { return r.Token }
+
+type exchangeDeviceSSOCodeResponse struct {
+	Err error `json:"error,omitempty"`
+	// Cookie fields
+	sessionID       string
+	sessionDuration time.Duration
+}
+
+func (r exchangeDeviceSSOCodeResponse) Error() error { return r.Err }
+
+func (r exchangeDeviceSSOCodeResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
+	if r.sessionID == "" {
+		return
+	}
+	setDeviceSSOSessionCookie(w, r.sessionID, int(r.sessionDuration.Seconds()))
+}
+
+func exchangeDeviceSSOCodeEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*exchangeDeviceSSOCodeRequest)
+	sessionID, sessionDuration, err := svc.ExchangeDeviceSSOCode(ctx, req.Code)
+	if err != nil {
+		return exchangeDeviceSSOCodeResponse{Err: err}, nil
+	}
+	return exchangeDeviceSSOCodeResponse{sessionID: sessionID, sessionDuration: sessionDuration}, nil
+}
+
+func (svc *Service) ExchangeDeviceSSOCode(ctx context.Context, code string) (string, time.Duration, error) {
+	// skipauth: No authorization check needed due to implementation
+	// returning only license error.
+	svc.authz.SkipAuthorization(ctx)
+	return "", 0, fleet.ErrMissingLicense
 }
 
 func (svc *Service) RequireDeviceSSOSession(ctx context.Context, host *fleet.Host, sessionID string) error {
@@ -229,9 +283,9 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		return getDeviceHostResponse{Err: err}, nil
 	}
 
-	// Scrub sensitive data from the host response for iOS and iPadOS devices
+	// Scrub sensitive data from the host response for MDM-only Apple devices
 	if authzCtx, ok := authz.FromContext(ctx); ok && authzCtx.AuthnMethod() == authz.AuthnDeviceURL {
-		if host.Platform == "ios" || host.Platform == "ipados" {
+		if fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 			resp.HardwareSerial = ""
 			resp.UUID = ""
 			resp.PrimaryMac = ""
@@ -244,6 +298,8 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 			resp.DisplayText = ""
 			resp.DisplayName = ""
 			resp.HostMDMAppleDeviceVitals = fleet.HostMDMAppleDeviceVitals{}
+			resp.PublicIP = ""
+			resp.Geolocation = nil
 
 			// Scrub sensitive data from the license response
 			scrubbedLicense := *license
@@ -265,6 +321,7 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 
 	softwareInventoryEnabled := ac.Features.EnableSoftwareInventory
 	requireAllSoftware := ac.MDM.MacOSSetup.RequireAllSoftware
+	requireAllSoftwareWindows := ac.MDM.MacOSSetup.RequireAllSoftwareWindows
 	var conditionalAccessEnabled bool
 	if resp.TeamID != nil {
 		// load the team to get the device's team's software inventory config.
@@ -280,6 +337,7 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		if tm != nil {
 			softwareInventoryEnabled = tm.Config.Features.EnableSoftwareInventory // TODO: We should look for opportunities to fix the confusing name of the `global_config` object in the API response. Also, how can we better clarify/document the expected order of precedence for team and global feature flags?
 			requireAllSoftware = tm.Config.MDM.MacOSSetup.RequireAllSoftware
+			requireAllSoftwareWindows = tm.Config.MDM.MacOSSetup.RequireAllSoftwareWindows
 			conditionalAccessEnabled = ac.ConditionalAccess.OktaConfigured() && tm.Config.Integrations.ConditionalAccessEnabled.Valid && tm.Config.Integrations.ConditionalAccessEnabled.Value
 		}
 	}
@@ -304,6 +362,7 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 			// https://github.com/fleetdm/fleet/pull/19304#discussion_r1618792410.
 			EnabledAndConfigured:             ac.MDM.EnabledAndConfigured,
 			RequireAllSoftware:               requireAllSoftware,
+			RequireAllSoftwareWindows:        requireAllSoftwareWindows,
 			OnlyAllowAppleBusinessEnrollment: ac.MDM.OnlyAllowAppleBusinessEnrollment,
 		},
 		Features: fleet.DeviceFeatures{
@@ -793,21 +852,53 @@ func (f *fleetdErrorRequest) deviceAuthToken() string {
 	return f.Token
 }
 
-// Since we're directly storing what we get in Redis, limit the request size to
-// 5MB, this combined with the rate limit of this endpoint should be enough to
-// prevent a malicious actor.
-// body limiting is done at the handler level
+// maxFleetdErrorInfoDepth bounds the nesting of a report's additional info. Stored errors are indented, so their size
+// grows with depth as well as length. fleetd sends flat info.
+const maxFleetdErrorInfoDepth = 20
+
+// nestedDeeperThan returns whether v, a decoded JSON value, has more than maxDepth objects or arrays inside each other.
+func nestedDeeperThan(v any, maxDepth int) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if maxDepth == 0 {
+			return true
+		}
+		for _, child := range v {
+			if nestedDeeperThan(child, maxDepth-1) {
+				return true
+			}
+		}
+	case []any:
+		if maxDepth == 0 {
+			return true
+		}
+		for _, child := range v {
+			if nestedDeeperThan(child, maxDepth-1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The body size limit is set where the endpoint is registered.
 func (f *fleetdErrorRequest) DecodeBody(ctx context.Context, r io.Reader, u url.Values, c []*x509.Certificate) error {
 	decoder := json.NewDecoder(r)
 
 	for {
 		if err := decoder.Decode(&f.FleetdError); err == io.EOF {
 			break
+		} else if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return err // the endpointer turns it into a 413
 		} else if err == io.ErrUnexpectedEOF {
 			return &fleet.BadRequestError{Message: "payload exceeds maximum accepted size"}
 		} else if err != nil {
 			return &fleet.BadRequestError{Message: "invalid payload"}
 		}
+	}
+
+	if nestedDeeperThan(f.ErrorAdditionalInfo, maxFleetdErrorInfoDepth) {
+		return &fleet.BadRequestError{Message: "error_additional_info is nested too deeply"}
 	}
 
 	return nil
@@ -833,7 +924,12 @@ func (svc *Service) LogFleetdError(ctx context.Context, fleetdError fleet.Fleetd
 	}
 
 	err := ctxerr.WrapWithData(ctx, fleetdError, "receive fleetd error", fleetdError.ToMap())
-	svc.logger.WarnContext(ctx, "fleetd error", "error", err)
+	svc.logger.WarnContext(ctx, "fleetd error",
+		"error", err,
+		"source", fleetdError.ErrorSource,
+		"source_version", fleetdError.ErrorSourceVersion,
+		"additional_info", fleetdError.ErrorAdditionalInfo,
+	)
 	// Send to Redis/telemetry (if enabled)
 	ctxerr.Handle(ctx, err)
 
@@ -895,6 +991,22 @@ func (svc *Service) GetDeviceMDMAppleEnrollmentProfile(ctx context.Context) (*ur
 	host, ok := hostctx.FromContext(ctx)
 	if !ok {
 		return nil, ctxerr.Wrap(ctx, fleet.NewAuthRequiredError("internal error: missing host from request context"))
+	}
+	// this endpoint is only usable by macs
+	if !fleet.IsMacOSPlatform(host.Platform) {
+		return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: manual enrollment is only available for macOS hosts"))
+	}
+
+	if svc.config.MDM.AppleOneTimeEnrollSecrets {
+		// if one time is configured, block already enrolled macs from using this.
+		nanoEnrollment, err := svc.ds.GetNanoMDMEnrollment(ctx, host.UUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "getting host mdm")
+		}
+
+		if nanoEnrollment != nil && nanoEnrollment.Enabled {
+			return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: host is already MDM enrolled"))
+		}
 	}
 
 	tmSecrets, err := svc.ds.GetEnrollSecrets(ctx, host.TeamID)

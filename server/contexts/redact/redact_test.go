@@ -61,3 +61,46 @@ func TestRecordWithoutContext(t *testing.T) {
 	Record(ctx, "s3cr3t")
 	require.Equal(t, []byte("s3cr3t"), ScrubJSON(ctx, []byte("s3cr3t")))
 }
+
+func TestWriter(t *testing.T) {
+	var sb strings.Builder
+	w := Writer(&sb, []string{"sk-live-abc", "sk-live-abc-longer", `x"y`, ""})
+	msg := fmt.Sprintf("invalid PayloadType: sk-live-abc-longer, sk-live-abc and %q\n", `x"y`)
+	n, err := fmt.Fprint(w, msg)
+	require.NoError(t, err)
+	require.Equal(t, len(msg), n)
+	require.Equal(t, "invalid PayloadType: [redacted], [redacted] and \"[redacted]\"\n", sb.String())
+}
+
+func TestPlaceholderNotRewritten(t *testing.T) {
+	t.Run("Writer single secret occurring in placeholder", func(t *testing.T) {
+		var sb strings.Builder
+		w := Writer(&sb, []string{"e"})
+		_, err := fmt.Fprint(w, "[!] skipping profile /Users/me")
+		require.NoError(t, err)
+		require.Equal(t, "[!] skipping profil[redacted] /Us[redacted]rs/m[redacted]", sb.String())
+	})
+
+	t.Run("Writer multiple secrets occurring in placeholder", func(t *testing.T) {
+		var sb strings.Builder
+		w := Writer(&sb, []string{"secret", "dact", "e"})
+		_, err := fmt.Fprint(w, "secret dact e")
+		require.NoError(t, err)
+		require.Equal(t, "[redacted] [redacted] [redacted]", sb.String())
+	})
+
+	t.Run("ScrubJSON secret occurring in placeholder", func(t *testing.T) {
+		ctx := NewContext(t.Context())
+		Record(ctx, "e", "dact", "secret")
+
+		var sb strings.Builder
+		enc := json.NewEncoder(JSONWriter(ctx, &sb))
+		require.NoError(t, enc.Encode(map[string]string{
+			"msg": "secret dact profile",
+		}))
+
+		var got map[string]string
+		require.NoError(t, json.Unmarshal([]byte(sb.String()), &got))
+		require.Equal(t, "[redacted] [redacted] profil[redacted]", got["msg"])
+	})
+}

@@ -160,6 +160,11 @@ func TestAlwaysBlockedIPs(t *testing.T) {
 		{"8.8.8.8", false},     // public
 		{"10.0.0.1", false},    // RFC 1918 -- not in always-blocked
 		{"192.168.1.1", false}, // RFC 1918 -- not in always-blocked
+
+		{"fd00:ec2::254", true},  // AWS IMDS over IPv6
+		{"fd20:ce::254", true},   // GCP metadata server over IPv6
+		{"fd00:ec2::253", false}, // IPv6 unique local -- private tier only
+		{"fd20:ce::253", false},  // IPv6 unique local -- private tier only
 	}
 	for _, c := range cases {
 		t.Run(c.ip, func(t *testing.T) {
@@ -253,6 +258,67 @@ func setBlockingMode(t *testing.T, mode NetworkBlockingMode) {
 	t.Cleanup(func() { SetNetworkBlockingMode(BlockingDisabled) })
 }
 
+func TestMetadataBlocked(t *testing.T) {
+	t.Run("connection addresses", func(t *testing.T) {
+		cases := []struct {
+			address string
+			blocked bool
+		}{
+			{"169.254.169.254:80", true},
+			{"169.254.0.1:443", true},
+			{"[::ffff:169.254.169.254]:80", true}, // IPv4-mapped
+			{"[fe80::1%en0]:80", true},
+			{"[fd00:ec2::254]:80", true},
+			{"[fd20:ce::254]:80", true},
+			{"[64:ff9b::a9fe:a9fe]:80", true}, // NAT64 for 169.254.169.254
+			{"[::169.254.169.254]:80", true},  // IPv4-compatible
+			{"127.0.0.1:8080", false},
+			{"[::1]:8080", false},
+			{"10.0.0.1:80", false},
+			{"[fd00:ec2::253]:80", false},
+			{"8.8.8.8:443", false},
+		}
+		for _, c := range cases {
+			t.Run(c.address, func(t *testing.T) {
+				err := blockMetadata("tcp", c.address, nil)
+				if c.blocked {
+					require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+					return
+				}
+				require.NoError(t, err)
+			})
+		}
+	})
+
+	// No blocking mode set.
+	client := NewClient(WithTimeout(5*time.Second), WithMetadataBlocked())
+
+	t.Run("metadata address is refused", func(t *testing.T) {
+		_, err := client.Get("http://169.254.169.254/latest/meta-data/")
+		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("redirect to a metadata address is refused", func(t *testing.T) {
+		ts := httptest.NewServer(http.RedirectHandler("http://169.254.169.254/latest/meta-data/", http.StatusFound))
+		defer ts.Close()
+
+		_, err := client.Get(ts.URL)
+		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("loopback stays reachable", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer ts.Close()
+
+		resp, err := client.Get(ts.URL)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	})
+}
+
 func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 	// Start a test server on localhost (always-blocked: loopback).
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -274,6 +340,16 @@ func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 		client := NewClient(WithTimeout(5 * time.Second))
 		_, err := client.Get(ts.URL)
 		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("cloud metadata addresses blocked regardless of private network flag", func(t *testing.T) {
+		for _, target := range []string{"http://[fd00:ec2::254]/", "http://[fd20:ce::254]/"} {
+			for _, mode := range []NetworkBlockingMode{BlockingFull, BlockingPrivateAllowed} {
+				setBlockingMode(t, mode)
+				_, err := NewClient(WithTimeout(3 * time.Second)).Get(target)
+				require.ErrorIs(t, err, ErrPrivateNetworkBlocked, "%s in mode %v", target, mode)
+			}
+		}
 	})
 
 	t.Run("unspecified address cannot reach a loopback-only service", func(t *testing.T) {

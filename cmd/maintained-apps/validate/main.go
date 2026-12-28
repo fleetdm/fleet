@@ -22,6 +22,7 @@ import (
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/pkg/file"
+	"github.com/fleetdm/fleet/v4/pkg/patch_policy"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdm_maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
 )
@@ -210,7 +211,7 @@ func run(cfg *Config) error {
 			ac.uninstallPreInstalled(ctx)
 		}
 
-		appPath, changerError, listError := ac.expectToChangeFileSystem(ctx,
+		appPaths, changerError, listError := ac.expectToChangeFileSystem(ctx,
 			func() error {
 				appLogger.InfoContext(ctx, "Executing install script...")
 				output, err := executeScript(cfg, ac.InstallScript)
@@ -231,12 +232,13 @@ func run(cfg *Config) error {
 			cleanupTmpDir()
 			continue
 		}
-		ac.AppPath = appPath
-		if ac.AppPath == "" {
+		if len(appPaths) == 0 {
 			warnApp()
+		} else {
+			ac.AppPath = appPaths[0]
 		}
 
-		err = postApplicationInstall(ctx, appLogger, ac.AppPath)
+		err = postApplicationInstall(ctx, appLogger, appPaths)
 		if err != nil {
 			appLogger.WarnContext(ctx, fmt.Sprintf("Error detected in post-installation steps: %v", err))
 			warnApp()
@@ -504,27 +506,32 @@ func filepathJoin(parts ...string) string {
 	return pathJoin(parts...)
 }
 
-func detectApplicationChange(installationSearchDirectory string, appListPre, appListPost map[string]struct{}) (string, bool) {
-	// Check for added applications
-	for app := range appListPost {
-		if _, exists := appListPre[app]; !exists {
-			return filepathJoin(installationSearchDirectory, app), true // true = added
+// detectApplicationChange returns the added entries, or if none were added, the
+// removed ones, sorted by name. The bool is true for added entries.
+func detectApplicationChange(installationSearchDirectory string, appListPre, appListPost map[string]struct{}) ([]string, bool) {
+	changedEntries := func(from, to map[string]struct{}) []string {
+		var paths []string
+		for app := range from {
+			if _, exists := to[app]; !exists {
+				paths = append(paths, filepathJoin(installationSearchDirectory, app))
+			}
 		}
+		slices.Sort(paths)
+		return paths
 	}
 
-	// Check for removed applications
-	for app := range appListPre {
-		if _, exists := appListPost[app]; !exists {
-			return filepathJoin(installationSearchDirectory, app), false // false = removed
-		}
+	if added := changedEntries(appListPost, appListPre); len(added) > 0 {
+		return added, true
 	}
-
-	return "", false // no change detected
+	return changedEntries(appListPre, appListPost), false
 }
 
 func validateSqlInput(input string) error {
-	// Allow alphanumeric, spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses, pluses.
-	if matched, _ := regexp.MatchString(`^[a-zA-Z0-9\s.\-_/\\:()+,&]*$`, input); !matched {
+	// Allow letters and digits in any script (DisplayNames such as "Kensington Konnect™ (Keyboards)" or
+	// accented publishers), spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses,
+	// pluses, commas, ampersands, exclamation marks (e.g. "Qalculate!"), and ™ ® ©. Quotes and semicolons
+	// stay disallowed.
+	if matched, _ := regexp.MatchString(`^[\p{L}\p{M}\p{N}\s.\-_/\\:()+,&!™®©]*$`, input); !matched {
 		return fmt.Errorf("invalid characters in input: %s", input)
 	}
 
@@ -621,10 +628,19 @@ func appsExistsWhereClause(existsQuery string) string {
 
 var patchedQueryVersionRegex = regexp.MustCompile(`(?i)\bversion_compare\(\s*version\s*,\s*'([^']+)'\s*\)\s*<\s*0\s*\)\s*;?\s*$`)
 
+// The text patch_policy.ScopeToWindowsARM puts around an ARM64 FMA's patched query.
+var windowsARMScopePrefix, windowsARMScopeSuffix, _ = strings.Cut(patch_policy.ScopeToWindowsARM("\x00"), "\x00")
+
 // patchedQueryVersion returns the version a Windows patch policy compares
 // programs.version against, or "" if the query has another shape.
 func patchedQueryVersion(patchedQuery string) string {
-	m := patchedQueryVersionRegex.FindStringSubmatch(patchedQuery)
+	query := strings.TrimSpace(patchedQuery)
+	if rest, ok := strings.CutPrefix(query, windowsARMScopePrefix); ok {
+		if inner, ok := strings.CutSuffix(rest, windowsARMScopeSuffix); ok {
+			query = inner
+		}
+	}
+	m := patchedQueryVersionRegex.FindStringSubmatch(query)
 	if m == nil {
 		return ""
 	}

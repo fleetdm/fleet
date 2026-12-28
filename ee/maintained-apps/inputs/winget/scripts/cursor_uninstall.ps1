@@ -1,6 +1,7 @@
 # Attempts to locate Cursor's uninstaller from registry and execute it silently
 
-$displayName = "Cursor"
+# Cursor was renamed to Grok Build in 3.32.23 (same AppId, upgrades in place).
+$displayNamePattern = '^(Grok Build|Cursor)'
 $publisher = "Anysphere"
 
 $paths = @(
@@ -12,7 +13,7 @@ $paths = @(
 $uninstall = $null
 foreach ($p in $paths) {
   $items = Get-ItemProperty "$p\*" -ErrorAction SilentlyContinue | Where-Object {
-    $_.DisplayName -and ($_.DisplayName -eq $displayName -or $_.DisplayName -like "$displayName*") -and ($publisher -eq "" -or $_.Publisher -eq $publisher)
+    $_.DisplayName -and $_.DisplayName -match $displayNamePattern -and ($publisher -eq "" -or $_.Publisher -eq $publisher)
   }
   if ($items) { $uninstall = $items | Select-Object -First 1; break }
 }

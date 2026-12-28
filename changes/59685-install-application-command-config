@@ -1,0 +1,2 @@
+- Added support for setting ManagementFlags and Attributes in VPP/in-house app configurations.
+- Fixed a bug where installing VPP/in-house apps with invalid XML in their configuration would get a host's MDM command queue stuck.

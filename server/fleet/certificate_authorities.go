@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -438,8 +439,8 @@ type CertificateAuthorityUpdatePayload struct {
 	*GoogleCASCAUpdatePayload          `json:"google_cas,omitempty"`
 }
 
-// ValidatePayload checks that only one CA type is specified in the update payload and that the private key is provided.
-func (p *CertificateAuthorityUpdatePayload) ValidatePayload(privateKey string, errPrefix string) error {
+// ValidatePayload checks that only one CA type is specified in the update payload.
+func (p *CertificateAuthorityUpdatePayload) ValidatePayload(errPrefix string) error {
 	caInPayload := 0
 	if p.DigiCertCAUpdatePayload != nil {
 		caInPayload++
@@ -470,10 +471,6 @@ func (p *CertificateAuthorityUpdatePayload) ValidatePayload(privateKey string, e
 	}
 	if caInPayload > 1 {
 		return &BadRequestError{Message: fmt.Sprintf("%sOnly one certificate authority can be edited at a time", errPrefix)}
-	}
-
-	if len(privateKey) == 0 {
-		return &BadRequestError{Message: fmt.Sprintf("%sPrivate key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key", errPrefix)}
 	}
 	return nil
 }
@@ -726,6 +723,40 @@ func (g *GroupedCertificateAuthorities) IsEmpty() bool {
 		len(g.Smallstep) == 0 &&
 		len(g.EJBCA) == 0 &&
 		len(g.GoogleCAS) == 0
+}
+
+// Summaries lists the CAs with their IDs, names and types. A CA from a spec has no ID, and the NDES CA, which has no name in a
+// spec, is saved as "NDES".
+func (g *GroupedCertificateAuthorities) Summaries() []*CertificateAuthoritySummary {
+	var cas []*CertificateAuthoritySummary
+	add := func(id uint, caType CAType, name string) {
+		cas = append(cas, &CertificateAuthoritySummary{ID: id, Name: name, Type: string(caType)})
+	}
+	if g.NDESSCEP != nil {
+		add(g.NDESSCEP.ID, CATypeNDESSCEPProxy, "NDES")
+	}
+	for _, ca := range g.DigiCert {
+		add(ca.ID, CATypeDigiCert, ca.Name)
+	}
+	for _, ca := range g.CustomScepProxy {
+		add(ca.ID, CATypeCustomSCEPProxy, ca.Name)
+	}
+	for _, ca := range g.Hydrant {
+		add(ca.ID, CATypeHydrant, ca.Name)
+	}
+	for _, ca := range g.EST {
+		add(ca.ID, CATypeCustomESTProxy, ca.Name)
+	}
+	for _, ca := range g.Smallstep {
+		add(ca.ID, CATypeSmallstep, ca.Name)
+	}
+	for _, ca := range g.EJBCA {
+		add(ca.ID, CATypeEJBCA, ca.Name)
+	}
+	for _, ca := range g.GoogleCAS {
+		add(ca.ID, CATypeGoogleCAS, ca.Name)
+	}
+	return cas
 }
 
 // ToCustomSCEPProxyCAMap converts the CustomScepProxy slice to a map keyed by CA name
@@ -988,6 +1019,34 @@ type CertificateAuthoritiesBatchOperations struct {
 	Update []*CertificateAuthority
 	// DeleteCertificateTemplates deletes the certificate templates that use the deleted CAs with them.
 	DeleteCertificateTemplates bool
+}
+
+// CertificateAuthorityChanges lists the CAs that a batch apply adds, updates and deletes, so that GitOps can report them.
+type CertificateAuthorityChanges struct {
+	Added   []CertificateAuthorityRef `json:"added"`
+	Updated []CertificateAuthorityRef `json:"updated"`
+	Deleted []CertificateAuthorityRef `json:"deleted"`
+}
+
+// CertificateAuthorityRef names a CA by its type and name.
+type CertificateAuthorityRef struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+// Changes lists the operations' CAs, sorted by type and then name.
+func (ops *CertificateAuthoritiesBatchOperations) Changes() CertificateAuthorityChanges {
+	refs := func(cas []*CertificateAuthority) []CertificateAuthorityRef {
+		out := make([]CertificateAuthorityRef, 0, len(cas))
+		for _, ca := range cas {
+			out = append(out, CertificateAuthorityRef{Type: ca.Type, Name: ptr.ValOrZero(ca.Name)})
+		}
+		slices.SortFunc(out, func(a, b CertificateAuthorityRef) int {
+			return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Name, b.Name))
+		})
+		return out
+	}
+	return CertificateAuthorityChanges{Added: refs(ops.Add), Updated: refs(ops.Update), Deleted: refs(ops.Delete)}
 }
 
 type SmallstepSCEPProxyCA struct {

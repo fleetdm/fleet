@@ -1,10 +1,14 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import createMockHost from "__mocks__/hostMock";
 import { validateQuery } from "components/forms/validators/validate_query";
+import { ICustomHostVital } from "interfaces/custom_host_vitals";
 import mockServer from "test/mock-server";
 import { baseUrl, createCustomRenderer } from "test/test-utils";
+
+import { LABEL_TARGET_HOSTS_INPUT_LABEL } from "../components/ManualLabelForm/ManualLabelForm";
 
 import NewLabelPage from "./NewLabelPage";
 
@@ -48,17 +52,28 @@ const routerProps = {
 
 const syntaxErrorFor = (sql: string) => validateQuery(sql).error as string;
 
-const renderPage = () => {
+const renderPage = (
+  pathname = "/labels/new/dynamic",
+  customHostVitals: ICustomHostVital[] = []
+) => {
   mockServer.use(
     http.get(baseUrl("/custom_host_vitals"), () =>
-      HttpResponse.json({ custom_host_vitals: [], count: 0 })
+      HttpResponse.json({
+        custom_host_vitals: customHostVitals,
+        count: customHostVitals.length,
+      })
     ),
     http.get(baseUrl("/scim/details"), () =>
       HttpResponse.json({ last_request: null })
     )
   );
   const render = createCustomRenderer({ withBackendMock: true });
-  return render(<NewLabelPage {...routerProps} />);
+  return render(
+    <NewLabelPage
+      {...routerProps}
+      location={{ ...routerProps.location, pathname }}
+    />
+  );
 };
 
 describe("NewLabelPage dynamic label query", () => {
@@ -110,5 +125,99 @@ describe("NewLabelPage dynamic label query", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("Enter a query")).toBeInTheDocument();
+  });
+});
+
+describe("NewLabelPage manual label hosts", () => {
+  const getHostCell = (name: string) =>
+    screen.findByText(
+      name,
+      { selector: ".data-table__tooltip-truncated-text" },
+      { timeout: 3000 }
+    );
+
+  it("keeps selected hosts in later searches, with a remove button", async () => {
+    const hostA = createMockHost({
+      id: 1,
+      hostname: "hostA.local",
+      display_name: "hostA",
+    });
+    const hostB = createMockHost({ id: 2, display_name: "hostB" });
+    const searchBodies: { excluded_host_ids: number[] }[] = [];
+    mockServer.use(
+      http.post(baseUrl("/hosts/search"), async ({ request }) => {
+        const body = (await request.json()) as { excluded_host_ids: number[] };
+        searchBodies.push(body);
+        return HttpResponse.json({
+          hosts: [hostA, hostB].filter(
+            (h) => !body.excluded_host_ids.includes(h.id)
+          ),
+        });
+      })
+    );
+    const { user } = renderPage("/labels/new/manual");
+    const searchBox = screen.getByLabelText(LABEL_TARGET_HOSTS_INPUT_LABEL);
+
+    await user.type(searchBox, "host");
+    await user.click(await getHostCell("hostA"));
+
+    await user.type(searchBox, "hostA");
+    await waitFor(
+      () => {
+        expect(searchBodies).toContainEqual(
+          expect.objectContaining({ query: "hostA", excluded_host_ids: [1] })
+        );
+      },
+      { timeout: 3000 }
+    );
+    const rowA = (await getHostCell("hostA")).closest("tr") as HTMLElement;
+    const rowB = (await getHostCell("hostB")).closest("tr") as HTMLElement;
+    expect(
+      within(rowB).queryByRole("button", { name: "Remove" })
+    ).not.toBeInTheDocument();
+
+    // Removed, it can be added again from the search results.
+    await user.click(within(rowA).getByRole("button", { name: "Remove" }));
+    await waitFor(
+      () => {
+        const row = screen
+          .getByText("hostA", {
+            selector: ".data-table__tooltip-truncated-text",
+          })
+          .closest("tr") as HTMLElement;
+        expect(
+          within(row).queryByRole("button", { name: "Remove" })
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+    expect(searchBodies).toContainEqual(
+      expect.objectContaining({ query: "hostA", excluded_host_ids: [] })
+    );
+  });
+});
+
+describe("NewLabelPage host vitals criteria", () => {
+  it("shows the criteria error in place of the criteria label when the value is empty", async () => {
+    const { user } = renderPage("/labels/new/dynamic", [
+      {
+        id: 1,
+        name: "Department",
+        created_at: "2026-11-20T00:00:00Z",
+        updated_at: "2026-11-20T00:00:00Z",
+      },
+    ]);
+
+    const hostVitals = await screen.findByRole("radio", {
+      name: "Host vitals",
+    });
+    await waitFor(() => expect(hostVitals).toBeEnabled());
+    await user.click(hostVitals);
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Finance");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const label = await screen.findByText("Select a criterion");
+    expect(label).toHaveClass("form-field__label--error");
+    expect(screen.queryByText("Label criteria")).not.toBeInTheDocument();
   });
 });

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'DataGrip %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'DataGrip %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.7307.336') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'DataGrip %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.9005.88') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('datagrip.exe','datagrip64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/datagrip/datagrip-2026.3.0.1.exe",
+      "installer_url": "https://download.jetbrains.com/datagrip/datagrip-2026.3.2.exe",
       "install_script_ref": "344f8365",
       "uninstall_script_ref": "020465dd",
-      "sha256": "9c56b4eb22c0d4ec158ce2dedc00986060509ec59b4f8a824193e09bfd25c89b",
+      "sha256": "1ac115d8c908dff1e35c1bd92dd0c8cf102f05cc427516321706db4e132228ab",
       "default_categories": [
         "Developer tools"
       ]

@@ -1,11 +1,21 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render as renderToast, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import { createMockAppStoreAppVersion } from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
 import softwareAPI from "services/entities/software";
 import { createCustomRenderer } from "test/test-utils";
 
 import EditVersionModal from "./EditVersionModal";
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 const mockVersion = createMockAppStoreAppVersion;
 
@@ -121,6 +131,149 @@ describe("EditVersionModal", () => {
     await waitFor(() => expect(editSpy).toHaveBeenCalled());
     const [, , , body] = editSpy.mock.calls[0];
     expect(body.configuration).toEqual({});
+  });
+
+  describe("iOS configuration", () => {
+    const notifyError = notify.error as jest.Mock;
+
+    const rejectEdit = (status: number, name: string, reason: string) =>
+      jest.spyOn(softwareAPI, "editAppStoreAppVersion").mockRejectedValue({
+        status,
+        data: { message: "Validation Failed", errors: [{ name, reason }] },
+      });
+
+    const clickSave = (user: ReturnType<typeof renderModal>["user"]) =>
+      user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("opens an empty configuration on the Command scaffold and saves it as no configuration", async () => {
+      const editSpy = jest
+        .spyOn(softwareAPI, "editAppStoreAppVersion")
+        .mockResolvedValue({} as never);
+      const { user } = renderModal({
+        version: mockVersion({ configuration: undefined }),
+      });
+
+      expect(
+        screen.getByRole("textbox", { name: /Cursor at row/ })
+      ).toHaveAccessibleName(/Cursor at row 4/);
+      await clickSave(user);
+
+      await waitFor(() => expect(editSpy).toHaveBeenCalled());
+      expect(editSpy.mock.calls[0][3].configuration).toBeNull();
+    });
+
+    it("shows a non-<dict> root inline, with no toast, and keeps Save enabled", async () => {
+      const editSpy = jest.spyOn(softwareAPI, "editAppStoreAppVersion");
+      const { user } = renderModal({
+        version: mockVersion({ configuration: "<array/>" }),
+      });
+
+      await clickSave(user);
+
+      expect(
+        await screen.findByText("Enter a configuration with a <dict> root")
+      ).toBeInTheDocument();
+      expect(notifyError).not.toHaveBeenCalled();
+      expect(editSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /^Save$/i })).toBeEnabled();
+    });
+
+    it("shows a server configuration error inline and in one toast with Learn more", async () => {
+      rejectEdit(
+        422,
+        "configuration",
+        '"ManagementFlags" must be 0, 1, 4, or 5'
+      );
+      const { user } = renderModal();
+
+      await clickSave(user);
+
+      expect(
+        await screen.findByText("Enter a valid configuration")
+      ).toBeInTheDocument();
+      expect(notifyError).toHaveBeenCalledTimes(1);
+      renderToast(<div>{notifyError.mock.calls[0][0]}</div>);
+      expect(
+        screen.getByText(
+          `Couldn't update configuration. "ManagementFlags" must be 0, 1, 4, or 5.`,
+          { exact: false }
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("link", { name: "Learn more" }).pop()
+      ).toHaveAttribute(
+        "href",
+        expect.stringContaining("ios-software-managed-configuration")
+      );
+    });
+
+    it("keeps the server configuration error when another field changes", async () => {
+      rejectEdit(422, "configuration", '"Command" must be a <dict>');
+      const { user } = renderModal();
+
+      await clickSave(user);
+      expect(
+        await screen.findByText("Enter a valid configuration")
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("switch"));
+
+      expect(
+        screen.getByText("Enter a valid configuration")
+      ).toBeInTheDocument();
+    });
+
+    it("shows a variable error in one toast without Learn more", async () => {
+      rejectEdit(
+        422,
+        "configuration",
+        "unsupported variable $FLEET_VAR_NDES_SCEP_CHALLENGE"
+      );
+      const { user } = renderModal();
+
+      await clickSave(user);
+
+      await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+      expect(notifyError.mock.calls[0][0]).toBe(
+        `Couldn't update configuration. Variable "$FLEET_VAR_NDES_SCEP_CHALLENGE" isn't supported in managed configuration. It can only be used in configuration profiles.`
+      );
+    });
+
+    it("gives Android variable errors the same prefix", async () => {
+      rejectEdit(422, "configuration", "unsupported variable $FLEET_VAR_BLA");
+      const { user } = renderModal({
+        version: mockVersion({
+          platform: "android",
+          app_store_id: "com.example.app",
+          configuration: undefined,
+        }),
+      });
+
+      await clickSave(user);
+
+      await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+      expect(notifyError.mock.calls[0][0]).toBe(
+        `Couldn't update configuration. Variable "$FLEET_VAR_BLA" doesn't exist.`
+      );
+    });
+
+    it("shows only the fallback toast on a server failure", async () => {
+      rejectEdit(500, "base", "internal error");
+      const { user } = renderModal();
+
+      await clickSave(user);
+
+      await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+      expect(notifyError.mock.calls[0][0]).toBe(
+        "Couldn't update. Please try again."
+      );
+      expect(
+        screen.queryByText("Enter a valid configuration")
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("disables form fields and Save but leaves Cancel enabled in GitOps mode", () => {

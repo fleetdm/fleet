@@ -42,7 +42,7 @@ var jiraTemplates = struct {
 		// will test if nil or not, and not its actual boolean value. Hence, "deref".
 		"deref": func(b *bool) bool { return *b },
 	}).Parse(
-		`See vulnerability (CVE) details in National Vulnerability Database (NVD) here: [{{ .CVE }}|{{ .NVDURL }}{{ .CVE }}].
+		`{{ if .NVDLink }}See vulnerability (CVE) details in National Vulnerability Database (NVD) here: [{{ .CVE }}|{{ .NVDLink }}].{{ end }}
 
 {{ if .IsPremium }}{{ if .EPSSProbability }}\\Probability of exploit (reported by [FIRST.org/epss|https://www.first.org/epss/]): {{ .EPSSProbability }}
 {{ end }}
@@ -97,7 +97,7 @@ This issue was created automatically by your Fleet Jira integration.
 }
 
 type jiraVulnTplArgs struct {
-	NVDURL   string
+	NVDLink  string
 	FleetURL string
 	CVE      string
 	Hosts    []fleet.HostVulnerabilitySummary
@@ -306,7 +306,7 @@ func (j *Jira) runVuln(ctx context.Context, cli JiraClient, args jiraArgs) error
 	}
 
 	tplArgs := &jiraVulnTplArgs{
-		NVDURL:           nvdCVEURL,
+		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, vargs.CVEPublished),
 		FleetURL:         j.FleetURL,
 		CVE:              vargs.CVE,
 		Hosts:            hosts,

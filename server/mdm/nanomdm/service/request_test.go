@@ -119,6 +119,45 @@ func TestCheckinRequestDeviceChannelID(t *testing.T) {
 	}
 }
 
+func TestCheckinRequestAuthenticateChannel(t *testing.T) {
+	const (
+		udid         = "C8D90CC1-0C2A-52D4-A6F4-DF55522A740F"
+		userID       = "5E03D4D6-EDF2-444D-B7E6-1DC2BA3EC334"
+		enrollmentID = "815AB37A-D8E8-42D1-915F-931BBF05CFC0"
+	)
+
+	for _, tc := range []struct {
+		name string
+		kv   []string
+	}{
+		{"user", []string{"UDID", udid, "UserID", userID}},
+		{"shared iPad user", []string{"UDID", udid, "UserID", mdm.SharediPadUserID, "UserShortName", "user@example.com"}},
+		{"user enrollment", []string{"EnrollmentID", enrollmentID, "EnrollmentUserID", userID}},
+	} {
+		t.Run(tc.name+" refused", func(t *testing.T) {
+			svc := &recordingService{}
+			_, err := CheckinRequest(svc, &mdm.Request{}, plistDict(append([]string{"MessageType", "Authenticate"}, tc.kv...)...))
+			requireBadRequest(t, err)
+			require.Empty(t, svc.called)
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		kv   []string
+	}{
+		{"device", []string{"UDID", udid}},
+		{"user enrollment device", []string{"EnrollmentID", enrollmentID}},
+	} {
+		t.Run(tc.name+" accepted", func(t *testing.T) {
+			svc := &recordingService{}
+			_, err := CheckinRequest(svc, &mdm.Request{}, plistDict(append([]string{"MessageType", "Authenticate"}, tc.kv...)...))
+			require.NoError(t, err)
+			require.Equal(t, []string{"Authenticate"}, svc.called)
+		})
+	}
+}
+
 func TestCommandAndReportResultsRequestDeviceChannelID(t *testing.T) {
 	svc := &recordingService{}
 	for _, idKey := range []string{"UDID", "EnrollmentID"} {

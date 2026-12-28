@@ -16,7 +16,7 @@ Claude Tag, Anthropic's Claude app for Slack, is in public beta, so labels and s
 - One person who is both an owner of the GitHub organization that owns the repository and an Owner in your Claude organization. Only someone with both roles can link GitHub.
 - A Slack workspace admin to install the Claude app and pair the workspace.
 - For Microsoft Teams: a Microsoft Entra Global Administrator to approve the Microsoft 365 connector.
-- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448).
+- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account.
 
 ## Add the fleet-gitops skill to your repository
 

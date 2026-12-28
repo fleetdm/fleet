@@ -20,7 +20,7 @@ assignees: ''
 TODO
 
 ### 🛠️ Expected behavior
-<!-- Add the expected behavior here. If you're not sure, you can leave this blank for the Product Designer (PD) to specify. -->
+<!-- If you're not sure or there are interface changes (e.g. UI, API, etc.) leave this blank for the Product Designer (PD) to specify. -->
 TODO
 
 ### 🧑‍💻  Steps to reproduce

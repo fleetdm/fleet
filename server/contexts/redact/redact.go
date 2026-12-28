@@ -5,7 +5,6 @@
 package redact
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -13,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -49,8 +49,7 @@ func Record(ctx context.Context, vals ...string) {
 	}
 }
 
-// values returns the recorded secrets, longest first so a secret containing
-// another is replaced whole rather than leaving a fragment.
+// values returns the recorded secrets.
 func values(ctx context.Context) []string {
 	s, ok := ctx.Value(secretsKey).(*secrets)
 	if !ok {
@@ -59,24 +58,64 @@ func values(ctx context.Context) []string {
 	s.mu.Lock()
 	vals := slices.Collect(maps.Keys(s.vals))
 	s.mu.Unlock()
-	slices.SortFunc(vals, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	return vals
 }
 
-// ScrubJSON replaces recorded secrets in an encoded JSON document. Each value is
-// matched as is and as quoted by %q and %+q, since errors format values both
-// ways, and each of those raw and JSON-encoded (as written by encoding/json,
+// newReplacer builds a single-pass replacer for patterns (longest first,
+// deduplicated) so inserted Placeholder text is never rewritten by later
+// matches.
+func newReplacer(patterns []string) *strings.Replacer {
+	seen := make(map[string]struct{}, len(patterns))
+	unique := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		unique = append(unique, p)
+	}
+	if len(unique) == 0 {
+		return nil
+	}
+	slices.SortFunc(unique, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	var oldnew []string
+	for _, p := range unique {
+		oldnew = append(oldnew, p, Placeholder)
+	}
+	return strings.NewReplacer(oldnew...)
+}
+
+// forms returns v as is and as quoted by %q and %+q, since errors format values
+// all three ways.
+func forms(v string) []string {
+	return []string{v, unquoted(strconv.Quote(v)), unquoted(strconv.QuoteToASCII(v))}
+}
+
+// ScrubJSON replaces recorded secrets in an encoded JSON document. Each of the
+// value's forms is matched raw and JSON-encoded (as written by encoding/json,
 // including HTML escaping).
 func ScrubJSON(ctx context.Context, doc []byte) []byte {
-	for _, v := range values(ctx) {
-		for _, form := range []string{v, unquoted(strconv.Quote(v)), unquoted(strconv.QuoteToASCII(v))} {
+	vals := values(ctx)
+	if len(vals) == 0 {
+		return doc
+	}
+	var patterns []string
+	for _, v := range vals {
+		for _, form := range forms(v) {
 			if enc, err := json.Marshal(form); err == nil {
-				doc = bytes.ReplaceAll(doc, []byte(unquoted(string(enc))), []byte(Placeholder))
+				patterns = append(patterns, unquoted(string(enc)))
 			}
-			doc = bytes.ReplaceAll(doc, []byte(form), []byte(Placeholder))
+			patterns = append(patterns, form)
 		}
 	}
-	return doc
+	r := newReplacer(patterns)
+	if r == nil {
+		return doc
+	}
+	return []byte(r.Replace(string(doc)))
 }
 
 func unquoted(s string) string { return s[1 : len(s)-1] }
@@ -94,6 +133,36 @@ type jsonWriter struct {
 
 func (jw jsonWriter) Write(p []byte) (int, error) {
 	if _, err := jw.w.Write(ScrubJSON(jw.ctx, p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// Writer wraps w so that each Write has every non-empty value in vals (in any
+// of its forms) replaced with Placeholder. Like JSONWriter, it relies on each
+// message being written in a single Write.
+func Writer(w io.Writer, vals []string) io.Writer {
+	var patterns []string
+	for _, v := range vals {
+		if v == "" {
+			continue
+		}
+		patterns = append(patterns, forms(v)...)
+	}
+	return scrubWriter{w: w, replacer: newReplacer(patterns)}
+}
+
+type scrubWriter struct {
+	w        io.Writer
+	replacer *strings.Replacer
+}
+
+func (sw scrubWriter) Write(p []byte) (int, error) {
+	out := p
+	if sw.replacer != nil {
+		out = []byte(sw.replacer.Replace(string(p)))
+	}
+	if _, err := sw.w.Write(out); err != nil {
 		return 0, err
 	}
 	return len(p), nil

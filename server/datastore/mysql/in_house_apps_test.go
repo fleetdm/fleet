@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ func TestInHouseApps(t *testing.T) {
 	}{
 		{"InHouseAppInstallPushesViaDirectActivation", testInHouseAppInstallPushesViaDirectActivation},
 		{"TestInHouseAppsCrud", testInHouseAppsCrud},
+		{"TvOS", testInHouseAppsTvOS},
 		{"MultipleTeams", testInHouseAppsMultipleTeams},
 		{"BatchSetInHouseInstallers", testBatchSetInHouseInstallers},
 		{"BatchSetInHouseInstallersScopedViaLabels", testBatchSetInHouseInstallersScopedViaLabels},
@@ -45,6 +47,8 @@ func TestInHouseApps(t *testing.T) {
 		{"BatchSetInHouseInstallersInstallDuringSetup", testBatchSetInHouseInstallersInstallDuringSetup},
 		{"ManifestURLUsesAppleServerURL", testInHouseAppManifestURLUsesAppleServerURL},
 		{"RemovePendingInstallsSkipsInstallWithDeletedUpcomingActivity", testRemovePendingInHouseAppInstallsSkipsInstallWithDeletedUpcomingActivity},
+		{"InstallCommandUsesUserConfiguration", testInHouseAppInstallCommandUsesUserConfiguration},
+		{"RemovePendingInstallsRemovesQueuedInstalls", testRemovePendingInHouseAppInstallsRemovesQueuedInstalls},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -2439,4 +2443,264 @@ func testRemovePendingInHouseAppInstallsSkipsInstallWithDeletedUpcomingActivity(
 		return sqlx.GetContext(ctx, q, &host1Canceled, `SELECT canceled FROM host_in_house_software_installs WHERE command_uuid = ?`, cmdUUID1)
 	})
 	require.False(t, host1Canceled)
+}
+
+func testInHouseAppInstallCommandUsesUserConfiguration(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	// add an in-house app with a Command user configuration through the batch path GitOps uses
+	const userConfiguration = `<dict>
+	<key>Command</key>
+	<dict>
+		<key>ManagementFlags</key>
+		<integer>0</integer>
+		<key>Configuration</key>
+		<dict>
+			<key>HostUUID</key>
+			<string>$FLEET_VAR_HOST_UUID</string>
+		</dict>
+		<key>Attributes</key>
+		<dict>
+			<key>VPNUUID</key>
+			<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>
+		</dict>
+	</dict>
+</dict>`
+	err := ds.BatchSetInHouseAppsInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{
+		{
+			StorageID:        "ipa0",
+			Filename:         "ipa0.ipa",
+			Title:            "ipa0",
+			Source:           "ios_apps",
+			Version:          "1.0.0",
+			UserID:           user.ID,
+			Platform:         "ios",
+			URL:              "https://example.com/0",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+			BundleIdentifier: "com.ipa0",
+			Configuration:    []byte(userConfiguration),
+		},
+	})
+	require.NoError(t, err)
+
+	installers, err := ds.GetSoftwareInstallers(ctx, 0)
+	require.NoError(t, err)
+	require.Len(t, installers, 1)
+	ipa, err := ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, nil, *installers[0].TitleID)
+	require.NoError(t, err)
+
+	host := test.NewHost(t, ds, "host1", "1", "host1key", "host1uuid", time.Now(), test.WithPlatform("ios"))
+	nanoEnroll(t, ds, host, false)
+
+	// install the app on the host, the command should contain the keys from the user configuration
+	// with the variable filled in, and the ManifestURL Fleet sets
+	cmdUUID := createInHouseAppInstallRequest(t, ds, host.ID, ipa.InstallerID, *installers[0].TitleID, user)
+
+	var rawCmd string
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rawCmd,
+		`SELECT command FROM nano_commands WHERE command_uuid = ?`, cmdUUID))
+
+	require.Contains(t, rawCmd, "<key>ManagementFlags</key>\n    <integer>0</integer>")
+	require.Contains(t, rawCmd, "<key>Configuration</key>")
+	require.Contains(t, rawCmd, "<key>HostUUID</key>")
+	require.Contains(t, rawCmd, "<string>host1uuid</string>")
+	require.NotContains(t, rawCmd, "$FLEET_VAR_HOST_UUID")
+	require.Contains(t, rawCmd, "<key>Attributes</key>")
+	require.Contains(t, rawCmd, "<key>VPNUUID</key>")
+	require.Contains(t, rawCmd, "<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>")
+	require.Contains(t, rawCmd, "<key>ManifestURL</key>")
+	require.NotContains(t, rawCmd, "<key>iTunesStoreID</key>")
+	commandKeyCount := strings.Count(rawCmd, "<key>Command</key>")
+	require.Equal(t, 1, commandKeyCount)
+}
+
+func testInHouseAppsTvOS(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 1"})
+	require.NoError(t, err)
+
+	payload := func(platform, storageID string) *fleet.UploadSoftwareInstallerPayload {
+		return &fleet.UploadSoftwareInstallerPayload{
+			TeamID:           &team.ID,
+			UserID:           user.ID,
+			Title:            "foo",
+			Filename:         "foo.ipa",
+			BundleIdentifier: "com.foo",
+			StorageID:        storageID,
+			Platform:         platform,
+			Source:           fleet.AppleSoftwareSourceForPlatform(platform),
+			Extension:        "ipa",
+			Version:          "1.2.3",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+			Configuration:    []byte("<dict/>"),
+		}
+	}
+	type row struct {
+		ID       uint   `db:"id"`
+		Platform string `db:"platform"`
+		Source   string `db:"source"`
+		TitleID  uint   `db:"title_id"`
+	}
+	rows := func() []row {
+		var got []row
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &got, `
+				SELECT iha.id, iha.platform, st.source, iha.title_id
+				FROM in_house_apps iha JOIN software_titles st ON st.id = iha.title_id
+				WHERE iha.global_or_team_id = ? ORDER BY iha.platform`, team.ID)
+		})
+		return got
+	}
+
+	// a tvOS app is added for tvOS only
+	tvInstallerID, tvTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, payload("tvos", "tvos-hash"))
+	require.NoError(t, err)
+	got := rows()
+	require.Len(t, got, 1)
+	require.Equal(t, row{ID: tvInstallerID, Platform: "tvos", Source: "tvos_apps", TitleID: tvTitleID}, got[0])
+
+	cfg, err := ds.GetInHouseAppConfiguration(ctx, tvInstallerID)
+	require.NoError(t, err)
+	require.Equal(t, "<dict/>", string(cfg))
+
+	// the iOS build of the same app can be added next to it
+	iosInstallerID, iosTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, payload("ios", "ios-hash"))
+	require.NoError(t, err)
+	got = rows()
+	require.Len(t, got, 3)
+	require.Equal(t, []string{"ios", "ipados", "tvos"}, []string{got[0].Platform, got[1].Platform, got[2].Platform})
+	require.Equal(t, row{ID: iosInstallerID, Platform: "ios", Source: "ios_apps", TitleID: iosTitleID}, got[0])
+	require.NotEqual(t, tvTitleID, iosTitleID)
+
+	// each can only be added once
+	for _, platform := range []string{"tvos", "ios"} {
+		_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, payload(platform, platform+"-hash-2"))
+		require.Error(t, err)
+		var existsErr fleet.AlreadyExistsError
+		require.ErrorAs(t, err, &existsErr)
+	}
+	require.Len(t, rows(), 3)
+
+	// each is found by its own title
+	meta, err := ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, &team.ID, tvTitleID)
+	require.NoError(t, err)
+	require.Equal(t, "tvos", meta.Platform)
+	require.Equal(t, "tvos-hash", meta.StorageID)
+
+	exists, err := ds.CheckConflictingInHouseAppExists(ctx, &team.ID, "com.foo", "tvos")
+	require.NoError(t, err)
+	require.True(t, exists)
+	exists, err = ds.CheckConflictingInHouseAppExists(ctx, &team.ID, "com.foo", "darwin")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	// removing the tvOS app leaves the iOS and iPadOS ones
+	require.NoError(t, ds.DeleteInHouseApp(ctx, tvInstallerID))
+	got = rows()
+	require.Len(t, got, 2)
+	require.Equal(t, []string{"ios", "ipados"}, []string{got[0].Platform, got[1].Platform})
+
+	// an App Store app only conflicts on its own platform
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 2"})
+	require.NoError(t, err)
+	test.CreateInsertGlobalVPPToken(t, ds)
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "foo", BundleIdentifier: "com.foo",
+		AdamID: "1", Platform: fleet.TVOSPlatform,
+	}, &team2.ID, nil)
+	require.NoError(t, err)
+
+	inTeam2 := func(platform string) *fleet.UploadSoftwareInstallerPayload {
+		p := payload(platform, platform+"-team2-hash")
+		p.TeamID = &team2.ID
+		return p
+	}
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, inTeam2("tvos"))
+	var conflictErr fleet.ConflictError
+	require.ErrorAs(t, err, &conflictErr)
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, inTeam2("ios"))
+	require.NoError(t, err)
+}
+
+// A queued install exists only as an upcoming_activities row joined to
+// in_house_app_upcoming_activities: its host_in_house_software_installs row is
+// created when the activity is activated, i.e. when the InstallApplication
+// command is actually sent. Removing the pending installs of an in-house app
+// must delete those queued installs too, otherwise they get sent later with
+// the post-edit settings (and to hosts the edited labels may exclude).
+func testRemovePendingInHouseAppInstallsRemovesQueuedInstalls(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team queued"})
+	require.NoError(t, err)
+
+	host1 := test.NewHost(t, ds, "ihq-host1", "1", "ihq-host1key", "ihq-host1uuid", time.Now(), test.WithPlatform("ios"))
+	host2 := test.NewHost(t, ds, "ihq-host2", "2", "ihq-host2key", "ihq-host2uuid", time.Now(), test.WithPlatform("ios"))
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host1.ID, host2.ID})))
+	nanoEnroll(t, ds, host1, false)
+	nanoEnroll(t, ds, host2, false)
+
+	appID1, titleID1, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		TeamID: &team.ID, UserID: user.ID,
+		Title: "ihq-one", Filename: "ihq-one.ipa", BundleIdentifier: "com.ihq.one",
+		StorageID: "ihq-one-storage", Platform: "ios", Extension: "ipa", Version: "1.0",
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	appID2, titleID2, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		TeamID: &team.ID, UserID: user.ID,
+		Title: "ihq-two", Filename: "ihq-two.ipa", BundleIdentifier: "com.ihq.two",
+		StorageID: "ihq-two-storage", Platform: "ios", Extension: "ipa", Version: "1.0",
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+
+	// host1: the first app1 install is sent (activated), a second app1 install
+	// stays queued behind it and an app2 install queues behind both.
+	sentHost1 := createInHouseAppInstallRequest(t, ds, host1.ID, appID1, titleID1, user)
+	queuedHost1 := createInHouseAppInstallRequest(t, ds, host1.ID, appID1, titleID1, user)
+	nextHost1 := createInHouseAppInstallRequest(t, ds, host1.ID, appID2, titleID2, user)
+	// host2: an app2 install is sent and an app1 install queues behind it.
+	otherHost2 := createInHouseAppInstallRequest(t, ds, host2.ID, appID2, titleID2, user)
+	queuedHost2 := createInHouseAppInstallRequest(t, ds, host2.ID, appID1, titleID1, user)
+
+	checkUpcomingActivities(t, ds, host1, sentHost1, queuedHost1, nextHost1)
+	checkUpcomingActivities(t, ds, host2, otherHost2, queuedHost2)
+
+	require.NoError(t, ds.RemovePendingInHouseAppInstalls(ctx, appID1))
+
+	// The queued app1 installs are gone, the sent one was canceled, and the
+	// next queued activity on host1 was activated to take its place.
+	checkUpcomingActivities(t, ds, host1, nextHost1)
+	checkUpcomingActivities(t, ds, host2, otherHost2)
+
+	var sentCanceled, otherCanceled bool
+	var queuedInstallRows, remainingUpcoming int
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if err := sqlx.GetContext(ctx, q, &sentCanceled,
+			`SELECT canceled FROM host_in_house_software_installs WHERE command_uuid = ?`, sentHost1); err != nil {
+			return err
+		}
+		if err := sqlx.GetContext(ctx, q, &otherCanceled,
+			`SELECT canceled FROM host_in_house_software_installs WHERE command_uuid = ?`, otherHost2); err != nil {
+			return err
+		}
+		if err := sqlx.GetContext(ctx, q, &queuedInstallRows,
+			`SELECT COUNT(*) FROM host_in_house_software_installs WHERE command_uuid IN (?, ?)`,
+			queuedHost1, queuedHost2); err != nil {
+			return err
+		}
+		return sqlx.GetContext(ctx, q, &remainingUpcoming, `
+SELECT COUNT(*) FROM upcoming_activities ua
+INNER JOIN in_house_app_upcoming_activities ihua ON ua.id = ihua.upcoming_activity_id
+WHERE ihua.in_house_app_id = ?`, appID1)
+	})
+	require.True(t, sentCanceled, "the sent install of the edited app must be canceled")
+	require.Zero(t, queuedInstallRows, "queued installs must never reach host_in_house_software_installs")
+	require.Zero(t, remainingUpcoming, "no upcoming activity may remain for the edited app")
+	require.False(t, otherCanceled, "another app's sent install must be left alone")
 }

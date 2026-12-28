@@ -1,0 +1,1 @@
+- Fixed the error shown when deleting a custom host vital that a host vitals label uses. It now says to edit the label using GitOps or delete it, and no longer says a global label is in the "Unassigned" fleet.

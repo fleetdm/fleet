@@ -20,6 +20,8 @@ export interface IOSSettingsCommonProps {
   /** Platform sub-route segment (`os-settings/:section/:platform`); only the
    * disk encryption card has platform tabs. */
   urlPlatformParam?: string;
+  /** The URL's query params, for cards that keep filters in the URL. */
+  locationQuery?: Record<string, string | undefined>;
 }
 
 type IOSSettingsCardProps = IDiskEncryptionProps | IConfigurationProfilesProps;

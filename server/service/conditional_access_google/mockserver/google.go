@@ -1,6 +1,10 @@
 package mockserver
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -89,12 +93,35 @@ func (d *device) user(id string) *deviceUser {
 
 func sortState(st *State) {
 	slices.SortFunc(st.Registrations, func(a, b Registration) int { return strings.Compare(a.CustomerID, b.CustomerID) })
+	slices.SortFunc(st.Pending, func(a, b PendingConnection) int { return a.ExpiresAt.Compare(b.ExpiresAt) })
 	slices.Sort(st.Customers)
 	slices.SortFunc(st.Devices, func(a, b Device) int { return strings.Compare(a.Name, b.Name) })
 }
 
+// mockToken is an access token the token endpoint issued.
+type mockToken struct {
+	scopes    []string
+	subject   string
+	clientID  string
+	expiresAt time.Time
+}
+
+const tokenLifetime = time.Hour
+
+func (t *mockToken) hasScope(scopes ...string) bool {
+	for _, s := range scopes {
+		if slices.Contains(t.scopes, s) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) googleRoutes() {
 	s.mux.HandleFunc("POST /token", s.simulate(s.handleToken, failToken))
+	s.mux.HandleFunc("GET /tokeninfo", s.simulate(s.handleTokenInfo, failToken))
+	s.mux.HandleFunc("POST /tokeninfo", s.simulate(s.handleTokenInfo, failToken))
+	s.mux.HandleFunc("POST /revoke", s.simulate(s.handleRevoke, failToken))
 	s.mux.HandleFunc("GET /v1/devices", s.google(s.handleListDevices))
 	s.mux.HandleFunc("GET /v1/devices/{device}", s.google(s.handleGetDevice))
 	s.mux.HandleFunc("GET /v1/devices/{device}/deviceUsers", s.google(s.handleListDeviceUsers))
@@ -104,6 +131,21 @@ func (s *Server) googleRoutes() {
 	s.mux.HandleFunc("POST /_mock/google/devices", s.admin(s.handleSeedDevice))
 	s.mux.HandleFunc("POST /_mock/google/devices/{device}/state", s.admin(s.handleSetDeviceState))
 	s.mux.HandleFunc("POST /_mock/google/token-error", s.admin(s.handleSetTokenError))
+	s.mux.HandleFunc("POST /_mock/google/read-only-scope", s.admin(s.handleSetReadOnlyScope))
+}
+
+// recordCallLocked keeps the latest Google calls for the state.
+func (s *Server) recordCallLocked(r *http.Request) {
+	if len(s.calls) >= maxCalls {
+		s.calls = s.calls[len(s.calls)-maxCalls+1:]
+	}
+	s.calls = append(s.calls, r.Method+" "+r.URL.Path)
+}
+
+// clientIDFor is a stable all-digit client ID for a service account, as Google gives one.
+func clientIDFor(serviceAccount string) string {
+	h := sha256.Sum256([]byte(serviceAccount))
+	return "1" + fmt.Sprintf("%020d", binary.BigEndian.Uint64(h[:8]))
 }
 
 // handleToken mints a delegated token for a service account's signed JWT assertion. The
@@ -113,14 +155,15 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
 	}
+	s.mu.Lock()
+	s.recordCallLocked(r)
+	tokenErr, readOnlyOff := s.tokenError, s.readOnlyOff
+	s.mu.Unlock()
 	assertion := r.PostForm.Get("assertion")
-	if r.PostForm.Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" || assertion == "" {
+	if r.PostForm.Get("grant_type") != jwtBearerGrant || assertion == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "expected a JWT bearer assertion"})
 		return
 	}
-	s.mu.Lock()
-	tokenErr := s.tokenError
-	s.mu.Unlock()
 	if tokenErr != "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": tokenErr, "error_description": "simulated by the mock"})
 		return
@@ -131,26 +174,104 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		Scope string `json:"scope"`
 	}
 	jwtClaims(assertion, &claims)
+	tok := &mockToken{
+		scopes: strings.Fields(claims.Scope), subject: claims.Sub, clientID: clientIDFor(claims.Iss),
+		expiresAt: time.Now().Add(tokenLifetime),
+	}
+	if readOnlyOff && tok.hasScope(readOnlyDevicesScope) {
+		// What Google answers for a scope that isn't in the domain-wide delegation.
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"error":             "unauthorized_client",
+			"error_description": "Client is unauthorized to retrieve access tokens using this method, or client not authorized for any of the scopes requested.",
+		})
+		return
+	}
+	accessToken := "mock-" + randomHex(16)
+	s.mu.Lock()
+	now := time.Now()
+	maps.DeleteFunc(s.tokens, func(_ string, t *mockToken) bool { return now.After(t.expiresAt) })
+	s.tokens[accessToken] = tok
+	s.mu.Unlock()
 	s.logger.InfoContext(r.Context(), "minted delegated token", "service_account", claims.Iss, "subject", claims.Sub, "scope", claims.Scope)
-	writeJSON(w, http.StatusOK, map[string]any{"access_token": "mock-" + randomHex(16), "token_type": "Bearer", "expires_in": 3600})
+	writeJSON(w, http.StatusOK, map[string]any{"access_token": accessToken, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds())})
 }
 
-// google checks the bearer token and the customer, records the call, and serves it
-// under the lock.
+// tokenLocked returns the live token, or nil.
+func (s *Server) tokenLocked(accessToken string) *mockToken {
+	t := s.tokens[accessToken]
+	if t == nil || time.Now().After(t.expiresAt) {
+		return nil
+	}
+	return t
+}
+
+func (s *Server) handleTokenInfo(w http.ResponseWriter, r *http.Request) {
+	// Google takes the token in the query string or, as the relay sends it, a form body.
+	_ = r.ParseForm()
+	s.mu.Lock()
+	s.recordCallLocked(r)
+	t := s.tokenLocked(r.Form.Get("access_token"))
+	var info map[string]string
+	if t != nil {
+		info = map[string]string{
+			"azp": t.clientID, "aud": t.clientID, "scope": strings.Join(t.scopes, " "),
+			"exp": strconv.FormatInt(t.expiresAt.Unix(), 10), "expires_in": strconv.Itoa(int(time.Until(t.expiresAt).Seconds())),
+		}
+	}
+	s.mu.Unlock()
+	if info == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_token", "error_description": "Invalid Value"})
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	accessToken := r.Form.Get("token")
+	s.mu.Lock()
+	s.recordCallLocked(r)
+	_, ok := s.tokens[accessToken]
+	delete(s.tokens, accessToken)
+	s.mu.Unlock()
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_token", "error_description": "Token expired or revoked"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{})
+}
+
+// google checks the bearer token, its scope and subject, and the customer, records the
+// call, and serves it under the lock. Reads take the full or the read-only devices scope,
+// writes the full one.
 func (s *Server) google(next func(w http.ResponseWriter, r *http.Request, customer string)) http.HandlerFunc {
 	return s.simulate(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		accessToken, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
 			writeGoogleError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request is missing required authentication credential.")
 			return
 		}
 		customer := bareCustomerID(r.URL.Query().Get("customer"))
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if len(s.calls) >= maxCalls {
-			s.calls = s.calls[len(s.calls)-maxCalls+1:]
+		s.recordCallLocked(r)
+		t := s.tokenLocked(accessToken)
+		if t == nil {
+			writeGoogleError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials.")
+			return
 		}
-		s.calls = append(s.calls, r.Method+" "+r.URL.Path)
-		if _, ok := s.customers[customer]; !ok {
+		scopes := []string{devicesScope}
+		if r.Method == http.MethodGet {
+			scopes = append(scopes, readOnlyDevicesScope)
+		}
+		if !t.hasScope(scopes...) {
+			writeGoogleError(w, http.StatusForbidden, "PERMISSION_DENIED", "Request had insufficient authentication scopes.")
+			return
+		}
+		_, known := s.customers[customer]
+		if admins := s.customerAdmins[customer]; !known || (len(admins) > 0 && !slices.ContainsFunc(admins, func(a string) bool {
+			return strings.EqualFold(a, t.subject)
+		})) {
 			writeGoogleError(w, http.StatusForbidden, "PERMISSION_DENIED", "The caller does not have permission")
 			return
 		}
@@ -326,17 +447,53 @@ func (s *Server) handlePatchClientState(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
+// handleAddCustomer adds a known customer and sets the admins that may act in it: none
+// named lets any admin act.
 func (s *Server) handleAddCustomer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		CustomerID string `json:"customer_id"`
+		CustomerID string   `json:"customer_id"`
+		Admins     []string `json:"admins"`
 	}
 	if err := decodeJSON(r, &req); err != nil || bareCustomerID(req.CustomerID) == "" {
 		http.Error(w, "customer_id is required", http.StatusBadRequest)
 		return
 	}
+	s.SetCustomerAdmins(req.CustomerID, req.Admins...)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// SetCustomerAdmins makes the customer known and names the only admins whose tokens may
+// act in it, which stands in for another Workspace's customer ID being refused. No admins
+// lets any admin act.
+func (s *Server) SetCustomerAdmins(customerID string, admins ...string) {
+	bare := bareCustomerID(customerID)
 	s.mu.Lock()
-	s.customers[bareCustomerID(req.CustomerID)] = struct{}{}
+	defer s.mu.Unlock()
+	s.customers[bare] = struct{}{}
+	if len(admins) == 0 {
+		delete(s.customerAdmins, bare)
+		return
+	}
+	s.customerAdmins[bare] = slices.Clone(admins)
+}
+
+// SetReadOnlyScope puts the read-only devices scope in the delegation or takes it out, so
+// the token endpoint refuses it with unauthorized_client.
+func (s *Server) SetReadOnlyScope(delegated bool) {
+	s.mu.Lock()
+	s.readOnlyOff = !delegated
 	s.mu.Unlock()
+}
+
+func (s *Server) handleSetReadOnlyScope(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Delegated *bool `json:"delegated"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.Delegated == nil {
+		http.Error(w, "delegated is required", http.StatusBadRequest)
+		return
+	}
+	s.SetReadOnlyScope(*req.Delegated)
 	w.WriteHeader(http.StatusNoContent)
 }
 

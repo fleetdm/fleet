@@ -1,8 +1,10 @@
 {
-  "name": "balenaEtcher",
+  "name": "Etcher",
   "slug": "balenaetcher/windows",
   "package_identifier": "Balena.Etcher",
   "unique_identifier": "balenaEtcher",
+  "exists_query": "SELECT 1 FROM programs WHERE name IN ('Etcher', 'balenaEtcher') AND publisher = 'Balena Ltd. <hello@balena.io>';",
+  "open_process_names": ["Etcher.exe", "balenaEtcher.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/balenaetcher_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/balenaetcher_uninstall.ps1",
   "installer_arch": "x64",

@@ -1,0 +1,1 @@
+- Fixed a bug where a custom variable could be deleted while a software package's install, uninstall, or post-install script still referenced it. Deleting the variable now fails with an in-use error, the same as for scripts and configuration profiles.

@@ -15,7 +15,7 @@ import DataError from "components/DataError";
 import DataSet from "components/DataSet";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
@@ -174,7 +174,7 @@ const TurnOffAndroidMdm = ({ onClickTurnOff }: ITurnOffAndroidMdmProps) => {
   );
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   if (isError) {

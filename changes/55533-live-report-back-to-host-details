@@ -1,0 +1,1 @@
+- Fixed the report page losing the "Back to host details" link after canceling or closing a live report that was started from a host.

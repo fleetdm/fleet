@@ -6,9 +6,9 @@
   ],
   "desc": "Conference room software for Zoom meetings",
   "homepage": "https://www.zoom.com/en/products/zoom-rooms/",
-  "url": "https://cdn.zoom.us/prod/7.2.5.14499/ZoomRooms.pkg",
+  "url": "https://cdn.zoom.us/prod/7.2.7.14907/ZoomRooms.pkg",
   "url_specs": {},
-  "version": "7.2.5.14499",
+  "version": "7.2.7.14907",
   "autobump": true,
   "no_autobump_message": null,
   "skip_livecheck": true,
@@ -16,7 +16,7 @@
   "bundle_short_version": null,
   "pinned": false,
   "pinned_version": null,
-  "sha256": "961d4b3c546cbfa967d596e8cdd514a30b040ae2c7800f6b4f7ed55bbef886b2",
+  "sha256": "71ac79b8e570aeb3e7684b6201f9e4def5354c4493498b2839ce7c21800d1db4",
   "artifacts": [
     {
       "uninstall": [
@@ -81,6 +81,6 @@
   "languages": [],
   "ruby_source_path": "Casks/zoom-rooms.rb",
   "ruby_source_checksum": {
-    "sha256": "c67ceacbebea9ec114a0a4f65596c81f8f0114fc5df3f166c52dba4b723d2750"
+    "sha256": "3c238e88e59960f73d71c1fbc3e1e0467905d33404ac10f6b620e689bc27551e"
   }
 }
