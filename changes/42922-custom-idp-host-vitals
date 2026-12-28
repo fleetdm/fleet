@@ -1,0 +1,3 @@
+- Added custom identity provider (IdP) host vitals. Fleet now collects the custom attributes (for example, cost center or employee number) that Okta and Microsoft Entra ID send for a user over SCIM, with no setup in Fleet. They show for each host under **Host details > User > View all**, and in `end_users[].idp_custom_attributes` in the API.
+- Added the ability to create host vitals labels based on a custom IdP attribute (`end_user_idp_custom_attribute` in the API and YAML).
+- Fixed SCIM user updates from Microsoft Entra ID failing when they included `name.formatted` or another standard name attribute that Fleet doesn't store.
