@@ -87,6 +87,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Start tunnel
         env:
@@ -148,7 +149,9 @@ jobs:
           make db-reset
           ./build/fleet serve --dev --dev_license 1>./fleet_log/stdout.log 2>./fleet_log/stderr.log &
           ./build/fleetctl config set --address http://localhost:1337 --tls-skip-verify
-          until ./build/fleetctl setup --email admin@example.com --name Admin --password preview1337# --org-name Example
+          ADMIN_PASSWORD="$(openssl rand -hex 16)1#"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          until ./build/fleetctl setup --email admin@example.com --name Admin --password "$ADMIN_PASSWORD" --org-name Example
           do
             echo "Retrying setup in 5s..."
             sleep 5
@@ -256,6 +259,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Build desktop.app.tar.gz and osqueryd.app.tar.gz
         run: |
@@ -303,6 +307,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Download macos pre-built apps
         id: download
@@ -326,6 +331,7 @@ jobs:
           GENERATE_MSI: 1
           FLEET_DESKTOP: 1
           DEBUG: 1
+          DISABLE_SCRIPTS: 1
         run: |
           ./tools/tuf/test/main.sh
 
