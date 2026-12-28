@@ -46,7 +46,7 @@
   task: "Release article post"
   startedOn: "2026-02-24" 
   frequency: "Monthly" 
-  description: "Every Fleet release, the Head of Product Design (HPD) writes an article about the release highlights, their user stories, and design decisions. The HPD uses Claude as a reminder." 
+  description: "Every Fleet release, the Head of Product Design (HPD) writes an article about the release highlights, their user stories, and design decisions." 
   dri: "noahtalerman"
 -
   task: "🦢🗣 Product office hours"
