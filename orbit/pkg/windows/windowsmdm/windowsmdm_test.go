@@ -2,10 +2,13 @@ package windowsmdm
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsActiveFleetEnrollment(t *testing.T) {
@@ -42,12 +45,16 @@ func TestUnfinishedEnrollment(t *testing.T) {
 	)
 	// What a power cut during the enrollment leaves: Fleet's discovery URL, no provider ID.
 	unfinished := enrollmentEntry{subkeyName: guid, discoveryURL: "https://FLEET.example.com/api/mdm/microsoft/discovery", state: 2}
+	// What a power cut a few seconds later leaves, and what a healthy enrollment looks like while its call runs.
+	beingMade := enrollmentEntry{subkeyName: guid, discoveryURL: discoveryURL, providerID: "Fleet", state: 2}
 
 	testCases := []struct {
 		name    string
 		entries []enrollmentEntry
 		// want is the entry to unenroll from, empty for none.
-		want string
+		// interruptedURL is the discovery URL of an enrollment call that never returned.
+		interruptedURL string
+		want           string
 	}{
 		{name: "unfinished", entries: []enrollmentEntry{unfinished}, want: guid},
 		{name: "unfinished without a state", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL}}, want: guid},
@@ -75,10 +82,18 @@ func TestUnfinishedEnrollment(t *testing.T) {
 			{subkeyName: "Status", discoveryURL: discoveryURL, state: 2},
 		}},
 		{name: "no enrollments"},
+		// Windows had applied Fleet's answer when the call stopped, and never finished the enrollment.
+		{name: "left by the interrupted call", entries: []enrollmentEntry{beingMade}, interruptedURL: strings.ToUpper(discoveryURL), want: guid},
+		{name: "being made while no call was interrupted", entries: []enrollmentEntry{beingMade}},
+		{name: "being made for another server's interrupted call", entries: []enrollmentEntry{beingMade},
+			interruptedURL: "https://other.example.com/api/mdm/microsoft/discovery"},
+		{name: "finished after the call was interrupted", entries: []enrollmentEntry{
+			{subkeyName: guid, discoveryURL: discoveryURL, providerID: "Fleet", state: 1},
+		}, interruptedURL: discoveryURL},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, unfinishedEnrollment(tc.entries, discoveryURL))
+			assert.Equal(t, tc.want, unfinishedEnrollment(tc.entries, discoveryURL, tc.interruptedURL))
 		})
 	}
 
@@ -93,6 +108,51 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		assert.False(t, watch.seenLongEnough("", start.Add(2*unfinishedEnrollmentMinAge)), "none")
 		assert.False(t, watch.seenLongEnough(guid, start.Add(2*unfinishedEnrollmentMinAge)), "back after it was gone")
 	})
+}
+
+func TestSettleInterruptedCall(t *testing.T) {
+	const discoveryURL = "https://fleet.example.com/api/mdm/microsoft/discovery"
+	path := filepath.Join(t.TempDir(), "mdm-enroll-call")
+	t.Cleanup(func() { interruptedCallURL.Store(nil) })
+	beingMade := enrollmentEntry{discoveryURL: discoveryURL, providerID: "Fleet", state: 2}
+	var removeErr error
+	var removeCalls int
+	settle := func() (bool, error) {
+		return settleInterruptedCall(path, func(url string) error {
+			removeCalls++
+			assert.Equal(t, discoveryURL, url)
+			return removeErr
+		})
+	}
+
+	// No call was noted: every call that ran returned.
+	pending, err := settle()
+	require.NoError(t, err)
+	assert.False(t, pending)
+	assert.Zero(t, removeCalls)
+	assert.False(t, leftByInterruptedCall(beingMade, interruptedCall()), "an enrollment that a running call is making counts")
+	assert.False(t, leftByInterruptedCall(enrollmentEntry{state: 2}, interruptedCall()), "an entry without a discovery URL")
+
+	// The call's record is still there. What Windows was making isn't trusted while it may still finish it, or while removing it fails.
+	require.NoError(t, writeCallRecord(path, discoveryURL))
+	require.NoError(t, writeCallRecord(path, discoveryURL), "the same call again")
+	for _, removeErr = range []error{errUnfinishedEnrollmentIsRecent, errors.New("access denied")} {
+		pending, err = settle()
+		assert.Equal(t, !errors.Is(removeErr, errUnfinishedEnrollmentIsRecent), err != nil)
+		assert.True(t, pending)
+		assert.True(t, leftByInterruptedCall(beingMade, interruptedCall()))
+	}
+
+	// Windows finished it, or fleetd removed it.
+	removeErr = nil
+	pending, err = settle()
+	require.NoError(t, err)
+	assert.False(t, pending)
+	assert.Empty(t, interruptedCall())
+	got, err := readCallRecord(path)
+	require.NoError(t, err)
+	assert.Empty(t, got, "the record is gone")
+	require.NoError(t, removeCallRecord(path), "already gone")
 }
 
 func TestEnrollError(t *testing.T) {

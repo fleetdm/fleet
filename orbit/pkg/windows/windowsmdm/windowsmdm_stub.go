@@ -29,3 +29,7 @@ func BindFleetEnrollmentToSystem() (string, error) {
 func FleetEnrollmentAccount(string) (enrolled, belongs bool, err error) {
 	return false, false, nil
 }
+
+func SettleInterruptedCall(string) (pending bool, err error) {
+	return false, nil
+}

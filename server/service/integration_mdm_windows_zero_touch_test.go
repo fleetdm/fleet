@@ -225,13 +225,18 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
 
 		// fleetd moves the enrollment to SYSTEM when the enrollment call returns. A device that lost power during the call never
-		// finished the enrollment, which only the host's details show.
+		// finished the enrollment, which only the host's MDM status shows.
 		refetchRequestedAfterConfig := func() bool {
-			require.NoError(t, s.ds.UpdateHostRefetchRequested(ctx, host.ID, false))
+			require.NoError(t, s.ds.UpdateHostRefetchCriticalQueriesUntil(ctx, host.ID, nil))
 			orbitConfig(nodeKey)
 			h, err := s.ds.Host(ctx, host.ID)
 			require.NoError(t, err)
-			return h.RefetchRequested
+			if h.RefetchCriticalQueriesUntil == nil {
+				return false
+			}
+			require.WithinDuration(t, time.Now().Add(windowsZeroTouchUnmovedEnrollmentRefetchWindow), *h.RefetchCriticalQueriesUntil,
+				time.Minute)
+			return true
 		}
 		recordedLongAgo := func(accountSID string) {
 			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {

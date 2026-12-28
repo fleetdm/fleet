@@ -47,13 +47,26 @@ func Enroll(args EnrollmentArgs) error {
 	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
 		return err
 	}
+	if args.CallRecordPath != "" {
+		// It stays if the process is stopped or the device loses power before Windows returns.
+		if err := writeCallRecord(args.CallRecordPath, args.DiscoveryURL); err != nil {
+			log.Error().Err(err).Msg("noting that the Windows MDM enrollment call runs failed")
+		}
+		defer func() {
+			if err := removeCallRecord(args.CallRecordPath); err != nil {
+				log.Error().Err(err).Msg("removing the note of the Windows MDM enrollment call failed")
+			}
+		}()
+	}
 	return enrollHostToMDM(args)
 }
 
-var (
-	unfinishedEnrollmentSeen        unfinishedEnrollmentWatch
-	errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
-)
+// SettleInterruptedCall is settleInterruptedCall for this device. It must not be called while an enrollment call runs.
+func SettleInterruptedCall(recordPath string) (pending bool, err error) {
+	return settleInterruptedCall(recordPath, removeUnfinishedEnrollment)
+}
+
+var unfinishedEnrollmentSeen unfinishedEnrollmentWatch
 
 // removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see unfinishedEnrollment. It returns
 // an error while that enrollment may still be running or is still there, so that fleetd doesn't enroll beside it.
@@ -63,7 +76,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
 		return nil
 	}
-	name := unfinishedEnrollment(entries, discoveryURL)
+	name := unfinishedEnrollment(entries, discoveryURL, interruptedCall())
 	longEnough := unfinishedEnrollmentSeen.seenLongEnough(name, time.Now())
 	switch {
 	case name == "":
@@ -77,7 +90,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		return nil
 	}
 	// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
-	if entries, err = readEnrollments(); err == nil && unfinishedEnrollment(entries, discoveryURL) == "" {
+	if entries, err = readEnrollments(); err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedCall()) == "" {
 		log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
 		return nil
 	}
@@ -352,7 +365,11 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		}
 		providerID, _, providerErr := k.GetStringValue("ProviderID")
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
+		discoveryURL, _, _ := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
+		if leftByInterruptedCall(enrollmentEntry{discoveryURL: discoveryURL, state: state}, interruptedCall()) {
+			continue
+		}
 		// A malformed subkey name (not a valid GUID) makes isActiveFleetEnrollment return false, so we keep scanning for a well-formed one.
 		if providerErr == nil && stateErr == nil && isActiveFleetEnrollment(providerID, state, name) {
 			return name, nil

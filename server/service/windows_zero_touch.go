@@ -24,11 +24,16 @@ import (
 // don't call an enrollment unfinished before that.
 const windowsZeroTouchEnrollmentMoveTimeLimit = osquery_utils.WindowsEnrollmentInProgressTimeLimit
 
-// windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet asks for the details of a host whose enrollment stays unmoved.
-const windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
+// windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet starts reading the MDM status of a host whose enrollment stays
+// unmoved, and windowsZeroTouchUnmovedEnrollmentRefetchWindow for how long it keeps reading it. fleetd removes an enrollment that
+// Windows left dead 5 minutes after the device starts again, so one read could come too early to show it.
+const (
+	windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
+	windowsZeroTouchUnmovedEnrollmentRefetchWindow   = 10 * time.Minute
+)
 
-// refetchWindowsZeroTouchHostWithUnmovedEnrollment asks for the details of a host whose enrollment fleetd didn't move to SYSTEM in time.
-// A device that lost power before Windows applied Fleet's answer has no enrollment to move, and only its details show that.
+// refetchWindowsZeroTouchHostWithUnmovedEnrollment asks for the MDM status of a host whose enrollment fleetd didn't move to SYSTEM in
+// time. A device that lost power while Windows made the enrollment has none to move, and only that status shows it.
 func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context.Context, host *fleet.Host,
 	state *fleet.MDMWindowsHostConfigState,
 ) {
@@ -38,8 +43,10 @@ func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context
 	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
 	// Reserved before the refetch, so a failure waits for the next interval instead of retrying on every config.
 	reserved, err := reserveKey(ctx, svc.keyValueStore, key, windowsZeroTouchUnmovedEnrollmentRefetchInterval)
-	if err == nil && reserved {
-		err = svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true)
+	until := svc.clock.Now().Add(windowsZeroTouchUnmovedEnrollmentRefetchWindow)
+	if err == nil && reserved && (host.RefetchCriticalQueriesUntil == nil || host.RefetchCriticalQueriesUntil.Before(until)) {
+		// Ingesting a status without an enrollment ends it early.
+		err = svc.ds.UpdateHostRefetchCriticalQueriesUntil(ctx, host.ID, &until)
 	}
 	if err != nil {
 		svc.logger.WarnContext(ctx, "windows zero-touch: requesting host refetch for an unmoved mdm enrollment failed", "err", err,

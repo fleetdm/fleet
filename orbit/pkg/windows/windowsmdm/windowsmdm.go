@@ -3,9 +3,12 @@ package windowsmdm
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
@@ -26,6 +29,8 @@ type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
+	// CallRecordPath is a file that Enroll keeps while its call to Windows runs, see SettleInterruptedCall. Empty for none.
+	CallRecordPath string `json:",omitempty"`
 }
 
 // noSignedInUserError matches ErrNoSignedInUser and keeps the API's error text, which IT searches fleetd's logs for.
@@ -68,9 +73,94 @@ type enrollmentEntry struct {
 	state        uint64
 }
 
-// unfinishedEnrollment returns the entry name of the device's only MDM enrollment if it's one at discoveryURL without a provider ID:
-// Windows never finished it, as after a power cut. Unenrolling is for the whole device, so never beside another MDM server's entry.
-func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) string {
+// windowsEnrollmentStateBeingMade is the EnrollmentState while Windows makes an enrollment: from before it applies Fleet's answer
+// until about a minute after the call that enrolls returned.
+const windowsEnrollmentStateBeingMade = 2
+
+// interruptedCallURL is the discovery URL of an enrollment call that never returned, see SettleInterruptedCall. Nil for none.
+var interruptedCallURL atomic.Pointer[string]
+
+func interruptedCall() string {
+	if u := interruptedCallURL.Load(); u != nil {
+		return *u
+	}
+	return ""
+}
+
+// leftByInterruptedCall reports whether Windows was still making the entry when the enrollment call for interruptedURL stopped
+// before it returned. Windows finishes some of those and leaves others dead: with Fleet's provider ID, but they never leave this
+// state or manage the device.
+func leftByInterruptedCall(e enrollmentEntry, interruptedURL string) bool {
+	return interruptedURL != "" && e.state == windowsEnrollmentStateBeingMade && strings.EqualFold(e.discoveryURL, interruptedURL)
+}
+
+// writeCallRecord notes at path that an enrollment call for discoveryURL is about to run. Flushed, so it outlives a power cut.
+func writeCallRecord(path, discoveryURL string) error {
+	if old, err := os.ReadFile(path); err == nil && string(old) == discoveryURL {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	_, err = f.WriteString(discoveryURL)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+// readCallRecord returns the discovery URL of the enrollment call noted at path, empty for none.
+func readCallRecord(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func removeCallRecord(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}
+
+// errUnfinishedEnrollmentIsRecent is returned while an unfinished enrollment hasn't been there for unfinishedEnrollmentMinAge.
+var errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
+
+// settleInterruptedCall looks after an enrollment call that never returned: its record at recordPath is still there, though no
+// call runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
+// enrollment: it isn't moved to SYSTEM or asked to sync. One that Windows finished counts again. One that stays unfinished for
+// unfinishedEnrollmentMinAge is removed by removeUnfinished, and Fleet then sees a device that isn't enrolled. pending reports that
+// fleetd doesn't know yet.
+func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL string) error) (pending bool, err error) {
+	discoveryURL, err := readCallRecord(recordPath)
+	if err != nil || discoveryURL == "" {
+		interruptedCallURL.Store(nil)
+		return false, err
+	}
+	interruptedCallURL.Store(&discoveryURL)
+	switch err := removeUnfinished(discoveryURL); {
+	case errors.Is(err, errUnfinishedEnrollmentIsRecent):
+		return true, nil
+	case err != nil:
+		return true, err
+	}
+	interruptedCallURL.Store(nil)
+	return false, removeCallRecord(recordPath)
+}
+
+// unfinishedEnrollment returns the entry name of the device's only MDM enrollment if Windows never finished it, as after a power
+// cut: one at discoveryURL without a provider ID, or one left by the interrupted call for interruptedURL. Unenrolling is for the
+// whole device, so never beside another MDM server's entry.
+func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL, interruptedURL string) string {
 	unfinished := ""
 	for _, e := range entries {
 		// Windows keeps entries of its own here, some with a provider ID. An MDM server's enrollment has a discovery URL.
@@ -82,7 +172,7 @@ func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) string
 			return ""
 		case e.state > windowsEnrollmentStateLastCounted:
 			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
-		case e.providerID != "":
+		case e.providerID != "" && !leftByInterruptedCall(e, interruptedURL):
 			return ""
 		case unfinished == "":
 			unfinished = e.subkeyName

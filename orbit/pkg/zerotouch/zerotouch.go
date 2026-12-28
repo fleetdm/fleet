@@ -66,6 +66,9 @@ const (
 	// BreakOutFile is written as SYSTEM when someone presses Ctrl+Shift+X at the sign-in screen. Only SYSTEM and
 	// Administrators can write the directory, so the view can't.
 	BreakOutFile = "break-out"
+	// mdmEnrollCallFile is there while an MDM enrollment call runs, see windowsmdm.SettleInterruptedCall. The setup account, which
+	// makes that call at the sign-in screen, is an administrator.
+	mdmEnrollCallFile = "mdm-enroll-call"
 	// ViewDir holds the view's configuration. Only SYSTEM, Administrators and the view's logon session can read it.
 	ViewDir = "view"
 	// ViewConfigFile is the view's configuration in ViewDir.
@@ -257,6 +260,9 @@ type System interface {
 	// NameTaken reports whether a local user, group or well-known account has this name: Windows refuses a new user
 	// with any of those names.
 	NameTaken(name string) (bool, error)
+	// SettleInterruptedMDMEnrollCall looks after an MDM enrollment call whose record at recordPath outlived it, see
+	// windowsmdm.SettleInterruptedCall. pending reports that it isn't known yet what became of the enrollment Windows was making.
+	SettleInterruptedMDMEnrollCall(recordPath string) (pending bool, err error)
 	// SignInAccountExists reports whether someone could sign in to Windows without zero-touch: with an enabled local account that
 	// isn't Windows' own or zero-touch's, or on a device joined to a domain or to Entra ID.
 	SignInAccountExists() (bool, error)
@@ -399,6 +405,10 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
+	// mdmCallPending is set while it isn't known what became of the enrollment that an interrupted call was making, and
+	// mdmSettleNextAttempt paces looking again after a failure.
+	mdmCallPending       bool
+	mdmSettleNextAttempt time.Time
 	// mdmEnrollment is the MDM enrollment running as the setup account, and mdmEnrollmentStarted when it started.
 	mdmEnrollment        Process
 	mdmEnrollmentStarted time.Time
@@ -630,6 +640,8 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
+	// Before fleetd can enroll again: a call that the last run of fleetd never saw return.
+	r.settleInterruptedMDMEnrollCall(time.Now())
 	return r, nil
 }
 
@@ -682,6 +694,7 @@ func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	if r.setupAccountEnrolls.Load() {
 		return errors.New("the mdm enrollment as the zero-touch setup account is still running")
 	}
+	args.CallRecordPath = filepath.Join(r.dir, mdmEnrollCallFile)
 	err := r.sys.EnrollMDM(args)
 	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
 		return err
@@ -770,6 +783,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
+	r.settleInterruptedMDMEnrollCall(now)
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
 	// A hold starts awaiting the sign-in, so before this install was held any other status is an earlier install's, which Fleet
@@ -1629,7 +1643,7 @@ func (r *Runner) retireSetupAccount() {
 // keepsSetupAccount reports whether the setup account outlives Windows setup for now. Until someone signs in, Windows only enrolls
 // in MDM from a process that runs as a user's account, and this is the only one fleetd can log on.
 func (r *Runner) keepsSetupAccount() bool {
-	if r.mdmEnrollment != nil {
+	if r.mdmEnrollment != nil || r.mdmCallPending {
 		return true
 	}
 	if r.state.Phase == PhaseInactive {
@@ -1660,6 +1674,31 @@ func (r *Runner) canEnrollAsSetupAccount() bool {
 	return false
 }
 
+// settleInterruptedMDMEnrollCall looks after an MDM enrollment call that never returned: the device lost power or fleetd was
+// stopped during it, or fleetd stopped it. Windows finishes some of the enrollments such a call was making and leaves others dead,
+// so until fleetd knows which, the setup account stays to enroll again.
+func (r *Runner) settleInterruptedMDMEnrollCall(now time.Time) {
+	// Not while a call runs: its record is there too.
+	if r.mdmEnrollment != nil || now.Before(r.mdmSettleNextAttempt) || !r.mdmEnrollMu.TryLock() {
+		return
+	}
+	defer r.mdmEnrollMu.Unlock()
+	pending, err := r.sys.SettleInterruptedMDMEnrollCall(filepath.Join(r.dir, mdmEnrollCallFile))
+	if err != nil {
+		r.mdmSettleNextAttempt = now.Add(mdmEnrollRetryMinDelay)
+		log.Error().Err(err).Stringer("retry_in", mdmEnrollRetryMinDelay).
+			Msg("windows zero-touch: look after an mdm enrollment call that never returned")
+	}
+	switch {
+	case pending && !r.mdmCallPending:
+		log.Info().Msg("windows zero-touch: an mdm enrollment call never returned, waiting to see whether Windows finished the " +
+			"enrollment")
+	case !pending && r.mdmCallPending:
+		log.Info().Msg("windows zero-touch: the mdm enrollment call that never returned is settled")
+	}
+	r.mdmCallPending = pending
+}
+
 // enrollInMDM makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
 // account. One at a time, and a failed one is tried again after a growing delay.
 func (r *Runner) enrollInMDM(now time.Time) {
@@ -1673,6 +1712,8 @@ func (r *Runner) enrollInMDM(now time.Time) {
 		case r.mdmEnrollment.Exited():
 			r.mdmEnrollment = nil
 			r.setupAccountEnrolls.Store(false)
+			// A call that was stopped left its record, and maybe an enrollment that Windows never finished.
+			r.settleInterruptedMDMEnrollCall(now)
 			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
 				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
 				return
