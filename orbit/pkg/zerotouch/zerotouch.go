@@ -338,7 +338,8 @@ type Runner struct {
 	holdsUpdates atomic.Bool
 	// enrollsAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
 	enrollsAsSetupAccount atomic.Bool
-	// mdmEnrollRequest is the MDM enrollment that Windows refused, for the step loop to make as the setup account. Guarded by mu.
+	// mdmEnrollRequest is the MDM enrollment that Windows refused. EnrollInMDM leaves it here for the runner's goroutine (see loop),
+	// which makes it as the setup account. Guarded by mu.
 	mdmEnrollRequest *windowsmdm.EnrollmentArgs
 	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
 	updateHoldDeadline atomic.Int64
@@ -672,8 +673,9 @@ func (r *Runner) HoldsUpdates() bool {
 }
 
 // EnrollInMDM enrolls the device in Fleet's Windows MDM, for fleetd's config receiver. Windows refuses the call from SYSTEM while
-// nobody is signed in, as at the sign-in screen. Then the step loop makes the same call from a process that runs as the setup
-// account. This still returns an error, so the receiver calls again on every config until Fleet sees the device enrolled.
+// nobody is signed in, as at the sign-in screen. Then the runner's own goroutine (see loop) makes the same call from a process
+// that runs as the setup account. This still returns an error, so the receiver calls again on every config until Fleet sees the
+// device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	err := r.sys.EnrollMDM(args)
 	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
