@@ -5,6 +5,7 @@ package zerotouch
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"debug/pe"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -438,6 +440,90 @@ func (s *WindowsSystem) StartBroker(prewarm bool) (Process, error) {
 		return nil, err
 	}
 	return &windowsProcess{h: h}, nil
+}
+
+func (s *WindowsSystem) StartWebViewInstall() (Process, error) {
+	// A new folder each time, so nothing an earlier attempt or anyone else left sits beside the bootstrapper. Removing it
+	// fails while a bootstrapper started from it still runs, so two don't run at once.
+	dir := filepath.Join(s.RootDir, dirName, webViewDir)
+	if err := checkResetDirs(dir, s); err != nil {
+		return nil, err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, err
+	}
+	if err := s.CreateProtectedDir(dir); err != nil {
+		return nil, fmt.Errorf("create %s: %w", dir, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &webViewInstallProcess{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(p.done)
+		defer cancel()
+		if err := runWebViewBootstrapper(ctx, dir); err != nil {
+			l := log.Error()
+			if ctx.Err() != nil {
+				l = log.Info() // stopped on purpose
+			}
+			l.Err(err).Msg("windows zero-touch: install the WebView2 runtime")
+		}
+	}()
+	return p, nil
+}
+
+// runWebViewBootstrapper downloads the bootstrapper into dir, which only SYSTEM and Administrators can write, so nobody
+// else can swap the file between the check and the start. The file is removed when the bootstrapper exits or is stopped.
+func runWebViewBootstrapper(ctx context.Context, dir string) error {
+	downloadCtx, cancel := context.WithTimeout(ctx, webViewDownloadTimeout)
+	path, err := downloadWebViewBootstrapper(downloadCtx, webViewHTTPClient(), webViewBootstrapperURL, dir)
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	f, err := openVerifiedWebViewBootstrapper(path)
+	if err != nil {
+		return fmt.Errorf("check the WebView2 bootstrapper: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, path, "/silent", "/install")
+	err = cmd.Start()
+	f.Close()
+	if err != nil {
+		return fmt.Errorf("start the WebView2 bootstrapper: %w", err)
+	}
+	err = cmd.Wait()
+	log.Info().Err(err).Int("exit_code", cmd.ProcessState.ExitCode()).Bool("stopped", ctx.Err() != nil).
+		Msg("windows zero-touch: the WebView2 bootstrapper exited")
+	return nil
+}
+
+// webViewInstallProcess is a WebView2 install running in the background. Stopping it cancels the download or kills the
+// bootstrapper.
+type webViewInstallProcess struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (p *webViewInstallProcess) Exited() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// webViewInstallStopWait is how long Stop waits for the install to end and its file to be removed.
+const webViewInstallStopWait = 10 * time.Second
+
+func (p *webViewInstallProcess) Stop() error {
+	p.cancel()
+	select {
+	case <-p.done:
+		return nil
+	case <-time.After(webViewInstallStopWait):
+		return errors.New("the WebView2 install didn't stop")
+	}
 }
 
 // windowsProcess is a broker process. Its handle is closed once the process is seen to have exited.

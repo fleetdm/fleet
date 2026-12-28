@@ -88,6 +88,9 @@ const (
 	// webViewWaitLimit is how long the sign-in page waits for a usable WebView2 runtime once Fleet holds the host: for Edge
 	// Update to update it, or for fleetd to install it.
 	webViewWaitLimit = 20 * time.Minute
+	// webViewInstallRetry is how long after a WebView2 install attempt (download, check, run) the next one starts while the
+	// runtime is still missing or too old. On a test device an attempt took about a minute.
+	webViewInstallRetry = 5 * time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
 	brokerQuickExit     = time.Minute
@@ -139,6 +142,10 @@ type State struct {
 	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
 	// WebViewWait is how long the sign-in page had waited for a usable WebView2 runtime, counted like SetupElapsed.
 	WebViewWait time.Duration `json:"webview_wait,omitempty"`
+	// WebViewInstalls is how many WebView2 install attempts started during the wait, and WebViewInstallAt how long the wait
+	// had lasted at the last one.
+	WebViewInstalls  int           `json:"webview_installs,omitempty"`
+	WebViewInstallAt time.Duration `json:"webview_install_at,omitempty"`
 	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: the host was deleted in Fleet
 	// after the IdP sign-in, Fleet doesn't hold a host someone already signed in to, or the sign-in screen can't work on this
 	// device.
@@ -256,6 +263,10 @@ type System interface {
 	PrepareViewAccount() error
 	// DeleteViewAccount deletes the view's account and its profile.
 	DeleteViewAccount() error
+	// StartWebViewInstall downloads Microsoft's WebView2 bootstrapper, checks its signature, and runs it silently as fleetd's
+	// account, all in the background; the process covers the three. The bootstrapper downloads and installs the current
+	// runtime.
+	StartWebViewInstall() (Process, error)
 	// StartBroker starts the process that runs the view on the sign-in desktop. With prewarm it runs the view once on a
 	// hidden desktop and exits, so the sign-in screen doesn't wait for WebView2's first start.
 	StartBroker(prewarm bool) (Process, error)
@@ -394,6 +405,8 @@ type Runner struct {
 	// it had waited by then.
 	webViewClock     time.Time
 	webViewClockBase time.Duration
+	// webViewInstall is the WebView2 install this run started.
+	webViewInstall Process
 	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
 	// does in this step.
 	noAccountNoticeUntil time.Time
@@ -749,8 +762,8 @@ func (r *Runner) webViewUsable() bool {
 }
 
 // waitForWebView keeps the sign-in page back while the WebView2 runtime is missing or too old. There's no time limit until
-// Fleet holds the host, as at the sign-in page while the device is offline. From then on, zero-touch ends early once
-// webViewWaitLimit passed, counted across restarts.
+// Fleet holds the host, as at the sign-in page while the device is offline. From then on, fleetd installs the runtime and
+// zero-touch ends early once webViewWaitLimit passed, counted across restarts.
 func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	if cfg == nil {
 		return nil
@@ -764,13 +777,37 @@ func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, now time.Time)
 			Msg("windows zero-touch: no usable WebView2 runtime, setting up without the sign-in screen")
 		return r.endEarly()
 	}
-	if waited-r.state.WebViewWait >= setupElapsedSaveInterval {
+	started := r.installWebView(waited)
+	if started || waited-r.state.WebViewWait >= setupElapsedSaveInterval {
 		r.state.WebViewWait = waited
 		if err := r.writeState(r.state); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: save state")
 		}
 	}
 	return nil
+}
+
+// installWebView starts a WebView2 install, unless one runs, and again every webViewInstallRetry while the runtime stays
+// missing or too old, also across restarts. It runs once Fleet holds the host: the network is up then. It reports whether
+// it started one, or tried to.
+func (r *Runner) installWebView(waited time.Duration) bool {
+	if r.webViewInstall != nil && !r.webViewInstall.Exited() {
+		return false
+	}
+	if r.state.WebViewInstalls > 0 && waited-r.state.WebViewInstallAt < webViewInstallRetry {
+		return false
+	}
+	// Counted even if it doesn't start, so a failing start is retried at the same pace.
+	r.state.WebViewInstalls++
+	r.state.WebViewInstallAt = waited
+	p, err := r.sys.StartWebViewInstall()
+	if err != nil {
+		log.Error().Err(err).Int("attempt", r.state.WebViewInstalls).Msg("windows zero-touch: start the WebView2 install")
+		return true
+	}
+	log.Info().Int("attempt", r.state.WebViewInstalls).Msg("windows zero-touch: installing the WebView2 runtime")
+	r.webViewInstall = p
+	return true
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -1368,7 +1405,8 @@ func (r *Runner) signInAgain() error {
 	st := r.state
 	st.Phase = PhaseSignIn
 	st.Username, st.FullName = "", ""
-	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported, st.WebViewWait = false, false, 0, false, 0
+	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported = false, false, 0, false
+	st.WebViewWait, st.WebViewInstalls, st.WebViewInstallAt = 0, 0, 0
 	if err := r.writeState(st); err != nil {
 		return err
 	}
@@ -1554,6 +1592,12 @@ func (r *Runner) removeComponents() error {
 			}
 		}
 	}
+	// Nothing needs the runtime now. Edge Update finishes an install it already started.
+	if r.webViewInstall != nil && !r.webViewInstall.Exited() {
+		if err := r.webViewInstall.Stop(); err != nil {
+			errs = append(errs, fmt.Errorf("stop WebView2 install: %w", err))
+		}
+	}
 	if err := r.sys.RemoveCredentialProvider(); err != nil {
 		errs = append(errs, fmt.Errorf("remove credential provider: %w", err))
 	} else {
@@ -1609,6 +1653,10 @@ func (r *Runner) removeLeftovers() error {
 	}
 	if err := os.Remove(filepath.Join(r.dir, AccountFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove %s: %w", AccountFile, err))
+	}
+	// Also what a restart or a stopped download left there. A bootstrapper still running keeps it until a later step.
+	if err := os.RemoveAll(filepath.Join(r.dir, webViewDir)); err != nil {
+		errs = append(errs, fmt.Errorf("remove WebView2 bootstrapper directory: %w", err))
 	}
 	if r.removeDownloadedComponents != nil {
 		if err := r.removeDownloadedComponents(); err != nil {

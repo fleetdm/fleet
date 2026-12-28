@@ -47,6 +47,9 @@ type fakeSystem struct {
 	shiftF10Err      error
 	brokers          []*fakeProcess
 	prewarms         int
+	webViewStarts    int
+	webViewStarted   *fakeProcess
+	webViewStartErr  error
 	bindCalls        int
 	bindErr          error
 	installErr       error
@@ -151,6 +154,15 @@ func (s *fakeSystem) DeleteViewAccount() error {
 	}
 	s.viewAccount, s.viewAccountGone = false, true
 	return nil
+}
+
+func (s *fakeSystem) StartWebViewInstall() (Process, error) {
+	s.webViewStarts++
+	if s.webViewStartErr != nil {
+		return nil, s.webViewStartErr
+	}
+	s.webViewStarted = &fakeProcess{}
+	return s.webViewStarted, nil
 }
 
 func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
@@ -1156,6 +1168,80 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.True(t, h.runner.SignInScreenReleased())
 	})
 
+	t.Run("fleetd installs the runtime once Fleet holds the host", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.webViewVersion = "100.0.1185.36"
+		h.step()
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Zero(t, h.sys.webViewStarts, "the network may not be up before Fleet holds the host")
+		h.held()
+		require.Equal(t, 1, h.sys.webViewStarts)
+		h.now = h.now.Add(webViewInstallRetry)
+		h.step()
+		require.Equal(t, 1, h.sys.webViewStarts, "not while one runs")
+		h.sys.webViewStarted.exited = true
+		h.step()
+		require.Equal(t, 2, h.sys.webViewStarts, "again once it exited and the runtime is still too old")
+		h.sys.webViewStarted.exited = true
+		h.now = h.now.Add(webViewInstallRetry - time.Minute)
+		h.step()
+		require.Equal(t, 2, h.sys.webViewStarts, "not again before webViewInstallRetry")
+		h.sys.webViewVersion = ""
+		h.step()
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		require.Equal(t, 1, h.sys.prewarms)
+	})
+
+	t.Run("a restart while it installs doesn't start another", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.held()
+		require.Equal(t, 1, h.sys.webViewStarts)
+		h.runner = h.mustNewRunner()
+		h.held()
+		h.step()
+		require.Equal(t, 1, h.sys.webViewStarts, "the one before the restart may still run")
+		h.now = h.now.Add(webViewInstallRetry)
+		h.step()
+		require.Equal(t, 2, h.sys.webViewStarts)
+	})
+
+	t.Run("ending early stops a running install", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.held()
+		require.False(t, h.sys.webViewStarted.exited)
+		bootstrapperDir := filepath.Join(h.root, dirName, webViewDir)
+		require.NoError(t, os.MkdirAll(bootstrapperDir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(bootstrapperDir, webViewBootstrapper), []byte("MZ"), 0o600))
+		h.now = h.now.Add(webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+		h.step()
+		require.True(t, h.sys.removed)
+		require.True(t, h.sys.webViewStarted.exited, "nothing needs the runtime once zero-touch ends")
+		require.NoDirExists(t, bootstrapperDir)
+	})
+
+	t.Run("an install that doesn't start is tried again later", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.sys.webViewStartErr = errors.New("access denied")
+		h.held()
+		h.step()
+		require.Equal(t, 1, h.sys.webViewStarts, "not at every step")
+		h.sys.webViewStartErr = nil
+		h.now = h.now.Add(webViewInstallRetry)
+		h.step()
+		require.Equal(t, 2, h.sys.webViewStarts)
+	})
+
 	t.Run("usable while waiting", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true
@@ -1172,8 +1258,8 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 
 	t.Run("Fleet holding the host again starts the wait over", func(t *testing.T) {
 		h := newHarness(t)
-		h.sys.noWebView = true
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
 		h.sys.inSetup, h.sys.signInScreenUp = false, true
 		h.held()
 		h.now = h.now.Add(webViewWaitLimit - time.Minute)
@@ -1198,10 +1284,12 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 
 		// A restart without a usable runtime gets the whole limit for the new hold.
 		h.sys.noWebView = true
+		installs := h.sys.webViewStarts
 		h.runner = h.mustNewRunner()
 		h.held()
 		h.step()
 		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, installs+1, h.sys.webViewStarts, "the new hold installs right away")
 		h.now = h.now.Add(webViewWaitLimit - 2*time.Minute)
 		h.step()
 		require.Equal(t, PhasePreparing, h.phase(), "the wait before the new hold doesn't count")
@@ -1339,8 +1427,11 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.False(t, h.runner.AsksForHold())
 		require.Equal(t, 1, h.restarts, "so fleetd's regular setup experience starts")
 
+		bootstrapperDir := filepath.Join(h.root, dirName, webViewDir)
+		require.NoError(t, os.MkdirAll(bootstrapperDir, 0o700))
 		require.False(t, h.step())
 		require.True(t, h.sys.shiftF10Allowed, "as for a device that doesn't run zero-touch")
+		require.NoDirExists(t, bootstrapperDir)
 		h.sys.inSetup = false
 		require.True(t, h.step())
 		require.False(t, h.sys.setupAccount)
