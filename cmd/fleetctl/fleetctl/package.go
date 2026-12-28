@@ -139,7 +139,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:        "zero-touch",
-				Usage:       "Bundles components for Windows zero-touch",
+				Usage:       "Bundles components for Windows zero-touch (experimental)",
 				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
