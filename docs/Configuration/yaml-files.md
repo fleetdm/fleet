@@ -1201,7 +1201,7 @@ The `gitops` section allows configuring [GitOps mode](https://fleetdm.com/learn-
 
 Can only be configured for "All fleets" (`org_settings`).
 
-> GitOps mode exceptions for labels, software, and enroll secrets can't be set in YAML. Configure them in the Fleet UI under **Settings** > **Integrations** > **Change management**. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode).
+> GitOps mode exceptions for labels, software, and enroll secrets can't be set in YAML. This way, GitOps runs can't override your exceptions. Configure them in the Fleet UI under **Settings** > **Integrations** > **Change management**. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode).
 
 #### Example
 
