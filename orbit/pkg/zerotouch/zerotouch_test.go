@@ -2160,13 +2160,20 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.sys.enrollmentID = "ENROLLMENT-1"
 		h.held()
 		require.True(t, h.sys.setupAccount, "it may have to enroll again")
+		require.Zero(t, h.sys.bindCalls, "what the call left isn't moved to SYSTEM")
 
-		// Looking after the call fails: it's tried again later, and the account stays.
+		// Looking after the call fails: it's tried again after a growing delay, and the account stays.
 		h.sys.mdmSettleErr = errors.New("access denied")
 		h.step()
 		settles := h.sys.mdmSettles
 		h.step()
 		require.Equal(t, settles, h.sys.mdmSettles)
+		h.now = h.now.Add(mdmEnrollRetryMinDelay)
+		h.step()
+		require.Equal(t, settles+1, h.sys.mdmSettles)
+		h.now = h.now.Add(mdmEnrollRetryMinDelay)
+		h.step()
+		require.Equal(t, settles+1, h.sys.mdmSettles, "the delay grows")
 		require.True(t, h.sys.setupAccount)
 
 		h.sys.mdmCallPending, h.sys.mdmSettleErr = false, nil
@@ -2175,9 +2182,11 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.runner.mdmEnrollMu.Lock()
 		h.step()
 		h.runner.mdmEnrollMu.Unlock()
-		require.Equal(t, settles, h.sys.mdmSettles)
+		require.Equal(t, settles+1, h.sys.mdmSettles)
+		require.Zero(t, h.sys.bindCalls)
 		h.step()
 		require.False(t, h.sys.setupAccount)
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
 	})
 
 	t.Run("enrollment that still belongs to it keeps the account until it moved to system", func(t *testing.T) {

@@ -132,19 +132,28 @@ func removeCallRecord(path string) error {
 	return nil
 }
 
-// errUnfinishedEnrollmentIsRecent is returned while an unfinished enrollment hasn't been there for unfinishedEnrollmentMinAge.
-var errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
+var (
+	// errUnfinishedEnrollmentIsRecent is returned while an unfinished enrollment hasn't been there for unfinishedEnrollmentMinAge.
+	errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
+	errInterruptedEnrollmentRemains = errors.New("the Windows MDM enrollment that an interrupted call was making is still unfinished")
+)
 
 // settleInterruptedCall looks after an enrollment call that never returned: its record at recordPath is still there, though no
 // call runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
 // enrollment: it isn't moved to SYSTEM or asked to sync. One that Windows finished counts again. One that stays unfinished for
 // unfinishedEnrollmentMinAge is removed by removeUnfinished, and Fleet then sees a device that isn't enrolled. pending reports that
-// fleetd doesn't know yet.
-func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL string) error) (pending bool, err error) {
+// fleetd doesn't know yet, also when it can't find out.
+func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL string) error,
+	readEntries func() ([]enrollmentEntry, error),
+) (pending bool, err error) {
 	discoveryURL, err := readCallRecord(recordPath)
-	if err != nil || discoveryURL == "" {
+	if err != nil {
+		// What's known of the call stays as it is.
+		return true, err
+	}
+	if discoveryURL == "" {
 		interruptedCallURL.Store(nil)
-		return false, err
+		return false, nil
 	}
 	interruptedCallURL.Store(&discoveryURL)
 	switch err := removeUnfinished(discoveryURL); {
@@ -152,6 +161,16 @@ func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL
 		return true, nil
 	case err != nil:
 		return true, err
+	}
+	// Settled once nothing is left as the call left it: fleetd doesn't unenroll beside another MDM server's enrollment.
+	entries, err := readEntries()
+	if err != nil {
+		return true, err
+	}
+	for _, e := range entries {
+		if leftByInterruptedCall(e, discoveryURL) {
+			return true, errInterruptedEnrollmentRemains
+		}
 	}
 	interruptedCallURL.Store(nil)
 	return false, removeCallRecord(recordPath)

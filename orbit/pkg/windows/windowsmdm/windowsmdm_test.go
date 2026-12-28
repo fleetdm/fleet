@@ -2,6 +2,7 @@ package windowsmdm
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,14 +116,22 @@ func TestSettleInterruptedCall(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mdm-enroll-call")
 	t.Cleanup(func() { interruptedCallURL.Store(nil) })
 	beingMade := enrollmentEntry{discoveryURL: discoveryURL, providerID: "Fleet", state: 2}
-	var removeErr error
+	var removeErr, readErr error
+	var entries []enrollmentEntry
 	var removeCalls int
 	settle := func() (bool, error) {
 		return settleInterruptedCall(path, func(url string) error {
 			removeCalls++
 			assert.Equal(t, discoveryURL, url)
 			return removeErr
-		})
+		}, func() ([]enrollmentEntry, error) { return entries, readErr })
+	}
+	requirePending := func(wantErr bool) {
+		t.Helper()
+		pending, err := settle()
+		assert.Equal(t, wantErr, err != nil, "%v", err)
+		assert.True(t, pending)
+		assert.True(t, leftByInterruptedCall(beingMade, interruptedCall()), "what Windows was making isn't trusted")
 	}
 
 	// No call was noted: every call that ran returned.
@@ -133,18 +142,28 @@ func TestSettleInterruptedCall(t *testing.T) {
 	assert.False(t, leftByInterruptedCall(beingMade, interruptedCall()), "an enrollment that a running call is making counts")
 	assert.False(t, leftByInterruptedCall(enrollmentEntry{state: 2}, interruptedCall()), "an entry without a discovery URL")
 
-	// The call's record is still there. What Windows was making isn't trusted while it may still finish it, or while removing it fails.
+	// The call's record is still there, and Windows may still finish what it was making.
 	require.NoError(t, writeCallRecord(path, discoveryURL))
 	require.NoError(t, writeCallRecord(path, discoveryURL), "the same call again")
-	for _, removeErr = range []error{errUnfinishedEnrollmentIsRecent, errors.New("access denied")} {
-		pending, err = settle()
-		assert.Equal(t, !errors.Is(removeErr, errUnfinishedEnrollmentIsRecent), err != nil)
-		assert.True(t, pending)
-		assert.True(t, leftByInterruptedCall(beingMade, interruptedCall()))
-	}
+	removeErr = errUnfinishedEnrollmentIsRecent
+	requirePending(false)
+	// Nothing settles it while fleetd can't tell: removing it fails, it's still there (fleetd leaves it beside another MDM
+	// server's), or the registry or the record can't be read.
+	removeErr = errors.New("access denied")
+	requirePending(true)
+	removeErr, entries = nil, []enrollmentEntry{{discoveryURL: "https://other.example.com", providerID: "Other", state: 1}, beingMade}
+	requirePending(true)
+	entries, readErr = nil, errors.New("registry")
+	requirePending(true)
+	readErr = nil
+	require.NoError(t, os.Rename(path, path+".kept"))
+	require.NoError(t, os.Mkdir(path, 0o700))
+	requirePending(true)
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Rename(path+".kept", path))
 
 	// Windows finished it, or fleetd removed it.
-	removeErr = nil
+	entries = []enrollmentEntry{{discoveryURL: discoveryURL, providerID: "Fleet", state: 1}}
 	pending, err = settle()
 	require.NoError(t, err)
 	assert.False(t, pending)

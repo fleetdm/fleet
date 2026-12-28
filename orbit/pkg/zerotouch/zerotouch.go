@@ -407,9 +407,10 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
-	// mdmCallPending is set while it isn't known what became of the enrollment that an interrupted call was making, and
-	// mdmSettleNextAttempt paces looking again after a failure.
+	// mdmCallPending is set while it isn't known what became of the enrollment that an interrupted call was making.
+	// mdmSettleDelay and mdmSettleNextAttempt pace looking again after a failure.
 	mdmCallPending       bool
+	mdmSettleDelay       time.Duration
 	mdmSettleNextAttempt time.Time
 	// mdmEnrollment is the MDM enrollment running as the setup account, and mdmEnrollmentStarted when it started.
 	mdmEnrollment        Process
@@ -1682,14 +1683,25 @@ func (r *Runner) canEnrollAsSetupAccount() bool {
 // so until fleetd knows which, the setup account stays to enroll again.
 func (r *Runner) settleInterruptedMDMEnrollCall(now time.Time) {
 	// Not while a call runs: its record is there too.
-	if r.mdmEnrollment != nil || now.Before(r.mdmSettleNextAttempt) || !r.mdmEnrollMu.TryLock() {
+	if r.mdmEnrollment != nil || !r.mdmEnrollMu.TryLock() {
 		return
 	}
 	defer r.mdmEnrollMu.Unlock()
+	r.settleInterruptedMDMEnrollCallLocked(now)
+}
+
+// settleInterruptedMDMEnrollCallLocked is settleInterruptedMDMEnrollCall for a caller that holds mdmEnrollMu.
+func (r *Runner) settleInterruptedMDMEnrollCallLocked(now time.Time) {
+	if now.Before(r.mdmSettleNextAttempt) {
+		return
+	}
+	delay := r.mdmSettleDelay
 	pending, err := r.sys.SettleInterruptedMDMEnrollCall(filepath.Join(r.dir, mdmEnrollCallFile))
+	r.mdmSettleDelay = 0
 	if err != nil {
-		r.mdmSettleNextAttempt = now.Add(mdmEnrollRetryMinDelay)
-		log.Error().Err(err).Stringer("retry_in", mdmEnrollRetryMinDelay).
+		r.mdmSettleDelay = min(max(2*delay, mdmEnrollRetryMinDelay), mdmEnrollRetryMaxDelay)
+		r.mdmSettleNextAttempt = now.Add(r.mdmSettleDelay)
+		log.Error().Err(err).Stringer("retry_in", r.mdmSettleDelay).
 			Msg("windows zero-touch: look after an mdm enrollment call that never returned")
 	}
 	switch {
@@ -1714,9 +1726,12 @@ func (r *Runner) enrollInMDM(now time.Time) {
 		switch {
 		case r.mdmEnrollment.Exited():
 			r.mdmEnrollment = nil
+			// A call that was stopped left its record, and maybe an enrollment that Windows never finished. SYSTEM's call stays
+			// out until that's looked after: it would remove the record.
+			r.mdmEnrollMu.Lock()
+			r.settleInterruptedMDMEnrollCallLocked(now)
 			r.setupAccountEnrolls.Store(false)
-			// A call that was stopped left its record, and maybe an enrollment that Windows never finished.
-			r.settleInterruptedMDMEnrollCall(now)
+			r.mdmEnrollMu.Unlock()
 			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
 				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
 				return
@@ -1810,8 +1825,8 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if cfg == nil && (received || !r.state.FleetHeld) {
 		return
 	}
-	// The enrollment moves once the call that made it returned.
-	if r.mdmEnrollment != nil {
+	// The enrollment moves once the call that made it returned, and not while it's unknown what an interrupted call left.
+	if r.mdmEnrollment != nil || r.mdmCallPending {
 		return
 	}
 	id, err := r.sys.BindMDMEnrollmentToSystem()

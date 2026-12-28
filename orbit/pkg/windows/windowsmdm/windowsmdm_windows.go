@@ -63,7 +63,7 @@ func Enroll(args EnrollmentArgs) error {
 
 // SettleInterruptedCall is settleInterruptedCall for this device. It must not be called while an enrollment call runs.
 func SettleInterruptedCall(recordPath string) (pending bool, err error) {
-	return settleInterruptedCall(recordPath, removeUnfinishedEnrollment)
+	return settleInterruptedCall(recordPath, removeUnfinishedEnrollment, readEnrollments)
 }
 
 var unfinishedEnrollmentSeen unfinishedEnrollmentWatch
