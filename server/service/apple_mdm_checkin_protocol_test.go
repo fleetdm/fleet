@@ -327,6 +327,12 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 			b.EnrollmentID = new(enrollmentID)
 		})), msg: device(enrollmentID, serial), associated: true, userEnrollmentID: true},
 		{name: "unbound user enrollment associated as device enrollment", cert: newBindingCert(t, nil), msg: device(enrollmentID, serial), associated: true, userEnrollmentID: true},
+		{name: "ade for an ID recorded as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), userEnrollmentID: true, allowed: true},
+		{name: "ade associated for an ID recorded as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, userEnrollmentID: true, allowed: true},
+		{name: "acme for an ID recorded as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACME, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.Serial = new(serial)
+		})), msg: device(udid, serial), userEnrollmentID: true, allowed: true},
+		{name: "ade other udid for an ID recorded as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device("other", serial), userEnrollmentID: true},
 		{name: "unbound user enrollment as device enrollment with static on", cert: newBindingCert(t, nil), msg: device(enrollmentID, serial), static: true, userEnrollmentID: true},
 
 		{name: "unknown purpose", cert: newBindingCert(t, bind("future", deviceIdentity)), msg: device(udid, serial)},
@@ -366,7 +372,7 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 				return &fleet.HostMDMCheckinInfo{HardwareSerial: c.hostSerial}, nil
 			}
 			ds.IsAppleUserEnrollmentIDFunc = func(ctx context.Context, id string) (bool, error) {
-				return c.userEnrollmentID && id == enrollmentID, nil
+				return c.userEnrollmentID, nil
 			}
 			ds.GetADUEEnrollmentChallengeFunc = func(ctx context.Context, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
 				if challenge != adueToken {

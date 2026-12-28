@@ -3243,7 +3243,7 @@ func (ds *Datastore) IsAppleUserEnrollmentID(ctx context.Context, id string) (bo
 		}
 		return false, ctxerr.Wrap(ctx, err, "getting nano device authenticate")
 	}
-	// nanomdm only stores an Authenticate it decoded, so one that doesn't decode wasn't stored by a user enrollment
+	// a user enrollment's row only comes from an Authenticate nanomdm decoded, so one that doesn't decode isn't one
 	msg, err := mdm.DecodeCheckin([]byte(raw))
 	auth, ok := msg.(*mdm.Authenticate)
 	if err != nil || !ok {
