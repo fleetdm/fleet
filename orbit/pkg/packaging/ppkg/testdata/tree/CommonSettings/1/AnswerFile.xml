@@ -1,0 +1,21 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Settings xmlns="urn:schemas-microsoft-com:windows-provisioning">
+  <Customizations>
+    <Common>
+      <ProvisioningCommands>
+        <PrimaryContext>
+          <Command>
+            <CommandConfig>
+              <CommandFile>fleetd.msi</CommandFile>
+              <CommandLine>msiexec.exe /i fleetd.msi /qn /norestart</CommandLine>
+              <ContinueInstall>True</ContinueInstall>
+              <RestartRequired>False</RestartRequired>
+              <ReturnCodeRestart>3010</ReturnCodeRestart>
+              <ReturnCodeSuccess>0</ReturnCodeSuccess>
+            </CommandConfig>
+          </Command>
+        </PrimaryContext>
+      </ProvisioningCommands>
+    </Common>
+  </Customizations>
+</Settings>

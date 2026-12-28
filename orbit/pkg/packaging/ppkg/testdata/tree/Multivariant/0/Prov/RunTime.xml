@@ -1,0 +1,9 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ConfigurationSource Version="1.0">
+  <ConfigurationSet Type="provxml" SettingsGroup="1348d3d6-134b-5eb8-8f89-96c44bf9aa0b" Data="$(_prov)\RunTime\0__ProvisioningCommands_PrimaryContext_Command_0_CommandFile.provxml" />
+  <ConfigurationSet Type="provxml" SettingsGroup="56ccb8ff-b5f2-5806-a504-ab9091876608" Data="$(_prov)\RunTime\1__ProvisioningCommands_PrimaryContext_Command_0_CommandLine.provxml" />
+  <ConfigurationSet Type="provxml" SettingsGroup="290f8b72-c400-5dc4-8e56-b98df699071a" Data="$(_prov)\RunTime\2__ProvisioningCommands_PrimaryContext_Command_0_ContinueInstall.provxml" />
+  <ConfigurationSet Type="provxml" SettingsGroup="0a0302fe-0203-5635-8005-2878eac632cd" Data="$(_prov)\RunTime\3__ProvisioningCommands_PrimaryContext_Command_0_RestartRequired.provxml" />
+  <ConfigurationSet Type="provxml" SettingsGroup="0c1ffbe1-4777-5325-afb2-61bfeee42220" Data="$(_prov)\RunTime\4__ProvisioningCommands_PrimaryContext_Command_0_ReturnCodeRestart.provxml" />
+  <ConfigurationSet Type="provxml" SettingsGroup="370d2f73-b454-5319-b1b1-ad5dcb6c1e42" Data="$(_prov)\RunTime\5__ProvisioningCommands_PrimaryContext_Command_0_ReturnCodeSuccess.provxml" />
+</ConfigurationSource>

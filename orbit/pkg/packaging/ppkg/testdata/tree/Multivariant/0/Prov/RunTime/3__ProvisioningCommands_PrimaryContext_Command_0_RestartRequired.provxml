@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<wap-provisioningdoc>
+  <characteristic type="ProvisioningCommands">
+    <characteristic type="PrimaryContext">
+      <characteristic type="$(__PackageID)">
+        <characteristic type="0">
+          <parm name="RestartRequired" value="false" datatype="boolean" />
+        </characteristic>
+      </characteristic>
+    </characteristic>
+  </characteristic>
+</wap-provisioningdoc>

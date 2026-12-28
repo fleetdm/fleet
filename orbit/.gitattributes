@@ -1,2 +1,3 @@
 *.go text eol=lf
 pkg/zerotouch/testdata/*.xml text eol=lf
+pkg/packaging/ppkg/testdata/** -text
