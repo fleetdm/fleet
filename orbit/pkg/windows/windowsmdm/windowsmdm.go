@@ -205,11 +205,8 @@ func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL
 	if err != nil {
 		return true, err
 	}
-	call := interruptedCallState.Load()
-	for _, e := range entries {
-		if call.left(e) {
-			return true, errInterruptedEnrollmentRemains
-		}
+	if slices.ContainsFunc(entries, interruptedCallState.Load().left) {
+		return true, errInterruptedEnrollmentRemains
 	}
 	interruptedCallState.Store(nil)
 	return false, removeCallRecord(recordPath)
