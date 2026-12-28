@@ -17,14 +17,15 @@ How it works:
 - Google Workspace Enterprise Standard, Enterprise Plus, or Enterprise for Education, or Cloud Identity Premium.
 - A Google super admin account, to delegate access to the service account in [Step 3](#step-3-delegate-access-to-the-service-account).
 - A Google Cloud project, or permission to create one in your organization.
-- Company-owned hosts. Fleet only marks hosts with the **On (automatic)** MDM status:
+- For iOS, iPadOS, and Android, company-owned hosts. Fleet only marks hosts with the **On (automatic)** MDM status:
   - iPhones and iPads enrolled through [Apple Business](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab), with the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados).
   - Android hosts enrolled as [company-owned](https://fleetdm.com/guides/enroll-hosts#ui) (fully managed).
+- For Linux, hosts running Debian or Ubuntu. Google doesn't support Endpoint Verification on other distributions.
 - Network access:
   - Your Fleet server can reach `fleetdm.com`, `oauth2.googleapis.com`, and `cloudidentity.googleapis.com`. See [using a proxy](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access).
   - fleetdm.com can reach `/api/*/fleet/google_conditional_access/*` on your Fleet server. See [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
 
-> **Note:** Personal (BYOD) hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
+> **Note:** Personal (BYOD) iOS, iPadOS, and Android hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
 
 ## Step 1: Set up Google Workspace
 
@@ -205,11 +206,12 @@ How it works:
 3. Fleet marks the device as compliant in Google when the host passes every policy with conditional access turned on, and as non-compliant when it fails one.
 4. A Context-Aware Access level blocks sign-in from devices that aren't compliant.
 
-### Prerequisites
+First, follow [Steps 1 through 4](#step-1-set-up-google-workspace) to connect Fleet to Google.
 
-- Google is connected in Fleet. See [Connect Fleet to Google](https://fleetdm.com/guides/google-conditional-access-integration#step-4-connect-fleet-to-google).
-- [Endpoint Verification](https://support.google.com/a/answer/9007320) on each host, with the end user signed in to Chrome with their work account. To deploy it, [force-install the Chrome extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) from the Google Admin console. You don't need Google's helper app. On Linux, Google supports Endpoint Verification on Debian and Ubuntu.
-- A Google Workspace edition from the [prerequisites](#prerequisites) above.
+### Deploy Endpoint Verification
+
+1. In the Google Admin console, [force-install the Endpoint Verification extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) in Chrome for your end users. You don't need Google's helper app.
+2. Ask end users to sign in to Chrome with their work account.
 
 ### Turn on conditional access
 
