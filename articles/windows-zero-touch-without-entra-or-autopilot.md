@@ -56,6 +56,8 @@ The folder contains these files:
 
 > **Warning:** `fleet-zero-touch.ppkg` contains your enroll secret. Keep the folder and the USB drive with IT, and rotate the enroll secret if the folder leaves your control.
 
+> **Note:** After you rotate the enroll secret, build a new zero-touch package. Hosts you already set up stay enrolled, but they keep the old secret. They can't enroll again after a [reset](https://fleetdm.com/guides/lock-wipe-hosts#reset-a-host) until you set them up with the new package.
+
 
 ### Before copying the files
 
