@@ -5347,7 +5347,7 @@ func testUserCustomAttributes(t *testing.T, s *Suite) {
 	patch(t, http.StatusOK,
 		map[string]any{"op": "Add", "path": customURN + ":tooLong", "value": strings.Repeat("v", fleet.SCIMMaxFieldLength+1)},
 		map[string]any{"op": "Add", "path": customURN + ":nested", "value": map[string]any{"a": "b"}},
-		map[string]any{"op": "Add", "path": "phoneNumbers", "value": []map[string]any{{"value": "555", "type": "work"}}},
+		map[string]any{"op": "Add", "path": "phoneNumbers", "value": []map[string]any{{"value": "555"}}},
 	)
 	require.Equal(t, want, stored(t, id))
 	patch(t, http.StatusBadRequest,
@@ -5494,8 +5494,16 @@ func testEntraCapturedPayloads(t *testing.T, s *Suite) {
 	resp = replay(t, "patch_add_employee_number_and_department.json")
 	assert.Equal(t, map[string]any{"department": "South", "employeeNumber": "1234567"}, resp[enterpriseURN])
 	assert.Equal(t, "Accountant", resp["title"])
+	employeeNumber := fleet.ScimUserCustomAttribute{SchemaURN: enterpriseURN, Name: "employeeNumber", Value: "1234567"}
+	require.Equal(t, []fleet.ScimUserCustomAttribute{employeeNumber, title}, stored(t))
+
+	// Sent after a country was set. Entra maps it to the country of the home address, one of a list of addresses.
+	resp = replay(t, "patch_replace_home_country_and_name_formatted.json")
+	assert.Equal(t, []any{map[string]any{"type": "home", "country": "Spain"}}, resp["addresses"])
+	assert.NotContains(t, resp, "addresses_home_country")
 	require.Equal(t, []fleet.ScimUserCustomAttribute{
-		{SchemaURN: enterpriseURN, Name: "employeeNumber", Value: "1234567"},
+		{Name: "addresses_home_country", Value: "Spain"},
+		employeeNumber,
 		title,
 	}, stored(t))
 }

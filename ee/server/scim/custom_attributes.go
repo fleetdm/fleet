@@ -115,7 +115,8 @@ func customAttributeValue(schemaURN, name string, v any) (string, bool) {
 	case nil:
 		return "", true
 	case []any:
-		// Multi-valued attributes of the core schema (phone numbers, addresses) are not collected.
+		// The multi-valued attributes of the core schema that Fleet collects are handled before this, see
+		// multiValuedCoreAttributes.
 		if schemaURN == "" {
 			return "", false
 		}
@@ -157,6 +158,14 @@ func (u *UserHandler) customAttributesFromResource(
 		if !ok || !isCustomAttribute(schemaURN, name) {
 			return
 		}
+		if attribute, ok := multiValuedCoreAttribute(name); ok && schemaURN == "" {
+			values, ok := multiValuedCustomAttributes(attribute, v)
+			if !ok {
+				u.logger.InfoContext(ctx, "unsupported multi-valued attribute value", userNameAttr, userName, "attribute", name)
+			}
+			custom = append(custom, values...)
+			return
+		}
 		value, ok := customAttributeValue(schemaURN, name, v)
 		if !ok {
 			u.logger.InfoContext(ctx, "unsupported custom attribute value",
@@ -181,7 +190,7 @@ func (u *UserHandler) customAttributesFromResource(
 	}
 	// Only one attribute is stored per name, so the order decides which one when two schemas use the same name.
 	slices.SortFunc(custom, func(a, b fleet.ScimUserCustomAttribute) int {
-		return cmp.Or(cmp.Compare(a.SchemaURN, b.SchemaURN), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.SchemaURN, b.SchemaURN), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Value, b.Value))
 	})
 	return custom
 }
@@ -198,6 +207,11 @@ type customAttributesPatch struct {
 // applyPath applies an operation that has a path, and reports whether it targeted a custom attribute or, in a
 // form the handler doesn't match itself, the department.
 func (p *customAttributesPatch) applyPath(ctx context.Context, op string, path filter.Path, v any) (bool, error) {
+	if schemaURN, ok := normalizeSchemaURN(path.AttributePath.URI()); ok && schemaURN == "" {
+		if attribute, ok := multiValuedCoreAttribute(path.AttributePath.AttributeName); ok {
+			return p.applyMultiValued(ctx, op, attribute, path, v), nil
+		}
+	}
 	// A value filter targets a multi-valued attribute.
 	if path.ValueExpression != nil {
 		return false, nil
@@ -258,6 +272,13 @@ func (p *customAttributesPatch) apply(ctx context.Context, op, schemaURN, name, 
 	if isEnterpriseDepartment(schemaURN, name) && subAttribute == "" {
 		return true, p.u.patchDepartment(ctx, op, v, p.user)
 	}
+	if attribute, ok := multiValuedCoreAttribute(name); ok && schemaURN == "" {
+		path := filter.Path{AttributePath: filter.AttributePath{AttributeName: name}}
+		if subAttribute != "" {
+			path.SubAttribute = &subAttribute
+		}
+		return p.applyMultiValued(ctx, op, attribute, path, v), nil
+	}
 	if !isCustomAttribute(schemaURN, name) {
 		return false, nil
 	}
@@ -287,6 +308,12 @@ func (p *customAttributesPatch) apply(ctx context.Context, op, schemaURN, name, 
 		}
 	}
 
+	p.set(schemaURN, name, value)
+	return true, nil
+}
+
+// set stores the value of a custom attribute, and removes the attribute if the value is empty.
+func (p *customAttributesPatch) set(schemaURN, name, value string) {
 	i := slices.IndexFunc(p.user.CustomAttributes, func(attr fleet.ScimUserCustomAttribute) bool {
 		return strings.EqualFold(attr.Name, name)
 	})
@@ -303,7 +330,6 @@ func (p *customAttributesPatch) apply(ctx context.Context, op, schemaURN, name, 
 		p.user.CustomAttributes = append(p.user.CustomAttributes,
 			fleet.ScimUserCustomAttribute{SchemaURN: schemaURN, Name: name, Value: value})
 	}
-	return true, nil
 }
 
 // addCustomAttributesToResource adds the custom attributes to the response under the schema they were sent in, and
@@ -313,6 +339,10 @@ func addCustomAttributesToResource(attributes scim.ResourceAttributes, custom []
 	schemas := []string{userSchemaID, extensionEnterpriseUserAttributes}
 	for _, attr := range custom {
 		if isEnterpriseManager(attr.SchemaURN, attr.Name) {
+			continue
+		}
+		if attribute, valueType, subAttribute, ok := parseMultiValuedAttributeName(attr.Name); ok && attr.SchemaURN == "" {
+			addMultiValuedToResource(attributes, attribute, valueType, subAttribute, attr.Value)
 			continue
 		}
 		if attr.SchemaURN == "" {

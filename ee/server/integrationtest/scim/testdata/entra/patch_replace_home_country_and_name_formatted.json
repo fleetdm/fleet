@@ -1,0 +1,1 @@
+{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"addresses[type eq \"home\"].country","value":"Spain"},{"op":"add","path":"name.formatted","value":"Foosh Barh"}]}
