@@ -1208,20 +1208,62 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 	})
 
 	t.Run("the wait goes on across restarts", func(t *testing.T) {
+		// Also while Fleet doesn't answer after the restart: it held the host before.
+		for _, answered := range []bool{true, false} {
+			h := newHarness(t)
+			h.sys.noWebView = true
+			require.NoError(t, os.MkdirAll(h.components, 0o700))
+			h.held()
+			h.now = h.now.Add(webViewWaitLimit / 2)
+			h.step()
+			h.runner = h.mustNewRunner()
+			if answered {
+				h.held()
+			} else {
+				h.step()
+			}
+			h.now = h.now.Add(webViewWaitLimit/2 - time.Minute)
+			h.step()
+			require.Equal(t, PhasePreparing, h.phase(), "answered: %v", answered)
+			h.now = h.now.Add(time.Minute)
+			h.step()
+			require.Equal(t, PhaseDone, h.phase(), "the time waited before the restart counts, answered: %v", answered)
+		}
+	})
+
+	t.Run("Fleet no longer holding the host starts the wait over", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.held()
-		h.now = h.now.Add(webViewWaitLimit / 2)
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
 		h.step()
-		h.runner = h.mustNewRunner()
+		h.config(nil)
+		h.step()
+		h.now = h.now.Add(2 * webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "no time limit while Fleet doesn't hold the host")
 		h.held()
-		h.now = h.now.Add(webViewWaitLimit/2 - time.Minute)
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
 		h.step()
-		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, PhasePreparing, h.phase(), "the new hold gets the whole limit")
 		h.now = h.now.Add(time.Minute)
 		h.step()
-		require.Equal(t, PhaseDone, h.phase(), "the time waited before the restart counts")
+		require.Equal(t, PhaseDone, h.phase())
+	})
+
+	t.Run("the limit holds while installing the credential provider keeps failing", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		h.sys.installErr = errors.New("registry")
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+		_, err := h.runner.step(h.now)
+		require.ErrorContains(t, err, "install credential provider")
+		h.now = h.now.Add(webViewWaitLimit)
+		_, err = h.runner.step(h.now)
+		require.NoError(t, err)
+		require.Equal(t, PhaseDone, h.phase())
 	})
 
 	t.Run("a restart at the sign-in page waits for it again", func(t *testing.T) {
