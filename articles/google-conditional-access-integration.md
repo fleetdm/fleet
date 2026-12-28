@@ -231,7 +231,9 @@ device.vendors.exists(k, device.vendors[k].is_compliant_device == true)
 
 Fleet sends each host's compliance to Google ahead of time, and Google decides whether to allow access, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
 
-1. **First time:** The end user signs in to the Endpoint Verification extension in Chrome with their work account. Google blocks access until Fleet marks the device as compliant.
+Fleet updates Google when it checks policies on the host, about once an hour. To update it right away, the end user selects **Fleet icon > My device > Refetch**.
+
+1. **First time:** After the end user signs in to Chrome with their work account, Google blocks access until Fleet finds the device and marks it as compliant. This can take up to 10 minutes.
 2. **Blocked:** When a policy with conditional access starts failing, Google blocks access. Google [checks access continuously](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access) for its own apps, like Gmail and Drive, and only at sign-in for SAML apps.
 3. **Message:** Google's blocked screen shows a default message. To tell end users to open **My device** from Fleet Desktop, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) in the Google Admin console.
 4. **Fix:** The end user opens **My device** from Fleet Desktop, fixes the failing policy, and selects **Refetch**.
