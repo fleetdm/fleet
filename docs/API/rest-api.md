@@ -1767,7 +1767,7 @@ None.
 
 _Available in Fleet Premium._
 
-Connects Fleet to Google to mark company-owned iOS, iPadOS, and Android hosts as managed, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet checks the service account's domain-wide delegation with Google before saving anything.
+Connects Fleet to Google to mark company-owned iOS, iPadOS, and Android hosts as managed, and macOS, Windows, and Linux hosts as compliant or non-compliant, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet checks the service account's domain-wide delegation with Google before saving anything.
 
 If Google is already connected, this replaces the settings and the key. To change only some of them, use [Update Google](#update-google).
 
@@ -3301,7 +3301,7 @@ _Available in Fleet Premium._
 
 _Available in Fleet Premium._
 
-`integrations.google_conditional_access` is an object with the following structure. When set, Fleet marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
+`integrations.google_conditional_access` is an object with the following structure. When set, Fleet marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Fleet also marks macOS, Windows, and Linux hosts as compliant or non-compliant, based on the fleet's conditional access policies. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
 
 | Name         | Type   | Description |
 | ------------ | ------ | ----------- |
