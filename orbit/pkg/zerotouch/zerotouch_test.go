@@ -1742,6 +1742,10 @@ func TestRunnerBreakOut(t *testing.T) {
 			tileStatus: statusSignIn,
 		},
 		{
+			name:   "no account to sign in with while Fleet names the end user",
+			config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp}, phase: PhaseSignIn, tileStatus: statusWaiting,
+		},
+		{
 			name: "no account to sign in with after a failed install", config: settingUp,
 			status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed, tileStatus: statusSetupFailed,
 		},
@@ -1763,7 +1767,6 @@ func TestRunnerBreakOut(t *testing.T) {
 
 			h.sys.noSignInAccount = true
 			h.breakOut()
-			h.sys.brokers[brokers-1].exited = true
 			require.False(t, h.step())
 			require.Equal(t, tc.phase, h.phase())
 			require.True(t, h.runner.AsksForHold())
@@ -1771,16 +1774,21 @@ func TestRunnerBreakOut(t *testing.T) {
 			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile), "the next broker listens again")
 			if tc.tileStatus == "" {
 				require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane", Username: "jane"}, h.signInState())
+				require.Len(t, h.sys.brokers, brokers, "the broker that took the key press is still exiting")
+				h.sys.brokers[brokers-1].exited = true
+				h.step()
 				require.Len(t, h.sys.brokers, brokers+1)
 				return
 			}
 			require.Equal(t, statusNoAccount, h.signInState().Status)
+			h.sys.brokers[brokers-1].exited = true
+			h.step()
 			require.Len(t, h.sys.brokers, brokers, "the view would cover the notice")
 
 			h.now = h.now.Add(noAccountNoticeTime)
 			h.step()
 			require.Equal(t, tc.tileStatus, h.signInState().Status)
-			require.Len(t, h.sys.brokers, brokers+1)
+			require.Len(t, h.sys.brokers, brokers+1, "at once: the broker didn't exit on its own")
 
 			// Once Fleet created the managed local admin, the shortcut works.
 			h.sys.noSignInAccount = false
@@ -1789,6 +1797,29 @@ func TestRunnerBreakOut(t *testing.T) {
 			require.Equal(t, PhaseDone, h.phase())
 		})
 	}
+
+	t.Run("no account to sign in with during setup, which ends during the notice", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.config(settingUp)
+		h.client.status = software(false, fleet.SetupExperienceStatusRunning)
+		h.step()
+		h.step()
+		require.Equal(t, PhaseSetup, h.phase())
+		brokers := len(h.sys.brokers)
+		h.sys.noSignInAccount = true
+		h.breakOut()
+		h.sys.brokers[brokers-1].exited = true
+		h.step()
+		require.Equal(t, statusNoAccount, h.signInState().Status)
+
+		h.client.status = software(false, fleet.SetupExperienceStatusSuccess)
+		h.step()
+		h.step()
+		require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane", Username: "jane"}, h.signInState())
+		require.Len(t, h.sys.brokers, brokers+1, "the password step's broker lifts the lock screen")
+	})
 
 	t.Run("account check fails", func(t *testing.T) {
 		h := newHarness(t)

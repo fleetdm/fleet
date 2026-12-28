@@ -397,6 +397,8 @@ type Runner struct {
 	// does in this step.
 	noAccountNoticeUntil time.Time
 	noAccountNotice      bool
+	// brokerBrokeOut is set when the broker exits for a Ctrl+Shift+X that didn't take the gate down.
+	brokerBrokeOut bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -1156,6 +1158,10 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 		log.Info().Str("status", string(cfg.Status)).Msg("windows zero-touch: waiting for Fleet to tell who signed in")
 		r.waitingForFleetLogged = true
 	}
+	// On every step, like the other steps: the notice of a refused Ctrl+Shift+X takes the status's place for a while.
+	if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: statusWaiting}); err != nil {
+		return errors.Join(err, r.keepBroker())
+	}
 	return r.keepBroker()
 }
 
@@ -1380,18 +1386,15 @@ func (r *Runner) nobodyCanSignIn() bool {
 // refuseBreakOut keeps the gate up after Ctrl+Shift+X, and has the tile say why for a while. The broker exited on the key press,
 // which closed the view over the tile; it starts again after the notice.
 func (r *Runner) refuseBreakOut(now time.Time) {
+	r.noAccountNoticeUntil, r.noAccountNotice = now.Add(noAccountNoticeTime), true
+	// No broker starts while the file is there, so the next step tries again.
 	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Error().Err(err).Msg("windows zero-touch: remove the break-out file")
 		return
 	}
 	log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, but this device has no account to sign in with, keeping the sign-in " +
 		"screen gate")
-	// A new broker waits for this one to exit.
-	r.broker, r.brokerDelay, r.brokerNextStart = nil, 0, time.Time{}
-	// The password step shows no status, and its broker lifts the lock screen.
-	if r.state.Phase != PhaseReady {
-		r.noAccountNoticeUntil, r.noAccountNotice = now.Add(noAccountNoticeTime), true
-	}
+	r.brokerBrokeOut = r.broker != nil
 }
 
 // breakOut takes the gate down for good after Ctrl+Shift+X. Fleet isn't told, and the host stays as it is there. Windows
@@ -1767,12 +1770,16 @@ func (r *Runner) keepBroker() error {
 	if r.breakOutRequested() {
 		return nil
 	}
-	// The view would cover the tile's notice.
-	if r.noAccountNotice {
+	// The view would cover the tile's notice. The password step has none.
+	if r.noAccountNotice && r.state.Phase != PhaseReady {
 		return nil
 	}
 	now := time.Now()
-	if r.broker != nil {
+	switch {
+	case r.broker != nil && r.brokerBrokeOut:
+		// It exited for the key press, not on its own.
+		r.broker, r.brokerBrokeOut, r.brokerDelay, r.brokerNextStart = nil, false, 0, time.Time{}
+	case r.broker != nil:
 		// It exited on its own while it should show the view.
 		r.broker = nil
 		if now.Sub(r.brokerStarted) < brokerQuickExit {
