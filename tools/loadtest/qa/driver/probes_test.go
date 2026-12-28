@@ -69,7 +69,7 @@ func (f *fakeFleet) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var body map[string]any
 	_ = json.Unmarshal(raw, &body)
-	write := func(s string) { _, _ = io.WriteString(w, s) }
+	write := func(s string) { _, _ = io.WriteString(w, s) } //nolint:gosec // G705: a test server only the driver reads
 	path := strings.TrimPrefix(r.URL.Path, "/api/latest/fleet/")
 	if r.Method != http.MethodGet && !strings.HasPrefix(path, "/api/osquery/") {
 		f.calls = append(f.calls, r.Method+" "+path+" "+string(raw))
