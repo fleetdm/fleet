@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
 )
@@ -159,7 +160,24 @@ func (r *pathResolver) resolve(baseDir, path string) (string, error) {
 	if err := r.check(resolved); err != nil {
 		return "", r.describe(path, err)
 	}
+	if err := r.checkUTF8(path, resolved); err != nil {
+		return "", err
+	}
 	return resolved, nil
+}
+
+// checkUTF8 returns an error if resolved, which comes from the path or pattern as written, isn't valid UTF-8. Paths go
+// through JSON before they're read, which would change such a path into the name of another file. Some are made absolute
+// first, so the working directory counts too.
+func (r *pathResolver) checkUTF8(written, resolved string) error {
+	abs, err := physicalAbs(resolved)
+	if err != nil {
+		return r.describe(written, err)
+	}
+	if !utf8.ValidString(abs) {
+		return fmt.Errorf("%s: %q can't be used because its full path must be valid UTF-8: %q", r.yamlFile, written, abs)
+	}
+	return nil
 }
 
 // from returns resolve for a fixed baseDir.
@@ -207,7 +225,7 @@ func (r *pathResolver) check(path string) error {
 	if !dirContainsPath(r.realRoot, realPath) {
 		return errOutsideGitOpsRoot
 	}
-	if r.isInGitDir(realPath) {
+	if isInGitDir(realPath) {
 		return errInsideGitDir
 	}
 	if evalErr != nil && !errors.Is(evalErr, fs.ErrNotExist) {
@@ -216,13 +234,14 @@ func (r *pathResolver) check(path string) error {
 	return nil
 }
 
-// isInGitDir reports whether realPath, which must be within the root, is a .git entry or is below one.
-func (r *pathResolver) isInGitDir(realPath string) bool {
-	rel, err := filepath.Rel(r.realRoot, realPath)
+// isInGitDir reports whether realPath, which must be absolute, is a .git entry or is below one. It starts from the
+// filesystem root because the GitOps root can itself be in a .git directory.
+func isInGitDir(realPath string) bool {
+	dir := filepath.VolumeName(realPath) + string(filepath.Separator)
+	rel, err := filepath.Rel(dir, realPath)
 	if err != nil {
 		return true
 	}
-	dir := r.realRoot
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if strings.EqualFold(part, ".git") {
 			return true

@@ -171,6 +171,20 @@ func TestPathResolver(t *testing.T) {
 		require.ErrorContains(t, err, inGit)
 	})
 
+	t.Run("root in .git", func(t *testing.T) {
+		repo := realTempDir(t)
+		gitDir := filepath.Join(repo, ".git")
+		writeTestFile(t, filepath.Join(gitDir, "x.sh"), "token")
+		writeTestFile(t, filepath.Join(gitDir, "sub", "x.sh"), "token")
+		symlink(t, ".git", filepath.Join(repo, "fleets"))
+		for _, root := range []string{gitDir, filepath.Join(gitDir, "sub"), filepath.Join(repo, "fleets")} {
+			resolver := testPathResolver(t, root)
+			_, err := resolver.resolve(root, "x.sh")
+			require.ErrorContains(t, err, inGit, root)
+			require.ErrorContains(t, resolver.checkGlob(root, "*.sh"), inGit, root)
+		}
+	})
+
 	t.Run("no root", func(t *testing.T) {
 		got, err := testPathResolver(t, "").resolve(fleets, "../lib/x.sh")
 		require.ErrorContains(t, err, "root directory couldn't be determined")
@@ -191,6 +205,38 @@ func TestPathResolver(t *testing.T) {
 		_, err = newPathResolver(filepath.Join(lib, "x.sh"), "a.yml")
 		require.ErrorContains(t, err, "is not a directory")
 	})
+}
+
+func TestPathResolverNonUTF8Dir(t *testing.T) {
+	// Cannot run t.Parallel() because it changes the working directory
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows gives both directories the same name")
+	}
+	repo := realTempDir(t)
+	dir := filepath.Join(repo, "fleets\xff")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skip("this file system only allows UTF-8 names")
+	}
+	writeTestFile(t, filepath.Join(dir, "x.sh"), "inside")
+	// In JSON, the path above becomes this one, which leads into .git.
+	writeTestFile(t, filepath.Join(repo, ".git", "config"), "token")
+	symlink(t, "../.git/config", filepath.Join(repo, "fleets\uFFFD", "x.sh"))
+	got, err := testPathResolver(t, repo).resolve(dir, "x.sh")
+	require.ErrorContains(t, err, "must be valid UTF-8")
+	assert.Empty(t, got)
+
+	// Relative paths can be made absolute before JSON, which adds the working directory's real name.
+	link := filepath.Join(repo, "link")
+	symlink(t, "fleets\xff", link)
+	t.Chdir(link)
+	resolver := testPathResolver(t, link)
+	got, err = resolver.resolve(".", "x.sh")
+	require.ErrorContains(t, err, "must be valid UTF-8")
+	assert.Empty(t, got)
+	matches, err := expandGlobPattern("*.sh", ".", "script", GlobExpandOptions{AllowedExtensions: allowedScriptExtensions, Resolver: resolver})
+	require.ErrorContains(t, err, "must be valid UTF-8")
+	assert.Empty(t, matches)
 }
 
 // In a working directory entered through a symlink, the directory's name and its real location disagree on where ../ leads.

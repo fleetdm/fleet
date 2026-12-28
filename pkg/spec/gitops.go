@@ -2043,9 +2043,10 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 			}
 			return nil, opts.Resolver.describe(pattern, checkErr)
 		}
-		if allowed && !utf8.ValidString(match) {
-			// Paths go through JSON before they're read, which would change this one into the name of another file.
-			return nil, fmt.Errorf("%s file name must be valid UTF-8: %q", entityType, match)
+		if allowed {
+			if err := opts.Resolver.checkUTF8(pattern, match); err != nil {
+				return nil, err
+			}
 		}
 		info, err := os.Stat(match)
 		if err != nil {
