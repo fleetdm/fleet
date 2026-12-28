@@ -37,6 +37,7 @@ func TestScim(t *testing.T) {
 		{"ReplaceScimUserRenameUpdatesHostIdPMapping", testReplaceScimUserRenameUpdatesHostIdPMapping},
 		{"ReplaceScimUserRenameResendsIdPUsernameProfiles", testReplaceScimUserRenameResendsIdPUsernameProfiles},
 		{"ReplaceScimUserEmails", testReplaceScimUserEmails},
+		{"ScimUserCustomAttributes", testScimUserCustomAttributes},
 		{"ReplaceScimUserValidation", testScimUserReplaceValidation},
 		{"DeleteScimUser", testDeleteScimUser},
 		{"ListScimUsers", testListScimUsers},
@@ -4041,4 +4042,137 @@ func testReplaceScimUserRenameResendsIdPUsernameProfiles(t *testing.T, ds *Datas
 	require.NoError(t, err)
 	require.Len(t, endUsers, 1)
 	require.Equal(t, newName, endUsers[0].IdpUserName)
+}
+
+func testScimUserCustomAttributes(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+	const customURN = "urn:example:params:scim:schemas:extension:custom:2.0:User"
+	attr := func(urn, name, value string) fleet.ScimUserCustomAttribute {
+		return fleet.ScimUserCustomAttribute{SchemaURN: urn, Name: name, Value: value}
+	}
+	stored := func(t *testing.T, userID uint) []fleet.ScimUserCustomAttribute {
+		user, err := ds.ScimUserByID(ctx, userID)
+		require.NoError(t, err)
+		for i := range user.CustomAttributes {
+			require.Equal(t, userID, user.CustomAttributes[i].ScimUserID)
+			user.CustomAttributes[i].ScimUserID = 0
+		}
+		return user.CustomAttributes
+	}
+	updatedAt := func(t *testing.T, userID uint, name string) time.Time {
+		var ts time.Time
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &ts,
+				`SELECT updated_at FROM scim_user_custom_attributes WHERE scim_user_id = ? AND name = ?`, userID, name)
+		})
+		return ts
+	}
+
+	user := &fleet.ScimUser{
+		UserName: "custom-attrs@example.com",
+		CustomAttributes: []fleet.ScimUserCustomAttribute{
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr(customURN, "badgeId", "B-1"),
+			attr("", "title", "Engineer"),
+			// Unset, a duplicate of costCenter, and over the length limits.
+			attr(customURN, "empty", ""),
+			attr(customURN, "COSTCENTER", "other"),
+			attr(customURN, strings.Repeat("n", fleet.SCIMMaxFieldLength+1), "v"),
+			attr(customURN, "tooLong", strings.Repeat("v", fleet.SCIMMaxFieldLength+1)),
+		},
+	}
+	var err error
+	user.ID, err = ds.CreateScimUser(ctx, user)
+	require.NoError(t, err)
+	want := []fleet.ScimUserCustomAttribute{
+		attr(customURN, "badgeId", "B-1"),
+		attr(enterpriseURN, "costCenter", "4410"),
+		attr("", "title", "Engineer"),
+	}
+	require.Equal(t, want, stored(t, user.ID))
+	// The caller gets back what was stored.
+	require.Len(t, user.CustomAttributes, len(want))
+
+	// The other loaders return them too.
+	byName, err := ds.ScimUserByUserName(ctx, user.UserName)
+	require.NoError(t, err)
+	require.Len(t, byName.CustomAttributes, len(want))
+	listed, _, err := ds.ListScimUsers(ctx, fleet.ScimUsersListOptions{UserNameFilter: &user.UserName})
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, byName.CustomAttributes, listed[0].CustomAttributes)
+	host := test.NewHost(t, ds, "custom-attrs-host", "", "custom-attrs-key", "custom-attrs-uuid", time.Now())
+	_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, host.ID, user.ID)
+	require.NoError(t, err)
+	byHost, err := ds.ScimUserByHostID(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, byName.CustomAttributes, byHost.CustomAttributes)
+
+	// Replacing with the same attributes, in another casing, writes nothing and keeps the first-seen casing.
+	before := updatedAt(t, user.ID, "costCenter")
+	user.CustomAttributes = []fleet.ScimUserCustomAttribute{
+		attr("", "title", "Engineer"),
+		attr(enterpriseURN, "CostCenter", "4410"),
+		attr(customURN, "badgeId", "B-1"),
+	}
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	require.Equal(t, want, stored(t, user.ID))
+	require.Equal(t, before, updatedAt(t, user.ID, "costCenter"))
+
+	// Change a value, move one to another schema, remove one, add one.
+	user.CustomAttributes = []fleet.ScimUserCustomAttribute{
+		attr(enterpriseURN, "COSTCENTER", "5520"),
+		attr(customURN, "title", "Engineer"),
+		attr(customURN, "site", "Lisbon"),
+	}
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	want = []fleet.ScimUserCustomAttribute{
+		attr(enterpriseURN, "costCenter", "5520"),
+		attr(customURN, "site", "Lisbon"),
+		attr(customURN, "title", "Engineer"),
+	}
+	require.Equal(t, want, stored(t, user.ID))
+
+	// Names the collation treats as equal don't fail the write.
+	user.CustomAttributes = []fleet.ScimUserCustomAttribute{attr(customURN, "cafe", "1"), attr(customURN, "café", "2")}
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	require.Equal(t, []fleet.ScimUserCustomAttribute{attr(customURN, "cafe", "2")}, stored(t, user.ID))
+
+	// Over the per-user cap, the first ones are kept and the user is still saved.
+	user.CustomAttributes = nil
+	for i := range fleet.SCIMMaxCustomAttributes + 5 {
+		user.CustomAttributes = append(user.CustomAttributes, attr(customURN, fmt.Sprintf("attr%03d", i), "v"))
+	}
+	user.Department = new("Engineering")
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	got := stored(t, user.ID)
+	require.Len(t, got, fleet.SCIMMaxCustomAttributes)
+	require.Equal(t, "attr000", got[0].Name)
+	require.Equal(t, "attr099", got[len(got)-1].Name)
+	saved, err := ds.ScimUserByID(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, "Engineering", *saved.Department)
+
+	// No attributes removes them all.
+	user.CustomAttributes = nil
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	require.Empty(t, stored(t, user.ID))
+
+	// Deleting the user deletes its attributes.
+	user.CustomAttributes = []fleet.ScimUserCustomAttribute{attr(customURN, "site", "Lisbon")}
+	_, err = ds.ReplaceScimUser(ctx, user)
+	require.NoError(t, err)
+	_, err = ds.DeleteScimUser(ctx, user.ID)
+	require.NoError(t, err)
+	var count int
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &count, `SELECT COUNT(*) FROM scim_user_custom_attributes WHERE scim_user_id = ?`, user.ID)
+	})
+	require.Zero(t, count)
 }

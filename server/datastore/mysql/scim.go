@@ -64,6 +64,10 @@ func (ds *Datastore) CreateScimUser(ctx context.Context, user *fleet.ScimUser) (
 			return ctxerr.Wrap(ctx, err, "insert scim user emails")
 		}
 
+		if err := replaceScimUserCustomAttributes(ctx, tx, ds.logger, user); err != nil {
+			return err
+		}
+
 		// FIXME: Consider ways we could lift ancillary actions like this to the service layer,
 		// perhaps some `WithCallback` pattern to inject these into the SCIM handlers.
 		if err := maybeAssociateScimUserWithHostMDMIdP(ctx, tx, ds.logger, user); err != nil {
@@ -116,6 +120,11 @@ func (ds *Datastore) ScimUserByID(ctx context.Context, id uint) (*fleet.ScimUser
 	}
 	user.Groups = groups
 
+	user.CustomAttributes, err = getScimUserCustomAttributes(ctx, ds.reader(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+
 	return user, nil
 }
 
@@ -153,6 +162,11 @@ func scimUserByUserName(ctx context.Context, q sqlx.QueryerContext, userName str
 		return nil, err
 	}
 	user.Groups = groups
+
+	user.CustomAttributes, err = getScimUserCustomAttributes(ctx, q, user.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	return user, nil
 }
@@ -236,6 +250,11 @@ func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.
 		return nil, err
 	}
 	user.Groups = groups
+
+	user.CustomAttributes, err = getScimUserCustomAttributes(ctx, ds.reader(ctx), user.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	return user, nil
 }
@@ -382,6 +401,10 @@ func (ds *Datastore) ReplaceScimUser(ctx context.Context, user *fleet.ScimUser) 
 			if err != nil {
 				return err
 			}
+		}
+
+		if err := replaceScimUserCustomAttributes(ctx, tx, ds.logger, user); err != nil {
+			return err
 		}
 
 		// Get the user's groups
@@ -847,7 +870,108 @@ func (ds *Datastore) ListScimUsers(ctx context.Context, opts fleet.ScimUsersList
 		}
 	}
 
+	customAttrsQuery, customAttrsArgs, err := sqlx.In(`
+		SELECT
+			scim_user_id, schema_urn, name, value
+		FROM scim_user_custom_attributes
+		WHERE scim_user_id IN (?)
+		ORDER BY name ASC
+	`, userIDs)
+	if err != nil {
+		return nil, 0, ctxerr.Wrap(ctx, err, "prepare custom attributes query")
+	}
+	var allCustomAttrs []fleet.ScimUserCustomAttribute
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &allCustomAttrs, customAttrsQuery, customAttrsArgs...); err != nil {
+		return nil, 0, ctxerr.Wrap(ctx, err, "select scim user custom attributes")
+	}
+	for _, attr := range allCustomAttrs {
+		if user, ok := userMap[attr.ScimUserID]; ok {
+			user.CustomAttributes = append(user.CustomAttributes, attr)
+		}
+	}
+
 	return users, totalResults, nil
+}
+
+func getScimUserCustomAttributes(ctx context.Context, q sqlx.QueryerContext, userID uint) ([]fleet.ScimUserCustomAttribute, error) {
+	const query = `
+		SELECT
+			scim_user_id, schema_urn, name, value
+		FROM scim_user_custom_attributes
+		WHERE scim_user_id = ? ORDER BY name ASC
+	`
+	var attrs []fleet.ScimUserCustomAttribute
+	if err := sqlx.SelectContext(ctx, q, &attrs, query, userID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "select scim user custom attributes")
+	}
+	return attrs, nil
+}
+
+// replaceScimUserCustomAttributes makes the stored custom attributes of the user match user.CustomAttributes, writing
+// only what differs, then sets user.CustomAttributes to what is stored. Attributes over the limits are skipped and
+// logged, never an error, so one bad attribute can't block provisioning of the user.
+func replaceScimUserCustomAttributes(ctx context.Context, tx sqlx.ExtContext, logger *slog.Logger, user *fleet.ScimUser) error {
+	wanted, skipped := fleet.NormalizeScimUserCustomAttributes(user.CustomAttributes)
+	for _, s := range skipped {
+		logger.WarnContext(ctx, "skipping scim user custom attribute",
+			"scim_user_id", user.ID, "attribute", s.Name, "reason", s.Reason)
+	}
+
+	existing, err := getScimUserCustomAttributes(ctx, tx, user.ID)
+	if err != nil {
+		return err
+	}
+	existingByName := make(map[string]fleet.ScimUserCustomAttribute, len(existing))
+	for _, attr := range existing {
+		existingByName[strings.ToLower(attr.Name)] = attr
+	}
+
+	var upserts []fleet.ScimUserCustomAttribute
+	for i := range wanted {
+		wanted[i].ScimUserID = user.ID
+		key := strings.ToLower(wanted[i].Name)
+		if old, ok := existingByName[key]; ok {
+			delete(existingByName, key)
+			// The name is displayed with the casing it was first seen with.
+			wanted[i].Name = old.Name
+			if old == wanted[i] {
+				continue
+			}
+		}
+		upserts = append(upserts, wanted[i])
+	}
+
+	if len(existingByName) > 0 {
+		stmt, args, err := sqlx.In(`DELETE FROM scim_user_custom_attributes WHERE scim_user_id = ? AND name IN (?)`,
+			user.ID, slices.Collect(maps.Keys(existingByName)))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "prepare delete scim user custom attributes")
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete scim user custom attributes")
+		}
+	}
+
+	if len(upserts) > 0 {
+		args := make([]any, 0, len(upserts)*4)
+		for _, attr := range upserts {
+			args = append(args, attr.ScimUserID, attr.SchemaURN, attr.Name, attr.Value)
+		}
+		// The collation can match names that differ in Go (accents, for example), so a key conflict is still possible here.
+		stmt := `
+			INSERT INTO scim_user_custom_attributes (scim_user_id, schema_urn, name, value)
+			VALUES ` + strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?),", len(upserts)), ",") + `
+			ON DUPLICATE KEY UPDATE schema_urn = VALUES(schema_urn), value = VALUES(value)`
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "upsert scim user custom attributes")
+		}
+	}
+
+	slices.SortFunc(wanted, func(a, b fleet.ScimUserCustomAttribute) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	user.CustomAttributes = wanted
+	return nil
 }
 
 // getScimUserEmails retrieves all emails for a SCIM user

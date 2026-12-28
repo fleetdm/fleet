@@ -3,11 +3,16 @@ package fleet
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // SCIMMaxFieldLength is the default maximum length for SCIM fields
 const SCIMMaxFieldLength = 255
+
+// SCIMMaxCustomAttributes is the maximum number of custom attributes stored for a SCIM user.
+const SCIMMaxCustomAttributes = 100
 
 // SCIMValidationError is returned when a SCIM field fails validation (e.g., exceeds max length).
 type SCIMValidationError struct {
@@ -35,6 +40,64 @@ type ScimUser struct {
 	FleetUserID *uint `db:"user_id"`
 	Emails      []ScimUserEmail
 	Groups      []ScimUserGroup
+	// CustomAttributes are the attributes the IdP sends that Fleet doesn't model, sorted by name when loaded.
+	CustomAttributes []ScimUserCustomAttribute
+}
+
+// ScimUserCustomAttribute is an IdP attribute of a SCIM user that Fleet has no dedicated field for.
+type ScimUserCustomAttribute struct {
+	ScimUserID uint `db:"scim_user_id"`
+	// SchemaURN is the SCIM schema the attribute was sent under, empty for the core User schema.
+	SchemaURN string `db:"schema_urn"`
+	Name      string `db:"name"`
+	Value     string `db:"value"`
+}
+
+// SkippedScimUserCustomAttribute is an attribute NormalizeScimUserCustomAttributes dropped.
+type SkippedScimUserCustomAttribute struct {
+	Name   string
+	Reason string
+}
+
+// NormalizeScimUserCustomAttributes returns the attributes that can be stored, in the given order, and the ones that
+// can't. Names are case-insensitive, so the first of two that differ only in case wins. An empty value means the
+// attribute is unset, and is dropped without being reported as skipped.
+func NormalizeScimUserCustomAttributes(attrs []ScimUserCustomAttribute) (kept []ScimUserCustomAttribute, skipped []SkippedScimUserCustomAttribute) {
+	seen := make(map[string]struct{}, len(attrs))
+	skip := func(name, reason string) {
+		if r := []rune(name); len(r) > SCIMMaxFieldLength {
+			name = string(r[:SCIMMaxFieldLength])
+		}
+		skipped = append(skipped, SkippedScimUserCustomAttribute{Name: name, Reason: reason})
+	}
+	for _, attr := range attrs {
+		attr.Name = strings.TrimSpace(attr.Name)
+		key := strings.ToLower(attr.Name)
+		switch {
+		case attr.Name == "":
+			skip(attr.Name, "empty name")
+		case attr.Value == "":
+		case utf8.RuneCountInString(attr.Name) > SCIMMaxFieldLength:
+			skip(attr.Name, fmt.Sprintf("name exceeds maximum length of %d characters", SCIMMaxFieldLength))
+		case utf8.RuneCountInString(attr.Value) > SCIMMaxFieldLength:
+			skip(attr.Name, fmt.Sprintf("value exceeds maximum length of %d characters", SCIMMaxFieldLength))
+		case utf8.RuneCountInString(attr.SchemaURN) > SCIMMaxFieldLength:
+			skip(attr.Name, fmt.Sprintf("schema URN exceeds maximum length of %d characters", SCIMMaxFieldLength))
+		case mapHas(seen, key):
+			skip(attr.Name, "duplicate name")
+		case len(kept) >= SCIMMaxCustomAttributes:
+			skip(attr.Name, fmt.Sprintf("user exceeds maximum of %d custom attributes", SCIMMaxCustomAttributes))
+		default:
+			seen[key] = struct{}{}
+			kept = append(kept, attr)
+		}
+	}
+	return kept, skipped
+}
+
+func mapHas(m map[string]struct{}, key string) bool {
+	_, ok := m[key]
+	return ok
 }
 
 // HostScimUser is the SCIM user linked to a host, as ScimUserByHostID returns it.
