@@ -20,6 +20,7 @@ If you see an endpoint documented here that you'd like to use, please [file a fe
 - [Calendar webhook](#calendar-webhook)
 - [Conditional access](#conditional-access)
 - [Host identity](#host-identity)
+- [Identity provider (IdP)](#identity-provider-idp)
 
 ## Authentication
 
@@ -4993,3 +4994,46 @@ None.
 }
 ```
 
+## Identity provider (IdP)
+
+### List custom IdP attributes
+
+_Available in Fleet Premium_
+
+Returns the names of the custom attributes that Fleet has collected from the identity provider (IdP) for at least one user, sorted by name. The Fleet UI uses this to list the custom IdP attributes that can be used as criteria when adding a host vitals label.
+
+Names are returned as the IdP first sent them, without the schema they belong to. They're case-insensitive: `costCenter` and `CostCenter` are one attribute. Attributes of users that aren't linked to a host are included.
+
+Only global admins can use this endpoint, like the other IdP endpoints. For other users, the Fleet UI doesn't offer IdP criteria when adding a label.
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+#### Parameters
+
+None.
+
+#### Example
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "custom_attributes": [
+    {
+      "name": "addresses_home_country"
+    },
+    {
+      "name": "costCenter"
+    },
+    {
+      "name": "employeeNumber"
+    }
+  ]
+}
+```
+
+If Fleet hasn't collected any custom attributes, `custom_attributes` is an empty list.
