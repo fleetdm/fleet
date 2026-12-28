@@ -5,12 +5,22 @@ $appReopenArguments = __REOPEN_ARGUMENTS__
 
 # Programs in users' sessions. Session 0 only runs services.
 function Get-UserProcess {
-    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 -and $_.Path })
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 } | ForEach-Object {
+        # Path is empty once the process exits, so read it only once.
+        $path = $_.Path
+        if ($path) { [pscustomobject]@{ Id = $_.Id; SessionId = $_.SessionId; Path = $path; StartTime = $_.StartTime } }
+    })
 }
 
 # Other apps can use the same process name, so match the full path.
 function Test-AppPath([string]$Path) {
     @($appPaths | Where-Object { $Path -like $_ }).Count -gt 0
+}
+
+# Programs in the app's folder, including helpers that show its windows or lock its files.
+function Get-FolderProcess($Processes, $App) {
+    $folder = "$(Split-Path $App.Path -Parent)\"
+    @($Processes | Where-Object { $_.Path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) })
 }
 
 function Test-AppOpen($App) {
@@ -21,15 +31,15 @@ function Test-AppOpen($App) {
 }
 
 # Fleet runs as SYSTEM, outside the user's session, so use a scheduled task to run a
-# program as the user, without administrator rights.
-function Start-ProgramAsUser([string]$UserName, [string]$FilePath, [string]$Arguments) {
+# program as the user, by default without administrator rights.
+function Start-ProgramAsUser([string]$UserName, [string]$FilePath, [string]$Arguments, [string]$RunLevel = 'Limited') {
     $action = @{ Execute = $FilePath }
     if ($Arguments) { $action.Argument = $Arguments }
     # By default, tasks run at a low priority and are stopped after 3 days.
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -Priority 5 -ExecutionTimeLimit ([TimeSpan]::Zero)
     $task = New-ScheduledTask -Action (New-ScheduledTaskAction @action) -Settings $settings `
-        -Principal (New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited)
+        -Principal (New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel $RunLevel)
     $name = "fleet-app-$([guid]::NewGuid())"
     Register-ScheduledTask -TaskName $name -InputObject $task -ErrorAction Stop | Out-Null
     try {
@@ -46,14 +56,24 @@ function Start-ProgramAsUser([string]$UserName, [string]$FilePath, [string]$Argu
     }
 }
 
+# Returns the user of a session. An app that was opened with another account, for example
+# with "Run as administrator", can't be reopened with that account.
+function Get-SessionUser($Process) {
+    $filters = "Name = 'explorer.exe' AND SessionId = $($Process.SessionId)", "ProcessId = $($Process.Id)"
+    foreach ($filter in $filters) {
+        $owner = Get-CimInstance Win32_Process -Filter $filter -ErrorAction SilentlyContinue |
+            Select-Object -First 1 | Invoke-CimMethod -MethodName GetOwner -ErrorAction SilentlyContinue
+        if ($owner.User) { return "$($owner.Domain)\$($owner.User)" }
+    }
+}
+
 # Returns what's needed to reopen the app, or nothing if that can't be determined.
 function Get-AppInfo($Process) {
-    $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($Process.Id)" -ErrorAction SilentlyContinue |
-        Invoke-CimMethod -MethodName GetOwner -ErrorAction SilentlyContinue
-    if (-not $owner.User) { return }
+    $userName = Get-SessionUser $Process
+    if (-not $userName) { return }
     $app = [pscustomobject]@{
         SessionId = $Process.SessionId
-        UserName  = "$($owner.Domain)\$($owner.User)"
+        UserName  = $userName
         Path      = $Process.Path
         AppId     = $null
     }
@@ -82,8 +102,8 @@ function Stop-Update([string]$Reason, $Apps) {
 # of the app.
 function Close-OpenApp {
     $apps = @()
-    $forced = $false
-    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $askTimer = [Diagnostics.Stopwatch]::StartNew()
+    $forceTimer = $null
     while ($true) {
         $processes = Get-UserProcess
         $open = @($processes | Where-Object { Test-AppPath $_.Path })
@@ -99,26 +119,26 @@ function Close-OpenApp {
             }
             $apps += $app
             Write-Host "Closing $($app.Path) for $($app.UserName)."
-            # Without /F, taskkill asks the app to close. conhost hides its window.
-            $ids = ($group.Group | ForEach-Object { "/PID $($_.Id)" }) -join ' '
-            try { Start-ProgramAsUser $app.UserName 'conhost.exe' "--headless taskkill.exe $ids" }
+            # Without /F, taskkill asks the app to close. It needs administrator rights if the
+            # app has them. conhost hides its window.
+            $ids = (Get-FolderProcess $processes $app | Where-Object { $_.SessionId -eq $app.SessionId } |
+                ForEach-Object { "/PID $($_.Id)" }) -join ' '
+            try { Start-ProgramAsUser $app.UserName 'conhost.exe' "--headless taskkill.exe $ids" 'Highest' }
             catch { Write-Host "Couldn't ask the app to close: $_" }
+            $askTimer.Restart()
         }
 
-        if ($open.Count -eq 0 -or $timer.Elapsed.TotalSeconds -ge 10) {
-            # Helper programs in the app's folder can outlive its window and lock its files.
-            $folders = @($apps | ForEach-Object { "$(Split-Path $_.Path -Parent)\" } | Select-Object -Unique)
-            $left = @($processes | Where-Object {
-                $path = $_.Path
-                @($folders | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
-            })
+        if ($open.Count -eq 0 -or $askTimer.Elapsed.TotalSeconds -ge 10) {
+            # Helpers can outlive the app's window.
+            $left = @($apps | ForEach-Object { Get-FolderProcess $processes $_ })
             if ($left.Count -eq 0) { break }
-            if ($timer.Elapsed.TotalSeconds -gt 40) { Stop-Update "The app couldn't be closed." $apps }
-            if ($open.Count -gt 0 -and -not $forced) {
-                Write-Host "The app is still open after 10 seconds. Forcing it to close."
-                $forced = $true
+            if (-not $forceTimer) {
+                if ($open.Count -gt 0) { Write-Host "The app is still open after 10 seconds. Forcing it to close." }
+                $forceTimer = [Diagnostics.Stopwatch]::StartNew()
+            } elseif ($forceTimer.Elapsed.TotalSeconds -gt 30) {
+                Stop-Update "The app couldn't be closed." $apps
             }
-            $left | Stop-Process -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id ($left.Id | Select-Object -Unique) -Force -ErrorAction SilentlyContinue
         }
         Start-Sleep -Milliseconds 500
     }
