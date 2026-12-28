@@ -101,7 +101,7 @@ func (c *interruptedCall) left(e enrollmentEntry) bool {
 }
 
 // noteUnenrolling notes, before fleetd unenrolls the entry name for the interrupted call, that it never is the device's enrollment
-// again. Kept in the call's record too: fleetd may restart while Windows removes the entry.
+// again. In the call's record first: fleetd may restart while Windows removes the entry.
 func noteUnenrolling(name string) error {
 	call := interruptedCallState.Load()
 	if call == nil || slices.Contains(call.unenrolled, name) {
@@ -109,8 +109,11 @@ func noteUnenrolling(name string) error {
 	}
 	noted := *call
 	noted.unenrolled = append(slices.Clone(call.unenrolled), name)
+	if err := writeCallRecord(noted.recordPath, noted.discoveryURL, noted.unenrolled...); err != nil {
+		return err
+	}
 	interruptedCallState.Store(&noted)
-	return writeCallRecord(noted.recordPath, noted.discoveryURL, noted.unenrolled...)
+	return nil
 }
 
 // writeCallRecord notes at path that an enrollment call for discoveryURL is about to run, or which entries fleetd unenrolled for
@@ -189,14 +192,6 @@ func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL
 	if discoveryURL == "" {
 		interruptedCallState.Store(nil)
 		return false, nil
-	}
-	// What this process unenrolled counts too, in case noting it in the record failed.
-	if known := interruptedCallState.Load(); known != nil && known.recordPath == recordPath && known.discoveryURL == discoveryURL {
-		for _, name := range known.unenrolled {
-			if !slices.Contains(unenrolled, name) {
-				unenrolled = append(unenrolled, name)
-			}
-		}
 	}
 	interruptedCallState.Store(&interruptedCall{recordPath: recordPath, discoveryURL: discoveryURL, unenrolled: unenrolled})
 	switch err := removeUnfinished(discoveryURL); {

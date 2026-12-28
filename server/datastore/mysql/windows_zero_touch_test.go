@@ -484,7 +484,8 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 	settingUp, token := newHeldHost("zt-setup-signed-in")
 	require.False(t, enqueue(settingUp))
 	// A device that enrolls in MDM again while its setup runs keeps the setup's steps: the same install, as when fleetd unenrolls
-	// from an enrollment that Windows never finished. Before the sign-in, and for a device back from a wipe, what's queued goes.
+	// from an enrollment that Windows never finished. Other queued work goes, and so does all of it before the sign-in and for a
+	// device back from a wipe.
 	stepsAfterEnrollingAgain := func(wiped bool) (steps int) {
 		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, settingUp))
 		require.NoError(t, err)
@@ -498,8 +499,14 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 			require.NoError(t, err)
 		}
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
-				VALUES (?, 'script', ?, '{}')`, settingUp.ID, uuid.NewString())
+			stepExecutionID := uuid.NewString()
+			if _, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'software_install', ?, '{}'), (?, 'script', ?, '{}'), (?, 'script', ?, '{}')`,
+				settingUp.ID, stepExecutionID, settingUp.ID, uuid.NewString(), settingUp.ID, uuid.NewString()); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `UPDATE setup_experience_status_results SET host_software_installs_execution_id = ?
+				WHERE host_uuid IN (?, ?)`, stepExecutionID, settingUp.UUID, settingUp.OsqueryHostID)
 			return err
 		})
 		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)

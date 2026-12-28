@@ -95,7 +95,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 	}
 	log.Info().Str("enrollment_id", name).Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
 	if err := noteUnenrolling(name); err != nil {
-		log.Error().Err(err).Msg("noting the unenrolled Windows MDM enrollment failed")
+		return fmt.Errorf("note the Windows MDM enrollment to unenroll: %w", err)
 	}
 	unenrollErr := unenrollHostFromMDM()
 	entries, err = readEnrollments()
