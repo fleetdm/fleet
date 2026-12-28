@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.27.2",
+      "version": "3.27.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Proton Mail Bridge' AND publisher = 'Proton AG';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Proton Mail Bridge' AND publisher = 'Proton AG' AND version_compare(version, '3.27.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Proton Mail Bridge' AND publisher = 'Proton AG' AND version_compare(version, '3.27.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('proton-bridge.exe','bridge.exe','bridge-gui.exe'));"
       },
-      "installer_url": "https://github.com/ProtonMail/proton-bridge/releases/download/v3.27.2/Bridge-Installer.exe",
+      "installer_url": "https://github.com/ProtonMail/proton-bridge/releases/download/v3.27.3/Bridge-Installer.exe",
       "install_script_ref": "72b209aa",
       "uninstall_script_ref": "e77f7555",
-      "sha256": "60be9e343840391629dd692c9b3339dee98ee6ff140e150dcb3866921c3e3268",
+      "sha256": "da6d867781aefca6605ea7e9f3944447fd1ac3ee5db429a982b47b283b719990",
       "default_categories": [
         "Communication"
       ]

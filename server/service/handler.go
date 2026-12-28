@@ -432,7 +432,13 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		uninstallSoftwareRequest{})
 
 	// Software installers
+	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}", getSoftwarePackageEndpoint,
+		getSoftwarePackageRequest{})
+	ue.POST("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}/token", getSoftwarePackageTokenEndpoint,
+		getSoftwarePackageRequest{})
+	// Deprecated: use GET .../packages/{package_id}.
 	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/package", getSoftwareInstallerEndpoint, getSoftwareInstallerRequest{})
+	// Deprecated: use POST .../packages/{package_id}/token.
 	ue.POST("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/package/token", getSoftwareInstallerTokenEndpoint,
 		getSoftwareInstallerRequest{})
 	// Software package endpoints are already limited to max installer size in serve.go
@@ -818,7 +824,17 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/desktop", getFleetDesktopEndpoint, getFleetDesktopRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).HEAD("/api/_version_/fleet/device/{token}/ping", devicePingEndpoint, deviceAuthPingRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/transparency", transparencyURL, transparencyURLRequest{})
-	deNoSSO.WithCustomMiddleware(errorLimiter).WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).WithHTTPPreAuth(deviceTokenPreAuth(svc)).POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
+	deviceErrorReportLimiter := limiter.Limit("device_error_report",
+		throttled.RateQuota{MaxRate: throttled.PerMin(1), MaxBurst: 9}, ratelimit.PerContextKey(hostIDRateLimitKey))
+	// Bounds the total rate of reports from all hosts. It runs after the per-host limit, so a host over its own quota
+	// doesn't use the shared one, and has its own key name so the two quotas never share a bucket.
+	deviceErrorReportTotalLimiter := limiter.Limit("device_error_report_total",
+		throttled.RateQuota{MaxRate: throttled.PerMin(10), MaxBurst: 29})
+	deNoSSO.WithCustomMiddleware(errorLimiter).
+		AppendCustomMiddlewareAfterAuth(requireDeviceTokenAuth, deviceErrorReportLimiter, deviceErrorReportTotalLimiter). // need the authenticated host
+		WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).
+		WithHTTPPreAuth(deviceTokenPreAuth(svc)).
+		POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
 	// Device-authenticated, so unlike the unauthenticated SSO routes this needs no
 	// pre-auth flood guard. It is quota-limited for amplification instead: each
 	// successful call refetches the IdP metadata, so one leaked device token could
@@ -829,6 +845,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// auth.sso_rate_limit_per_minute tunes both.
 	deviceSsoLimiter := limiter.Limit("device_sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
 	deNoSSO.WithCustomMiddleware(errorLimiter, deviceSsoLimiter).POST("/api/_version_/fleet/device/{token}/sso", initiateDeviceSSOEndpoint, initiateDeviceSSORequest{})
+	deNoSSO.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/sso/exchange", exchangeDeviceSSOCodeEndpoint, exchangeDeviceSSOCodeRequest{})
 	// migrate_mdm is posted by the tray app's "Migrate to Fleet" dialog with the
 	// device token alone (orbit/pkg/useraction -> DeviceClient.MigrateMDM), and it
 	// has no browser to complete an IdP round-trip in.
@@ -1005,8 +1022,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is for OAUTH2 token based auth
 	// ne.POST(apple_mdm.EnrollPath+"/token", mdmAppleAccountEnrollTokenEndpoint, mdmAppleAccountEnrollTokenRequest{})
 
-	// These endpoint are used by Microsoft devices during MDM device enrollment phase
-	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM())
+	// These endpoint are used by Microsoft devices during MDM device enrollment phase. Windows MDM is checked before the body is
+	// read, and again after, since reading it can take a while.
+	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM()).WithHTTPPreAuth(windowsMDMPreAuth(svc, logger))
 
 	// Microsoft MS-MDE2 Endpoints
 	// This endpoint is unauthenticated and is used by Microsoft devices to discover the MDM server endpoints
@@ -1625,6 +1643,22 @@ func uploadPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) ht
 			}
 			if err := http.NewResponseController(w).SetReadDeadline(time.Time{}); err != nil {
 				logger.ErrorContext(ctx, "failed to remove read deadline for package upload", "err", err)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// windowsMDMPreAuth rejects a request to the Windows MDM protocol routes before its body is read when Windows MDM is off.
+// These routes take no sign-in, so they can't wait for the decoded body to check.
+func windowsMDMPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
+				logger.InfoContext(ctx, "request error", "path", r.URL.Path, "err", err)
+				encodeError(ctx, err, w)
+				return
 			}
 			next.ServeHTTP(w, r)
 		})

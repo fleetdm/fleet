@@ -596,6 +596,8 @@ type ListPatchNotificationAppsForNotificationsFunc func(ctx context.Context, not
 
 type DeletePatchNotificationAppsFunc func(ctx context.Context, notificationUUID string, softwareTitleIDs []uint) error
 
+type FailPatchNotificationWithNoAppsFunc func(ctx context.Context, notificationUUID string) error
+
 type GetPatchNotificationFunc func(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error)
 
 type SetPatchNotificationInstallAtFunc func(ctx context.Context, notificationUUID string, installAt time.Time) (time.Time, error)
@@ -3578,6 +3580,9 @@ type DataStore struct {
 
 	DeletePatchNotificationAppsFunc        DeletePatchNotificationAppsFunc
 	DeletePatchNotificationAppsFuncInvoked bool
+
+	FailPatchNotificationWithNoAppsFunc        FailPatchNotificationWithNoAppsFunc
+	FailPatchNotificationWithNoAppsFuncInvoked bool
 
 	GetPatchNotificationFunc        GetPatchNotificationFunc
 	GetPatchNotificationFuncInvoked bool
@@ -8768,6 +8773,13 @@ func (s *DataStore) DeletePatchNotificationApps(ctx context.Context, notificatio
 	s.DeletePatchNotificationAppsFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeletePatchNotificationAppsFunc(ctx, notificationUUID, softwareTitleIDs)
+}
+
+func (s *DataStore) FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error {
+	s.mu.Lock()
+	s.FailPatchNotificationWithNoAppsFuncInvoked = true
+	s.mu.Unlock()
+	return s.FailPatchNotificationWithNoAppsFunc(ctx, notificationUUID)
 }
 
 func (s *DataStore) GetPatchNotification(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error) {
