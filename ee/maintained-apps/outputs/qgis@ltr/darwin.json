@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.44.16",
+      "version": "3.44.17",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path = '/Applications/QGIS-LTR.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND version_compare(bundle_short_version, '3.44.16') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND version_compare(bundle_short_version, '3.44.17') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.qgis.qgis3' AND a.path = '/Applications/QGIS-LTR.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.qgis.org/downloads/macos/ltr/qgis_ltr_final-3_44_16.dmg",
+      "installer_url": "https://download.qgis.org/downloads/macos/ltr/qgis_ltr_final-3_44_17.dmg",
       "install_script_ref": "ac34a969",
       "uninstall_script_ref": "8012ad57",
-      "sha256": "ad60c6715e7ca9eb38b1dd13e957bfc649339f69d79e09be5bb44e7c35106048",
+      "sha256": "e9d9225082a55298900be916886a20659f8622706ab7e106a18c4957540906b5",
       "default_categories": [
         "Productivity"
       ]

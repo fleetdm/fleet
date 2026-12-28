@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.15",
+      "version": "1.6.16",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.FluidApp.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.FluidApp.app' AND path NOT LIKE '%/Library/Application Support/Fluid/RollbackBackups/%' AND version_compare(bundle_short_version, '1.6.15') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.FluidApp.app' AND path NOT LIKE '%/Library/Application Support/Fluid/RollbackBackups/%' AND version_compare(bundle_short_version, '1.6.16') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.FluidApp.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/altic-dev/FluidVoice/releases/download/v1.6.15/Fluid-oss-1.6.15.dmg",
+      "installer_url": "https://github.com/altic-dev/FluidVoice/releases/download/v1.6.16/Fluid-oss-1.6.16.dmg",
       "install_script_ref": "64bafc96",
       "uninstall_script_ref": "57d777ff",
-      "sha256": "4abc0e150f6b6f80279bac6c1a64fa523ebc0e3bcbb1c692621a4b6b5853da19",
+      "sha256": "503d6e822555a9bf9bca2cc79818a4460a0329b2b926cc7296901f5414edb3de",
       "default_categories": [
         "Productivity"
       ]
