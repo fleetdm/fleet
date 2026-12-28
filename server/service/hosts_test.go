@@ -2329,7 +2329,11 @@ func TestListHostsPopulateEndUsers(t *testing.T) {
 			GivenName:  new("Anna"),
 			FamilyName: new("Chao"),
 			Department: new("Product"),
-			Groups:     []fleet.ScimUserGroup{{DisplayName: "Product"}, {DisplayName: "Designers"}}}, nil
+			CustomAttributes: []fleet.ScimUserCustomAttribute{
+				{Name: "costCenter", Value: "4410"},
+				{SchemaURN: "urn:example:custom:2.0:User", Name: "location", Value: "Austin, TX"},
+			},
+			Groups: []fleet.ScimUserGroup{{DisplayName: "Product"}, {DisplayName: "Designers"}}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 		require.EqualValues(t, 1, id)
@@ -2360,6 +2364,10 @@ func TestListHostsPopulateEndUsers(t *testing.T) {
 	assert.Equal(t, "Anna Chao", endUser.IdpFullName)
 	assert.Equal(t, "Product", endUser.Department)
 	assert.Equal(t, []string{"Product", "Designers"}, endUser.IdpGroups)
+	assert.Equal(t, []fleet.HostEndUserIdpCustomAttribute{
+		{Name: "costCenter", Value: "4410"},
+		{Name: "location", Value: "Austin, TX"},
+	}, endUser.IdpCustomAttributes)
 	require.Len(t, endUser.OtherEmails, 1)
 	assert.Equal(t, "anna@example.com", endUser.OtherEmails[0].Email)
 

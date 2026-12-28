@@ -626,6 +626,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	// Scim details
 	ue.GET("/api/_version_/fleet/scim/details", getScimDetailsEndpoint, nil)
+	ue.GET("/api/_version_/fleet/scim/custom_attributes", getScimCustomAttributesEndpoint, nil)
 
 	// Microsoft Compliance Partner
 	ue.POST("/api/_version_/fleet/conditional-access/microsoft", conditionalAccessMicrosoftCreateEndpoint, conditionalAccessMicrosoftCreateRequest{})

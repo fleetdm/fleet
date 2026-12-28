@@ -4094,6 +4094,20 @@ func testScimUserCustomAttributes(t *testing.T, ds *Datastore) {
 	// The caller gets back what was stored.
 	require.Len(t, user.CustomAttributes, len(want))
 
+	// A name another user has in different case is listed once.
+	names, err := ds.ListScimCustomAttributeNames(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"badgeId", "costCenter", "title"}, names)
+	_, err = ds.CreateScimUser(ctx, &fleet.ScimUser{
+		UserName:         "custom-attr-names@example.com",
+		CustomAttributes: []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "COSTCENTER", "5520"), attr("", "nickName", "x")},
+	})
+	require.NoError(t, err)
+	names, err = ds.ListScimCustomAttributeNames(ctx)
+	require.NoError(t, err)
+	require.Len(t, names, 4)
+	require.True(t, strings.EqualFold("costCenter", names[1]))
+
 	// The other loaders return them too.
 	byName, err := ds.ScimUserByUserName(ctx, user.UserName)
 	require.NoError(t, err)

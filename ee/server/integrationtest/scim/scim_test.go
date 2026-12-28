@@ -55,6 +55,7 @@ func TestSCIM(t *testing.T) {
 		{"UserCustomAttributes", testUserCustomAttributes},
 		{"UserNameSubAttributes", testUserNameSubAttributes},
 		{"EntraCapturedPayloads", testEntraCapturedPayloads},
+		{"CustomAttributesHostAndLabel", testCustomAttributesHostAndLabel},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -5497,4 +5498,126 @@ func testEntraCapturedPayloads(t *testing.T, s *Suite) {
 		{SchemaURN: enterpriseURN, Name: "employeeNumber", Value: "1234567"},
 		title,
 	}, stored(t))
+}
+
+// testCustomAttributesHostAndLabel follows custom attributes from SCIM to where the UI reads them: the list of attribute names, the
+// host's end user, and host vitals labels.
+func testCustomAttributesHostAndLabel(t *testing.T, s *Suite) {
+	const (
+		coreURN       = "urn:ietf:params:scim:schemas:core:2.0:User"
+		enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+		patchURN      = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+		namesPath     = "/api/latest/fleet/scim/custom_attributes"
+	)
+	ctx := t.Context()
+
+	hostIDs := make([]uint, 0, 2)
+	userIDs := make([]string, 0, 2)
+	for i, costCenter := range []string{"4410", "5520"} {
+		userName := fmt.Sprintf("host-and-label-%d@example.com", i)
+		var resp map[string]any
+		s.DoJSON(t, "POST", scimPath("/Users"), map[string]any{
+			"schemas":     []string{coreURN, enterpriseURN},
+			"userName":    userName,
+			"name":        map[string]any{"givenName": "Test", "familyName": "User"},
+			"title":       "Engineer",
+			enterpriseURN: map[string]any{"costCenter": costCenter, "department": "Engineering"},
+		}, http.StatusCreated, &resp)
+		userID, ok := resp["id"].(string)
+		require.True(t, ok)
+		userIDs = append(userIDs, userID)
+		scimUser, err := s.DS.ScimUserByUserName(ctx, userName)
+		require.NoError(t, err)
+
+		host, err := s.DS.NewHost(ctx, &fleet.Host{
+			OsqueryHostID:  new(fmt.Sprintf("host-and-label-%d", i)),
+			NodeKey:        new(fmt.Sprintf("host-and-label-%d", i)),
+			UUID:           fmt.Sprintf("host-and-label-uuid-%d", i),
+			Hostname:       fmt.Sprintf("host-and-label-%d.local", i),
+			HardwareSerial: fmt.Sprintf("host-and-label-serial-%d", i),
+			Platform:       "darwin",
+		})
+		require.NoError(t, err)
+		_, err = s.DS.SetOrUpdateHostSCIMUserMapping(ctx, host.ID, scimUser.ID)
+		require.NoError(t, err)
+		hostIDs = append(hostIDs, host.ID)
+	}
+
+	// The names, once each and sorted. The built-in department isn't one of them.
+	var names contract.ScimCustomAttributesResponse
+	s.DoJSON(t, "GET", namesPath, nil, http.StatusOK, &names)
+	assert.Equal(t, []fleet.ScimCustomAttribute{{Name: "costCenter"}, {Name: "title"}}, names.CustomAttributes)
+	s.Token = s.GetTestToken(t, service.TestObserverUserEmail, test.GoodPassword)
+	s.DoJSON(t, "GET", namesPath, nil, http.StatusForbidden, &names)
+	s.Token = s.GetTestAdminToken(t)
+
+	type customAttributes = []fleet.HostEndUserIdpCustomAttribute
+	hostCustomAttributes := func(t *testing.T, hostID uint) customAttributes {
+		var resp struct {
+			Host struct {
+				EndUsers []fleet.HostEndUser `json:"end_users"`
+			} `json:"host"`
+		}
+		s.DoJSON(t, "GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &resp)
+		require.Len(t, resp.Host.EndUsers, 1)
+		assert.Equal(t, "Engineering", resp.Host.EndUsers[0].Department)
+		return resp.Host.EndUsers[0].IdpCustomAttributes
+	}
+	assert.Equal(t, customAttributes{{Name: "costCenter", Value: "4410"}, {Name: "title", Value: "Engineer"}}, hostCustomAttributes(t, hostIDs[0]))
+	assert.Equal(t, customAttributes{{Name: "costCenter", Value: "5520"}, {Name: "title", Value: "Engineer"}}, hostCustomAttributes(t, hostIDs[1]))
+
+	createLabel := func(t *testing.T, name string, criteria fleet.HostVitalCriteria, status int) *fleet.Label {
+		var resp fleet.CreateLabelResponse
+		s.DoJSON(t, "POST", "/api/latest/fleet/labels",
+			fleet.CreateLabelRequest{Name: name, Criteria: &criteria}, status, &resp)
+		if status != http.StatusOK {
+			return nil
+		}
+		require.NotNil(t, resp.Label)
+		label, _, err := s.DS.Label(ctx, resp.Label.ID, fleet.TeamFilter{User: test.UserAdmin})
+		require.NoError(t, err)
+		return &label.Label
+	}
+	members := func(t *testing.T, label *fleet.Label) []uint {
+		_, _, err := s.DS.UpdateLabelMembershipByHostCriteria(ctx, label)
+		require.NoError(t, err)
+		hosts, err := s.DS.ListHostsInLabel(ctx, fleet.TeamFilter{User: test.UserAdmin}, label.ID, fleet.HostListOptions{})
+		require.NoError(t, err)
+		ids := make([]uint, 0, len(hosts))
+		for _, host := range hosts {
+			ids = append(ids, host.ID)
+		}
+		return ids
+	}
+
+	vital := new(fleet.HostVitalEndUserIdpCustomAttribute)
+	// The name matches whatever its case, as it does when Fleet stores it.
+	costCenter := createLabel(t, "Cost center 4410", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new("COSTCENTER"), Value: new("4410")}, http.StatusOK)
+	assert.Equal(t, []uint{hostIDs[0]}, members(t, costCenter))
+	// The value has to be that attribute's: both users have "Engineer", but as their title.
+	wrongAttribute := createLabel(t, "Cost center Engineer", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new("costCenter"), Value: new("Engineer")}, http.StatusOK)
+	assert.Empty(t, members(t, wrongAttribute))
+	title := createLabel(t, "Engineers", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new("title"), Value: new("Engineer")}, http.StatusOK)
+	assert.ElementsMatch(t, hostIDs, members(t, title))
+
+	// Membership follows the IdP.
+	var resp map[string]any
+	s.DoJSON(t, "PATCH", scimPath("/Users/"+userIDs[1]), map[string]any{
+		"schemas":    []string{patchURN},
+		"Operations": []map[string]any{{"op": "replace", "path": enterpriseURN + ":costCenter", "value": "4410"}},
+	}, http.StatusOK, &resp)
+	s.DoJSON(t, "PATCH", scimPath("/Users/"+userIDs[0]), map[string]any{
+		"schemas":    []string{patchURN},
+		"Operations": []map[string]any{{"op": "remove", "path": enterpriseURN + ":costCenter"}},
+	}, http.StatusOK, &resp)
+	assert.Equal(t, []uint{hostIDs[1]}, members(t, costCenter))
+	assert.Equal(t, customAttributes{{Name: "title", Value: "Engineer"}}, hostCustomAttributes(t, hostIDs[0]))
+
+	// The criterion needs the attribute's name, and only this vital takes one.
+	createLabel(t, "No name", fleet.HostVitalCriteria{Vital: vital, Value: new("4410")}, http.StatusUnprocessableEntity)
+	createLabel(t, "Empty name", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new(""), Value: new("4410")}, http.StatusUnprocessableEntity)
+	createLabel(t, "Long name", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new(strings.Repeat("a", 256)), Value: new("4410")},
+		http.StatusUnprocessableEntity)
+	createLabel(t, "Other vital", fleet.HostVitalCriteria{Vital: new("end_user_idp_department"), IdpCustomAttribute: new("costCenter"), Value: new("4410")},
+		http.StatusUnprocessableEntity)
 }

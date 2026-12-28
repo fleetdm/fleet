@@ -1639,6 +1639,8 @@ type Service interface {
 
 	// ScimDetails returns the details of last access to Fleet's SCIM endpoints
 	ScimDetails(ctx context.Context) (ScimDetails, error)
+	// ScimCustomAttributes returns the custom attributes that IdPs have sent, sorted by name.
+	ScimCustomAttributes(ctx context.Context) ([]ScimCustomAttribute, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Microsoft Conditional Access

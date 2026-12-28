@@ -1113,11 +1113,13 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	// the Unwrap method that the prometheus wrapper of http.ResponseWriter
 	// does not implement.
 	rootMux.HandleFunc("/api/", apiTimeoutOverrideHandler(apiHandler, config, logger, func() time.Duration { return srv.WriteTimeout }))
-	// The `/api/{version}/fleet/scim` base path is used by SCIM handler. In order to route the `details` route to the apiHandler,
+	// The `/api/{version}/fleet/scim` base path is used by SCIM handler. In order to route the `details` and `custom_attributes` routes to the apiHandler,
 	// we have to explicitly handle that path at the root. The Go router takes precedence for a more specific path. The v1/latest are used in the path for it to be more specific.
 	// The Fleet API was designed this way for end-user simplicity.
 	rootMux.Handle("/api/v1/fleet/scim/details", apiHandler)
 	rootMux.Handle("/api/latest/fleet/scim/details", apiHandler)
+	rootMux.Handle("/api/v1/fleet/scim/custom_attributes", apiHandler)
+	rootMux.Handle("/api/latest/fleet/scim/custom_attributes", apiHandler)
 
 	rootMux.Handle("/enroll", otelmw.WrapHandler(endUserEnrollOTAHandler, "/enroll", config))
 	// Registered with and without the trailing slash: the design and any link

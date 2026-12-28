@@ -579,6 +579,9 @@ const (
 	HostVitalTypeForeign                         // Foreign vitals are those that are stored in a separate table and joined to the host table
 	HostVitalTypeAdditional                      // Additional vitals are those that are stored in the host_additional table as a JSON blob
 	HostVitalTypeCustom                          // Custom vitals are stored per-host in host_custom_host_vitals, scoped by a custom_host_vital_id
+
+	// Custom IdP attributes are stored per SCIM user in scim_user_custom_attributes, scoped by name
+	HostVitalTypeIdpCustomAttribute
 )
 
 type HostVital struct {
@@ -588,6 +591,9 @@ type HostVital struct {
 	ForeignVitalGroup *string // For foreign vitals, the group they belong to
 	Path              string  // Path to the vital in the SQL query, for use in generating the WHERE clause
 }
+
+// HostVitalEndUserIdpCustomAttribute is the host vitals label criterion that matches on a custom IdP attribute of the host's end user.
+const HostVitalEndUserIdpCustomAttribute = "end_user_idp_custom_attribute"
 
 var hostForeignVitalGroups = map[string]HostForeignVitalGroup{
 	"idp": {
@@ -652,6 +658,13 @@ var hostVitals = map[string]HostVital{
 		VitalType: HostVitalTypeCustom,
 		DataType:  "string",
 		Path:      "host_custom_host_vitals.value",
+	},
+	// Like custom_host_vital, the criterion's idp_custom_attribute selects which attribute.
+	HostVitalEndUserIdpCustomAttribute: {
+		Name:      "IDP Custom Attribute",
+		VitalType: HostVitalTypeIdpCustomAttribute,
+		DataType:  "string",
+		Path:      "scim_user_custom_attributes.value",
 	},
 }
 
@@ -1399,8 +1412,18 @@ type HostEndUser struct {
 	Department       string              `json:"idp_department,omitempty"`
 	IdpInfoUpdatedAt *time.Time          `json:"idp_info_updated_at"`
 	OtherEmails      []HostDeviceMapping `json:"other_emails,omitempty"`
+
+	// IdpCustomAttributes is sorted by name.
+	IdpCustomAttributes []HostEndUserIdpCustomAttribute `json:"idp_custom_attributes,omitempty"`
+
 	// DeviceReported is set when the IdP user comes only from the Entra join user the host reported, which nothing verifies.
 	DeviceReported bool `json:"-"`
+}
+
+// HostEndUserIdpCustomAttribute is a custom attribute the IdP sent for a host's end user, by the name the IdP uses.
+type HostEndUserIdpCustomAttribute struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type HostMaintenanceWindow struct {
@@ -2500,6 +2523,9 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 		}
 		if scimUser.Department != nil {
 			endUser.Department = *scimUser.Department
+		}
+		for _, attr := range scimUser.CustomAttributes {
+			endUser.IdpCustomAttributes = append(endUser.IdpCustomAttributes, HostEndUserIdpCustomAttribute{Name: attr.Name, Value: attr.Value})
 		}
 		endUsers = append(endUsers, endUser)
 	}

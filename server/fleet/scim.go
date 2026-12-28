@@ -242,6 +242,11 @@ type ScimLastRequest struct {
 	RequestedAt time.Time `db:"updated_at" json:"requested_at"`
 }
 
+// ScimCustomAttribute is a custom attribute that an IdP has sent for at least one user.
+type ScimCustomAttribute struct {
+	Name string `json:"name"`
+}
+
 type ScimDetails struct {
 	LastRequest *ScimLastRequest `json:"last_request"`
 }

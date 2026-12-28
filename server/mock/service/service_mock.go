@@ -933,6 +933,8 @@ type ListAPIEndpointsFunc func(ctx context.Context) (endpoints []fleet.APIEndpoi
 
 type ScimDetailsFunc func(ctx context.Context) (fleet.ScimDetails, error)
 
+type ScimCustomAttributesFunc func(ctx context.Context) ([]fleet.ScimCustomAttribute, error)
+
 type ConditionalAccessMicrosoftCreateIntegrationFunc func(ctx context.Context, tenantID string) (adminConsentURL string, err error)
 
 type ConditionalAccessMicrosoftGetFunc func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error)
@@ -2387,6 +2389,9 @@ type Service struct {
 
 	ScimDetailsFunc        ScimDetailsFunc
 	ScimDetailsFuncInvoked bool
+
+	ScimCustomAttributesFunc        ScimCustomAttributesFunc
+	ScimCustomAttributesFuncInvoked bool
 
 	ConditionalAccessMicrosoftCreateIntegrationFunc        ConditionalAccessMicrosoftCreateIntegrationFunc
 	ConditionalAccessMicrosoftCreateIntegrationFuncInvoked bool
@@ -5710,6 +5715,13 @@ func (s *Service) ScimDetails(ctx context.Context) (fleet.ScimDetails, error) {
 	s.ScimDetailsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ScimDetailsFunc(ctx)
+}
+
+func (s *Service) ScimCustomAttributes(ctx context.Context) ([]fleet.ScimCustomAttribute, error) {
+	s.mu.Lock()
+	s.ScimCustomAttributesFuncInvoked = true
+	s.mu.Unlock()
+	return s.ScimCustomAttributesFunc(ctx)
 }
 
 func (s *Service) ConditionalAccessMicrosoftCreateIntegration(ctx context.Context, tenantID string) (adminConsentURL string, err error) {

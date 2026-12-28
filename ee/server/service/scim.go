@@ -21,3 +21,19 @@ func (svc *Service) ScimDetails(ctx context.Context) (fleet.ScimDetails, error) 
 		LastRequest: request,
 	}, nil
 }
+
+func (svc *Service) ScimCustomAttributes(ctx context.Context) ([]fleet.ScimCustomAttribute, error) {
+	if err := svc.authz.Authorize(ctx, &fleet.ScimUser{}, fleet.ActionRead); err != nil {
+		return nil, err
+	}
+
+	names, err := svc.ds.ListScimCustomAttributeNames(ctx)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "scim custom attributes")
+	}
+	attributes := make([]fleet.ScimCustomAttribute, 0, len(names))
+	for _, name := range names {
+		attributes = append(attributes, fleet.ScimCustomAttribute{Name: name})
+	}
+	return attributes, nil
+}

@@ -40,6 +40,10 @@ type HostVitalCriteria struct {
 	CustomHostVitalID *uint               `json:"custom_host_vital_id,omitempty"`
 	And               []HostVitalCriteria `json:"and,omitempty"`
 	Or                []HostVitalCriteria `json:"or,omitempty"`
+
+	// IdpCustomAttribute is required when Vital is "end_user_idp_custom_attribute": the name of the attribute to match, as the IdP
+	// sends it.
+	IdpCustomAttribute *string `json:"idp_custom_attribute,omitempty"`
 }
 
 type LabelPayload struct {
@@ -564,6 +568,9 @@ func parseHostVitalCriteria(criteria *HostVitalCriteria, foreignVitalsGroups map
 	if !ok {
 		return "", fmt.Errorf("unknown vital %s", *criteria.Vital)
 	}
+	if criteria.IdpCustomAttribute != nil && vital.VitalType != HostVitalTypeIdpCustomAttribute {
+		return "", fmt.Errorf("idp_custom_attribute can only be set when vital is %s", HostVitalEndUserIdpCustomAttribute)
+	}
 	switch vital.VitalType {
 	case HostVitalTypeForeign:
 		// If the vital is a foreign vitals group, add it to the list of foreign vitals groups.
@@ -588,6 +595,22 @@ func parseHostVitalCriteria(criteria *HostVitalCriteria, foreignVitalsGroups map
 		}
 		foreignVitalsGroups[&group] = struct{}{}
 		*values = append(*values, *criteria.CustomHostVitalID)
+	case HostVitalTypeIdpCustomAttribute:
+		if criteria.IdpCustomAttribute == nil || *criteria.IdpCustomAttribute == "" {
+			return "", fmt.Errorf("%s criteria must have an idp_custom_attribute", HostVitalEndUserIdpCustomAttribute)
+		}
+		if utf8.RuneCountInString(*criteria.IdpCustomAttribute) > 255 {
+			return "", errors.New("idp_custom_attribute must be 255 characters or less")
+		}
+		// Its own join, not the "idp" group, which carries the recursive groups table this doesn't need. As for custom host
+		// vitals, the name binds before the criterion value. Inner joins for the reason given on the "idp" group.
+		group := HostForeignVitalGroup{
+			Name: "idp_custom_attribute",
+			Query: "JOIN host_scim_user ON (hosts.id = host_scim_user.host_id) " +
+				"JOIN scim_user_custom_attributes ON (host_scim_user.scim_user_id = scim_user_custom_attributes.scim_user_id AND scim_user_custom_attributes.name = ?)",
+		}
+		foreignVitalsGroups[&group] = struct{}{}
+		*values = append(*values, *criteria.IdpCustomAttribute)
 	}
 	*values = append(*values, *criteria.Value)
 

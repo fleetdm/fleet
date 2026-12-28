@@ -2456,6 +2456,8 @@ type DeleteScimGroupFunc func(ctx context.Context, id uint) error
 
 type ListScimGroupsFunc func(ctx context.Context, opts fleet.ScimGroupsListOptions) (groups []fleet.ScimGroup, totalResults uint, err error)
 
+type ListScimCustomAttributeNamesFunc func(ctx context.Context) ([]string, error)
+
 type ScimLastRequestFunc func(ctx context.Context) (*fleet.ScimLastRequest, error)
 
 type UpdateScimLastRequestFunc func(ctx context.Context, lastRequest *fleet.ScimLastRequest) error
@@ -6370,6 +6372,9 @@ type DataStore struct {
 
 	ListScimGroupsFunc        ListScimGroupsFunc
 	ListScimGroupsFuncInvoked bool
+
+	ListScimCustomAttributeNamesFunc        ListScimCustomAttributeNamesFunc
+	ListScimCustomAttributeNamesFuncInvoked bool
 
 	ScimLastRequestFunc        ScimLastRequestFunc
 	ScimLastRequestFuncInvoked bool
@@ -15283,6 +15288,13 @@ func (s *DataStore) ListScimGroups(ctx context.Context, opts fleet.ScimGroupsLis
 	s.ListScimGroupsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListScimGroupsFunc(ctx, opts)
+}
+
+func (s *DataStore) ListScimCustomAttributeNames(ctx context.Context) ([]string, error) {
+	s.mu.Lock()
+	s.ListScimCustomAttributeNamesFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListScimCustomAttributeNamesFunc(ctx)
 }
 
 func (s *DataStore) ScimLastRequest(ctx context.Context) (*fleet.ScimLastRequest, error) {

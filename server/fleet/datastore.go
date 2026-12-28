@@ -4390,6 +4390,8 @@ type Datastore interface {
 	DeleteScimGroup(ctx context.Context, id uint) error
 	// ListScimGroups retrieves a list of SCIM groups with pagination
 	ListScimGroups(ctx context.Context, opts ScimGroupsListOptions) (groups []ScimGroup, totalResults uint, err error)
+	// ListScimCustomAttributeNames returns the distinct names of the custom attributes stored for SCIM users, sorted.
+	ListScimCustomAttributeNames(ctx context.Context) ([]string, error)
 	// ScimLastRequest retrieves the last SCIM request info
 	ScimLastRequest(ctx context.Context) (*ScimLastRequest, error)
 	// UpdateScimLastRequest updates the last SCIM request info

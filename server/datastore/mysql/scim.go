@@ -1725,6 +1725,16 @@ func (ds *Datastore) ListScimGroups(ctx context.Context, opts fleet.ScimGroupsLi
 }
 
 // ScimLastRequest retrieves the last SCIM request info
+func (ds *Datastore) ListScimCustomAttributeNames(ctx context.Context) ([]string, error) {
+	// The column's collation makes names that differ only by case one name.
+	names := []string{}
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &names, `SELECT DISTINCT name FROM scim_user_custom_attributes ORDER BY name`)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list scim custom attribute names")
+	}
+	return names, nil
+}
+
 func (ds *Datastore) ScimLastRequest(ctx context.Context) (*fleet.ScimLastRequest, error) {
 	const query = `
 				SELECT
