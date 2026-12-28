@@ -52,7 +52,9 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/keys":
-			json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey}}})
+			if err := json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey}}}); err != nil {
+				t.Error(err)
+			}
 			return
 		case "/token":
 			exchanges.Add(1)
@@ -135,15 +137,19 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 				http.Error(w, "signing failed", http.StatusInternalServerError)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "token_type": "Bearer", "id_token": raw})
+			if err := json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "token_type": "Bearer", "id_token": raw}); err != nil {
+				t.Error(err)
+			}
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"issuer": issuer.URL, "authorization_endpoint": issuer.URL + "/authorize",
 			"token_endpoint": issuer.URL + "/token", "jwks_uri": issuer.URL + "/keys",
 			"code_challenge_methods_supported":               []string{"S256"},
 			"authorization_response_iss_parameter_supported": true,
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer issuer.Close()
 	cfg := config.TestConfig()
@@ -266,10 +272,13 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 		require.Zero(t, exchanges.Load())
 	}
 	other := oauth2.GenerateVerifier()
-	original := cookies[0].Name
-	cookies[0].Name = "__Host-FLEETOIDC-" + other
+	original := cookies[0]
+	cookies[0] = &http.Cookie{
+		Name: "__Host-FLEETOIDC-" + other, Value: original.Value, Path: "/",
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
 	require.NotEqual(t, http.StatusOK, call(other, "code").StatusCode)
-	cookies[0].Name = original
+	cookies[0] = original
 	require.Zero(t, exchanges.Load())
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "cancel").StatusCode)
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "code").StatusCode)

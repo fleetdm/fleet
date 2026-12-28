@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ func oidcKey(state, binding string) string {
 
 func oidcHTTPS(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
+	return err == nil && u != nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
 }
 
 func (svc *Service) oidcContext(ctx context.Context) context.Context {
@@ -69,12 +70,10 @@ func (svc *Service) oidcProvider(ctx context.Context) (*oidc.Provider, error) {
 		!oidcHTTPS(metadata.JWKS) || !oidcHTTPS(endpoint.AuthURL) || !oidcHTTPS(endpoint.TokenURL) {
 		return nil, errOIDC
 	}
-	for _, method := range metadata.Methods {
-		if method == "S256" {
-			return provider, nil
-		}
+	if !slices.Contains(metadata.Methods, "S256") {
+		return nil, errOIDC
 	}
-	return nil, errOIDC
+	return provider, nil
 }
 
 func (svc *Service) oidcRedirect(app *fleet.AppConfig) string {
@@ -215,8 +214,8 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 	if err != nil || svc.oidcRedirect(app) != attempt.RedirectURI {
 		return nil, errOIDC
 	}
-	redirect, _ := url.Parse(attempt.RedirectURI)
-	if !strings.EqualFold(strings.TrimSuffix(redirect.Host, ":443"), strings.TrimSuffix(host, ":443")) {
+	redirect, err := url.Parse(attempt.RedirectURI)
+	if err != nil || redirect == nil || !strings.EqualFold(strings.TrimSuffix(redirect.Host, ":443"), strings.TrimSuffix(host, ":443")) {
 		return nil, errOIDC
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
