@@ -563,6 +563,25 @@ jobs:
         # WIX env var points to the WiX Toolset install dir (pre-installed on windows-11 runner, installed above on windows-11-arm)
         fleetctl package --type msi --fleet-url=${{ needs.gen.outputs.address }} --enroll-secret=$SECRET --orbit-channel=${{ matrix.orbit-channel }} --osqueryd-channel=${{ matrix.osqueryd-channel }} --desktop-channel=${{ matrix.desktop-channel }} --fleet-desktop --debug --local-wix-dir="${WIX}bin" --arch=$ARCH --disable-updates=${{ matrix.disable-updates }} --outfile=fleet-windows.msi
 
+    # curl resolving the server earlier doesn't guarantee that orbit's lookup succeeds: on
+    # some runners a fresh lookup through the Windows resolver fails right after, and Fleet
+    # Desktop is then not running by the time "Check processes" looks for it.
+    - name: Wait until the Windows resolver finds the fleet address
+      shell: powershell
+      run: |
+        $FleetHost = ([Uri]"${{ needs.gen.outputs.address }}").Host
+        $ok = 0
+        while ($ok -lt 3) {
+            try {
+                [System.Net.Dns]::GetHostAddresses($FleetHost) | Out-Null
+                $ok++
+            } catch {
+                $ok = 0
+                Write-Host "Lookup of $FleetHost failed: $($_.Exception.Message)"
+            }
+            Start-Sleep -Seconds 2
+        }
+
     - name: Install Orbit
       shell: cmd
       run: |
