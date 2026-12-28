@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +57,18 @@ func TestCheckZeroTouchServer(t *testing.T) {
 	stuck := make(chan struct{})
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-stuck }))
 	t.Cleanup(func() { close(stuck); hung.Close() })
+	// Answers the settings, then stops answering.
+	premiumURL, err := url.Parse(premium.URL)
+	require.NoError(t, err)
+	stopped := make(chan struct{})
+	settingsOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/config") {
+			httputil.NewSingleHostReverseProxy(premiumURL).ServeHTTP(w, r)
+			return
+		}
+		<-stopped
+	}))
+	t.Cleanup(func() { close(stopped); settingsOnly.Close() })
 
 	ready := fleet.MDM{
 		WindowsEnabledAndConfigured: true,
@@ -99,6 +113,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			mdm: withoutMDM,
 		},
 		{name: "server that never answers", server: hung.URL, secret: "servers-secret", mdm: withoutMDM},
+		{name: "server that stops answering after the settings", server: settingsOnly.URL, secret: "servers-secret", mdm: ready},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.tokens == nil {
@@ -128,7 +143,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			var errOut bytes.Buffer
 			start := time.Now()
 			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, &errOut)
-			assert.Less(t, time.Since(start), 5*time.Second)
+			assert.Less(t, time.Since(start), fleetNameLookupTimeout+time.Second/2, "all the requests share the time")
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
 			} else {

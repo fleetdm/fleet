@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -55,7 +56,7 @@ func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, errWriter i
 		case appConfig.MDM.EndUserAuthentication.IsEmpty():
 			return errors.New(zeroTouchSSOMessage)
 		}
-		if enabled, ok := managedLocalAccountWindows(client, appConfig, enrollSecret); ok && !enabled {
+		if enabled, ok := managedLocalAccountWindows(client, deadline, appConfig, enrollSecret); ok && !enabled {
 			fmt.Fprintln(errWriter, zeroTouchLocalAccountWarning)
 		}
 		return nil
@@ -64,15 +65,36 @@ func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, errWriter i
 }
 
 // managedLocalAccountWindows reports whether the Windows managed local account is on for the enroll secret's fleet, or
-// for Unassigned when it's a global secret. ok is false when the user can't see which fleet the secret belongs to.
-func managedLocalAccountWindows(client *service.Client, appConfig *fleet.EnrichedAppConfig, enrollSecret string) (enabled, ok bool) {
+// for Unassigned when it's a global secret. ok is false when the user can't see which fleet the secret belongs to, or the
+// checks ran out of time.
+func managedLocalAccountWindows(client *service.Client, deadline time.Time, appConfig *fleet.EnrichedAppConfig,
+	enrollSecret string,
+) (enabled, ok bool) {
+	if !timeLeft(client, deadline) {
+		return false, false
+	}
 	if fleets, err := client.ListTeams(""); err == nil {
 		if f := fleetWithSecret(fleets, enrollSecret); f != nil {
 			return f.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
 		}
 	}
+	if !timeLeft(client, deadline) {
+		return false, false
+	}
 	if spec, err := client.GetEnrollSecretSpec(); err == nil && spec != nil && hasSecret(spec.Secrets, enrollSecret) {
 		return appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
 	}
 	return false, false
+}
+
+// timeLeft gives the client's next request what's left of the checks' time, and reports false once there's none.
+func timeLeft(client *service.Client, deadline time.Time) bool {
+	left := time.Until(deadline)
+	if left <= 0 {
+		return false
+	}
+	if httpClient, ok := client.HTTP.(*http.Client); ok {
+		httpClient.Timeout = left
+	}
+	return true
 }
