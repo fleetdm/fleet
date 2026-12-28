@@ -261,7 +261,9 @@ type fakeClient struct {
 	initCalls int
 	status    *fleet.SetupExperienceStatusPayload
 	statusErr error
-	results   []fleet.WindowsZeroTouchStatus
+	// initErr fails the start of the setup experience.
+	initErr error
+	results []fleet.WindowsZeroTouchStatus
 	// accountReports are the SIDs reported for the MDM enrollment, including the reports that failed with accountReportErr.
 	accountReports   []string
 	accountReportErr error
@@ -271,7 +273,7 @@ type fakeClient struct {
 
 func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
 	c.initCalls++
-	return fleet.SetupExperienceInitResult{Enabled: true}, nil
+	return fleet.SetupExperienceInitResult{Enabled: true}, c.initErr
 }
 
 func (c *fakeClient) GetSetupExperienceStatus(bool) (*fleet.SetupExperienceStatusPayload, error) {
@@ -1732,11 +1734,14 @@ func TestRunnerBreakOut(t *testing.T) {
 		name   string
 		config *fleet.OrbitWindowsZeroTouch
 		status *fleet.SetupExperienceStatusPayload
-		phase  Phase
+		// startErr fails the start of the setup experience, and with it every step of setup.
+		startErr error
+		phase    Phase
 	}{
 		{name: "before the IdP sign-in", config: awaiting, phase: PhaseSignIn},
 		{name: "after the IdP sign-in", config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp}, phase: PhaseSignIn},
 		{name: "during setup", config: settingUp, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
+		{name: "while setup can't start", config: settingUp, startErr: errors.New("no such host"), phase: PhaseSetup},
 		{name: "after a failed install", config: settingUp, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
 		{name: "at the password step", config: settingUp, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
 	} {
@@ -1745,11 +1750,17 @@ func TestRunnerBreakOut(t *testing.T) {
 			h.toSignIn()
 			h.held()
 			h.config(tc.config)
-			h.client.status = tc.status
-			h.step()
-			h.step()
+			h.client.status, h.client.initErr = tc.status, tc.startErr
+			step := func() {
+				h.now = h.now.Add(statusCheckInterval)
+				if _, err := h.runner.step(h.now); err != nil {
+					require.ErrorIs(t, err, tc.startErr)
+				}
+			}
+			step()
+			step()
 			// Once more, so the tile shows this step's own status.
-			h.step()
+			step()
 			require.Equal(t, tc.phase, h.phase())
 			tile, brokers := h.signInState().Status, len(h.sys.brokers)
 
@@ -1757,29 +1768,29 @@ func TestRunnerBreakOut(t *testing.T) {
 			h.sys.noSignInAccount = true
 			h.breakOut()
 			h.sys.brokers[brokers-1].exited = true
-			h.step()
+			step()
 			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile), "the next broker listens again")
 			// The view would cover the notice, so the broker starts again after it. The password step's tile has no notice.
 			notice, noticeBrokers := statusNoAccount, brokers
 			if tc.phase == PhaseReady {
 				notice, noticeBrokers = tile, brokers+1
 			}
-			h.step()
+			step()
 			require.Equal(t, tc.phase, h.phase())
 			require.Equal(t, notice, h.signInState().Status)
 			require.Len(t, h.sys.brokers, noticeBrokers)
 
 			h.now = h.now.Add(noAccountNoticeTime)
-			h.step()
+			step()
 			require.Equal(t, tile, h.signInState().Status, "the step's own status again")
 			require.Len(t, h.sys.brokers, brokers+1, "at once: the broker didn't exit on its own")
 
 			// Once Fleet created the managed local admin, the shortcut works, also during the notice of a press just before.
 			h.breakOut()
-			h.step()
+			step()
 			h.sys.noSignInAccount = false
 			h.breakOut()
-			h.step()
+			step()
 			require.Equal(t, SignInState{Phase: PhaseDone, Status: statusBrokeOut}, h.signInState())
 		})
 	}
@@ -3043,9 +3054,12 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
+		// enrolls has the setup account's MDM enrollment running when the update lands.
+		enrolls bool
 	}{
 		{name: "an update restarts fleetd before the sign-in page"},
 		{name: "an update that also failed in part restarts fleetd", err: errors.New("update desktop: timeout")},
+		{name: "an update waits for the setup account's MDM enrollment", enrolls: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// The update lands once the device is at the sign-in screen.
@@ -3053,8 +3067,22 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 			h := start(t, updateCheck)
 			h.held()
 			requireUpdatingPage(t, h)
+			if tc.enrolls {
+				h.sys.mdmEnrollErr = windowsmdm.ErrNoSignedInUser
+				require.Error(t, h.runner.EnrollInMDM(windowsmdm.EnrollmentArgs{}))
+				h.step()
+				require.Len(t, h.sys.mdmEnrollments, 1)
+			}
 			close(updateCheck.block)
 			h.stepAfterUpdateCheck()
+			if tc.enrolls {
+				// fleetd's restart would cut the enrollment off, so both kinds of update wait for it.
+				require.Zero(t, h.restarts)
+				require.True(t, h.runner.HoldsUpdates())
+				require.True(t, h.viewConfig().Updating)
+				h.sys.mdmEnrollments[0].exited = true
+				h.step()
+			}
 			require.Equal(t, 1, h.restarts)
 			require.Zero(t, h.restartsAfterHold, "a periodic check mustn't exit fleetd before the phase is saved")
 			require.Equal(t, 1, updateCheck.count())

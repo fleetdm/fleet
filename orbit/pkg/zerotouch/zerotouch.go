@@ -683,7 +683,8 @@ func (r *Runner) AsksForHold() bool {
 }
 
 // HoldsUpdates reports whether fleetd's periodic updates wait: an update restarts fleetd, and the end user is at the sign-in
-// page, in the setup experience or at the password step. Not on a device that's waiting for Fleet or whose setup failed.
+// page, in the setup experience or at the password step. Not on a device that's waiting for Fleet or whose setup failed, except
+// while the setup account's MDM enrollment runs.
 func (r *Runner) HoldsUpdates() bool {
 	// The limit is checked here too: a step loop that's stuck mustn't keep an update from fixing it.
 	return r.holdsUpdates.Load() && time.Now().UnixNano() < r.updateHoldDeadline.Load()
@@ -1008,6 +1009,11 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 	if r.updateCheck != nil {
 		select {
 		case res := <-r.updateCheck:
+			if res.updated && r.mdmEnrollment != nil {
+				// A restart would cut the setup account's MDM enrollment off: the update waits for it, and so does the sign-in page.
+				r.updateCheck <- res
+				return
+			}
 			r.updateCheck = nil
 			switch {
 			case res.updated && r.updatesHeldNow():
@@ -1077,8 +1083,10 @@ func (r *Runner) saveSignInPageShown() {
 	r.state = st
 }
 
+// updatesHeldNow also covers the setup account's MDM enrollment: fleetd's restart would cut it off.
 func (r *Runner) updatesHeldNow() bool {
-	return (r.state.Phase == PhaseSignIn && r.signInPageShown) || r.state.Phase == PhaseSetup || r.state.Phase == PhaseReady
+	return (r.state.Phase == PhaseSignIn && r.signInPageShown) || r.state.Phase == PhaseSetup || r.state.Phase == PhaseReady ||
+		r.mdmEnrollment != nil
 }
 
 // wantsUpdatesHeld reports whether fleetd's updates wait for setup, see HoldsUpdates.
@@ -1193,7 +1201,8 @@ func (r *Runner) setup(now time.Time) error {
 		if r.setupInit == nil {
 			res, err := r.client.InitiateSetupExperience()
 			if err != nil {
-				return fmt.Errorf("start setup experience: %w", err)
+				// Tried again on the next step. The tile and the broker stay meanwhile, for Ctrl+Shift+X and its notice.
+				return errors.Join(fmt.Errorf("start setup experience: %w", err), r.showSetup())
 			}
 			log.Info().Bool("enabled", res.Enabled).Msg("windows zero-touch: setup experience started")
 			r.setupInit = &res
@@ -1213,15 +1222,8 @@ func (r *Runner) setup(now time.Time) error {
 		r.state = st
 		r.setupClock, r.setupClockBase = r.setupInitAt, 0
 	}
-	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
-	if err := r.writeSetupPage(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: write setup page")
-	}
-	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
-		return errors.Join(err, r.keepBroker())
-	}
-	if err := r.keepBroker(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
+	if err := r.showSetup(); err != nil {
+		return err
 	}
 
 	if now.Sub(r.lastStatusCheck) < statusCheckInterval {
@@ -1256,6 +1258,21 @@ func (r *Runner) setup(now time.Time) error {
 	default:
 		return r.setPhase(PhaseReady)
 	}
+}
+
+// showSetup keeps the setup tile, the progress page and the broker.
+func (r *Runner) showSetup() error {
+	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
+	if err := r.writeSetupPage(); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: write setup page")
+	}
+	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
+		return errors.Join(err, r.keepBroker())
+	}
+	if err := r.keepBroker(); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
+	}
+	return nil
 }
 
 func (r *Runner) writeSetupPage() error {
