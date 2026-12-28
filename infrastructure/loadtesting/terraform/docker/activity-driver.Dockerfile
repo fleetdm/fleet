@@ -1,4 +1,4 @@
-FROM golang:1.27.4-alpine3.23@sha256:146e3b9c7c1e2ec3d3f5348c8a686151a75e1976e50efac9fc022ebe446a9a82
+FROM golang:1.27.5-alpine3.25@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
 ARG TAG
 # fleetctl runs the GitOps applies, so it's built from the ref the load test's Fleet runs, as a customer's CI would use
 # the server's version. The driver itself may live on another branch.
