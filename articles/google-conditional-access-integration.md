@@ -13,7 +13,7 @@ How it works:
 
 ## Step 1: Set up Google Workspace
 
-You need Google Workspace Enterprise Standard, Enterprise Plus, or Enterprise for Education, or Cloud Identity Premium.
+You need a [Google edition that supports Context-Aware Access](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access), like Enterprise Standard or Cloud Identity Premium.
 
 In the [Google Admin console](https://admin.google.com):
 
