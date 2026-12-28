@@ -34,6 +34,7 @@ import (
 	"time"
 
 	directory "google.golang.org/api/admin/directory/v1"
+	"google.golang.org/api/googleapi"
 )
 
 // fixture is the editable on-disk representation of a Google Workspace directory.
@@ -52,6 +53,18 @@ type fixtureUser struct {
 	Department string `json:"department"`
 	Suspended  bool   `json:"suspended"`
 	Archived   bool   `json:"archived"`
+	// Built-in profile fields Fleet collects as custom attributes.
+	Title        string `json:"title,omitempty"`
+	CostCenter   string `json:"cost_center,omitempty"`
+	EmployeeID   string `json:"employee_id,omitempty"`
+	ManagerEmail string `json:"manager_email,omitempty"`
+	// Addresses and Phones are served as written, in the Admin SDK's shape:
+	// {"type": "home", "country": "Spain"} and {"type": "work", "value": "555"}.
+	Addresses []map[string]any `json:"addresses,omitempty"`
+	Phones    []map[string]any `json:"phones,omitempty"`
+	// CustomSchemas is schema name -> field name -> value, as the Admin SDK returns
+	// it: a multi-valued field is a list of {"type": "work", "value": "x"}.
+	CustomSchemas map[string]map[string]any `json:"custom_schemas,omitempty"`
 }
 
 type fixtureGroup struct {
@@ -80,7 +93,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `usage:
-  gw-directory-fake generate -users N -groups M -members-per-group K -domain D -out FILE
+  gw-directory-fake generate -users N -groups M -members-per-group K [-custom-fields C] -domain D -out FILE
   gw-directory-fake serve -fixture FILE -addr :8091 [-latency 0s] [-error-rate 0.0]
 `)
 	os.Exit(2)
@@ -95,13 +108,14 @@ func runGenerate(args []string) {
 	users := fs.Int("users", 100, "number of users to generate")
 	groups := fs.Int("groups", 10, "number of groups to generate")
 	membersPerGroup := fs.Int("members-per-group", 25, "members assigned to each group")
+	customFields := fs.Int("custom-fields", 0, "custom schema fields given to each user")
 	domain := fs.String("domain", "qa.example.com", "primary domain")
 	out := fs.String("out", "", "output file (default: stdout)")
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
 	}
 
-	fx := buildFixture(*users, *groups, *membersPerGroup, *domain)
+	fx := buildFixture(*users, *groups, *membersPerGroup, *customFields, *domain)
 	data, err := json.MarshalIndent(fx, "", "  ")
 	if err != nil {
 		log.Fatalf("marshal fixture: %v", err)
@@ -118,7 +132,7 @@ func runGenerate(args []string) {
 	log.Printf("wrote %s (%d users, %d groups, %d members/group)", *out, *users, *groups, *membersPerGroup)
 }
 
-func buildFixture(numUsers, numGroups, membersPerGroup int, domain string) fixture {
+func buildFixture(numUsers, numGroups, membersPerGroup, customFields int, domain string) fixture {
 	depts := []string{"Engineering", "Sales", "Marketing", "Support", "Finance", "People", "IT", "Security"}
 
 	users := make([]fixtureUser, 0, numUsers)
@@ -131,6 +145,13 @@ func buildFixture(numUsers, numGroups, membersPerGroup int, domain string) fixtu
 			FamilyName: "Test",
 			Department: depts[i%len(depts)],
 		})
+		if customFields > 0 {
+			fields := make(map[string]any, customFields)
+			for f := range customFields {
+				fields[fmt.Sprintf("field%d", f+1)] = fmt.Sprintf("value%d-%d", f+1, n)
+			}
+			users[i].CustomSchemas = map[string]map[string]any{"Employment": fields}
+		}
 	}
 
 	if membersPerGroup > numUsers {
@@ -325,8 +346,36 @@ func toDirectoryUser(u fixtureUser) *directory.User {
 		// client sees the real (active) state instead of an omitted field.
 		ForceSendFields: []string{"Suspended", "Archived"},
 	}
-	if u.Department != "" {
-		du.Organizations = []map[string]any{{"department": u.Department, "primary": true}}
+	org := map[string]any{"primary": true}
+	for field, value := range map[string]string{"department": u.Department, "title": u.Title, "costCenter": u.CostCenter} {
+		if value != "" {
+			org[field] = value
+		}
+	}
+	if len(org) > 1 {
+		du.Organizations = []map[string]any{org}
+	}
+	if u.EmployeeID != "" {
+		du.ExternalIds = []map[string]any{{"type": "organization", "value": u.EmployeeID}}
+	}
+	if u.ManagerEmail != "" {
+		du.Relations = []map[string]any{{"type": "manager", "value": u.ManagerEmail}}
+	}
+	if len(u.Addresses) > 0 {
+		du.Addresses = u.Addresses
+	}
+	if len(u.Phones) > 0 {
+		du.Phones = u.Phones
+	}
+	for schema, fields := range u.CustomSchemas {
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			continue
+		}
+		if du.CustomSchemas == nil {
+			du.CustomSchemas = make(map[string]googleapi.RawMessage, len(u.CustomSchemas))
+		}
+		du.CustomSchemas[schema] = raw
 	}
 	return du
 }

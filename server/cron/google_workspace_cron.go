@@ -412,9 +412,31 @@ func scimUserNeedsUpdate(existing, desired *fleet.ScimUser) bool {
 		return true
 	case !scimEmailsEqual(existing.Emails, desired.Emails):
 		return true
+	case !scimCustomAttributesEqual(existing.CustomAttributes, desired.CustomAttributes):
+		return true
 	default:
 		return false
 	}
+}
+
+// scimCustomAttributesEqual compares the stored attributes with the ones pulled. Names
+// are matched without case, as the datastore does: it keeps the case a name was first
+// stored in, so a change of case alone must not make every sync rewrite the user.
+func scimCustomAttributesEqual(existing, desired []fleet.ScimUserCustomAttribute) bool {
+	if len(existing) != len(desired) {
+		return false
+	}
+	type attribute struct{ schema, value string }
+	stored := make(map[string]attribute, len(existing))
+	for _, attr := range existing {
+		stored[strings.ToLower(attr.Name)] = attribute{attr.SchemaURN, attr.Value}
+	}
+	for _, attr := range desired {
+		if got, ok := stored[strings.ToLower(attr.Name)]; !ok || got != (attribute{attr.SchemaURN, attr.Value}) {
+			return false
+		}
+	}
+	return true
 }
 
 func scimGroupNeedsUpdate(existing, desired *fleet.ScimGroup) bool {

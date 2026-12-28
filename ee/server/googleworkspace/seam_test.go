@@ -40,7 +40,12 @@ func TestDirectoryEndpointOverride(t *testing.T) {
 	})
 	mux.HandleFunc("GET /admin/directory/v1/users", func(w http.ResponseWriter, r *http.Request) {
 		recordFields("users", r)
-		_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": "1", "primaryEmail": "a@b.com"}}})
+		user := map[string]any{"id": "1", "primaryEmail": "a@b.com"}
+		// Like Google, only return custom schemas when asked for all of them.
+		if r.URL.Query().Get("projection") == "full" {
+			user["customSchemas"] = map[string]any{"Employment": map[string]any{"costCenter": "4410"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{user}})
 	})
 	mux.HandleFunc("GET /admin/directory/v1/groups", func(w http.ResponseWriter, r *http.Request) {
 		recordFields("groups", r)
@@ -76,6 +81,8 @@ func TestDirectoryEndpointOverride(t *testing.T) {
 	users, err := dir.ListUsers(t.Context())
 	require.NoError(t, err)
 	require.Len(t, users, 1)
+	require.Equal(t, []fleet.ScimUserCustomAttribute{{SchemaURN: "Employment", Name: "costCenter", Value: "4410"}},
+		users[0].CustomAttributes)
 
 	groups, err := dir.ListGroups(t.Context())
 	require.NoError(t, err)
@@ -107,9 +114,10 @@ func TestFieldProjectionsCoverMappedFields(t *testing.T) {
 	}{
 		{
 			// mapUser reads id, primaryEmail, suspended, archived, name, organizations
-			// (department, primary) and emails (address, type, primary).
+			// (department, primary), emails (address, type, primary), customSchemas, and
+			// the built-in fields it collects as custom attributes.
 			fields: usersFields,
-			needed: []string{"id", "primaryEmail", "suspended", "archived", "name", "organizations", "emails"},
+			needed: []string{"id", "primaryEmail", "suspended", "archived", "name", "organizations", "emails", "externalIds", "relations", "addresses", "phones", "customSchemas"},
 		},
 		{
 			// groupDisplayName falls back from name to email.
