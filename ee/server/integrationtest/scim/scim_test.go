@@ -5463,20 +5463,38 @@ func testUserNameSubAttributes(t *testing.T, s *Suite) {
 // testEntraCapturedPayloads replays requests captured from Microsoft Entra ID with FLEET_DEBUG_SCIM_PAYLOADS. The
 // files in testdata/entra are the request bodies as Entra sent them.
 func testEntraCapturedPayloads(t *testing.T, s *Suite) {
+	const enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
 	id, _ := createTestUser(t, s, "foobar@fleettest.onmicrosoft.com")
+	replay := func(t *testing.T, file string) map[string]any {
+		body, err := os.ReadFile(filepath.Join("testdata", "entra", file))
+		require.NoError(t, err)
+		var resp map[string]any
+		s.DoJSON(t, "PATCH", scimPath("/Users/"+id), json.RawMessage(body), http.StatusOK, &resp)
+		return resp
+	}
+	stored := func(t *testing.T) []fleet.ScimUserCustomAttribute {
+		var attrs []fleet.ScimUserCustomAttribute
+		mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &attrs,
+				`SELECT schema_urn, name, value FROM scim_user_custom_attributes WHERE scim_user_id = ? ORDER BY name`, id)
+		})
+		return attrs
+	}
 
 	// Sent after a job title was set on the user. Entra puts both attributes in one operation without a path.
-	body, err := os.ReadFile(filepath.Join("testdata", "entra", "patch_add_title_and_name_formatted.json"))
-	require.NoError(t, err)
-	var resp map[string]any
-	s.DoJSON(t, "PATCH", scimPath("/Users/"+id), json.RawMessage(body), http.StatusOK, &resp)
+	resp := replay(t, "patch_add_title_and_name_formatted.json")
 	assert.Equal(t, "Accountant", resp["title"])
 	assert.Equal(t, map[string]any{"givenName": "Test", "familyName": "User"}, resp["name"])
+	title := fleet.ScimUserCustomAttribute{Name: "title", Value: "Accountant"}
+	require.Equal(t, []fleet.ScimUserCustomAttribute{title}, stored(t))
 
-	var attrs []fleet.ScimUserCustomAttribute
-	mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
-		return sqlx.SelectContext(t.Context(), q, &attrs,
-			`SELECT schema_urn, name, value FROM scim_user_custom_attributes WHERE scim_user_id = ?`, id)
-	})
-	require.Equal(t, []fleet.ScimUserCustomAttribute{{Name: "title", Value: "Accountant"}}, attrs)
+	// Sent after an employee ID and a department were set. The enterprise attributes are keys made of the schema
+	// and the attribute; one is a custom attribute and the other is the built-in department.
+	resp = replay(t, "patch_add_employee_number_and_department.json")
+	assert.Equal(t, map[string]any{"department": "South", "employeeNumber": "1234567"}, resp[enterpriseURN])
+	assert.Equal(t, "Accountant", resp["title"])
+	require.Equal(t, []fleet.ScimUserCustomAttribute{
+		{SchemaURN: enterpriseURN, Name: "employeeNumber", Value: "1234567"},
+		title,
+	}, stored(t))
 }
