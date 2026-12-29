@@ -289,6 +289,48 @@ If the end user declined, installing the app again from **Host details** usually
 
 > **Note:** If the app wasn't already installed and the end user declines the prompt, the app never appears in the host's software inventory, and the install fails verification after 10 minutes.
 
+#### Managed Apple Account registration errors
+
+Before Fleet installs the first App Store app on a personal (BYOD) iPhone or iPad enrolled with [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account), it registers the host's Managed Apple Account with Apple. If Apple can't link the account to the VPP token for the app, the install fails. There are three common causes:
+
+- **The account belongs to a different Apple Business.** Add the app from a VPP token in the same Apple Business as the host's Managed Apple Account, then install it again.
+- **Another MDM solution or Fleet server already registered the account with this VPP token.** [Retire the user](#retire-a-user-at-apple), then install the app again.
+- **The account's email changed.** The account is still registered under the old email. [Retire the user](#retire-a-user-at-apple) with the old email, then install the app again.
+
+##### Retire a user at Apple
+
+> **Warning:** Retiring a user revokes all app licenses assigned to them from this VPP token. If the account's email changed, hosts that enrolled with the old email can't install App Store apps until they re-enroll.
+
+1. In [Apple Business](https://business.apple.com), go to **Settings > Organizational Units** and select the organizational unit of the VPP token for the app. Select **Download** next to **Content Token**, then open the file and copy its content.
+2. Get the users registered with the token. Replace `[vpp_token]` with the content you copied:
+
+   ```sh
+   curl "https://vpp.itunes.apple.com/mdm/v2/users?activeOnly=true&pageIndex=0" \
+     -H "Authorization: Bearer [vpp_token]"
+   ```
+
+3. Find the user by `email` and copy their `clientUserId`. If `totalPages` is more than 1, repeat the request with the next `pageIndex` until you find the user.
+
+   > Fleet sets `email` to the Managed Apple Account. Other MDM solutions may set a different email or none. If you can't find the user, remove them in the other MDM solution instead.
+
+4. Retire the user. Replace `[clientUserId]` with the value you copied:
+
+   ```sh
+   curl -X POST "https://vpp.itunes.apple.com/mdm/v2/users/retire" \
+     -H "Authorization: Bearer [vpp_token]" \
+     -H "Content-Type: application/json" \
+     -d '{"users": [{"clientUserId": "[clientUserId]"}]}'
+   ```
+
+5. Apple retires the user in the background. To check that it's done, use the `eventId` from the response. The user is retired when `eventStatus` is `COMPLETE`:
+
+   ```sh
+   curl "https://vpp.itunes.apple.com/mdm/v2/status?eventId=[eventId]" \
+     -H "Authorization: Bearer [vpp_token]"
+   ```
+
+6. In Fleet, go to **Host details > Software > Library** and install the app again.
+
 #### Updating iOS and iPadOS apps in Single App Mode (kiosk)
 
 [AppLock](https://developer.apple.com/documentation/devicemanagement/applock) forces the selected app to open on the supervised device and prevents the use of other apps.
