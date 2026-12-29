@@ -159,6 +159,11 @@ interface ISoftwareDeploySelectorProps {
    * and build the "Edit deadline" link. Required to show Deadline details;
    * when absent the dropdown still works but the banner renders placeholders. */
   fleetId?: number;
+  /** Wraps each top-level checkbox (e.g. in a GitOpsModeTooltipWrapper). Receives a
+   *  render function for the checkbox, which takes an optional extra disabled flag. */
+  renderCheckboxWrapper?: (
+    renderCheckbox: (disableCheckbox?: boolean) => React.ReactNode
+  ) => React.ReactNode;
 }
 
 interface IPatchOptionSelectorProps {
@@ -291,27 +296,32 @@ const SoftwareDeploySelector = ({
   endUserExperience,
   onSelectEndUserExperience,
   fleetId,
+  renderCheckboxWrapper = (renderCheckbox) => renderCheckbox(),
 }: ISoftwareDeploySelectorProps) => {
   return (
     <div className={`form-field ${baseClass}`}>
       {!hideLabel && <div className="form-field__label">Deploy</div>}
       <div className={`${baseClass}__checkboxes`}>
-        <Checkbox
-          name="force-install"
-          value={forceInstall}
-          onChange={onToggleForceInstall}
-          disabled={disabled}
-        >
-          Force install
-        </Checkbox>
-        <Checkbox
-          name="patch"
-          value={patch}
-          onChange={onTogglePatch}
-          disabled={disabled}
-        >
-          Patch
-        </Checkbox>
+        {renderCheckboxWrapper((disableCheckbox) => (
+          <Checkbox
+            name="force-install"
+            value={forceInstall}
+            onChange={onToggleForceInstall}
+            disabled={disabled || disableCheckbox}
+          >
+            Force install
+          </Checkbox>
+        ))}
+        {renderCheckboxWrapper((disableCheckbox) => (
+          <Checkbox
+            name="patch"
+            value={patch}
+            onChange={onTogglePatch}
+            disabled={disabled || disableCheckbox}
+          >
+            Patch
+          </Checkbox>
+        ))}
       </div>
       {patch && (
         <PatchOptionSelector

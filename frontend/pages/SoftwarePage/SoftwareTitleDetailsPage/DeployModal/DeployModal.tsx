@@ -246,6 +246,12 @@ const DeployModal = ({
           disabled={gitOpsModeEnabled}
           showPatchWhenClosedNotice
           hideLabel
+          renderCheckboxWrapper={(renderCheckbox) => (
+            <GitOpsModeTooltipWrapper
+              customTipContent={exceptionTip}
+              renderChildren={renderCheckbox}
+            />
+          )}
         />
         <div className="modal-cta-wrap">
           <GitOpsModeTooltipWrapper

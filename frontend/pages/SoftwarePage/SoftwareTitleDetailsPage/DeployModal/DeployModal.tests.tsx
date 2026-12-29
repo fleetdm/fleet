@@ -586,4 +586,17 @@ describe("DeployModal", () => {
       screen.queryByText(/even when the software exception is on/)
     ).not.toBeInTheDocument();
   });
+
+  it("shows the GitOps tooltip on the Deploy checkboxes", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwareExcepted: true,
+    });
+
+    await user.hover(screen.getByText("Force install"));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Deploy options create or update policies, which are managed in GitOps even when the software exception is on."
+    );
+  });
 });
