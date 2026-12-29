@@ -3,6 +3,7 @@
   "slug": "jabra-direct/windows",
   "package_identifier": "Jabra.Direct",
   "unique_identifier": "Jabra Direct",
+  "open_process_names": ["jabra-direct.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

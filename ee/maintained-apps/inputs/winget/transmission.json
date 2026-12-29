@@ -3,6 +3,7 @@
   "slug": "transmission/windows",
   "package_identifier": "Transmission.Transmission",
   "unique_identifier": "Transmission",
+  "open_process_names": ["transmission-qt.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -3,6 +3,7 @@
   "slug": "postgresql-16/windows",
   "package_identifier": "PostgreSQL.PostgreSQL.16",
   "unique_identifier": "PostgreSQL 16",
+  "open_process_names": ["pgadmin4.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

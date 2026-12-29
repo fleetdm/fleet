@@ -3,6 +3,7 @@
   "slug": "zoom-rooms/windows",
   "package_identifier": "Zoom.ZoomRooms",
   "unique_identifier": "Zoom Rooms",
+  "open_process_names": ["zoomrooms.exe"],
   "exists_query": "SELECT 1 FROM programs WHERE name LIKE 'Zoom Rooms%' AND name NOT LIKE '%Installer%' AND publisher LIKE 'Zoom%Communications%';",
   "program_publisher": "Zoom Communications, Inc.",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/zoom_rooms_install.ps1",

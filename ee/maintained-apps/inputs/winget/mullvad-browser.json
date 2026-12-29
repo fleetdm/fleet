@@ -3,6 +3,7 @@
   "slug": "mullvad-browser/windows",
   "package_identifier": "MullvadVPN.MullvadBrowser",
   "unique_identifier": "Mullvad Browser",
+  "open_process_names": ["mullvadbrowser.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "user",

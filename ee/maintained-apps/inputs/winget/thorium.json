@@ -3,6 +3,7 @@
   "slug": "thorium/windows",
   "package_identifier": "EDRLab.Thorium",
   "unique_identifier": "Thorium",
+  "open_process_names": ["thorium.exe"],
   "fuzzy_match_name": true,
   "installer_arch": "x64",
   "installer_type": "exe",

@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Safe Exam Browser' AND publisher = 'ETH Zürich';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Safe Exam Browser' AND publisher = 'ETH Zürich' AND version_compare(version, '3.10.3') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'safe exam browser.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('safeexambrowser.exe','safeexambrowser.client.exe','sebconfigtool.exe'));"
       },
       "installer_url": "https://github.com/SafeExamBrowser/seb-win-refactoring/releases/download/v3.10.3/SEB_3.10.3.960_SetupBundle.exe",
       "install_script_ref": "a088aa3d",

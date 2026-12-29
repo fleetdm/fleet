@@ -3,6 +3,7 @@
   "slug": "grammarly-desktop/windows",
   "package_identifier": "Grammarly.Grammarly",
   "unique_identifier": "Grammarly for Windows",
+  "open_process_names": ["grammarly.desktop.exe"],
   "program_publisher": "Grammarly Inc.",
   "installer_arch": "x64",
   "installer_type": "exe",

@@ -3,6 +3,7 @@
   "slug": "lenovo-system-update/windows",
   "package_identifier": "Lenovo.SystemUpdate",
   "unique_identifier": "Lenovo System Update",
+  "open_process_names": ["tvsu.exe", "tvsukernel.exe"],
   "exists_query": "SELECT 1 FROM programs WHERE name = 'Lenovo System Update';",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/lenovo_system_update_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/lenovo_system_update_uninstall.ps1",

@@ -3,6 +3,7 @@
   "slug": "proton-drive/windows",
   "package_identifier": "Proton.ProtonDrive",
   "unique_identifier": "Proton Drive",
+  "open_process_names": ["protondrive.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "user",

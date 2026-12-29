@@ -3,6 +3,7 @@
   "slug": "pdfsam-basic/windows",
   "package_identifier": "PDFsam.PDFsam",
   "unique_identifier": "PDFsam Basic",
+  "open_process_names": ["pdfsam.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

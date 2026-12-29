@@ -3,6 +3,7 @@
   "slug": "tightvnc/windows",
   "package_identifier": "GlavSoft.TightVNC",
   "unique_identifier": "TightVNC",
+  "open_process_names": ["tvnviewer.exe"],
   "program_publisher": "GlavSoft LLC.",
   "installer_arch": "x64",
   "installer_type": "msi",

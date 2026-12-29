@@ -3,6 +3,7 @@
   "slug": "safe-exam-browser/windows",
   "package_identifier": "ETHZurich.SafeExamBrowser",
   "unique_identifier": "Safe Exam Browser",
+  "open_process_names": ["safeexambrowser.exe", "safeexambrowser.client.exe", "sebconfigtool.exe"],
   "installer_arch": "x86",
   "installer_type": "exe",
   "installer_scope": "machine",

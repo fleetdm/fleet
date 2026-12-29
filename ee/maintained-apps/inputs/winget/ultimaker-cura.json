@@ -3,6 +3,7 @@
   "slug": "ultimaker-cura/windows",
   "package_identifier": "Ultimaker.Cura",
   "unique_identifier": "UltiMaker Cura",
+  "open_process_names": ["ultimaker-cura.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

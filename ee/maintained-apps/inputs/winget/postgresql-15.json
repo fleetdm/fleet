@@ -3,6 +3,7 @@
   "slug": "postgresql-15/windows",
   "package_identifier": "PostgreSQL.PostgreSQL.15",
   "unique_identifier": "PostgreSQL 15",
+  "open_process_names": ["pgadmin4.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

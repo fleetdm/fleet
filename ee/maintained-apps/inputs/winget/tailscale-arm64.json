@@ -3,7 +3,7 @@
   "slug": "tailscale-arm64/windows",
   "package_identifier": "Tailscale.Tailscale",
   "unique_identifier": "Tailscale",
-  "open_process_names": ["tailscale.exe"],
+  "open_process_names": ["tailscale-ipn.exe"],
   "installer_arch": "arm64",
   "installer_type": "msi",
   "installer_scope": "machine",
