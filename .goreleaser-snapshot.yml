@@ -23,10 +23,13 @@ builds:
     binary: fleet
     env:
       - CGO_ENABLED=1
+      # go-sqlite3 needs cgo, so arm64 needs a C cross-compiler.
+      - CC={{ if eq .Arch "arm64" }}aarch64-linux-gnu-gcc{{ else }}gcc{{ end }}
     goos:
       - linux
     goarch:
       - amd64
+      - arm64
     flags:
       - -tags=full,fts5,netgo
       - -trimpath
@@ -73,9 +76,20 @@ dockers:
     goarch: amd64
     ids:
       - fleet
-      - fleetctl
     dockerfile: tools/fleet-docker/Dockerfile
     build_flag_templates:
+      - "--platform=linux/amd64"
       - "--build-arg=FLEET_VERSION={{.Version}}"
     image_templates:
-      - 'fleetdm/fleet:{{ envOrDefault "DOCKER_IMAGE_TAG" .Branch }}'
+      - 'fleetdm/fleet:{{ envOrDefault "DOCKER_IMAGE_TAG" .Branch }}-amd64'
+
+  - goos: linux
+    goarch: arm64
+    ids:
+      - fleet
+    dockerfile: tools/fleet-docker/Dockerfile
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--build-arg=FLEET_VERSION={{.Version}}"
+    image_templates:
+      - 'fleetdm/fleet:{{ envOrDefault "DOCKER_IMAGE_TAG" .Branch }}-arm64'

@@ -51,19 +51,21 @@ jobs:
             exit 1
           fi
 
-          # Delete the tag (ignore 404 — tag may not exist)
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
-            "https://hub.docker.com/v2/repositories/fleetdm/fleet/tags/${TAG}/" \
-            -H "Authorization: Bearer $TOKEN")
+          # Delete the multi-platform tag and its per-arch tags (ignore 404 — tag may not exist)
+          for T in "$TAG" "$TAG-amd64" "$TAG-arm64"; do
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
+              "https://hub.docker.com/v2/repositories/fleetdm/fleet/tags/${T}/" \
+              -H "Authorization: Bearer $TOKEN")
 
-          if [[ "$HTTP_STATUS" == "204" ]]; then
-            echo "Deleted Docker Hub tag: $TAG"
-          elif [[ "$HTTP_STATUS" == "404" ]]; then
-            echo "Docker Hub tag not found (already deleted or never published): $TAG"
-          else
-            echo "Unexpected response from Docker Hub: HTTP $HTTP_STATUS"
-            exit 1
-          fi
+            if [[ "$HTTP_STATUS" == "204" ]]; then
+              echo "Deleted Docker Hub tag: $T"
+            elif [[ "$HTTP_STATUS" == "404" ]]; then
+              echo "Docker Hub tag not found (already deleted or never published): $T"
+            else
+              echo "Unexpected response from Docker Hub: HTTP $HTTP_STATUS"
+              exit 1
+            fi
+          done
 
       - name: Delete tag from Quay.io
         if: steps.check_protected.outputs.skip == 'false'
