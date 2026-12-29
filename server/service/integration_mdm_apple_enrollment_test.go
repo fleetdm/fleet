@@ -43,6 +43,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
@@ -2380,4 +2381,136 @@ func (s *integrationMDMTestSuite) TestAppleCheckinWithSerialOfHostEnrolledUnderA
 			{UUID: adueDevice.EnrollmentID(), HardwareSerial: adueDevice.EnrollmentID(), Platform: "ios"},
 		}, hostsWithSerial(hostA.HardwareSerial))
 	})
+}
+
+// An account-driven user enrollment can't check in again as a device enrollment, whichever of its certificates it
+// presents.
+func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
+	t := s.T()
+	ctx := t.Context()
+
+	abmToken := s.enableABM(t.Name())
+
+	type hostIdentity struct {
+		UUID           string `db:"uuid"`
+		HardwareSerial string `db:"hardware_serial"`
+	}
+	hostsWithSerial := func(serial string) []hostIdentity {
+		var hosts []hostIdentity
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT uuid, hardware_serial FROM hosts WHERE hardware_serial = ?`, serial)
+		})
+		return hosts
+	}
+
+	cases := []struct {
+		name        string
+		tokenUpdate bool
+		renewal     bool
+		// asTokenUpdate claims the device type with a TokenUpdate instead of an Authenticate
+		asTokenUpdate bool
+		// asUserChannel claims a user channel of the enrollment ID with a TokenUpdate
+		asUserChannel bool
+	}{
+		{name: "enrollment certificate", tokenUpdate: true},
+		{name: "enrollment certificate without token update"},
+		{name: "renewal certificate", tokenUpdate: true, renewal: true},
+		{name: "enrollment certificate token update", tokenUpdate: true, asTokenUpdate: true},
+		{name: "renewal certificate token update", tokenUpdate: true, renewal: true, asTokenUpdate: true},
+		{name: "enrollment certificate user channel", tokenUpdate: true, asUserChannel: true},
+		{name: "renewal certificate user channel", tokenUpdate: true, renewal: true, asUserChannel: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			serial := uuid.NewString()
+			_, err := s.ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
+				{SerialNumber: serial, Model: "iPhone 16", OS: "iOS", DeviceFamily: "iPhone", OpType: "added"},
+			}, abmToken.ID, fleet.ABDefaultTeams{})
+			require.NoError(t, err)
+			pending := hostsWithSerial(serial)
+			require.Len(t, pending, 1)
+
+			name := "adue-device-" + serial
+			account := &fleet.MDMIdPAccount{UUID: uuid.NewString(), Username: name, Email: name + "@example.com"}
+			require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, account))
+			token, err := s.ds.InsertADUEEnrollmentChallenge(ctx, nil, account.UUID, time.Hour)
+			require.NoError(t, err)
+
+			device := mdmtest.NewTestMDMClientAppleAccountDrivenUserEnrollment(s.server.URL, "iPhone14,5", token)
+			require.NoError(t, device.FetchAccountDrivenEnrollmentProfile())
+			require.NoError(t, device.SCEPEnroll())
+			// without a model no host is created, so no host serial is on record for the enrollment
+			device.Model = ""
+			require.NoError(t, device.Authenticate())
+			if c.tokenUpdate {
+				require.NoError(t, device.TokenUpdate(false))
+			}
+			if c.renewal {
+				id := device.EnrollmentID()
+				challenge, err := s.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+					Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &id,
+				}, time.Hour)
+				require.NoError(t, err)
+				device.EnrollInfo.SCEPChallenge = challenge
+				require.NoError(t, device.SCEPEnroll())
+				if c.asTokenUpdate || c.asUserChannel {
+					// a renewed device authenticates its new certificate before sending TokenUpdates with it
+					require.NoError(t, device.Authenticate())
+				}
+			}
+
+			if c.asTokenUpdate {
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", ""), "403")
+				enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				require.NotNil(t, enrollment)
+				assert.Equal(t, mdm.EnrollType(mdm.UserEnrollmentDevice).String(), enrollment.Type)
+				return
+			}
+
+			if c.asUserChannel {
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", "user-id"), "403")
+				userEnrollment, err := s.ds.GetNanoMDMUserEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				assert.Nil(t, userEnrollment)
+				return
+			}
+
+			device.Model = "iPhone14,5"
+			require.ErrorContains(t, device.AuthenticateAsDevice(device.EnrollmentID(), serial), "403")
+			assert.Equal(t, pending, hostsWithSerial(serial))
+		})
+	}
+}
+
+// A device enrollment can't check in again as a user enrollment, whichever of its certificates it presents.
+func (s *integrationMDMTestSuite) TestDeviceCertificateCheckinAsUserEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	for _, renewal := range []bool{false, true} {
+		t.Run(fmt.Sprintf("renewal %t", renewal), func(t *testing.T) {
+			host, device := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+			if renewal {
+				challenge, err := s.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+					Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &host.UUID,
+				}, time.Hour)
+				require.NoError(t, err)
+				device.EnrollInfo.SCEPChallenge = challenge
+				require.NoError(t, device.SCEPEnroll())
+				require.NoError(t, device.Authenticate())
+			}
+
+			require.ErrorContains(t, device.AuthenticateAsUserEnrollment(host.UUID), "403")
+			require.ErrorContains(t, device.TokenUpdateAs("", host.UUID, ""), "403")
+
+			storedType, err := s.ds.GetAppleAuthenticateEnrollType(ctx, host.UUID)
+			require.NoError(t, err)
+			assert.Equal(t, mdm.EnrollType(mdm.Device), storedType)
+			enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, host.UUID)
+			require.NoError(t, err)
+			require.NotNil(t, enrollment)
+			assert.Equal(t, mdm.EnrollType(mdm.Device).String(), enrollment.Type)
+		})
+	}
 }

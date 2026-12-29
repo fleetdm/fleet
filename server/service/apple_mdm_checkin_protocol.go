@@ -209,6 +209,12 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 		return ctxerr.Wrap(r.Context, err, "checking cert hash association")
 	}
 
+	data, parseErr := apple_mdm.ParseAppleMDMCertificateBindingExtension(r.Certificate)
+	var pinnedType mdm.EnrollType
+	if parseErr == nil && data != nil {
+		pinnedType = certPurposeEnrollType(data.Purpose)
+	}
+
 	// A device's serial doesn't change, so a known host must keep claiming its own. Bindings only pin the serial for a
 	// new certificate, and scep_renewal doesn't pin it at all.
 	if resolved.Type == mdm.Device {
@@ -223,14 +229,27 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 		}
 	}
 
+	// An ID keeps the enrollment type it first authenticated with. Not every certificate pins the type, so this is
+	// checked against the stored Authenticate.
+	storedType, err := s.ds.GetAppleAuthenticateEnrollType(r.Context, resolved.DeviceChannelID)
+	if err != nil {
+		return ctxerr.Wrap(r.Context, err, "getting stored enrollment type")
+	}
+	if storedType != 0 && storedType != resolved.Type {
+		return s.reject(r, m, nil, "enrollment ID authenticated as another enrollment type")
+	}
+
 	if associated {
+		// Associations are keyed by ID alone, so the certificate's purpose still has to fit the enrollment type.
+		if pinnedType != 0 && pinnedType != resolved.Type {
+			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
+		}
 		// a resend of an Authenticate already accepted for this enrollment
 		return s.CheckinAndCommandService.Authenticate(r, m)
 	}
 
-	data, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(r.Certificate)
-	if err != nil {
-		return s.reject(r, m, nil, "invalid certificate binding extension: "+err.Error())
+	if parseErr != nil {
+		return s.reject(r, m, nil, "invalid certificate binding extension: "+parseErr.Error())
 	}
 	if data == nil {
 		if !s.config.AppleSCEPStaticChallengeEnabled {
@@ -239,26 +258,20 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 		return s.CheckinAndCommandService.Authenticate(r, m)
 	}
 
+	if pinnedType != 0 && pinnedType != resolved.Type {
+		return s.reject(r, m, data, "enrollment type does not match certificate purpose")
+	}
 	switch data.Purpose {
 	// ota_phase1 certificates only sign the OTA phase 2 request, so they're rejected by the default case.
 	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo:
-		if resolved.Type != mdm.Device {
-			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
-		}
 		if !boundMatches(data.Serial, m.SerialNumber) || !boundMatches(data.UDID, m.UDID) {
 			return s.reject(r, m, data, "serial or UDID does not match certificate binding")
 		}
 	case fleet.AppleMDMCertPurposeACME:
-		if resolved.Type != mdm.Device {
-			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
-		}
 		if !boundMatches(data.Serial, m.SerialNumber) {
 			return s.reject(r, m, data, "serial does not match certificate binding")
 		}
 	case fleet.AppleMDMCertPurposeACMERenewal:
-		if resolved.Type != mdm.Device {
-			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
-		}
 		if !boundMatches(data.Serial, m.SerialNumber) || !boundMatches(data.EnrollmentID, resolved.DeviceChannelID) {
 			return s.reject(r, m, data, "serial or enrollment ID does not match certificate binding")
 		}
@@ -267,10 +280,6 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 			return s.reject(r, m, data, "enrollment ID does not match certificate binding")
 		}
 	case fleet.AppleMDMCertPurposeADUE:
-		if resolved.Type != mdm.UserEnrollmentDevice {
-			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
-		}
-
 		nanoEnrollment, err := s.ds.GetNanoMDMEnrollment(r.Context, resolved.DeviceChannelID)
 		if err != nil {
 			return ctxerr.Wrap(r.Context, err, "getting nano enrollment for ADUE authenticate")
@@ -299,6 +308,62 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 	}
 
 	return s.CheckinAndCommandService.Authenticate(r, m)
+}
+
+// TokenUpdate keeps the enrollment type that Authenticate allowed, as a TokenUpdate stores its own.
+func (s *certVerifierEnrollmentCheckinService) TokenUpdate(r *mdm.Request, m *mdm.TokenUpdate) error {
+	resolved := m.Enrollment.Resolved()
+	if resolved == nil || r.Certificate == nil {
+		return s.CheckinAndCommandService.TokenUpdate(r, m)
+	}
+	// user channels are checked as the device channel they belong to
+	deviceType := resolved.Type
+	switch deviceType {
+	case mdm.User, mdm.SharediPad:
+		deviceType = mdm.Device
+	case mdm.UserEnrollment:
+		deviceType = mdm.UserEnrollmentDevice
+	}
+
+	var pinnedType mdm.EnrollType
+	if data, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(r.Certificate); err == nil && data != nil {
+		pinnedType = certPurposeEnrollType(data.Purpose)
+	}
+	if pinnedType != 0 && pinnedType != deviceType {
+		return s.rejectTokenUpdate(r, m, "enrollment type does not match certificate purpose")
+	}
+	// Authenticate only associates a type-pinned certificate with an ID stored as that type, and the stored type
+	// doesn't change, so only the other certificates need the lookup.
+	if pinnedType == 0 {
+		storedType, err := s.ds.GetAppleAuthenticateEnrollType(r.Context, resolved.DeviceChannelID)
+		if err != nil {
+			return ctxerr.Wrap(r.Context, err, "getting stored enrollment type")
+		}
+		if storedType != 0 && storedType != deviceType {
+			return s.rejectTokenUpdate(r, m, "enrollment ID authenticated as another enrollment type")
+		}
+	}
+	return s.CheckinAndCommandService.TokenUpdate(r, m)
+}
+
+func (s *certVerifierEnrollmentCheckinService) rejectTokenUpdate(r *mdm.Request, m *mdm.TokenUpdate, reason string) error {
+	s.logger.InfoContext(r.Context, "rejecting MDM TokenUpdate", "reason", reason, "claimed_udid", m.UDID,
+		"claimed_enrollment_id", m.EnrollmentID)
+	return nanomdm_service.NewHTTPStatusError(http.StatusForbidden, errors.New(reason))
+}
+
+// certPurposeEnrollType returns the only enrollment type a certificate issued for purpose may authenticate, or zero
+// for purposes that aren't tied to one, such as scep_renewal.
+func certPurposeEnrollType(purpose fleet.AppleMDMCertPurpose) mdm.EnrollType {
+	switch purpose {
+	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo, fleet.AppleMDMCertPurposeACME,
+		fleet.AppleMDMCertPurposeACMERenewal:
+		return mdm.Device
+	case fleet.AppleMDMCertPurposeADUE:
+		return mdm.UserEnrollmentDevice
+	default:
+		return 0
+	}
 }
 
 // boundMatches reports whether a value bound in the certificate is set and equals the claimed one.
