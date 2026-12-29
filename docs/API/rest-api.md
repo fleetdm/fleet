@@ -3933,7 +3933,6 @@ None.
 - [Delete host](#delete-host)
 - [Refetch host](#refetch-host)
 - [Refetch host by Fleet Desktop token](#refetch-host-by-fleet-desktop-token)
-- [Report Android agent vitals](#report-android-agent-vitals)
 - [Update hosts' fleet](#update-hosts-fleet)
 - [Update hosts' fleet by filter](#update-hosts-fleet-by-filter)
 - [Turn off host's MDM](#turn-off-hosts-mdm)
@@ -5858,61 +5857,6 @@ Same as [Refetch host](#refetch-host) except with the Fleet Desktop token instea
 ##### Default response
 
 `Status: 200`
-
-### Report Android agent vitals
-
-Used by the Fleet Android agent to report the vitals that the Android Management API (AMAPI) doesn't provide. [Get host](#get-host) returns them as `is_roaming`, `carrier`, and `agent_vitals_reported_at`.
-
-`PUT /api/fleetd/vitals`
-
-#### Parameters
-
-| Name       | Type    | In   | Description |
-| ---------- | ------- | ---- | ----------- |
-| is_roaming | boolean | body | Whether the host is registered on a roaming network. |
-| carrier    | string  | body | The name of the carrier that issued the host's default SIM. An empty string means the host has no SIM. Fleet truncates values longer than 255 characters. |
-| private_ip | string  | body | The host's private IP address. Fleet stores it as the host's `primary_ip`. Loopback and unspecified addresses are ignored. |
-
-Every parameter is optional, but the request must include at least one. Fleet keeps the last value of any parameter that's left out, and ignores parameters it doesn't recognize. Fleet also updates the host's `public_ip` from the request's IP address.
-
-#### Request headers
-
-This endpoint authenticates with the host's Orbit node key instead of an API token. The `Authorization` header must be formatted as follows:
-
-```
-Authorization: Node key <orbit_node_key>
-```
-
-#### Example
-
-`PUT /api/fleetd/vitals`
-
-##### Request headers
-
-```http
-Authorization: Node key 24dd9ebf-02cd-4d4c-888a-5caa441ee5d5
-```
-
-##### Request body
-
-```json
-{
-  "is_roaming": false,
-  "carrier": "Verizon",
-  "private_ip": "192.168.1.20"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-##### Errors
-
-- `400`: A parameter has the wrong type, such as `"is_roaming": "yes"`.
-- `401`: The node key is missing or invalid.
-- `403`: The host isn't an Android host.
-- `422`: The request has no recognized parameters with a value, or `private_ip` isn't an IP address.
 
 ### Update hosts' fleet
 
