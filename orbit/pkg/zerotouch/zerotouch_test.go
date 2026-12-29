@@ -1324,6 +1324,26 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, PhaseSignIn, h.phase())
 	})
 
+	t.Run("a restart at the sign-in page keeps Ctrl+Shift+X when preparing fails", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		for _, b := range h.sys.brokers {
+			b.exited = true // ended by the reboot
+		}
+		brokers := len(h.sys.brokers)
+		h.sys.noWebView = true
+		require.NoError(t, os.RemoveAll(h.components))
+		h.runner = h.mustNewRunner()
+		h.held()
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, PhasePreparing, h.signInState().Phase, "the view stops")
+		require.Len(t, h.sys.brokers, brokers+1)
+		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
+	})
+
 	t.Run("a failed read later doesn't take the sign-in page away", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()

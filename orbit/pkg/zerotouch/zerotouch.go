@@ -1130,6 +1130,16 @@ func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	// prepare() checked it, but a restart while the end user had the sign-in page resumes here.
 	if !r.webViewUsable() {
+		// Here, not only in prepare, which may keep failing before it gets to them: the broker stops the view once the file says
+		// so, and Ctrl+Shift+X must keep working while the gate stays up.
+		if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
+			return err
+		}
+		if r.prewarm == nil || r.prewarm.Exited() {
+			if err := r.keepBroker(); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: start the sign-in broker")
+			}
+		}
 		return r.setPhase(PhasePreparing)
 	}
 	switch {
