@@ -926,6 +926,10 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch) error {
 		} else if kept {
 			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first.
 			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment() {
+				// The gate may be up from a start before the kept accounts showed up: Ctrl+Shift+X keeps working meanwhile.
+				if r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
+					return r.keepBroker()
+				}
 				return nil
 			}
 			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
