@@ -1,0 +1,1 @@
+- Fixed `GET /labels/:id` and `PATCH /labels/:id` so that `host_ids` only includes hosts the user has access to.

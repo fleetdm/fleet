@@ -585,23 +585,24 @@ func (s *integrationEnterpriseTestSuite) TestLabelsHostsCounts() {
 		Password: new(testUsers["admin1"].PlaintextPassword),
 	}
 	cases := []struct {
-		desc  string
-		u     fleet.UserPayload
-		lblID uint
-		want  int
+		desc        string
+		u           fleet.UserPayload
+		lblID       uint
+		want        int
+		wantHostIDs []uint // only returned for manual labels
 	}{
-		{"team1 user, manual1", users[0], lblM1, 2},
-		{"team1 user, dynamic1", users[0], lblD1, 2},
-		{"team1 user, dynamic2", users[0], lblD2, 0},
-		{"team2 user, manual1", users[1], lblM1, 1},
-		{"team2 user, dynamic1", users[1], lblD1, 1},
-		{"team2 user, dynamic2", users[1], lblD2, 0},
-		{"team1 and 2 user, manual1", users[2], lblM1, 3},
-		{"team1 and 2 user, dynamic1", users[2], lblD1, 3},
-		{"team1 and 2 user, dynamic2", users[2], lblD2, 0},
-		{"admin user, manual1", adminUserPayload, lblM1, 4},
-		{"admin user, dynamic1", adminUserPayload, lblD1, 4},
-		{"admin user, dynamic2", adminUserPayload, lblD2, 0},
+		{"team1 user, manual1", users[0], lblM1, 2, []uint{hosts[0].ID, hosts[1].ID}},
+		{"team1 user, dynamic1", users[0], lblD1, 2, nil},
+		{"team1 user, dynamic2", users[0], lblD2, 0, nil},
+		{"team2 user, manual1", users[1], lblM1, 1, []uint{hosts[2].ID}},
+		{"team2 user, dynamic1", users[1], lblD1, 1, nil},
+		{"team2 user, dynamic2", users[1], lblD2, 0, nil},
+		{"team1 and 2 user, manual1", users[2], lblM1, 3, []uint{hosts[0].ID, hosts[1].ID, hosts[2].ID}},
+		{"team1 and 2 user, dynamic1", users[2], lblD1, 3, nil},
+		{"team1 and 2 user, dynamic2", users[2], lblD2, 0, nil},
+		{"admin user, manual1", adminUserPayload, lblM1, 4, []uint{hosts[0].ID, hosts[1].ID, hosts[2].ID, hosts[3].ID}},
+		{"admin user, dynamic1", adminUserPayload, lblD1, 4, nil},
+		{"admin user, dynamic2", adminUserPayload, lblD2, 0, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
@@ -610,6 +611,7 @@ func (s *integrationEnterpriseTestSuite) TestLabelsHostsCounts() {
 			var getLbl fleet.GetLabelResponse
 			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/labels/%d", c.lblID), nil, http.StatusOK, &getLbl)
 			require.Equal(t, c.want, getLbl.Label.Count)
+			require.ElementsMatch(t, c.wantHostIDs, getLbl.Label.HostIDs)
 
 			var listLbls fleet.ListLabelsResponse
 			s.DoJSON("GET", "/api/latest/fleet/labels", nil, http.StatusOK, &listLbls)
@@ -636,6 +638,61 @@ func (s *integrationEnterpriseTestSuite) TestLabelsHostsCounts() {
 			}
 		})
 	}
+}
+
+func (s *integrationEnterpriseTestSuite) TestModifyLabelHostIDsAreTeamFiltered() {
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	t := s.T()
+	ctx := t.Context()
+
+	hosts := s.createHosts(t, "debian", "darwin")
+	tm1, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "modify label team1"})
+	require.NoError(t, err)
+	tm2, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "modify label team2"})
+	require.NoError(t, err)
+
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm1.ID, []uint{hosts[0].ID})))
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm2.ID, []uint{hosts[1].ID})))
+
+	maintainer := fleet.UserPayload{
+		Name:                     new("modify label team1 maintainer"),
+		Email:                    new("modifylabel-tm1maintainer@example.com"),
+		Password:                 new(test.GoodPassword),
+		AdminForcedPasswordReset: new(false),
+		Teams:                    &[]fleet.UserTeam{{ID: tm1.ID, Role: fleet.RoleMaintainer}},
+	}
+	var createUser createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/admin", maintainer, http.StatusOK, &createUser)
+
+	// team users can edit the global labels they created
+	s.token = s.getCachedUserToken(*maintainer.Email, *maintainer.Password)
+	var createLbl fleet.CreateLabelResponse
+	s.DoJSON("POST", "/api/latest/fleet/labels", fleet.CreateLabelRequest{
+		Name:    "modifylabel-global-manual",
+		HostIDs: []uint{hosts[0].ID},
+	}, http.StatusOK, &createLbl)
+	require.Equal(t, []uint{hosts[0].ID}, createLbl.Label.HostIDs)
+	labelPath := fmt.Sprintf("/api/latest/fleet/labels/%d", createLbl.Label.ID)
+
+	s.token = s.getTestAdminToken()
+	bothHostIDs := []uint{hosts[0].ID, hosts[1].ID}
+	var modifyLbl fleet.ModifyLabelResponse
+	s.DoJSON("PATCH", labelPath, fleet.ModifyLabelPayload{HostIDs: bothHostIDs}, http.StatusOK, &modifyLbl)
+	require.ElementsMatch(t, bothHostIDs, modifyLbl.Label.HostIDs)
+
+	s.token = s.getCachedUserToken(*maintainer.Email, *maintainer.Password)
+	modifyLbl = fleet.ModifyLabelResponse{}
+	s.DoJSON("PATCH", labelPath, fleet.ModifyLabelPayload{Description: new("updated")}, http.StatusOK, &modifyLbl)
+	require.Equal(t, "updated", modifyLbl.Label.Description)
+	require.Equal(t, 1, modifyLbl.Label.Count)
+	require.Equal(t, []uint{hosts[0].ID}, modifyLbl.Label.HostIDs)
+
+	// the hidden host is still a member
+	s.token = s.getTestAdminToken()
+	var getLbl fleet.GetLabelResponse
+	s.DoJSON("GET", labelPath, nil, http.StatusOK, &getLbl)
+	require.ElementsMatch(t, bothHostIDs, getLbl.Label.HostIDs)
 }
 
 func (s *integrationEnterpriseTestSuite) TestLabelSpecHostsAreTeamFiltered() {

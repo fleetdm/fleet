@@ -100,6 +100,7 @@ func TestLabels(t *testing.T) {
 		{"ListLabelsOrderKeys", testListLabelsOrderKeys},
 		{"LabelMembershipHostIDs", testLabelMembershipHostIDs},
 		{"GetSpecHostsTeamFiltered", testLabelsGetSpecHostsTeamFiltered},
+		{"LabelHostIDsTeamFiltered", testLabelHostIDsTeamFiltered},
 	}
 	// call TruncateTables first to remove migration-created labels
 	TruncateTables(t, ds)
@@ -1124,6 +1125,109 @@ func testLabelsGetSpecHostsTeamFiltered(t *testing.T, ds *Datastore) {
 			require.True(t, found, "global manual label should be listed")
 		})
 	}
+}
+
+func testLabelHostIDsTeamFiltered(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "label-host-ids-team1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "label-host-ids-team2"})
+	require.NoError(t, err)
+
+	team1Host := test.NewHost(t, ds, "team1-host", "", "team1-host-key", "team1-host-uuid", time.Now(), test.WithTeamID(team1.ID))
+	team2Host := test.NewHost(t, ds, "team2-host", "", "team2-host-key", "team2-host-uuid", time.Now(), test.WithTeamID(team2.ID))
+	noTeamHost := test.NewHost(t, ds, "no-team-host", "", "no-team-host-key", "no-team-host-uuid", time.Now())
+	allHostIDs := []uint{team1Host.ID, team2Host.ID, noTeamHost.ID}
+
+	label, hostIDs, err := ds.NewManualLabel(ctx, &fleet.Label{
+		Name:                "label-host-ids-global-manual",
+		LabelMembershipType: fleet.LabelMembershipTypeManual,
+	}, allHostIDs, fleet.TeamFilter{User: test.UserAdmin})
+	require.NoError(t, err)
+	require.NotNil(t, label)
+	require.ElementsMatch(t, allHostIDs, hostIDs)
+
+	userWithRoles := func(roles map[uint]string) *fleet.User {
+		user := &fleet.User{}
+		for teamID, role := range roles {
+			user.Teams = append(user.Teams, fleet.UserTeam{ID: teamID, Role: role})
+		}
+		return user
+	}
+	team1Observer := userWithRoles(map[uint]string{team1.ID: fleet.RoleObserver})
+
+	testCases := []struct {
+		name            string
+		filter          fleet.TeamFilter
+		expectedHostIDs []uint
+	}{
+		{
+			name:            "global admin sees every member",
+			filter:          fleet.TeamFilter{User: test.UserAdmin, IncludeObserver: true},
+			expectedHostIDs: allHostIDs,
+		},
+		{
+			name:            "global observer sees every member",
+			filter:          fleet.TeamFilter{User: test.UserObserver, IncludeObserver: true},
+			expectedHostIDs: allHostIDs,
+		},
+		{
+			name:            "team observer only sees their team's members",
+			filter:          fleet.TeamFilter{User: team1Observer, IncludeObserver: true},
+			expectedHostIDs: []uint{team1Host.ID},
+		},
+		{
+			name: "team maintainer only sees their team's members",
+			filter: fleet.TeamFilter{
+				User:            userWithRoles(map[uint]string{team2.ID: fleet.RoleMaintainer}),
+				IncludeObserver: true,
+			},
+			expectedHostIDs: []uint{team2Host.ID},
+		},
+		{
+			name: "user on both teams doesn't see hosts without a team",
+			filter: fleet.TeamFilter{
+				User:            userWithRoles(map[uint]string{team1.ID: fleet.RoleObserver, team2.ID: fleet.RoleMaintainer}),
+				IncludeObserver: true,
+			},
+			expectedHostIDs: []uint{team1Host.ID, team2Host.ID},
+		},
+		{
+			name:   "team observer sees no members when observers are excluded",
+			filter: fleet.TeamFilter{User: team1Observer},
+		},
+		{
+			name:   "global gitops sees no members",
+			filter: fleet.TeamFilter{User: test.UserGitOps, IncludeObserver: true},
+		},
+		{
+			name: "team gitops sees no members",
+			filter: fleet.TeamFilter{
+				User:            userWithRoles(map[uint]string{team1.ID: fleet.RoleGitOps}),
+				IncludeObserver: true,
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, gotHostIDs, err := ds.Label(ctx, label.ID, tc.filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.expectedHostIDs, gotHostIDs)
+			require.Equal(t, len(tc.expectedHostIDs), got.HostCount)
+
+			saved, savedHostIDs, err := ds.SaveLabel(ctx, label, nil, tc.filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.expectedHostIDs, savedHostIDs)
+			require.Equal(t, len(tc.expectedHostIDs), saved.HostCount)
+		})
+	}
+
+	// Saving as a user who can't see every member must not remove the hidden ones.
+	memberIDs, err := ds.LabelMembershipHostIDs(ctx, label.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, allHostIDs, memberIDs)
 }
 
 func testLabelsApplySpecsRoundtrip(t *testing.T, ds *Datastore) {
