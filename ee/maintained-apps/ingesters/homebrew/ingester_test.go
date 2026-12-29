@@ -918,6 +918,7 @@ func TestBundleVersionPatchedQueryUsesCaskVersion(t *testing.T) {
 		{"plex-media-server", "com.plexapp.plexmediaserver", "1.43.5.11079,b3b13e506", "1.43.5", "1.43.5.11079"},
 		{"axure-rp", "com.axure.AxureRP11", "11.0.0.4150", "11.0.0.4150", "11.0.0.4150"},
 		{"redcine-x-pro", "com.red.RedCineX", "65.2.1", "65.2", "65.2.1"},
+		{"royal-tsx", "com.lemonmojo.RoyalTSX.App", "26.0.1001.0", "26.0.1", "26.0.1001.0"},
 	}
 	tempDir := t.TempDir()
 	i := &brewIngester{logger: slog.New(slog.DiscardHandler)}

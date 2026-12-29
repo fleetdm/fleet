@@ -25,6 +25,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
+> **Note:** If you use Okta, make sure the [app sign-in policy](https://help.okta.com/oie/en-us/content/topics/identity-engine/policies/about-app-sign-on-policies.htm) on your Fleet SAML app allows an Okta Verify code or push. A policy that only allows phishing-resistant factors can't be completed during setup, because Okta Verify isn't installed on the computer yet, so Okta Verify FastPass isn't available.
+
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 
 ## Step 1: Set up the fleet for new computers
@@ -119,6 +121,20 @@ After you place the files on a computer, you can capture it as an image to keep 
 > **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
 
 Setup takes a few minutes, depending on how much software you add.
+
+## Set up a computer again
+
+To set up a computer that's already a host in Fleet again, for example for a new end user, go to the host's page and select **Actions > Reset**. Reset wipes the computer and keeps the zero-touch files in place. The next person who turns it on signs in with your IdP.
+
+If you reimage the computer instead, delete its host in Fleet first.
+
+> **Note:** Fleet doesn't start zero-touch setup on a computer that's already a host in Fleet unless you reset it from Fleet. This prevents another computer from taking over a host by copying its hardware UUID.
+
+## Troubleshoot
+
+**The computer stays on "Getting this computer ready"**
+
+Check that the computer is connected to the internet. If it is, the computer is probably already a host in Fleet, for example because it was reimaged without a reset. Delete the host in Fleet. The computer enrolls again and shows Fleet's **Authentication required** page within a few minutes.
 
 ## Further reading
 

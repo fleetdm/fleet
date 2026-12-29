@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.0",
+      "version": "4.4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path LIKE '/Applications/QGIS-final-%.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path != '/Applications/QGIS-LTR.app' AND version_compare(bundle_short_version, '4.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path != '/Applications/QGIS-LTR.app' AND version_compare(bundle_short_version, '4.4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.qgis.qgis3' AND a.path LIKE '/Applications/QGIS-final-%.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.qgis.org/downloads/macos/pr/qgis_pr_final-4_4_0.dmg",
+      "installer_url": "https://download.qgis.org/downloads/macos/pr/qgis_pr_final-4_4_1.dmg",
       "install_script_ref": "332a4077",
       "uninstall_script_ref": "fee1ca54",
-      "sha256": "0c87c163ab6d797479fc13957b0ecc80a3a5f78da99da2bd1219368f480a51cb",
+      "sha256": "f975372b6330fa7449f7aa7661865ff55c8e59209a319e7ad64baa62d5a4d94b",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.42.6",
+      "version": "1.42.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.ethanbills.DockDoor';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.ethanbills.DockDoor' AND version_compare(bundle_short_version, '1.42.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.ethanbills.DockDoor' AND version_compare(bundle_short_version, '1.42.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.ethanbills.DockDoor' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/ejbills/DockDoor/releases/download/1.42.6/DockDoor.dmg",
+      "installer_url": "https://github.com/ejbills/DockDoor/releases/download/1.42.7/DockDoor.dmg",
       "install_script_ref": "2d2c9a92",
       "uninstall_script_ref": "90d563af",
-      "sha256": "e9a0be00ef6b3d785ace1932bf08be12db5e6267da1271c31865af321c258780",
+      "sha256": "795ef6f0a2a2ee84fa1a206e7dd8fda42feed43610b947ee7af3e0e552780ff3",
       "default_categories": [
         "Utilities"
       ]

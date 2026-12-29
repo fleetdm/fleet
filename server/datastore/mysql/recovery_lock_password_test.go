@@ -1412,6 +1412,39 @@ func testRecoveryLockRotation(t *testing.T, ds *Datastore) {
 		assert.False(t, pending.SetsNewPassword, "a rotation isn't a set")
 	})
 
+	t.Run("a password verified before verify commands were tracked stays viewable through a rotation", func(t *testing.T) {
+		host := setupHostWithVerifiedPassword(t, "pre-tracking-host", "pretrackinguuid")
+		orig, err := ds.GetHostRecoveryLockPassword(ctx, host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, orig.Password)
+		// what migration 20261221131821 leaves on a row verified before verify_command_uuid existed
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_recovery_key_passwords SET verify_command_uuid = 'verified-before-command-tracking' WHERE host_uuid = ?`, host.UUID)
+			return err
+		})
+
+		requireOrigViewable := func(t *testing.T) {
+			t.Helper()
+			got, err := ds.GetHostRecoveryLockPassword(ctx, host.UUID)
+			require.NoError(t, err)
+			require.NotNil(t, got.Password)
+			assert.Equal(t, *orig.Password, *got.Password)
+			status, err := ds.GetHostRecoveryLockPasswordStatus(ctx, host.UUID)
+			require.NoError(t, err)
+			assert.True(t, status.PasswordAvailable)
+		}
+
+		require.NoError(t, ds.InitiateRecoveryLockRotation(ctx, host.UUID, uuid.NewString(), apple_mdm.GenerateRecoveryLockPassword()))
+		requireOrigViewable(t)
+		pending, err := ds.GetPendingRecoveryLock(ctx, host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, pending)
+		assert.False(t, pending.SetsNewPassword, "a rotation isn't a set")
+
+		markRecoveryLockFailed(t, ds, host.UUID, "rotation failed")
+		requireOrigViewable(t)
+	})
+
 	t.Run("a retry of a live row isn't a set", func(t *testing.T) {
 		host := setupHostWithVerifiedPassword(t, "retry-live-host", "retryliveuuid")
 

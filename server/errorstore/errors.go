@@ -22,11 +22,22 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	redigo "github.com/gomodule/redigo/redis"
 )
+
+const (
+	maxStoredErrorSize = 64 * 1024
+	// maxLoggedErrorChars bounds how much of an error that is too large to store is logged instead.
+	maxLoggedErrorChars = 500
+	// defaultFleetdErrorTTL applies to errors reported by fleetd when errors are configured not to expire.
+	defaultFleetdErrorTTL = 24 * time.Hour
+)
+
+var errTooLargeToStore = errors.New("error is too large to store")
 
 // matches IPv4 and IPv6 socket addresses
 var socketAddrPattern = regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}:\d+|\[[0-9a-fA-F:]+\]:\d+`)
@@ -224,12 +235,25 @@ func (h *Handler) handleErrors(ctx context.Context) {
 	}
 }
 
-func (h *Handler) storeError(ctx context.Context, err error) {
-	errorHash, errorJson, err := hashAndMarshalError(err)
+func (h *Handler) storeError(ctx context.Context, externalErr error) {
+	errorHash, errorJson, err := hashAndMarshalError(externalErr)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "hashErr failed", "err", err)
 		if h.testOnStore != nil {
 			h.testOnStore(err)
+		}
+		return
+	}
+
+	cause := ctxerr.Cause(externalErr)
+	if len(errorJson) > maxStoredErrorSize {
+		h.logger.WarnContext(ctx, "error is too large to store",
+			"size", len(errorJson),
+			"type", fmt.Sprintf("%T", cause),
+			"err", str.TruncateRunes(externalErr.Error(), maxLoggedErrorChars),
+		)
+		if h.testOnStore != nil {
+			h.testOnStore(errTooLargeToStore)
 		}
 		return
 	}
@@ -253,8 +277,12 @@ func (h *Handler) storeError(ctx context.Context, err error) {
 	conn.Send("SET", jsonKey, errorJson) //nolint:errcheck
 	conn.Send("INCR", countKey)          //nolint:errcheck
 
-	if h.ttl > 0 {
-		secs := int(h.ttl.Seconds())
+	ttl := h.ttl
+	if _, ok := cause.(fleet.FleetdError); ok && ttl == 0 {
+		ttl = defaultFleetdErrorTTL
+	}
+	if ttl > 0 {
+		secs := int(ttl.Seconds())
 		if secs <= 0 {
 			secs = 1 // EXPIRE fails if ttl is <= 0
 		}
