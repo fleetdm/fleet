@@ -46,7 +46,7 @@ func Enroll(args EnrollmentArgs) error {
 	}
 	if args.AttemptRecordPath != "" {
 		// An earlier attempt that was cut off comes first: this attempt's record would replace its record.
-		switch pending, err := SettleInterruptedAttempt(args.AttemptRecordPath); {
+		switch pending, err := ResolveInterruptedAttempt(args.AttemptRecordPath); {
 		case err != nil:
 			return err
 		case pending:
@@ -70,9 +70,9 @@ func Enroll(args EnrollmentArgs) error {
 	return enrollHostToMDM(args)
 }
 
-// SettleInterruptedAttempt is settleInterruptedAttempt for this device. It must not be called while an enrollment attempt runs.
-func SettleInterruptedAttempt(recordPath string) (pending bool, err error) {
-	return settleInterruptedAttempt(recordPath, removeUnfinishedEnrollment, readEnrollments)
+// ResolveInterruptedAttempt is resolveInterruptedAttempt for this device. It must not be called while an enrollment attempt runs.
+func ResolveInterruptedAttempt(recordPath string) (pending bool, err error) {
+	return resolveInterruptedAttempt(recordPath, removeUnfinishedEnrollment, readEnrollments)
 }
 
 var unfinishedEnrollmentSeen unfinishedEnrollmentWatch

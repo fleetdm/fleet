@@ -30,7 +30,7 @@ type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
-	// AttemptRecordPath is a file that Enroll keeps while its enrollment attempt runs, see SettleInterruptedAttempt. Empty for none.
+	// AttemptRecordPath is a file that Enroll keeps while its enrollment attempt runs, see ResolveInterruptedAttempt. Empty for none.
 	AttemptRecordPath string `json:",omitempty"`
 }
 
@@ -78,7 +78,7 @@ type enrollmentEntry struct {
 // until about a minute after RegisterDeviceWithManagement returned.
 const windowsEnrollmentStateBeingMade = 2
 
-// interruptedAttempt is what fleetd knows of an enrollment attempt that was cut off, see SettleInterruptedAttempt.
+// interruptedAttempt is what fleetd knows of an enrollment attempt that was cut off, see ResolveInterruptedAttempt.
 type interruptedAttempt struct {
 	recordPath   string
 	discoveryURL string
@@ -176,12 +176,12 @@ var (
 	errInterruptedEnrollmentRemains = errors.New("the Windows MDM enrollment that an interrupted attempt was making is still unfinished")
 )
 
-// settleInterruptedAttempt looks after an enrollment attempt that was cut off: its record at recordPath is still there, though no
+// resolveInterruptedAttempt resolves an enrollment attempt that was cut off: its record at recordPath is still there, though no
 // attempt runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
 // enrollment: it isn't moved to SYSTEM or asked to sync. One that Windows finished counts again. One that stays unfinished for
 // unfinishedEnrollmentMinAge is removed by removeUnfinished, and Fleet then sees a device that isn't enrolled. pending reports that
 // fleetd doesn't know yet, also when it can't find out.
-func settleInterruptedAttempt(recordPath string, removeUnfinished func(discoveryURL string) error,
+func resolveInterruptedAttempt(recordPath string, removeUnfinished func(discoveryURL string) error,
 	readEntries func() ([]enrollmentEntry, error),
 ) (pending bool, err error) {
 	discoveryURL, unenrolled, err := readAttemptRecord(recordPath)
@@ -200,7 +200,7 @@ func settleInterruptedAttempt(recordPath string, removeUnfinished func(discovery
 	case err != nil:
 		return true, err
 	}
-	// Settled once nothing is left as the attempt left it: fleetd doesn't unenroll beside another MDM server's enrollment.
+	// Resolved once nothing is left as the attempt left it: fleetd doesn't unenroll beside another MDM server's enrollment.
 	entries, err := readEntries()
 	if err != nil {
 		return true, err

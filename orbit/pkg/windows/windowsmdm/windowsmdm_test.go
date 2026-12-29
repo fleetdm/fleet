@@ -106,7 +106,7 @@ func TestUnfinishedEnrollment(t *testing.T) {
 	})
 }
 
-func TestSettleInterruptedAttempt(t *testing.T) {
+func TestResolveInterruptedAttempt(t *testing.T) {
 	const (
 		discoveryURL = "https://fleet.example.com/api/mdm/microsoft/discovery"
 		guid         = "39771ECF-778A-41BD-AD7A-C6DA11E20FC8"
@@ -119,8 +119,8 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	var entries []enrollmentEntry
 	// unenrolls is the entry that fleetd unenrolls as unfinished, empty for none.
 	var unenrolls string
-	settle := func() (bool, error) {
-		return settleInterruptedAttempt(path, func(url string) error {
+	resolve := func() (bool, error) {
+		return resolveInterruptedAttempt(path, func(url string) error {
 			assert.Equal(t, discoveryURL, url)
 			if unenrolls != "" {
 				require.NoError(t, noteUnenrolling(unenrolls))
@@ -130,14 +130,14 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	}
 	requirePending := func(wantErr bool) {
 		t.Helper()
-		pending, err := settle()
+		pending, err := resolve()
 		assert.Equal(t, wantErr, err != nil, "%v", err)
 		assert.True(t, pending)
 		assert.True(t, interruptedAttemptState.Load().left(beingMade), "what Windows was making isn't trusted")
 	}
-	requireSettled := func() {
+	requireResolved := func() {
 		t.Helper()
-		pending, err := settle()
+		pending, err := resolve()
 		require.NoError(t, err)
 		assert.False(t, pending)
 		assert.Nil(t, interruptedAttemptState.Load())
@@ -145,7 +145,7 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	}
 
 	// No attempt was noted: every attempt that ran ended.
-	requireSettled()
+	requireResolved()
 
 	// The attempt's record is still there, and Windows may still finish what it was making.
 	require.NoError(t, writeAttemptRecord(path, discoveryURL))
@@ -156,7 +156,7 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	require.Error(t, noteUnenrolling(guid))
 	require.NoError(t, os.Remove(path+".tmp"))
 	assert.False(t, interruptedAttemptState.Load().left(finished))
-	// Nothing settles it while fleetd can't tell: removing it fails, it's still there (fleetd leaves it beside another MDM
+	// Nothing resolves it while fleetd can't tell: removing it fails, it's still there (fleetd leaves it beside another MDM
 	// server's), or the registry or the record can't be read.
 	removeErr = errors.New("access denied")
 	requirePending(true)
@@ -173,7 +173,7 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 
 	// Windows finished it.
 	entries = []enrollmentEntry{finished}
-	requireSettled()
+	requireResolved()
 
 	// Another attempt is cut off, and fleetd unenrolls what it left. While Windows removes that entry it shows a state that counts,
 	// and it still isn't the device's enrollment, not after fleetd restarts either.
@@ -185,7 +185,7 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	requirePending(true)
 	// Windows removed it, and left the entry in the state that doesn't count.
 	entries = []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL, providerID: "Fleet", state: 4}}
-	requireSettled()
+	requireResolved()
 }
 
 func TestEnrollError(t *testing.T) {
