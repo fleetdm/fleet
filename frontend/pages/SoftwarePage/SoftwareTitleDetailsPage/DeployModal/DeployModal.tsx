@@ -226,7 +226,7 @@ const DeployModal = ({
       <>
         {/* No entityType: Deploy writes policies, which the software exception doesn't cover. */}
         <GitOpsModeTooltipWrapper
-          additionalTipContent={exceptionTip}
+          customTipContent={exceptionTip}
           renderChildren={(disableChildren) => (
             <SoftwareDeploySelector
               forceInstall={forceInstall}
@@ -254,7 +254,7 @@ const DeployModal = ({
           <GitOpsModeTooltipWrapper
             position="top"
             tipOffset={8}
-            additionalTipContent={exceptionTip}
+            customTipContent={exceptionTip}
             renderChildren={(disableChildren) => (
               <Button
                 onClick={onSave}
