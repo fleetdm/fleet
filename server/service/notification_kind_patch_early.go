@@ -235,12 +235,6 @@ func (k *patchNotificationKind) renderEarlyView(ctx context.Context, notificatio
 				apps[i].UpdatedInInventory = true
 			}
 		}
-	} else {
-		installs, err := k.ds.ListLastTitleInstallDataForHosts(ctx, []uint{notification.HostID}, titleIDs)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "list early patch notice installs")
-		}
-		apps, _, _ = splitUpdatedPatchNotificationApps(notification.HostID, apps, installedVersionsByTitle(versions), installs)
 	}
 	if len(apps) == 0 {
 		if err := k.notificationSvc.SetNotificationStatus(ctx, notification.UUID, notifications_api.EndUserNotificationFailed,
@@ -265,6 +259,12 @@ func (k *patchNotificationKind) renderEarlyView(ctx context.Context, notificatio
 		}
 	}
 	items := patchNotificationItems(apps, statuses, token, installsQueued)
+	for i := range items {
+		// The early notice's design says Installing..., while the 1-hour notice keeps Updating...
+		if items[i].InstallStatus == string(fleet.SoftwareInstallPending) {
+			items[i].Status = "Installing..."
+		}
+	}
 	actions := []notifications_api.NotificationAction{{ID: patchNotificationActionDismiss, Label: "Hide"}}
 	if !installsQueued {
 		actions = []notifications_api.NotificationAction{{ID: patchNotificationActionRemind, Label: "Remind me later"}, {ID: patchNotificationActionUpdateNow, Label: "Update now"}}

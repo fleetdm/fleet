@@ -2400,9 +2400,11 @@ func TestEarlyPatchNotificationRender(t *testing.T) {
 	f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) {
 		return []fleet.HostSoftwareTitleVersion{{HostID: 1, SoftwareTitleID: 10, Version: "2"}}, nil
 	}
-	_, err = f.k.Render(t.Context(), f.row)
-	require.Error(t, err)
-	require.NotEmpty(t, f.actions.setStatus)
+	// an app inventory shows as updated stays listed, as on the 1-hour notice
+	view, err = f.k.Render(t.Context(), f.row)
+	require.NoError(t, err)
+	require.Len(t, view.Items, 1)
+	require.Empty(t, f.actions.setStatus)
 }
 
 func TestEarlyPatchNotificationUpdateNow(t *testing.T) {
@@ -2714,6 +2716,9 @@ func TestEarlyPatchNotificationRenderStatus(t *testing.T) {
 				require.Empty(t, view.Items[0].Status)
 			} else {
 				require.Equal(t, string(status), view.Items[0].InstallStatus)
+			}
+			if status == fleet.SoftwareInstallPending {
+				require.Equal(t, "Installing...", view.Items[0].Status)
 			}
 			require.Equal(t, string(fleet.SoftwareInstalled), view.Items[1].InstallStatus)
 			require.Equal(t, "Updated", view.Items[1].Status)
