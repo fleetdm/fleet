@@ -141,7 +141,7 @@ At Fleet, a second policy looks for Macs in that state and runs [a script that c
 
 ## What can still go wrong
 
-None of these preference keys are documented by Apple. Apple can change or remove them in any release, so test each new version of macOS. The date-clearing step is also new. I confirmed that macOS 26.5.1 checks the date this way, but we haven't yet proven it across our own Macs.
+None of these preference keys are documented by Apple. Apple can change or remove them in any release, so test each new version of macOS. The date-clearing step is also new. I confirmed that macOS 26.5.1 checks the date this way.
 
 A Mac can also do everything right and still miss a night:
 
