@@ -14,7 +14,7 @@ const baseClass = "select-software-table";
 const generateHelpText = (platform: SetupExperiencePlatform) => {
   switch (platform) {
     case "windows":
-      return "Policies are checked before install. Currently, custom targets (labels) don't apply during setup experience.";
+      return "Policies are checked before install for custom packages and Fleet-maintained apps. Currently, custom targets (labels) don't apply during setup experience, so the first-added version will always be installed.";
     case "linux":
       return "Policies are checked before software is installed on compatible platforms. Currently, custom targets (labels) don't apply during setup experience.";
     case "ios":

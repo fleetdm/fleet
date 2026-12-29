@@ -406,6 +406,10 @@ func (s *integrationTestSuite) TestPremiumEndpointsWithoutLicense() {
 		s.DoRawWithHeaders("PATCH", path, body.Bytes(), http.StatusPaymentRequired, headers)
 	}
 
+	// per-package download URLs require premium license
+	s.Do("GET", "/api/latest/fleet/software/titles/123/packages/1", nil, http.StatusPaymentRequired, "fleet_id", "0", "alt", "media")
+	s.Do("POST", "/api/latest/fleet/software/titles/123/packages/1/token", nil, http.StatusPaymentRequired, "fleet_id", "0", "alt", "media")
+
 	// get and edit patch deadline settings
 	s.Do("GET", "/api/latest/fleet/software/patch_deadline_settings", nil, http.StatusPaymentRequired, "fleet_id", "0")
 	s.Do("PATCH", "/api/latest/fleet/software/patch_deadline_settings",
@@ -519,6 +523,10 @@ func (s *integrationTestSuite) TestInitiateDeviceSSOFreeTier() {
 
 	// invalid device token behaves like every other device-authenticated route
 	s.DoRawNoAuth("POST", "/api/latest/fleet/device/bozo-token/sso", nil, http.StatusUnauthorized)
+
+	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/device-sso-token/sso/exchange", []byte(`{"code":"abc"}`), http.StatusPaymentRequired)
+	assert.Contains(t, extractServerErrorText(res.Body), fleet.ErrMissingLicense.Error())
+	s.DoRawNoAuth("POST", "/api/latest/fleet/device/bozo-token/sso/exchange", []byte(`{"code":"abc"}`), http.StatusUnauthorized)
 }
 
 func (s *integrationTestSuite) TestMDMNotConfiguredEndpoints() {

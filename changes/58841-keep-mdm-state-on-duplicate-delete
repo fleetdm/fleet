@@ -1,0 +1,1 @@
+- Deleting a host no longer removes the Apple or Android MDM state of another host that shares its hardware UUID and is enrolled in Fleet's MDM.

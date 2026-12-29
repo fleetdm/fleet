@@ -10,7 +10,7 @@
       "installer_url": "https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer.exe",
       "install_script_ref": "ca441859",
       "uninstall_script_ref": "f957f3f8",
-      "sha256": "79ba1711683864ab3c91f0db51e574f78e9186b528e26ef3374feab21e9cd236",
+      "sha256": "no_check",
       "default_categories": [
         "Productivity"
       ]

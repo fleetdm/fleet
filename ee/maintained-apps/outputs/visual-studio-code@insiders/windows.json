@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.149.0",
+      "version": "1.152.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.149.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.152.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'code - insiders.exe');"
       },
-      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/d7885d3da4a36d9ce6e51a1ee2d4710883450396/VSCodeSetup-x64-1.149.0-insider.exe",
+      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/c8a9e84ff2ee7145a054e64601e1e08d43ac3951/VSCodeSetup-x64-1.152.0-insider.exe",
       "install_script_ref": "e3068fe9",
       "uninstall_script_ref": "29b26ab7",
-      "sha256": "b60f3f269f7275b68be82b3616e237038829f07e799ae9eb4ccd4ca928940cb6",
+      "sha256": "595073e309eddc3ff21b60209815e65809edf0074c9d2722beeb6a3161b8f060",
       "default_categories": [
         "Developer tools"
       ]
