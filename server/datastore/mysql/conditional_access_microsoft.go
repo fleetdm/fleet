@@ -196,8 +196,19 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 	}
 
 	if err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		signed, err := signedEntraDeviceIDsDB(ctx, tx, hostID, deviceID)
+		if err != nil {
+			return err
+		}
+		if !signed.isOwner && (signed.hostHasOther || len(signed.otherOwners) > 0) {
+			ds.logger.InfoContext(ctx, "refused Entra device ID that doesn't match the Windows MDM enrollments Microsoft signed",
+				"host_id", hostID, "owner_host_ids", signed.otherOwners)
+			return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: "Entra device ID belongs to another device"})
+		}
+
 		// A device ID belongs to one host; it moves to another host only after the old host is
-		// deleted. The locking read keeps a concurrent claim from assigning it twice.
+		// deleted, unless Microsoft signed it for the new one. The locking read keeps a concurrent
+		// claim from assigning it twice.
 		var others []struct {
 			HostID   uint `db:"host_id"`
 			Verified bool `db:"verified"`
@@ -209,11 +220,11 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 			return ctxerr.Wrap(ctx, err, "check Entra device ID assignment")
 		}
 		if len(others) > 0 {
-			// A verified claim proves the device ID is this host's, so it replaces unverified
-			// claims, but not another verified one.
+			// A verified claim replaces unverified claims, but not another verified one unless
+			// Microsoft signed the ID for this host.
 			otherHostIDs := make([]uint, 0, len(others))
 			for _, o := range others {
-				if !verified || o.Verified {
+				if !verified || (o.Verified && !signed.isOwner) {
 					return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: "Entra device ID is already assigned to another host"})
 				}
 				otherHostIDs = append(otherHostIDs, o.HostID)
@@ -225,7 +236,7 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 				return ctxerr.Wrap(ctx, err, "delete unverified Entra device ID holders")
 			}
-			ds.logger.InfoContext(ctx, "moved Entra device ID from hosts with an unverified claim",
+			ds.logger.InfoContext(ctx, "moved Entra device ID from other hosts",
 				"host_id", hostID, "previous_host_ids", otherHostIDs)
 		}
 
@@ -249,6 +260,53 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 		return false, err
 	}
 	return true, nil
+}
+
+type signedEntraDeviceIDs struct {
+	isOwner      bool   // an enrollment of the host has the device ID
+	hostHasOther bool   // an enrollment of the host has a different device ID
+	otherOwners  []uint // other hosts with an enrollment that has the device ID
+}
+
+// signedEntraDeviceIDsDB compares deviceID with the Entra device IDs Microsoft signed into Windows MDM
+// enrollments, which tie a device ID to a host independently of the host's own reports. Only
+// hosts with an agent count, and an enrollment whose host UUID several hosts report counts only for
+// the host that owns the UUID's Windows MDM state, if any.
+func signedEntraDeviceIDsDB(ctx context.Context, tx sqlx.QueryerContext, hostID uint, deviceID string) (signedEntraDeviceIDs, error) {
+	var entraID []byte
+	if parsed, ok := fleet.ParseNonNilUUID(deviceID); ok {
+		entraID = parsed[:]
+	}
+	const enrollmentOwner = `
+FROM mdm_windows_enrollments e
+JOIN hosts h ON h.uuid = e.host_uuid AND h.platform = 'windows'
+WHERE e.entra_device_id IS NOT NULL AND e.host_uuid != ''
+	AND (h.osquery_host_id IS NOT NULL OR h.orbit_node_key IS NOT NULL)
+	AND (` + hostIsWindowsMDMOwner + ` OR NOT EXISTS (SELECT 1 FROM hosts h2 WHERE h2.uuid = h.uuid AND h2.id != h.id))`
+	var rows []struct {
+		HostID  uint `db:"host_id"`
+		Matches bool `db:"matches"`
+	}
+	if err := sqlx.SelectContext(ctx, tx, &rows, `
+SELECT h.id AS host_id, COALESCE(e.entra_device_id = ?, 0) AS matches`+enrollmentOwner+` AND h.id = ?
+UNION ALL
+SELECT h.id AS host_id, 1 AS matches`+enrollmentOwner+` AND e.entra_device_id = ? AND h.id != ?`,
+		entraID, hostID, entraID, hostID,
+	); err != nil {
+		return signedEntraDeviceIDs{}, ctxerr.Wrap(ctx, err, "get Entra device IDs of Windows MDM enrollments")
+	}
+	var res signedEntraDeviceIDs
+	for _, r := range rows {
+		switch {
+		case r.HostID != hostID:
+			res.otherOwners = append(res.otherOwners, r.HostID)
+		case r.Matches:
+			res.isOwner = true
+		default:
+			res.hostHasOther = true
+		}
+	}
+	return res, nil
 }
 
 func (ds *Datastore) SetHostConditionalAccessStatus(ctx context.Context, hostID uint, managed, compliant bool) error {

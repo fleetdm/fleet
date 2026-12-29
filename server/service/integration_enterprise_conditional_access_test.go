@@ -2170,6 +2170,103 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 	assertDeviceID(win, testEntraDeviceID3)
 }
 
+// When Microsoft signed a Windows host's Entra device ID into its MDM enrollment, a reported token
+// must agree with it: that host can't store another device ID, and no other host can store that one.
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDeviceTokenWindowsEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+	signer := newTestEntraSigner(t)
+
+	mockedConditionalAccessMicrosoftProxyInstance.createResponse = &conditional_access_microsoft_proxy.CreateResponse{
+		TenantID: testEntraTenantID,
+		Secret:   testConditionalAccessProxySecret,
+	}
+	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
+		TenantID:  testEntraTenantID,
+		SetupDone: true,
+	}
+	var r conditionalAccessMicrosoftCreateResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft", conditionalAccessMicrosoftCreateRequest{
+		MicrosoftTenantID: testEntraTenantID,
+	}, http.StatusOK, &r)
+	var c conditionalAccessMicrosoftConfirmResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft/confirm", conditionalAccessMicrosoftConfirmRequest{}, http.StatusOK, &c)
+	require.True(t, c.ConfigurationCompleted)
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	var tmResp teamResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), map[string]any{
+		"integrations": map[string]any{"conditional_access_enabled": true},
+	}, http.StatusOK, &tmResp)
+
+	newWindowsHost := func(name string) *fleet.Host {
+		h, err := s.ds.NewHost(ctx, &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			OsqueryHostID:   new(t.Name() + name),
+			NodeKey:         new(t.Name() + name),
+			UUID:            uuid.New().String(),
+			Hostname:        name + ".local",
+			Platform:        "windows",
+			TeamID:          &team.ID,
+		})
+		require.NoError(t, err)
+		orbitKey := setOrbitEnrollment(t, h, s.ds)
+		h.OrbitNodeKey = &orbitKey
+		return h
+	}
+	enrollInWindowsMDM := func(h *fleet.Host, entraDeviceID string) {
+		require.NoError(t, s.ds.MDMWindowsInsertEnrolledDevice(ctx, &fleet.MDMWindowsEnrolledDevice{
+			MDMDeviceID:            uuid.NewString(),
+			MDMHardwareID:          uuid.NewString(),
+			MDMDeviceState:         "enrolled",
+			MDMDeviceType:          "CIMClient_Windows",
+			MDMDeviceName:          h.Hostname,
+			MDMEnrollType:          "ProgrammaticEnrollment",
+			MDMEnrollProtoVersion:  "5.0",
+			MDMEnrollClientVersion: "10.0.19045",
+			MDMNotInOOBE:           true,
+			HostUUID:               h.UUID,
+			EntraDeviceID:          entraDeviceID,
+		}))
+	}
+	assertDeviceID := func(h *fleet.Host, deviceID string) {
+		status, err := s.ds.LoadHostConditionalAccessStatus(ctx, h.ID)
+		if deviceID == "" {
+			require.True(t, fleet.IsNotFound(err), err)
+			return
+		}
+		require.NoError(t, err)
+		require.Equal(t, deviceID, status.DeviceID)
+	}
+
+	// Each report below is signed over the reporting host's own nonce, so only the device ID differs.
+	deviceA := uuid.NewString()
+	deviceB := uuid.NewString()
+	winA := newWindowsHost("winA")
+	winB := newWindowsHost("winB")
+	winC := newWindowsHost("winC")
+	enrollInWindowsMDM(winA, deviceA)
+	enrollInWindowsMDM(winB, deviceB)
+
+	// winB's enrollment says it's deviceB, so a token for deviceA is refused.
+	s.reportEntraDeviceToken(signer, winB, deviceA, "", http.StatusConflict)
+	assertDeviceID(winB, "")
+
+	// winC has no enrollment, but deviceA's enrollment belongs to winA, so winC can't claim it.
+	s.reportEntraDeviceToken(signer, winC, deviceA, "", http.StatusConflict)
+	assertDeviceID(winC, "")
+
+	// Hosts reporting the device ID their enrollment names are accepted.
+	s.reportEntraDeviceToken(signer, winB, deviceB, "", http.StatusOK)
+	assertDeviceID(winB, deviceB)
+	s.reportEntraDeviceToken(signer, winA, deviceA, "", http.StatusOK)
+	assertDeviceID(winA, deviceA)
+}
+
 // newGoogleCATestKey returns a service account key JSON with a fresh RSA key.
 func newGoogleCATestKey(t *testing.T, clientEmail string) string {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
