@@ -92,6 +92,9 @@ func TestWebViewInstallWhileOneRuns(t *testing.T) {
 		time.Sleep(time.Minute)
 		return
 	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("the install refuses a folder that Administrators don't own, as one made without elevation")
+	}
 	root := t.TempDir()
 	dir := filepath.Join(root, dirName, webViewDir)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
