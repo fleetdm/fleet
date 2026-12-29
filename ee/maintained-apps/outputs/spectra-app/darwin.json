@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.1.0",
+      "version": "3.1.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.spectra.dev';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.spectra.dev' AND version_compare(bundle_short_version, '3.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.spectra.dev' AND version_compare(bundle_short_version, '3.1.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.spectra.dev' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/kaochenlong/spectra-app/releases/download/v3.1.0/Spectra_3.1.0_aarch64.dmg",
+      "installer_url": "https://github.com/kaochenlong/spectra-app/releases/download/v3.1.1/Spectra_3.1.1_aarch64.dmg",
       "install_script_ref": "1d508a47",
       "uninstall_script_ref": "f49ee516",
-      "sha256": "4dcafae67812d3f0cd7526f00960def776478c823ec174d2ef49420b8c2611b1",
+      "sha256": "fa4616c5dad756b04c0a7fd20579b85d8586684c863b8baf9a58d376c3b041ff",
       "default_categories": [
         "Productivity"
       ]

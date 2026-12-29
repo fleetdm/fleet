@@ -1,6 +1,6 @@
 cask "xcreds" do
-  version "5.10,9263"
-  sha256 "35e4cbf584b21b9f1fe77df06cedacc1db3600a06fd81775e93fcf99dd5e4216"
+  version "5.11,9300"
+  sha256 "3ebbb78842501c47f807a8ddcd866e78587090395cc3df8ed65b63dd74376907"
 
   url "https://github.com/twocanoes/xcreds/releases/download/tag-#{version.csv.first}(#{version.csv.second})/XCreds_Build-#{version.csv.second}_Version-#{version.csv.first}.pkg"
   name "XCreds"

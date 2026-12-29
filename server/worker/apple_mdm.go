@@ -679,7 +679,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 func (a *AppleMDM) installFleetd(ctx context.Context, hostUUID string) (string, error) {
 	manifestURL := fleetdbase.GetPKGManifestURL()
 	cmdUUID := uuid.New().String()
-	if err := a.Commander.InstallEnterpriseApplication(ctx, []string{hostUUID}, cmdUUID, manifestURL); err != nil {
+	if err := a.Commander.InstallEnterpriseApplication(ctx, []string{hostUUID}, cmdUUID, manifestURL); err != nil && !a.onlyPushFailed(ctx, err, hostUUID, cmdUUID) {
 		return "", err
 	}
 	a.Log.InfoContext(ctx, "sent command to install fleetd", "host_uuid", hostUUID, "command_uuid", cmdUUID)
@@ -883,7 +883,7 @@ func (a *AppleMDM) installBootstrapPackage(ctx context.Context, hostUUID string,
 	manifest := appmanifest.NewFromSha(meta.Sha256, url)
 	cmdUUID := uuid.New().String()
 	err = a.Commander.InstallEnterpriseApplicationWithEmbeddedManifest(ctx, []string{hostUUID}, cmdUUID, manifest)
-	if err != nil {
+	if err != nil && !a.onlyPushFailed(ctx, err, hostUUID, cmdUUID) {
 		return "", err
 	}
 	err = a.Datastore.RecordHostBootstrapPackage(ctx, cmdUUID, hostUUID)
@@ -953,7 +953,7 @@ func (a *AppleMDM) installProfilesForEnrollingHost(ctx context.Context, hostUUID
 	// cron — but kicking off the sync here means freshly-enrolled hosts
 	// don't wait a full cron tick for it.
 	declarativeManagementCmdUUID := uuid.NewString()
-	if err := a.Commander.DeclarativeManagement(ctx, []string{hostUUID}, declarativeManagementCmdUUID); err != nil {
+	if err := a.Commander.DeclarativeManagement(ctx, []string{hostUUID}, declarativeManagementCmdUUID); err != nil && !a.onlyPushFailed(ctx, err, hostUUID, declarativeManagementCmdUUID) {
 		a.Log.ErrorContext(ctx, "failed to send DeclarativeManagement command after installing profiles for enrolling host", "host_uuid", hostUUID, "error", err)
 		return cmdUUIDs, nil
 	}
@@ -1041,9 +1041,19 @@ func (a *AppleMDM) sendManagedAccounts(
 		}
 	}
 
-	if err := a.Commander.AccountConfiguration(ctx, []string{args.HostUUID}, cmdUUID, ssoConfig, adminAccount); err != nil {
+	if err := a.Commander.AccountConfiguration(ctx, []string{args.HostUUID}, cmdUUID, ssoConfig, adminAccount); err != nil && !a.onlyPushFailed(ctx, err, args.HostUUID, cmdUUID) {
 		return ctxerr.Wrap(ctx, err, "sending AccountConfiguration command")
 	}
 
 	return nil
+}
+
+// onlyPushFailed reports whether err means only the push failed. The command is then
+// queued for the device's next check-in, and failing the job would queue it again on retry.
+func (a *AppleMDM) onlyPushFailed(ctx context.Context, err error, hostUUID, cmdUUID string) bool {
+	if _, ok := errors.AsType[*apple_mdm.NotificationFailedError](err); !ok {
+		return false
+	}
+	a.Log.WarnContext(ctx, "command enqueued but APNs push failed", "host_uuid", hostUUID, "command_uuid", cmdUUID, "err", err)
+	return true
 }

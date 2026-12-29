@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.177.0",
+      "version": "1.178.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.Browser';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.Browser' AND version_compare(bundle_short_version, '1.177.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.Browser' AND version_compare(bundle_short_version, '1.178.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat('%/', a.bundle_identifier, '.code_sign_clone/%/Contents/MacOS/', a.bundle_executable)) WHERE a.bundle_identifier = 'company.thebrowser.Browser' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.arc.net/release/Arc-1.177.0-92859.zip",
+      "installer_url": "https://releases.arc.net/release/Arc-1.178.2-93916.zip",
       "install_script_ref": "94d1d3b6",
       "uninstall_script_ref": "25eabc05",
-      "sha256": "851ff5bbea02a07a02b9eb3647ee9313d396e0324f036fe2b05d7795ef32d938",
+      "sha256": "a170533dc8d01128e5bc89ccdcc8423067b47bc72047b1341ec55c9ac5d0ead8",
       "default_categories": [
         "Browsers"
       ]

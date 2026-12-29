@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.57.7",
+      "version": "0.58.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.anytype.anytype';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anytype.anytype' AND version_compare(bundle_short_version, '0.57.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anytype.anytype' AND version_compare(bundle_short_version, '0.58.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.anytype.anytype' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://anytype-release.fra1.cdn.digitaloceanspaces.com/Anytype-0.57.7-mac-arm64.dmg",
+      "installer_url": "https://anytype-release.fra1.cdn.digitaloceanspaces.com/Anytype-0.58.0-mac-arm64.dmg",
       "install_script_ref": "041601e4",
       "uninstall_script_ref": "cc244675",
-      "sha256": "9441a156afe2ca6a5e12ddbc8f4098605a6e5c90ca7ce0dfcb373e53d1fd4c10",
+      "sha256": "11f3fd841eff37b850262eb03407ee6c4f07abb88588e2547cb1852dafd668b0",
       "default_categories": [
         "Security"
       ]

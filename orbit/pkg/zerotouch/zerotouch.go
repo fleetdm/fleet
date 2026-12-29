@@ -7,9 +7,11 @@
 // the IdP there, Fleet ends the host's hold: fleetd starts the setup experience and shows its progress in the view. When it's
 // done, the credential provider asks the end user to choose a password, creates their local account and signs them in.
 // fleetd then removes the sign-in screen components. From the sign-in screen on, it moves the Windows MDM enrollment to the
-// SYSTEM account, so deleting a user profile can't unenroll the device.
+// SYSTEM account, so deleting a user profile can't unenroll the device. A device that didn't enroll in Windows MDM during Windows
+// setup enrolls at the sign-in screen, as the account from unattend.xml.
 //
-// Ctrl+Shift+X at the sign-in screen takes the gate down for good, so IT can sign in another way after a restart.
+// Ctrl+Shift+X at the sign-in screen takes the gate down for good, so IT can sign in another way after a restart. Not while the
+// device has no other way: the gate stays, and the tile says why.
 package zerotouch
 
 import (
@@ -25,6 +27,8 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
+	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
@@ -91,6 +95,27 @@ const (
 	reportRetryMinDelay = 10 * time.Second
 	reportRetryMaxDelay = 10 * time.Minute
 
+	// An MDM enrollment as the setup account that failed is tried again after a growing delay.
+	mdmEnrollRetryMinDelay = time.Minute
+	mdmEnrollRetryMaxDelay = 10 * time.Minute
+	// mdmEnrollTimeLimit is how long that enrollment may run. With nobody signed in, Windows returns from the call 2 minutes after
+	// the device is enrolled.
+	mdmEnrollTimeLimit = 10 * time.Minute
+
+	// noAccountNoticeTime is how long the tile says why Ctrl+Shift+X didn't take the gate down, before the view comes back.
+	noAccountNoticeTime = 30 * time.Second
+
+	// Before the sign-in page, fleetd's update check is tried again this often until one gets through: the device usually
+	// starts offline, and the end user connects it during Windows setup.
+	updateCheckInterval = 10 * time.Second
+	// updateGateLimit is how long the sign-in page waits for that check, and for the update it finds, once Fleet answered.
+	// After it, setup goes on with this version.
+	updateGateLimit = 5 * time.Minute
+	// updateHoldLimit is how long one run of fleetd holds its updates back for a setup in progress. It covers the longest
+	// setup Fleet allows, plus time at the sign-in page and the password step. A device left there takes updates again
+	// after it: an update is the only remote fix for one that's stuck.
+	updateHoldLimit = fleet.WindowsZeroTouchSetupTimeLimit + time.Hour
+
 	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
 	// setup can't resume, and the sign-in screen gate is taken down.
 	phaseUnreadable Phase = "unreadable"
@@ -133,6 +158,9 @@ type State struct {
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
+	// SignInPageShown is set while the view has Fleet's sign-in page. The view's own config doesn't tell: it loses the URL
+	// while Fleet can't be reached, and the view keeps its page.
+	SignInPageShown bool `json:"sign_in_page_shown,omitempty"`
 	// Finished is set once nothing is left to do.
 	Finished bool `json:"finished,omitempty"`
 }
@@ -177,6 +205,9 @@ type ViewConfig struct {
 	// Waiting asks the view for its waiting page, also after it showed another: Fleet doesn't hold the host, so no sign-in
 	// page can work. Without it, a view keeps its page while URL is empty, as when fleetd restarts during the sign-in.
 	Waiting bool `json:"waiting,omitempty"`
+	// Updating asks the view for its updating page while it has no page to show: fleetd checks for its own update before the
+	// sign-in page.
+	Updating bool `json:"updating,omitempty"`
 }
 
 // Client is what zero-touch needs from Fleet.
@@ -226,6 +257,9 @@ type System interface {
 	// NameTaken reports whether a local user, group or well-known account has this name: Windows refuses a new user
 	// with any of those names.
 	NameTaken(name string) (bool, error)
+	// SignInAccountExists reports whether someone could sign in to Windows without zero-touch: with an enabled local account that
+	// isn't Windows' own or zero-touch's, or on a device joined to a domain or to Entra ID.
+	SignInAccountExists() (bool, error)
 	// BindMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's
 	// ID, or "" if the device has no Fleet MDM enrollment yet.
 	BindMDMEnrollmentToSystem() (enrollmentID string, err error)
@@ -237,6 +271,13 @@ type System interface {
 	// DeleteSetupAccount deletes the account from unattend.xml, its profile and the registry entry that hides it. An account
 	// that's missing, or that has another description, is left as it is.
 	DeleteSetupAccount() error
+	// EnrollMDM enrolls the device in Fleet's Windows MDM from fleetd's own process, which runs as SYSTEM.
+	EnrollMDM(args windowsmdm.EnrollmentArgs) error
+	// EnrollMDMAsSetupAccount starts the same enrollment in a process that runs as the account from unattend.xml.
+	EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) (Process, error)
+	// FleetMDMEnrollment reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account from
+	// unattend.xml.
+	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
 }
 
 // Process is a started process.
@@ -249,6 +290,9 @@ type Process interface {
 
 // BrokerCommand is fleetd's hidden command that runs the broker.
 const BrokerCommand = "windows-sign-in-broker"
+
+// MDMEnrollCommand is fleetd's hidden command that enrolls the device in Windows MDM. fleetd starts it as the setup account.
+const MDMEnrollCommand = "windows-mdm-enroll"
 
 // BrokerOptions configure the broker, which runs the view on the sign-in desktop (Windows only).
 type BrokerOptions struct {
@@ -274,6 +318,8 @@ type Runner struct {
 
 	disableSetupExperience     bool
 	removeDownloadedComponents func() error
+	checkForUpdates            func() (bool, error)
+	restartAfterHold           func()
 
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
@@ -288,6 +334,15 @@ type Runner struct {
 	asksForHold atomic.Bool
 	// inReady is set while the password step is open, where the credential provider creates the account between two steps.
 	inReady atomic.Bool
+	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
+	holdsUpdates atomic.Bool
+	// mayEnrollAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
+	mayEnrollAsSetupAccount atomic.Bool
+	// mdmEnrollRequest is the MDM enrollment that Windows refused. EnrollInMDM leaves it here for the runner's goroutine (see loop),
+	// which makes it as the setup account. Guarded by mu.
+	mdmEnrollRequest *windowsmdm.EnrollmentArgs
+	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
+	updateHoldDeadline atomic.Int64
 
 	// Only used by the loop goroutine.
 	state           State
@@ -329,6 +384,12 @@ type Runner struct {
 	shiftF10Allowed  bool
 	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
 	webViewChecked, webViewAbsent bool
+	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
+	// does in this step.
+	noAccountNoticeUntil time.Time
+	noAccountNotice      bool
+	// brokerBrokeOut is set when the broker exits for a Ctrl+Shift+X that didn't take the gate down.
+	brokerBrokeOut bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -337,9 +398,42 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
+	// mdmEnrollment is the MDM enrollment running as the setup account, and mdmEnrollmentStarted when it started.
+	mdmEnrollment        Process
+	mdmEnrollmentStarted time.Time
+	// mdmEnrollDelay and mdmEnrollNextAttempt pace MDM enrollments as the setup account that failed.
+	mdmEnrollDelay       time.Duration
+	mdmEnrollNextAttempt time.Time
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
+	// update is how far this run of fleetd is with its update check before the sign-in page.
+	update updateState
+	// updateCheck is the update check under way, if any, and updateCheckNext when the next one may start.
+	updateCheck     chan updateCheckResult
+	updateCheckNext time.Time
+	// updateGateStarted is when Fleet first answered in this run: the sign-in page's wait for the update check counts from it.
+	updateGateStarted time.Time
+	// signInPageShown is set while the view has Fleet's sign-in page.
+	signInPageShown bool
+	// updateHoldUntil is when this run stops holding fleetd's updates back. It's set when the hold first begins and never
+	// moved: a hold that lapses for a moment mustn't start the limit again.
+	updateHoldUntil time.Time
+}
+
+type updateState int
+
+const (
+	updateChecking updateState = iota
+	// updateSettled: this run of fleetd knows it's the latest version, or gave up finding out.
+	updateSettled
+	// updateRestarting: an update asked for fleetd's restart, and the sign-in page waits for the new version.
+	updateRestarting
+)
+
+type updateCheckResult struct {
+	updated bool
+	err     error
 }
 
 // Options configure a Runner.
@@ -359,6 +453,70 @@ type Options struct {
 	DisableSetupExperience bool
 	// RemoveDownloadedComponents deletes the sign-in screen components' TUF target and stops its updates, once setup is over.
 	RemoveDownloadedComponents func() error
+	// CheckForUpdates checks for fleetd's updates and installs them, and reports whether it installed any. Nil if fleetd
+	// doesn't update itself. The check at fleetd's start doesn't count: it runs before the sign-in screen components are
+	// registered for updates.
+	CheckForUpdates func() (bool, error)
+	// RestartAfterHold has fleetd restart once updates are no longer held, for an update CheckForUpdates installed that
+	// zero-touch didn't restart for.
+	RestartAfterHold func()
+}
+
+// errSetupUnknown is Decide's error while Windows can't tell whether its setup is in progress.
+var errSetupUnknown = errors.New("windows setup state unknown")
+
+// ErrStopped is the error of DecideWhenKnown and InstallKeyWhenSaved when fleetd was told to stop while they waited.
+var ErrStopped = errors.New("stopped while waiting for windows zero-touch")
+
+// DecideWhenKnown calls Decide until Windows can tell whether its setup is in progress, which it can't always do early in
+// Windows setup. Carrying on without the decision would enroll a zero-touch device as a regular install: Fleet holds a
+// host only when it enrolls, so the device would wait at the sign-in screen for a sign-in page that never comes.
+// After maxWait, a check that still fails counts as setup in progress, so the device enrolls instead of waiting unseen.
+// It returns ErrStopped once stop is closed.
+func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval, maxWait time.Duration,
+	stop <-chan struct{},
+) (bool, error) {
+	waitEnded := time.After(maxWait)
+	for failures := 0; ; failures++ {
+		active, err := Decide(rootDir, requested, sys)
+		if !errors.Is(err, errSetupUnknown) {
+			if failures > 0 {
+				log.Info().Int("failed_checks", failures).Msg("windows zero-touch: decided after failed windows setup checks")
+			}
+			return active, err
+		}
+		if failures == 0 {
+			log.Error().Err(err).Dur("retry_interval", retryInterval).Dur("max_wait", maxWait).Msg("windows zero-touch: " +
+				"waiting to enroll until windows can tell whether its setup is in progress")
+		}
+		select {
+		case <-stop:
+			return false, ErrStopped
+		case <-waitEnded:
+			sys = setupAssumed{sys}
+		case <-time.After(retryInterval):
+		}
+	}
+}
+
+// setupAssumed is a System whose failed setup checks count as setup in progress, as a failed reset check does in Decide.
+type setupAssumed struct{ System }
+
+func (s setupAssumed) SetupInProgress() (bool, error) {
+	return assumeSetup(s.System.SetupInProgress, "windows zero-touch: check windows setup, going on with zero-touch")
+}
+
+func (s setupAssumed) ResetPending() (bool, error) {
+	return assumeSetup(s.System.ResetPending, "windows zero-touch: check for a reset, going on with zero-touch")
+}
+
+func assumeSetup(check func() (bool, error), msg string) (bool, error) {
+	inSetup, err := check()
+	if err != nil {
+		log.Error().Err(err).Msg(msg)
+		return true, nil
+	}
+	return inSetup, nil
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -374,12 +532,12 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		inSetup := false
 		if requested {
 			if inSetup, err = sys.SetupInProgress(); err != nil {
-				return false, fmt.Errorf("check windows setup: %w", err)
+				return false, fmt.Errorf("%w: check windows setup: %w", errSetupUnknown, err)
 			}
 			// After a reset fleetd installs at the first boot, so Windows setup may have ended before it starts.
 			if !inSetup {
 				if inSetup, err = sys.ResetPending(); err != nil {
-					return false, fmt.Errorf("check for a reset: %w", err)
+					return false, fmt.Errorf("%w: check for a reset: %w", errSetupUnknown, err)
 				}
 			}
 			if inSetup {
@@ -445,6 +603,11 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 
 		disableSetupExperience:     opts.DisableSetupExperience,
 		removeDownloadedComponents: opts.RemoveDownloadedComponents,
+		checkForUpdates:            opts.CheckForUpdates,
+		restartAfterHold:           opts.RestartAfterHold,
+	}
+	if opts.CheckForUpdates == nil {
+		r.update = updateSettled
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -454,6 +617,15 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		return nil, nil
 	}
 	r.state = st
+	switch {
+	case st.Phase == PhaseSignIn && st.SignInPageShown:
+		// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
+		r.update, r.signInPageShown = updateSettled, true
+	case st.Phase == PhaseSignIn:
+		// Before the sign-in page, a restart may follow an update of the credential provider, whichever update check restarted
+		// fleetd for it. Preparing again registers it and restarts a sign-in screen that has the earlier one loaded.
+		r.state.Phase = PhasePreparing
+	}
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
@@ -491,6 +663,28 @@ func (r *Runner) AsksForHold() bool {
 		}
 	}
 	return true
+}
+
+// HoldsUpdates reports whether fleetd's periodic updates wait: an update restarts fleetd, and the end user is at the sign-in
+// page, in the setup experience or at the password step. Not on a device that's waiting for Fleet or whose setup failed.
+func (r *Runner) HoldsUpdates() bool {
+	// The limit is checked here too: a step loop that's stuck mustn't keep an update from fixing it.
+	return r.holdsUpdates.Load() && time.Now().UnixNano() < r.updateHoldDeadline.Load()
+}
+
+// EnrollInMDM enrolls the device in Fleet's Windows MDM, for fleetd's config receiver. Windows refuses the call from SYSTEM while
+// nobody is signed in, as at the sign-in screen. Then the runner's own goroutine (see loop) makes the same call from a process
+// that runs as the setup account. This still returns an error, so the receiver calls again on every config until Fleet sees the
+// device enrolled.
+func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
+	err := r.sys.EnrollMDM(args)
+	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.mayEnrollAsSetupAccount.Load() {
+		return err
+	}
+	r.mu.Lock()
+	r.mdmEnrollRequest = &args
+	r.mu.Unlock()
+	return fmt.Errorf("%w, so fleetd enrolls as the zero-touch setup account", err)
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -566,6 +760,9 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		}
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
+		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
+		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
@@ -596,10 +793,15 @@ func (r *Runner) step(now time.Time) (bool, error) {
 				Msg("windows zero-touch: Fleet doesn't hold this host, waiting at the sign-in screen")
 		}
 		r.notHeld = notHeld
+		r.noAccountNotice = now.Before(r.noAccountNoticeUntil)
+		if r.breakOutRequested() && !r.endUserSignedIn() {
+			if !r.nobodyCanSignIn() {
+				log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
+				return false, r.breakOut()
+			}
+			r.refuseBreakOut(now)
+		}
 		switch {
-		case r.breakOutRequested() && !r.endUserSignedIn():
-			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
-			return false, r.breakOut()
 		case cfg != nil && (cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn || canceled) && r.heldAgain():
 			// Fleet sends canceled only to a host it holds, so this is a hold again, while nobody can sign in. The sign-in step
 			// waits for it to come back.
@@ -625,22 +827,40 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			return false, r.endEarly()
 		}
 	}
+	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
 	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
 		r.bindMDMEnrollment(cfg, received, now)
+	}
+
+	// The sign-in page's wait for the update check counts from Fleet's first answer, also during Windows setup.
+	if cfg != nil && r.updateGateStarted.IsZero() {
+		r.updateGateStarted = now
+		if r.update == updateChecking {
+			log.Info().Stringer("limit", updateGateLimit).Msg("windows zero-touch: the sign-in page waits for fleetd's update check")
+		}
+	}
+	r.updateBeforeSignIn(now)
+	if r.update == updateRestarting {
+		// fleetd is about to restart on its new version, which goes on from here.
+		return false, nil
 	}
 
 	switch r.state.Phase {
 	case PhasePreparing:
 		return false, r.prepare()
 	case PhaseSignIn:
-		return false, r.signIn(cfg)
+		return false, r.signIn(cfg, now)
 	case PhaseSetup:
 		return false, r.setup(now)
 	case PhaseSetupFailed:
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
+		// On every step: the notice of a refused Ctrl+Shift+X (due to lack of accounts that can sign in) takes the status's place for a while.
+		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
+			return false, errors.Join(err, r.keepBroker())
+		}
 		return false, r.keepBroker()
 	case PhaseReady:
 		return false, r.ready()
@@ -757,7 +977,99 @@ func (r *Runner) prepare() error {
 	return r.setPhase(PhaseSignIn)
 }
 
-func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
+// updateBeforeSignIn checks for fleetd's update until one check gets through, and restarts fleetd on an update. It runs from
+// fleetd's start, so the update usually lands during Windows setup. The check runs on its own goroutine: a download takes
+// minutes, and the steps must go on.
+func (r *Runner) updateBeforeSignIn(now time.Time) {
+	if r.updateCheck != nil {
+		select {
+		case res := <-r.updateCheck:
+			r.updateCheck = nil
+			switch {
+			case res.updated && r.updatesHeldNow():
+				// The sign-in page stopped waiting. The new version starts with fleetd's next start.
+				log.Info().Msg("windows zero-touch: fleetd updated after the sign-in page showed, not restarting during setup")
+				r.update = updateSettled
+				if r.restartAfterHold != nil {
+					r.restartAfterHold()
+				}
+			case res.updated:
+				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
+				r.update = updateRestarting
+				r.restart("windows zero-touch: updated before the sign-in page")
+			case errors.As(res.err, new(*retry.ExcessRetriesError)):
+				// fleetd skips a target for a day after its download failed three times, so no retry can get it in time.
+				log.Warn().Err(res.err).Msg("windows zero-touch: fleetd's update can't be downloaded for now, setting up with " +
+					"this version")
+				r.update = updateSettled
+			case res.err != nil:
+				log.Debug().Err(res.err).Msg("windows zero-touch: update check before the sign-in page")
+				r.updateCheckNext = now.Add(updateCheckInterval)
+			default:
+				log.Info().Msg("windows zero-touch: fleetd is up to date")
+				r.update = updateSettled
+			}
+		default:
+		}
+		return
+	}
+	if r.update != updateChecking || (r.state.Phase != PhasePreparing && r.state.Phase != PhaseSignIn) || now.Before(r.updateCheckNext) {
+		return
+	}
+	results := make(chan updateCheckResult, 1)
+	r.updateCheck = results
+	go func() {
+		updated, err := r.checkForUpdates()
+		results <- updateCheckResult{updated: updated, err: err}
+	}()
+}
+
+// waitsForUpdate reports whether the sign-in page waits for fleetd's update check, for updateGateLimit at most.
+func (r *Runner) waitsForUpdate(now time.Time) bool {
+	if r.update != updateChecking {
+		return r.update == updateRestarting
+	}
+	if now.Sub(r.updateGateStarted) < updateGateLimit {
+		return true
+	}
+	log.Warn().Msg("windows zero-touch: fleetd's update check didn't finish in time, setting up with this version")
+	r.update = updateSettled
+	return false
+}
+
+// saveSignInPageShown keeps the saved copy of signInPageShown current, for a fleetd that restarts at the sign-in page. A failed
+// save is retried on the next step.
+func (r *Runner) saveSignInPageShown() {
+	shown := r.signInPageShown && r.state.Phase == PhaseSignIn
+	if r.state.SignInPageShown == shown {
+		return
+	}
+	st := r.state
+	st.SignInPageShown = shown
+	if err := r.writeState(st); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save whether the sign-in page is shown")
+		return
+	}
+	r.state = st
+}
+
+func (r *Runner) updatesHeldNow() bool {
+	return (r.state.Phase == PhaseSignIn && r.signInPageShown) || r.state.Phase == PhaseSetup || r.state.Phase == PhaseReady
+}
+
+// wantsUpdatesHeld reports whether fleetd's updates wait for setup, see HoldsUpdates.
+func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
+	if !r.updatesHeldNow() {
+		return false
+	}
+	if r.updateHoldUntil.IsZero() {
+		r.updateHoldUntil = now.Add(updateHoldLimit)
+		r.updateHoldDeadline.Store(r.updateHoldUntil.UnixNano())
+	}
+	return now.Before(r.updateHoldUntil)
+}
+
+func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	// prepare() checked it, but a restart resumes here.
 	if r.webViewMissing() {
 		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
@@ -768,7 +1080,11 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg), Waiting: cfg == nil && r.notHeld}
 		status := statusWaiting
 		// Not before the hold is saved: after a restart, this install's own sign-in would look like an earlier install's.
-		if cfg != nil && !r.heldUnsaved {
+		switch {
+		case cfg == nil || r.heldUnsaved:
+		case r.waitsForUpdate(now):
+			view.Updating, status = true, statusUpdating
+		default:
 			view.URL, view.LatestURL, status = cfg.SignInURL, cfg.SignInURL, statusSignIn
 			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
 			// keeps the page the view has. Sign in checks again.
@@ -776,8 +1092,21 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 				view.URL = current.URL
 			}
 		}
+		// The hold goes up before the view gets the page: a periodic update that finishes in between mustn't restart fleetd.
+		pageShown := r.signInPageShown
+		if view.URL != "" {
+			r.signInPageShown = true
+			r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+			// Saved first too: a fleetd that stops right after the view has the page must still hold updates at its next start.
+			r.saveSignInPageShown()
+		}
 		if err := r.writeViewConfig(view); err != nil {
+			r.signInPageShown = pageShown
 			return errors.Join(err, r.keepBrokerWithoutViewConfig())
+		}
+		// A view keeps its page while it gets no other: after a restart at the sign-in page, until Fleet answers.
+		if view.Waiting || view.Updating {
+			r.signInPageShown = false
 		}
 		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
 			return errors.Join(err, r.keepBroker())
@@ -807,6 +1136,10 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 	if !r.waitingForFleetLogged {
 		log.Info().Str("status", string(cfg.Status)).Msg("windows zero-touch: waiting for Fleet to tell who signed in")
 		r.waitingForFleetLogged = true
+	}
+	// On every step, like the other steps: the notice of a refused Ctrl+Shift+X takes the status's place for a while.
+	if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: statusWaiting}); err != nil {
+		return errors.Join(err, r.keepBroker())
 	}
 	return r.keepBroker()
 }
@@ -1015,6 +1348,32 @@ func (r *Runner) endEarly() error {
 	// Once only: the saved phase keeps this from running again. fleetd's regular setup experience only starts at fleetd's
 	// start, once zero-touch is over.
 	return r.takeGateDown(st, !st.SetupStarted)
+}
+
+// nobodyCanSignIn reports whether taking the gate down would leave a device that nobody can sign in to: the setup account is
+// retired, and the managed local admin exists only once Fleet created it over MDM. A check that fails doesn't count, so that
+// Ctrl+Shift+X keeps working.
+func (r *Runner) nobodyCanSignIn() bool {
+	exists, err := r.sys.SignInAccountExists()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check for an account to sign in with")
+		return false
+	}
+	return !exists
+}
+
+// refuseBreakOut keeps the gate up after Ctrl+Shift+X, and has the tile say why for a while. The broker exited on the key press,
+// which closed the view over the tile; it starts again after the notice.
+func (r *Runner) refuseBreakOut(now time.Time) {
+	r.noAccountNoticeUntil, r.noAccountNotice = now.Add(noAccountNoticeTime), true
+	// No broker starts while the file is there, so the next step tries again.
+	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Error().Err(err).Msg("windows zero-touch: remove the break-out file")
+		return
+	}
+	log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, but this device has no account to sign in with, keeping the sign-in " +
+		"screen gate")
+	r.brokerBrokeOut = r.broker != nil
 }
 
 // breakOut takes the gate down for good after Ctrl+Shift+X. Fleet isn't told, and the host stays as it is there. Windows
@@ -1237,7 +1596,7 @@ func (r *Runner) retireSetupAccount() {
 		log.Error().Err(err).Msg("windows zero-touch: check windows setup")
 		return
 	}
-	if inSetup {
+	if inSetup || r.keepsSetupAccount() {
 		if r.setupAccountPasswordChanged {
 			return
 		}
@@ -1252,7 +1611,7 @@ func (r *Runner) retireSetupAccount() {
 		}
 		return
 	}
-	// As soon as Windows setup ended, also when someone is signed in already.
+	// Once Windows setup ended and MDM enrollment doesn't need it, also when someone is signed in already.
 	if err := r.sys.DeleteSetupAccount(); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: delete the setup account")
 		return
@@ -1261,6 +1620,84 @@ func (r *Runner) retireSetupAccount() {
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+}
+
+// keepsSetupAccount reports whether the setup account outlives Windows setup for now. Until someone signs in, Windows only enrolls
+// in MDM from a process that runs as a user's account, and this is the only one fleetd can log on.
+func (r *Runner) keepsSetupAccount() bool {
+	if r.mdmEnrollment != nil {
+		return true
+	}
+	if r.state.Phase == PhaseInactive {
+		return false
+	}
+	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
+		return true
+	}
+	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until bindMDMEnrollment moved it.
+	if r.state.Phase == PhaseDone {
+		// Zero-touch ended, so only while that move is still to come: on a host that Fleet sets up with zero-touch.
+		cfg, received := r.currentConfig()
+		return asSetupAccount && r.state.FleetHeld && (cfg != nil || !received)
+	}
+	return !enrolled || asSetupAccount
+}
+
+// canEnrollAsSetupAccount reports whether an MDM enrollment that Windows refused can run as the setup account: from the sign-in
+// screen until zero-touch ends, while the account is there. Only on a host that Fleet holds, as for bindMDMEnrollment, which
+// moves that enrollment to SYSTEM.
+func (r *Runner) canEnrollAsSetupAccount() bool {
+	switch r.state.Phase {
+	case PhaseSignIn, PhaseSetup, PhaseSetupFailed, PhaseReady:
+		return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
+	}
+	return false
+}
+
+// enrollAsSetupAccount makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
+// account. One at a time, and a failed one is tried again after a growing delay.
+func (r *Runner) enrollAsSetupAccount(now time.Time) {
+	r.mu.Lock()
+	args := r.mdmEnrollRequest
+	r.mdmEnrollRequest = nil
+	r.mu.Unlock()
+
+	if r.mdmEnrollment != nil {
+		switch {
+		case r.mdmEnrollment.Exited():
+			r.mdmEnrollment = nil
+			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
+				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
+				return
+			}
+			r.mdmEnrollDelay, r.mdmEnrollNextAttempt = 0, time.Time{}
+			log.Info().Msg("windows zero-touch: enrolled in mdm as the setup account")
+		case now.Sub(r.mdmEnrollmentStarted) > mdmEnrollTimeLimit:
+			log.Error().Msg("windows zero-touch: mdm enrollment as the setup account didn't return, stopping it")
+			if err := r.mdmEnrollment.Stop(); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: stop mdm enrollment as the setup account")
+			}
+		}
+		return
+	}
+	if args == nil || !r.canEnrollAsSetupAccount() || now.Before(r.mdmEnrollNextAttempt) {
+		return
+	}
+	p, err := r.sys.EnrollMDMAsSetupAccount(*args)
+	if err != nil {
+		r.mdmEnrollFailed(now, err, "windows zero-touch: start mdm enrollment as the setup account")
+		return
+	}
+	r.mdmEnrollment, r.mdmEnrollmentStarted = p, now
+	log.Info().Msg("windows zero-touch: nobody is signed in, enrolling in mdm as the setup account")
+}
+
+func (r *Runner) mdmEnrollFailed(now time.Time, err error, msg string) {
+	r.mdmEnrollDelay = min(max(2*r.mdmEnrollDelay, mdmEnrollRetryMinDelay), mdmEnrollRetryMaxDelay)
+	r.mdmEnrollNextAttempt = now.Add(r.mdmEnrollDelay)
+	log.Error().Err(err).Dur("retry_in", r.mdmEnrollDelay).Msg(msg)
 }
 
 // keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
@@ -1277,8 +1714,16 @@ func (r *Runner) keepBroker() error {
 	if r.breakOutRequested() {
 		return nil
 	}
+	// The view would cover the tile's notice. The password step has none.
+	if r.noAccountNotice && r.state.Phase != PhaseReady {
+		return nil
+	}
 	now := time.Now()
-	if r.broker != nil {
+	switch {
+	case r.broker != nil && r.brokerBrokeOut:
+		// It exited for the key press, not on its own.
+		r.broker, r.brokerBrokeOut, r.brokerDelay, r.brokerNextStart = nil, false, 0, time.Time{}
+	case r.broker != nil:
 		// It exited on its own while it should show the view.
 		r.broker = nil
 		if now.Sub(r.brokerStarted) < brokerQuickExit {
@@ -1307,6 +1752,10 @@ func (r *Runner) keepBroker() error {
 // enrollment that can't apply them. Errors are logged and retried.
 func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) {
 	if cfg == nil && (received || !r.state.FleetHeld) {
+		return
+	}
+	// The enrollment moves once the call that made it returned.
+	if r.mdmEnrollment != nil {
 		return
 	}
 	id, err := r.sys.BindMDMEnrollmentToSystem()
@@ -1450,6 +1899,10 @@ func (r *Runner) writeState(st State) error {
 }
 
 func (r *Runner) writeSignInState(st SignInState) error {
+	// The password step and a gate that's down have their own tile.
+	if r.noAccountNotice && st.Phase != PhaseReady && st.Phase != PhaseDone {
+		st.Status = statusNoAccount
+	}
 	return writeJSON(filepath.Join(r.dir, SignInStateFile), st)
 }
 
@@ -1524,10 +1977,13 @@ var brokerExitWait = 15 * time.Second
 const (
 	// The view's waiting page says the same.
 	statusWaiting     = "Getting this computer ready. If this takes more than a few minutes, contact your IT team."
+	statusUpdating    = "Checking for updates."
 	statusSignIn      = "Sign in with your company account to set up this computer."
 	statusSetup       = "Setting up this computer. This can take a few minutes."
 	statusSetupFailed = "Setup couldn't finish. Contact your IT team."
 	// Shown once the gate is down, until a restart brings back Windows' own sign-in options.
 	statusEndedEarly = "This computer's setup was canceled. Restart it to sign in."
 	statusBrokeOut   = "Fleet's sign-in is turned off. Restart this computer to sign in with a Windows account."
+	// statusNoAccount is the notice after a Ctrl+Shift+X that didn't take the gate down.
+	statusNoAccount = "This computer doesn't have an account to sign in with. Contact your IT team."
 )

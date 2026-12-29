@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.5.0",
+      "version": "5.5.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.splice.Splice';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.splice.Splice' AND version_compare(bundle_short_version, '5.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.splice.Splice' AND version_compare(bundle_short_version, '5.5.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.splice.Splice' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktop.splice.com/conveyor/stable/splice-5.5.0-mac-aarch64.zip",
+      "installer_url": "https://desktop.splice.com/conveyor/stable/splice-5.5.1-mac-aarch64.zip",
       "install_script_ref": "86c0922b",
       "uninstall_script_ref": "21152596",
-      "sha256": "fcf1fb0a2ca06560a4fb5c9b7f7bbef2da9804e3f113b50ffcfab996f141e1e4",
+      "sha256": "a691d24224d15e8fbc0c55cad59b6d38295a777af7279b50be968d58e599f8e7",
       "default_categories": [
         "Productivity"
       ]

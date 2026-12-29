@@ -150,28 +150,6 @@ type MDMAppleDEPKeyPair struct {
 	PrivateKey []byte `json:"private_key"`
 }
 
-// These following types are copied from nanomdm.
-
-// EnrolledAPIResult is a per-enrollment API result.
-type EnrolledAPIResult struct {
-	PushError    string `json:"push_error,omitempty"`
-	PushResult   string `json:"push_result,omitempty"`
-	CommandError string `json:"command_error,omitempty"`
-}
-
-// EnrolledAPIResults is a map of enrollments to a per-enrollment API result.
-type EnrolledAPIResults map[string]*EnrolledAPIResult
-
-type MDMAppleCommandTimeoutError struct{}
-
-func (e MDMAppleCommandTimeoutError) Error() string {
-	return "Timeout waiting for MDM device to acknowledge command"
-}
-
-func (e MDMAppleCommandTimeoutError) StatusCode() int {
-	return http.StatusGatewayTimeout
-}
-
 type PayloadScope string
 
 const (
@@ -224,6 +202,22 @@ type MDMAppleConfigProfile struct {
 	SelfService bool `db:"self_service" json:"self_service"`
 	// Hidden can be used as an indicator in UI's to hide certain profiles from being displayed.
 	Hidden bool `db:"hidden" json:"hidden"`
+	// HasFileVaultPayload and HasFDERecoveryKeyEscrowPayload are mobileconfig.DiskEncryptionPayloads, stored for the
+	// disk encryption conflict checks.
+	HasFileVaultPayload            bool `db:"has_filevault_payload" json:"-"`
+	HasFDERecoveryKeyEscrowPayload bool `db:"has_fde_recovery_key_escrow_payload" json:"-"`
+}
+
+// DiskEncryptionConflictReason says why the profile can't be added alongside the macOS disk encryption settings in cfg,
+// or is empty when it can: enforcement rules out any FileVault payload, escrow alone only the escrow payload.
+func (cp *MDMAppleConfigProfile) DiskEncryptionConflictReason(cfg DiskEncryptionConfig) string {
+	switch {
+	case cfg.MacOSEnabled && cp.HasFileVaultPayload:
+		return DiskEncryptionAlreadyEnforcedReason
+	case !cfg.MacOSEnabled && cfg.MacOSEscrowEnabled && cp.HasFDERecoveryKeyEscrowPayload:
+		return DiskEncryptionEscrowAlreadyOnReason
+	}
+	return ""
 }
 
 // MDMProfilesUpdates flags updates that were done during batch processing of profiles.
@@ -373,7 +367,9 @@ func validateNoSecretsInProfileKey(xmlContent []byte, key string, topLevelOnly b
 	}
 }
 
-func (cp MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
+// ValidateUserProvided also sets the stored disk encryption flags (HasFileVaultPayload,
+// HasFDERecoveryKeyEscrowPayload), so every user path that validates a profile stores them.
+func (cp *MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// first screen the top-level object for reserved identifiers and names
 	if _, ok := mobileconfig.FleetPayloadIdentifiers()[cp.Identifier]; ok {
 		return fmt.Errorf("payload identifier %s is not allowed", cp.Identifier)
@@ -389,6 +385,14 @@ func (cp MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 			return ErrMissingLicense
 		}
 		return err
+	}
+
+	var err error
+	cp.HasFileVaultPayload, cp.HasFDERecoveryKeyEscrowPayload, err = cp.Mobileconfig.DiskEncryptionPayloads()
+	// Content ScreenPayloads accepts without inspecting (empty or encrypted) stays unflagged; any other parse error, like a
+	// non-boolean FileVault option, rejects the profile rather than storing a wrong flag.
+	if err != nil && !errors.Is(err, mobileconfig.ErrEmptyPayloadContent) && !errors.Is(err, mobileconfig.ErrEncryptedPayloadContent) {
+		return fmt.Errorf("checking for disk encryption payloads: %w", err)
 	}
 	return nil
 }
@@ -494,13 +498,6 @@ type MDMAppleProfilePayload struct {
 	// certificate tracking to that profile, since the certificate stays on the
 	// device.
 	AdoptedByProfileUUID string `db:"-"`
-}
-
-// DidNotInstallOnHost indicates whether this profile was not installed on the host (and
-// therefore is not, as far as Fleet knows, currently on the host).
-// The profile in Pending status could be on the host, but Fleet has not received an Acknowledged status yet.
-func (p *MDMAppleProfilePayload) DidNotInstallOnHost() bool {
-	return p.Status != nil && (*p.Status == MDMDeliveryFailed || *p.Status == MDMDeliveryPending) && p.OperationType == MDMOperationTypeInstall
 }
 
 // FailedInstallOnHost indicates whether this profile failed to install on the host.
@@ -916,14 +913,6 @@ type MDMAppleSetupAssistant struct {
 // AuthzType implements authz.AuthzTyper.
 func (a MDMAppleSetupAssistant) AuthzType() string {
 	return "mdm_apple_setup_assistant"
-}
-
-// SCEPIdentityCertificate represents a certificate issued during MDM
-// enrollment.
-type SCEPIdentityCertificate struct {
-	Serial         string    `db:"serial"`
-	NotValidAfter  time.Time `db:"not_valid_after"`
-	CertificatePEM []byte    `db:"certificate_pem"`
 }
 
 // SCEPIdentityAssociation represents an association between an identity

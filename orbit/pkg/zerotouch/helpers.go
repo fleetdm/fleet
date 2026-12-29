@@ -136,6 +136,17 @@ func keptProfile(sid, machineSID string, localAccount func(sid string) (name str
 		!sameAccount(name, ViewAccountName), nil
 }
 
+// signInAccount reports whether someone could sign in with a local account, other than Windows' own and zero-touch's. rid is the
+// account's relative ID: the built-in accounts' are below 1000, and of those only Administrator is one to sign in with.
+func signInAccount(name string, rid uint32, enabled bool) bool {
+	const administratorRID = 500
+	if !enabled || (rid < 1000 && rid != administratorRID) {
+		return false
+	}
+	// _fleetadmin counts: IT can sign in with it.
+	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) && !sameAccount(name, ViewAccountName)
+}
+
 // oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.
 func oobeAccount(name string) bool {
 	digits, ok := strings.CutPrefix(strings.ToLower(name), "defaultuser")
@@ -219,6 +230,28 @@ func setupStepsResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 // Audit mode doesn't count: that's IT building an image on a reference machine.
 func ImageStateInSetup(state string) bool {
 	return state == "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE" || state == "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"
+}
+
+// setupInProgress reports whether Windows setup is in progress, from its signals: the image state, the registry's setup
+// flags and whether the account OOBE runs as is enabled.
+//
+// No single signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both setup flags
+// at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0, which Windows disables
+// when OOBE finishes.
+// The registry goes first: a yes from it needs no account lookup, and the lookup fails early in specialize. A failed
+// lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
+func setupInProgress(imageState string, setupFlagSet, oobeAccountEnabled func() (bool, error)) (bool, error) {
+	if ImageStateInSetup(imageState) {
+		return true, nil
+	}
+	flagSet, flagsErr := setupFlagSet()
+	if flagSet {
+		return true, nil
+	}
+	if enabled, err := oobeAccountEnabled(); err != nil || enabled {
+		return enabled, err
+	}
+	return false, flagsErr
 }
 
 // brokerRuns reports whether fleetd still wants a broker on the sign-in screen: from the moment its gate is up to the

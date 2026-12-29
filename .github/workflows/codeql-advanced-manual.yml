@@ -19,12 +19,17 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.changes.outputs.matrix }}
+      scannable: ${{ steps.changes.outputs.scannable }}
     steps:
+    # The diff below only needs commits and trees, so skip file contents: a full
+    # checkout takes about 20 seconds and codeql-result waits on this job.
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
         fetch-depth: 1
+        filter: blob:none
+        sparse-checkout: .github/workflows/config
 
     # Determine which languages were actually changed so we can run only the relevant CodeQL analysis.
     # Even if there were no languages changed, still run a quick check on `actions` to satisfy OpenSSF Scorecard that CodeQL analysis is performed on every PR.
@@ -34,6 +39,8 @@ jobs:
       env:
         BASE_SHA: ${{ github.event.before }}
         EVENT_NAME: ${{ github.event_name }}
+        # In a blob-less clone, looking up a missing commit would otherwise fetch the whole history.
+        GIT_NO_LAZY_FETCH: 1
       run: |
         changed=(false false false false false false false)
         if [[ "$EVENT_NAME" == pull_request ]]; then
@@ -83,13 +90,19 @@ jobs:
             matrix="${matrix:+$matrix,}{\"language\":\"${languages[$i]}\",\"build-mode\":\"$build_mode\"}"
           fi
         done
-        # Scorecard requires an analysis even when no supported files changed.
-        if [[ -z "$matrix" ]]; then matrix='{"language":"actions","build-mode":"none"}'; fi
+        scannable=true
+        # analyze is skipped when nothing scannable changed; this entry only keeps its matrix valid.
+        if [[ -z "$matrix" ]]; then
+          scannable=false
+          matrix='{"language":"actions","build-mode":"none"}'
+        fi
         echo "matrix={\"include\":[$matrix]}" >> "$GITHUB_OUTPUT"
+        echo "scannable=$scannable" >> "$GITHUB_OUTPUT"
 
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: check-changes
+    if: needs.check-changes.outputs.scannable == 'true'
     runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -118,3 +131,53 @@ jobs:
       uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
       with:
         category: "/language:${{matrix.language}}"
+
+  # Scorecard requires an analysis on every PR. When nothing CodeQL scans changed, this
+  # runs a quick one that codeql-result doesn't wait for, so those PRs can merge sooner.
+  analyze-unscanned:
+    name: Analyze (actions, nothing to scan)
+    needs: check-changes
+    if: needs.check-changes.outputs.scannable == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      with:
+        config-file: .github/workflows/config/codeql.yml
+        languages: actions
+        build-mode: none
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      with:
+        category: "/language:actions"
+
+  # The analyze job names vary with the languages a PR changes, so this gives branch
+  # protection one fixed check name to require.
+  codeql-result:
+    needs: [check-changes, analyze]
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check analysis result
+      env:
+        CHECK_CHANGES_RESULT: ${{ needs.check-changes.result }}
+        SCANNABLE: ${{ needs.check-changes.outputs.scannable }}
+        ANALYZE_RESULT: ${{ needs.analyze.result }}
+      run: |
+        echo "check-changes: $CHECK_CHANGES_RESULT, scannable: $SCANNABLE, analyze: $ANALYZE_RESULT"
+        if [[ "$CHECK_CHANGES_RESULT" != success ]]; then exit 1; fi
+        if [[ "$SCANNABLE" == false ]]; then
+          echo "Nothing CodeQL scans changed, so there is no analysis to wait for."
+          exit 0
+        fi
+        [[ "$ANALYZE_RESULT" == success ]]

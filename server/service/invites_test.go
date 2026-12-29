@@ -12,6 +12,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -64,6 +65,37 @@ func TestInviteNewUserMock(t *testing.T) {
 	ms.UserByEmailFunc = mock.UserByEmailWithUser(new(fleet.User))
 	_, err = svc.InviteNewUser(test.UserContext(context.Background(), test.UserAdmin), payload)
 	require.NotNil(t, err, "should err if the user we're inviting already exists")
+}
+
+func TestInviteNewUserStoresEmailedToken(t *testing.T) {
+	ds := new(mock.Store)
+	ds.UserByEmailFunc = mock.UserWithEmailNotFound()
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"}}, nil
+	}
+	var storedToken string
+	ds.NewInviteFunc = func(ctx context.Context, i *fleet.Invite) (*fleet.Invite, error) {
+		storedToken = i.Token
+		return i, nil
+	}
+	var emailedToken string
+	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+		emailedToken = e.Mailer.(*mail.InviteMailer).Token
+		return nil
+	}}
+	svc := &Service{
+		ds:          ds,
+		config:      config.TestConfig(),
+		mailService: mailer,
+		clock:       clock.NewMockClock(),
+		authz:       authz.Must(),
+		logger:      discardLogger(),
+	}
+
+	_, err := svc.InviteNewUser(test.UserContext(t.Context(), test.UserAdmin), fleet.InvitePayload{Email: new("user@acme.co")})
+	require.NoError(t, err)
+	require.NotEmpty(t, emailedToken)
+	assert.Equal(t, emailedToken, storedToken)
 }
 
 func TestUpdateInvite(t *testing.T) {
@@ -128,9 +160,11 @@ func TestVerifyInvite(t *testing.T) {
 	svc, ctx := newTestService(t, ms, nil, nil)
 
 	ms.InviteByTokenFunc = func(ctx context.Context, token string) (*fleet.Invite, error) {
+		if token != "abcd" {
+			return nil, newTestNotFoundError()
+		}
 		return &fleet.Invite{
-			ID:    1,
-			Token: "abcd",
+			ID: 1,
 			UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
 				CreateTimestamp: fleet.CreateTimestamp{
 					CreatedAt: time.Now().AddDate(-1, 0, 0),
@@ -142,10 +176,8 @@ func TestVerifyInvite(t *testing.T) {
 	_, err := svc.VerifyInvite(test.UserContext(ctx, test.UserAdmin), "abcd")
 	assert.Equal(t, err, wantErr)
 
-	wantErr = fleet.NewInvalidArgumentError("invite_token", "Invite Token does not match Email Address.")
-
 	_, err = svc.VerifyInvite(test.UserContext(ctx, test.UserAdmin), "bad_token")
-	assert.Equal(t, err, wantErr)
+	assert.True(t, fleet.IsNotFound(err), err)
 }
 
 func TestDeleteInvite(t *testing.T) {

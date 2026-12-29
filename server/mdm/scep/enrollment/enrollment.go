@@ -95,7 +95,7 @@ func Enroll(ctx context.Context, client scepclient.Client, caCerts []*x509.Certi
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	scepLogger := kitlogadapter.NewLogger(logger)
+	scepLogger := kitlogadapter.NewDebugLogger(logger)
 	msg, err := smallstepscep.NewCSRRequest(req.CSR, &smallstepscep.PKIMessage{
 		MessageType: smallstepscep.PKCSReq,
 		Recipients:  caCerts,
@@ -131,8 +131,8 @@ func Enroll(ctx context.Context, client scepclient.Client, caCerts []*x509.Certi
 }
 
 // decryptCertRepCertificates returns every certificate in a CertRep that ParsePKIMessage has already
-// verified. PKIMessage.DecryptPKIEnvelope keeps only the first certificate, and panics when there
-// is none, while RFC 8894 lets a CA send its own certificates alongside the issued one in any order.
+// verified. PKIMessage.DecryptPKIEnvelope keeps only the first certificate, while RFC 8894 lets a
+// CA send its own certificates alongside the issued one in any order.
 func decryptCertRepCertificates(certRep []byte, signerCert *x509.Certificate, signerKey *rsa.PrivateKey) ([]*x509.Certificate, error) {
 	signed, err := pkcs7.Parse(certRep)
 	if err != nil {

@@ -260,6 +260,11 @@ func TestObjectStateSimpleValue(t *testing.T) {
 					{val1: "a", val2: "B", op: CaseInsensitiveNotEqual, result: true},
 					{val1: "a|b|c", val2: "a", op: PatternMatch, result: true},
 					{val1: "a|b|c", val2: "z", op: PatternMatch, result: false},
+					{val1: "a|b|c", val2: "b", op: PatternMatch, result: true},
+					{val1: "a|b|c", val2: "c", op: PatternMatch, result: true},
+					{val1: `^1\.(0|1)$`, val2: "1.0", op: PatternMatch, result: true},
+					{val1: `^1\.(0|1)$`, val2: "1.2", op: PatternMatch, result: false},
+					{val1: "a|b", val2: "a|b", op: Equals, result: true},
 				}
 				for i, tCase := range tstCases {
 					sut := NewObjectStateSimpleValue("string", tCase.op.String(), tCase.val1)

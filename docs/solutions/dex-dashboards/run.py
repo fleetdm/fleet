@@ -256,7 +256,7 @@ def main():
             data = build.build_experience(snap, h, page_data, {p: hist[p][0] for p in PAGES}, scoring, source)
         else:
             data = build.BUILDERS[page](snap, h)
-        data["page"], data["links"] = page, build.nav_links(page)
+        data["page"], data["links"], data["logo"] = page, build.nav_links(page), snap.get("org_logo")
         page_data[page] = data
         page_dir = os.path.join(out, page)
         html_text, page_files = build.render(templates, page, data)
@@ -290,7 +290,7 @@ def main():
         ]
 
     overview = build.build_overview(snap, {page: hist[page][0] for page in PAGES})
-    overview["page"], overview["links"] = "overview", build.nav_links("overview")
+    overview["page"], overview["links"], overview["logo"] = "overview", build.nav_links("overview"), snap.get("org_logo")
     html_text, _ = build.render(templates, "overview", overview)
     if len(html_text) > build.FILE_LIMIT:
         sys.exit(f"FATAL: the overview is {len(html_text)} bytes, over the 16 MB artifact file limit.")

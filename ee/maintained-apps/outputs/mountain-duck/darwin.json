@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.4.0",
+      "version": "5.5.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.mountainduck';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.mountainduck' AND version_compare(bundle_short_version, '5.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.mountainduck' AND version_compare(bundle_short_version, '5.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.mountainduck' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dist.mountainduck.io/Mountain%20Duck-5.4.0.30093.zip",
+      "installer_url": "https://dist.mountainduck.io/Mountain%20Duck-5.5.0.30172.zip",
       "install_script_ref": "c4cecae2",
       "uninstall_script_ref": "d36e4785",
-      "sha256": "a17badf342dc42616a7cb2f9843913fb9c5762401cbbee46876ab1bdd683e0cc",
+      "sha256": "7855068114346eb62a0ee35dd86838b0261ffe15c8554b0be165663a2d1e4e59",
       "default_categories": [
         "Productivity"
       ]

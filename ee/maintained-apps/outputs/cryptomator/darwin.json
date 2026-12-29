@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.19.7",
+      "version": "1.20.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.cryptomator';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cryptomator' AND version_compare(bundle_short_version, '1.19.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cryptomator' AND version_compare(bundle_short_version, '1.20.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.cryptomator' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/cryptomator/cryptomator/releases/download/1.19.7/Cryptomator-1.19.7-arm64.dmg",
+      "installer_url": "https://github.com/cryptomator/cryptomator/releases/download/1.20.0/Cryptomator-1.20.0-arm64.dmg",
       "install_script_ref": "232e05fd",
       "uninstall_script_ref": "a51a6d40",
-      "sha256": "c4818d38cb3f9919bfe276c812714596cc50da4d01a82ac2f22bf2e64b441677",
+      "sha256": "64a264f4b3f313f793170e655bcc28309664eff1005ba81f6baeac1fb113ed4b",
       "default_categories": [
         "Security"
       ]

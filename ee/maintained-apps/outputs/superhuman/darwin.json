@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1045.0.12",
+      "version": "1045.0.13",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.electron';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.electron' AND version_compare(bundle_short_version, '1045.0.12') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.electron' AND version_compare(bundle_short_version, '1045.0.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superhuman.electron' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://storage.googleapis.com/download.superhuman.com/supertron-update/Superhuman-1045.0.12-arm64-latest-mac.zip",
+      "installer_url": "https://storage.googleapis.com/download.superhuman.com/supertron-update/Superhuman-1045.0.13-arm64-latest-mac.zip",
       "install_script_ref": "6360c8da",
       "uninstall_script_ref": "de20d69c",
-      "sha256": "4b482833523fb9279cd42122033ab211452abeb3f9a2752b119b377ef1a04fbf",
+      "sha256": "d1146d20e5ae2ef77155fedfac151474cdc476b323b21b8a1a7519ec085a615b",
       "default_categories": [
         "Communication"
       ]
