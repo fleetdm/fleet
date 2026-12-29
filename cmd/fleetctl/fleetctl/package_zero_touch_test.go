@@ -58,12 +58,13 @@ func TestCheckZeroTouchServer(t *testing.T) {
 	stuck := make(chan struct{})
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-stuck }))
 	t.Cleanup(func() { close(stuck); hung.Close() })
-	// Answers the settings, then stops answering.
+	// Answers the settings after most of the time limit, then stops answering, so the next request must get only what's left.
 	premiumURL, err := url.Parse(premium.URL)
 	require.NoError(t, err)
 	stopped := make(chan struct{})
 	settingsOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/config") {
+			time.Sleep(400 * time.Millisecond)
 			httputil.NewSingleHostReverseProxy(premiumURL).ServeHTTP(w, r)
 			return
 		}
@@ -148,7 +149,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			var errOut bytes.Buffer
 			start := time.Now()
 			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, time.Now().Add(fleetNameLookupTimeout), &errOut)
-			assert.Less(t, time.Since(start), fleetNameLookupTimeout+time.Second/2, "all the requests share the time")
+			assert.Less(t, time.Since(start), fleetNameLookupTimeout*14/10, "all the requests share the time")
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
 			} else {
