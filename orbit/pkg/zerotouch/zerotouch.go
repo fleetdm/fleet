@@ -868,8 +868,9 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		}
 	}
 	r.enrollAsSetupAccount(now)
-	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
-	if r.state.Phase != PhaseInactive && (r.state.Phase != PhasePreparing || r.sys.SignInScreenUp()) {
+	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too. While the sign-in
+	// page waits for the WebView2 runtime, only an enrollment the setup account made: after a reset, a kept account's stays as it is.
+	if r.state.Phase != PhaseInactive && (r.state.Phase != PhasePreparing || (r.sys.SignInScreenUp() && r.setupAccountEnrolled())) {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
@@ -888,7 +889,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	switch r.state.Phase {
 	case PhasePreparing:
-		return false, r.prepare()
+		return false, r.prepare(cfg)
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
@@ -916,15 +917,15 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 }
 
-func (r *Runner) prepare() error {
+func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch) error {
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
 		if kept, err := r.sys.KeptUser(); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
 		} else if kept {
-			// The setup account is deleted once zero-touch stops, so an MDM enrollment running as it is moved to SYSTEM first.
-			if r.mdmEnrollment != nil {
+			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first.
+			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment() {
 				return nil
 			}
 			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
@@ -944,6 +945,10 @@ func (r *Runner) prepare() error {
 	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts until
 	// there is one. No time limit: Ctrl+Shift+X ends the wait once an account can sign in.
 	usable := r.webViewUsable()
+	if !usable && signInDone(cfg) {
+		// Back here after a restart at the sign-in page, which the end user had signed in at: that step goes on without the page.
+		return r.setPhase(PhaseSignIn)
+	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
@@ -1114,8 +1119,9 @@ func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
-	// prepare() checked it, but a restart while the end user had the sign-in page resumes here.
-	if !r.webViewUsable() {
+	// prepare() checked it, but a restart while the end user had the sign-in page resumes here. Once Fleet says the end user signed
+	// in, the page isn't needed.
+	if !signInDone(cfg) && !r.webViewUsable() {
 		// Here, not only in prepare, which may keep failing before it gets to them: the broker stops the view once the file says
 		// so, and Ctrl+Shift+X must keep working while the gate stays up.
 		if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
@@ -1892,6 +1898,55 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+}
+
+// setupAccountEnrolled reports whether the MDM enrollment belongs to the setup account, or this run moved it and Fleet doesn't know
+// yet.
+func (r *Runner) setupAccountEnrolled() bool {
+	if r.reportingEnrollmentID != "" && r.reportingEnrollmentID != r.state.BoundEnrollmentID {
+		return true
+	}
+	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
+	}
+	return err == nil && asSetupAccount
+}
+
+// moveSetupAccountEnrollment moves the MDM enrollment to SYSTEM if it belongs to the setup account, and tells Fleet once, best effort.
+// It reports whether the enrollment no longer depends on the setup account.
+func (r *Runner) moveSetupAccountEnrollment() bool {
+	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	id := r.reportingEnrollmentID
+	if err == nil && asSetupAccount {
+		id, err = r.sys.BindMDMEnrollmentToSystem()
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
+		return false
+	}
+	if id != "" && id != r.state.BoundEnrollmentID {
+		if err := r.client.ReportWindowsMDMEnrollmentAccount(fleet.WindowsSystemAccountSID); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: report mdm enrollment moved to system")
+		} else {
+			r.state.BoundEnrollmentID = id
+		}
+	}
+	return true
+}
+
+// signInDone reports whether Fleet says the end user signed in already, which the sign-in step handles without the page.
+func signInDone(cfg *fleet.OrbitWindowsZeroTouch) bool {
+	if cfg == nil {
+		return false
+	}
+	switch cfg.Status {
+	case fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchFailed:
+		return true
+	case fleet.WindowsZeroTouchSettingUp:
+		return cfg.EndUser != nil && cfg.EndUser.IdPUsername != ""
+	}
+	return false
 }
 
 // reportSetupFailed tells Fleet that setup failed, once, so that Fleet cancels the steps still pending and IT sees it. Errors are

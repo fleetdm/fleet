@@ -26,6 +26,8 @@ func (p *fakeProcess) Exited() bool { return p.exited }
 func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
 
 type fakeSystem struct {
+	// components is the sign-in screen components' directory, which StartBroker needs if set.
+	components string
 	// nameTakenHook runs at each NameTaken call, before the answer.
 	nameTakenHook func(name string)
 	// webViewHook runs at each WebViewRuntimeVersion call, before the answer.
@@ -166,6 +168,12 @@ func (s *fakeSystem) ViewAccountExists() (bool, error) {
 }
 
 func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
+	// As on Windows, where the broker gets the view's path from the components.
+	if s.components != "" {
+		if _, err := os.Stat(s.components); err != nil {
+			return nil, err
+		}
+	}
 	p := &fakeProcess{exited: prewarm && !s.prewarmRunning}
 	if prewarm {
 		s.prewarms++
@@ -328,7 +336,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { brokerExitWait = exitWait })
 	root := t.TempDir()
 	components := filepath.Join(root, "bin", "windows-sign-in")
-	sys := &fakeSystem{inSetup: true, accounts: map[string]bool{}, setupAccount: true}
+	sys := &fakeSystem{inSetup: true, accounts: map[string]bool{}, setupAccount: true, components: components}
 	active, err := Decide(root, true, sys)
 	require.NoError(t, err)
 	require.True(t, active)
@@ -1226,6 +1234,33 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, PhaseSignIn, h.phase())
 	})
 
+	t.Run("a restart at the sign-in page goes on once Fleet says the end user signed in", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			cfg   *fleet.OrbitWindowsZeroTouch
+			phase Phase
+		}{
+			{name: "setting up", cfg: &fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example"},
+			}, phase: PhaseSetup},
+			{name: "completed", cfg: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCompleted}, phase: PhaseDone},
+			{name: "failed", cfg: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchFailed}, phase: PhaseDone},
+		} {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			h.sys.noWebView = true
+			h.runner = h.mustNewRunner()
+			h.step()
+			require.Equal(t, PhasePreparing, h.phase(), "before Fleet answers: %s", tc.name)
+			h.config(tc.cfg)
+			h.step()
+			h.step()
+			require.Equal(t, tc.phase, h.phase(), tc.name)
+		}
+	})
+
 	t.Run("a restart at the sign-in page keeps Ctrl+Shift+X when preparing fails", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
@@ -1235,7 +1270,7 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		}
 		brokers := len(h.sys.brokers)
 		h.sys.noWebView = true
-		require.NoError(t, os.RemoveAll(h.components))
+		h.sys.prepareViewErr = errors.New("view account: access denied")
 		h.runner = h.mustNewRunner()
 		h.held()
 		_, err := h.runner.step(h.now)
@@ -1356,8 +1391,14 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Equal(t, PhasePreparing, h.phase(), "not while the enrollment runs as the setup account")
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
 		h.sys.mdmEnrollments[0].exited = true
+		h.sys.bindErr = errors.New("access denied")
 		h.step()
-		require.Equal(t, PhaseInactive, h.phase())
+		require.Equal(t, PhasePreparing, h.phase(), "not while the enrollment still belongs to the setup account")
+		require.Equal(t, []string{"password"}, h.sys.setupAccountEvents)
+		h.config(nil)
+		h.sys.bindErr = nil
+		h.step()
+		require.Equal(t, PhaseInactive, h.phase(), "moved also once Fleet no longer holds the host")
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
 		h.step()
 		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
@@ -2178,6 +2219,9 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.step()
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports, "moved to system during the wait")
 		require.Equal(t, PhasePreparing, h.phase())
+		binds := h.sys.bindCalls
+		h.step()
+		require.Equal(t, binds, h.sys.bindCalls, "an enrollment that isn't the setup account's stays as it is during the wait")
 	})
 
 	for _, tc := range []struct {
