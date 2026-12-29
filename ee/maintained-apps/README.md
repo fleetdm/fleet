@@ -207,6 +207,8 @@ Add a test in `ingesters/homebrew/ingester_test.go`.
 
 The default query checks for a running `<app name>.exe`.
 
+When CI installs the app, the validator compares the query with the programs that the installer added. Look for `Open query` warnings in its log: a name that matches no program means Fleet treats the app as closed while it's open.
+
 To match other process names, set `open_process_names` in the app's input manifest. Fleet lowercases and escapes the names and generates `LOWER(name) = '...'` (one name) or `LOWER(name) IN (...)` (several):
 
 ```json

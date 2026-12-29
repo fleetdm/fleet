@@ -466,3 +466,11 @@ func executeScript(cfg *Config, scriptContents string) (string, error) {
 	}
 	return result, nil
 }
+
+// The macOS open query finds the app's executable through the apps table, so it has no
+// process name to check.
+type installedPrograms struct{}
+
+func listPrograms(context.Context, *slog.Logger) installedPrograms { return installedPrograms{} }
+
+func checkOpenProcesses(context.Context, *slog.Logger, string, installedPrograms) error { return nil }

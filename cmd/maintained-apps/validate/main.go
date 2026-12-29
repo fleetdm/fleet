@@ -152,6 +152,7 @@ func run(cfg *Config) error {
 		ac.UniqueIdentifier = app.UniqueIdentifier
 		ac.ExistsQuery = maintainedApp.AutomaticInstallQuery
 		ac.PatchedQuery = maintainedApp.PatchQuery
+		ac.OpenQuery = appJson.Versions[0].Queries.Open
 		// default version to maintained app version
 		ac.Version = maintainedApp.Version
 		ac.InstallScript = maintainedApp.InstallScript
@@ -210,6 +211,8 @@ func run(cfg *Config) error {
 		if slices.Contains(preInstalled, ac.Slug) {
 			ac.uninstallPreInstalled(ctx)
 		}
+
+		programsBefore := listPrograms(ctx, appLogger)
 
 		appPaths, changerError, listError := ac.expectToChangeFileSystem(ctx,
 			func() error {
@@ -288,6 +291,15 @@ func run(cfg *Config) error {
 			patchedQueryFailed = true
 		} else {
 			appLogger.InfoContext(ctx, "Patched query check passed")
+		}
+
+		// This only warns for now, because some shipped open queries still have wrong names.
+		if err := checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore); err != nil {
+			appLogger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
+			if errors.Is(err, errOpenQueryNoMatch) {
+				appLogger.WarnContext(ctx, openQueryFixHint)
+			}
+			warnApp()
 		}
 
 		// Uninstall

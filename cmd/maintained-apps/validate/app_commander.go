@@ -22,6 +22,7 @@ type AppCommander struct {
 	ExistsQuery      string
 	Version          string
 	PatchedQuery     string
+	OpenQuery        string
 	AppPath          string
 	UninstallScript  string
 	InstallScript    string
