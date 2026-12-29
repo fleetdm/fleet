@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1995,7 +1996,8 @@ func (r *Runner) recordMovedEnrollment(id string) {
 }
 
 // reportMovedEnrollment tells Fleet that the moved enrollment is SYSTEM's, at a growing interval while that fails. It reports
-// whether Fleet knows, or refused for good: Fleet refuses SYSTEM from a host it doesn't set up with zero-touch.
+// whether Fleet knows, or refused for good: Fleet answers 400 for a host it doesn't set up with zero-touch, or whose enrollment
+// can't move. Other errors, 401 and 429 included, are retried.
 func (r *Runner) reportMovedEnrollment(now time.Time) bool {
 	id := r.state.MovedEnrollmentID
 	if id == "" || id == r.state.BoundEnrollmentID {
@@ -2012,7 +2014,7 @@ func (r *Runner) reportMovedEnrollment(now time.Time) bool {
 		r.reportNextAttempt = now.Add(r.reportDelay)
 		log.Error().Err(err).Dur("retry_in", r.reportDelay).Msg("windows zero-touch: report mdm enrollment moved to system")
 		var status interface{ StatusCode() int }
-		return errors.As(err, &status) && status.StatusCode() >= 400 && status.StatusCode() < 500
+		return errors.As(err, &status) && status.StatusCode() == http.StatusBadRequest
 	}
 	log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system")
 	r.reportDelay, r.reportNextAttempt = 0, time.Time{}

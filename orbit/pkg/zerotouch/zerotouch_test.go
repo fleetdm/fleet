@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1588,7 +1589,7 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 			then        func(h *harness)
 			wantReports int
 		}{
-			{"Fleet refuses it", func(h *harness) { h.client.accountReportErr = statusError(422) }, 2},
+			{"Fleet refuses it", func(h *harness) { h.client.accountReportErr = statusError(http.StatusBadRequest) }, 2},
 			{"a kept account's enrollment replaced it", func(h *harness) {
 				h.client.accountReportErr = nil
 				h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
@@ -1603,9 +1604,9 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				require.NoError(t, os.MkdirAll(h.components, 0o700))
 				h.sys.keptUser = true
 				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
-				h.client.accountReportErr = statusError(500)
+				h.client.accountReportErr = statusError(http.StatusTooManyRequests)
 				h.step()
-				require.Equal(t, PhasePreparing, h.phase(), "a server error is retried")
+				require.Equal(t, PhasePreparing, h.phase(), "only a refusal ends the wait")
 				tc.then(h)
 				h.now = h.now.Add(reportRetryMaxDelay)
 				h.step()
