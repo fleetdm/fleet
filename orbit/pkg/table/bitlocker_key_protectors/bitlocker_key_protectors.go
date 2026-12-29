@@ -44,24 +44,28 @@ func (t *Table) generate(
 
 	// Get-BitLockerVolume only exists where BitLocker is installed, which is optional on Windows Server. Without it there
 	// are no protectors, so emit nothing instead.
-	cmd := `if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { exit 0 }
-	Get-BitlockerVolume | ForEach-Object {
+	// The script must run under Constrained Language Mode (enforced by WDAC or AppLocker), which rejects [PSCustomObject]
+	// but allows hashtables and [int]. Errors are made terminating so they exit non-zero rather than read as no protectors.
+	cmd := `$ErrorActionPreference = 'Stop'
+	if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { exit 0 }
+	ConvertTo-Json -InputObject @(Get-BitLockerVolume | ForEach-Object {
 		$vol = $_
 		$vol.KeyProtector | ForEach-Object {
-			[PSCustomObject]@{
+			@{
 				MountPoint = $vol.MountPoint
-				KeyProtectorType = $_.KeyProtectorType
+				KeyProtectorType = [int]$_.KeyProtectorType
 			}
 		}
-	} | ConvertTo-Json`
+	})`
 
+	// Stderr stays out of the output, which must be JSON only.
 	output, err := tablehelpers.Exec(
 		ctx,
 		t.logger,
 		30,
 		[]string{"powershell.exe"},
-		[]string{"-NoProfile", "-Command", cmd},
-		true,
+		[]string{"-NoProfile", "-NonInteractive", "-Command", cmd},
+		false,
 	)
 
 	if err != nil {
