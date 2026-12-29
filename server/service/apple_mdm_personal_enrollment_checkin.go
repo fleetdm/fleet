@@ -56,6 +56,12 @@ func (s *personalEnrollmentCheckinService) Authenticate(r *mdm.Request, m *mdm.A
 	return s.CheckinAndCommandService.Authenticate(r, m)
 }
 
+// CommandAndReportResults overrides nanomdm's method because delivery is the only point where Fleet has both the queued
+// command and the device's own request. Fleet picks managed-only or all apps when it queues the command, from the host's
+// record. If that record wrongly says company-owned, a personal device would be asked for every app its owner installed.
+//
+// It only changes what this device receives. The stored command can be shared with other hosts, and the host's record
+// stays as is because a device must not be able to relabel itself as personal.
 func (s *personalEnrollmentCheckinService) CommandAndReportResults(r *mdm.Request, results *mdm.CommandResults) (*mdm.Command, error) {
 	// Must run first: nanomdm's core service resolves r.EnrollID, which requestFromPersonalProfile reads.
 	cmd, err := s.CheckinAndCommandService.CommandAndReportResults(r, results)

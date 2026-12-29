@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -266,7 +267,8 @@ func NewInstalledApplicationListResultsHandler(
 					return ctxerr.Wrap(ctx, err, "request refetch for host after vpp install verification")
 				}
 			default:
-				hostMDM, err := ds.GetHostMDM(ctx, hostID)
+				// The enrollment may have just changed, so don't risk a stale replica read.
+				hostMDM, err := ds.GetHostMDM(ctxdb.RequirePrimary(ctx, true), hostID)
 				if err != nil {
 					return ctxerr.Wrap(ctx, err, "get host mdm to refetch apps")
 				}
