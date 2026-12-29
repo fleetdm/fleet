@@ -1416,6 +1416,55 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, PhasePreparing, h.phase(), "the old wait doesn't come back after a restart")
 	})
 
+	t.Run("a hold right after a reset that failed to save gets the whole limit", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
+		h.step()
+		blocked := filepath.Join(h.root, dirName, stateFile+".tmp")
+		require.NoError(t, os.MkdirAll(blocked, 0o700))
+		h.config(nil)
+		h.step()
+		h.held()
+		require.NoError(t, os.Remove(blocked))
+		h.now = h.now.Add(2 * time.Minute)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		h.now = h.now.Add(webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+	})
+
+	t.Run("a restart before the wait's first save still counts it", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.runner = h.mustNewRunner()
+		h.step()
+		h.now = h.now.Add(webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "the wait goes on although Fleet hasn't answered since the restart")
+	})
+
+	t.Run("Fleet no longer holding the host resets the wait once the runtime is usable", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
+		h.step()
+		h.sys.noWebView = false
+		h.config(nil)
+		h.step()
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.Zero(t, st.WebViewWait)
+		require.False(t, st.WebViewWaiting)
+	})
+
 	t.Run("Fleet's first answer after a restart in the middle of a step", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true
