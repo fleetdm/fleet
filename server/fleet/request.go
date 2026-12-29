@@ -18,7 +18,7 @@ const (
 	// MaxProfileNameLength matches the profile tables' varchar(255) `name` column,
 	// so it counts characters, not bytes.
 	MaxProfileNameLength             = 255
-	MaxProfileNameLengthErrMsg       = "maximum configuration profile name length is 255 characters"
+	MaxProfileNameLengthErrMsg       = "Configuration profile name cannot be longer than 255 characters"
 	MaxMDMAssetSize            int64 = 1.5 * units.MiB // 1.5 to allow for roughly 1MB content, and B64 encoding
 	MaxEULASize                int64 = 25 * units.MiB
 	MaxSoftwareBatchSize       int64 = 25 * units.MiB // Takes multiple installers, with scripts and queries
