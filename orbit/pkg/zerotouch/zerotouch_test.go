@@ -1396,6 +1396,26 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, PhaseDone, h.phase())
 	})
 
+	t.Run("a reset that fails to save is saved later", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
+		h.step()
+		blocked := filepath.Join(h.root, dirName, stateFile+".tmp")
+		require.NoError(t, os.MkdirAll(blocked, 0o700))
+		h.config(nil)
+		h.step()
+		require.NoError(t, os.Remove(blocked))
+		h.step()
+		h.runner = h.mustNewRunner()
+		h.step()
+		h.now = h.now.Add(2 * webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "the old wait doesn't come back after a restart")
+	})
+
 	t.Run("Fleet's first answer after a restart in the middle of a step", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true

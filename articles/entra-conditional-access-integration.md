@@ -188,6 +188,8 @@ Head to **Policies** and select the fleet that you want to enable conditional ac
 
 To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
+> **Note:** Entra can block a new host until Fleet marks it as compliant. For Fleet to do that, turn on conditional access for the host's fleet and make sure the host has at least one Fleet policy. It can be any policy, even one that doesn't use conditional access. Okta is different: it only blocks hosts that fail a policy.
+
 ## Step 6: Add Entra policies
 
 After you add policies in Fleet, you also need to add an Entra "Conditional Access" policy to block end-users access to specific resources when Fleet reports non-compliance. Follow [this Microsoft guide](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policies) to create the policy.

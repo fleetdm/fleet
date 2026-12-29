@@ -1478,33 +1478,6 @@ func (svc *Service) AddAppsToAndroidPolicy(ctx context.Context, enterpriseName s
 	return hostToPolicyRequest, errors.Join(errs...)
 }
 
-func (svc *Service) RemoveAppsFromAndroidPolicy(ctx context.Context, enterpriseName string, packageNames []string, hostUUIDs map[string]string) (map[string]*android.MDMAndroidPolicyRequest, error) {
-	if err := svc.setAMAPIClientSecret(ctx); err != nil {
-		return nil, err
-	}
-	var errs []error
-	hostToPolicyRequest := make(map[string]*android.MDMAndroidPolicyRequest, len(hostUUIDs))
-	for uuid, policyID := range hostUUIDs {
-		policyName := fmt.Sprintf("%s/policies/%s", enterpriseName, policyID)
-		policyRequest, err := newAndroidPolicyRemoveApplicationsRequest(policyID, policyName, packageNames)
-		if err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "prepare policy request %s", policyName)
-		}
-
-		policy, apiErr := svc.androidAPIClient.EnterprisesPoliciesRemovePolicyApplications(ctx, policyName, packageNames)
-		if _, err := recordAndroidRequestResult(ctx, svc.fleetDS, policyRequest, policy, nil, apiErr); err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "save android policy request for host %s", uuid)
-		}
-
-		if apiErr != nil {
-			errs = append(errs, ctxerr.Wrapf(ctx, apiErr, "google api: remove policy applications for host %s", uuid))
-		}
-		hostToPolicyRequest[uuid] = policyRequest
-	}
-
-	return hostToPolicyRequest, errors.Join(errs...)
-}
-
 // getFleetAgentPackageInfo returns the Fleet agent package name and SHA256 fingerprint.
 // Returns empty strings if the package is not configured.
 func (svc *Service) getFleetAgentPackageInfo() (packageName, sha256Fingerprint string) {
@@ -1538,19 +1511,10 @@ func buildFleetAgentAppPolicy(packageName, sha256Fingerprint string, managedConf
 	}, nil
 }
 
-// AddFleetAgentToAndroidPolicy adds the Fleet agent to the Android policy for the given enterprise.
+// addFleetAgentToAndroidPolicy adds the Fleet agent to the Android policy for the given enterprise. Callers must
+// have already set the client's secret.
 // hostConfigs maps host UUIDs to managed configurations for the Fleet Agent.
 // The UUID is BOTH the hostUUID and the policyID. We assume that the host UUID is the same as the policy ID.
-func (svc *Service) AddFleetAgentToAndroidPolicy(ctx context.Context, enterpriseName string,
-	hostConfigs map[string]android.AgentManagedConfiguration,
-) error {
-	if err := svc.setAMAPIClientSecret(ctx); err != nil {
-		return err
-	}
-	return svc.addFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs)
-}
-
-// addFleetAgentToAndroidPolicy is AddFleetAgentToAndroidPolicy for callers that already set the client's secret.
 func (svc *Service) addFleetAgentToAndroidPolicy(ctx context.Context, enterpriseName string,
 	hostConfigs map[string]android.AgentManagedConfiguration,
 ) error {

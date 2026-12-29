@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.149.0",
+      "version": "1.152.0",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.149.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code Insiders' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.152.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'code - insiders.exe');"
       },
-      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/d7885d3da4a36d9ce6e51a1ee2d4710883450396/VSCodeSetup-arm64-1.149.0-insider.exe",
+      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/c8a9e84ff2ee7145a054e64601e1e08d43ac3951/VSCodeSetup-arm64-1.152.0-insider.exe",
       "install_script_ref": "e3068fe9",
       "uninstall_script_ref": "845617e1",
-      "sha256": "987ec24bce4324352ec7a89a512fb2a6e0b9e97c8fc2ef37473531ab22cb7ff7",
+      "sha256": "301e2ee1a9b7913eb1d4f99b858c16af0df97b6930032bee347ea8befee45cde",
       "default_categories": [
         "Developer tools"
       ]
