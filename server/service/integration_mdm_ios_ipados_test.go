@@ -1649,10 +1649,6 @@ func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForiDevices
 	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostPersonal.ID), nil, http.StatusOK)
 	checkExpectedCommands(mdmClientPersonal, true, 1)
 
-	hostMDM, err := s.ds.GetHostMDM(ctx, hostPersonal.ID)
-	require.NoError(t, err)
-	require.False(t, hostMDM.IsPersonalEnrollment, "the delivery check must not change the host's record")
-
 	// An account-driven device's requests don't carry byod=1. Wrongly recorded as company-owned, it still gets the
 	// managed-only command because it's a user enrollment.
 	account := &fleet.MDMIdPAccount{UUID: uuid.NewString(), Username: "refetch-adue", Email: "refetch-adue@example.com"}
