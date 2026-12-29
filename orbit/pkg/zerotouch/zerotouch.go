@@ -757,10 +757,14 @@ func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, received bool,
 	if cfg == nil && received {
 		r.webViewClock = time.Time{}
 		if r.state.WebViewWait != 0 {
-			r.state.WebViewWait = 0
-			if err := r.writeState(r.state); err != nil {
+			// Set only once saved: after a failed save, a restart would bring the old wait back.
+			st := r.state
+			st.WebViewWait = 0
+			if err := r.writeState(st); err != nil {
 				log.Error().Err(err).Msg("windows zero-touch: save state")
+				return nil
 			}
+			r.state = st
 		}
 		return nil
 	}
