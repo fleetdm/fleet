@@ -289,6 +289,7 @@ func TestParsePackageInfoFiles(t *testing.T) {
 			expectedPackageIDs: []string{
 				"com.iriun.macwebcam", "com.iriun.macwebcam.extension",
 				"com.iriun.macwebcam.extension4", "com.iriun.mic",
+				"com.iriun.pkg.webcam.tmp", // the identifier of the package itself
 			},
 		},
 		{
@@ -331,6 +332,111 @@ func TestParsePackageInfoFiles(t *testing.T) {
 			assert.Equal(t, tt.expectedName, metadata.Name)
 			assert.Equal(t, tt.expectedVersion, metadata.Version)
 			assert.Equal(t, tt.expectedBundleID, metadata.BundleIdentifier)
+		})
+	}
+}
+
+func TestGetPackageInfoPackageIdentifier(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		pkg                packageInfoXML
+		expectedPackageIDs []string
+	}{
+		{
+			name: "app package identifier differs from bundle identifier",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.differs.pkg",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Differs.app", ID: "org.example.proof.differs"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.differs", "org.example.proof.differs.pkg"},
+		},
+		{
+			name: "package identifier matches bundle identifier",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.same",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Same.app", ID: "org.example.proof.same"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.same"},
+		},
+		{
+			name: "package with several apps",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.suite.pkg",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/One.app", ID: "org.example.proof.one"},
+					{Path: "./Applications/Two.app", ID: "org.example.proof.two"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.one", "org.example.proof.suite.pkg", "org.example.proof.two"},
+		},
+		{
+			name: "package writes inside its own app",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.container.pkg",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Container.app", ID: "org.example.proof.container"},
+					{Path: "./Applications/Container.app/Contents/PlugIns/Addon.plugin", ID: "org.example.proof.container.addon"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.container", "org.example.proof.container.addon", "org.example.proof.container.pkg"},
+		},
+		{
+			name: "package without bundles",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.script",
+				InstallLocation: "/",
+			},
+			expectedPackageIDs: []string{"org.example.proof.script"},
+		},
+		{
+			name: "add-on package writes inside another app",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.addon.pkg",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Host.app/Contents/PlugIns/Addon.plugin", ID: "org.example.proof.addon"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.addon"},
+		},
+		{
+			name: "add-on package without bundle IDs keeps the existing fallback",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.unsignedaddon.pkg",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Host.app/Contents/PlugIns/Addon.plugin"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.unsignedaddon.pkg"},
+		},
+		{
+			name: "package identifier with shell metacharacters is not added",
+			pkg: packageInfoXML{
+				Identifier:      "org.example.proof.bad$id",
+				InstallLocation: "/",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Valid.app", ID: "org.example.proof.valid"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.valid"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, _, packageIDs := getPackageInfo(&tt.pkg)
+			assert.Equal(t, tt.expectedPackageIDs, packageIDs)
 		})
 	}
 }

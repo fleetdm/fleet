@@ -564,6 +564,8 @@ func parsePackageInfoFile(rawXML []byte) (*InstallerMetadata, error) {
 func getPackageInfo(p *packageInfoXML) (name string, identifier string, version string, packageIDs []string) {
 	packageIDSet := make(map[string]struct{}, 1)
 	var foundMetadata bool
+	installPaths := make([]string, 0, len(p.Bundles))
+	appBundlePaths := make(map[string]struct{}, len(p.Bundles))
 
 	for _, bundle := range p.Bundles {
 		// Keep track of all bundle identifiers
@@ -578,6 +580,12 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 		}
 		installPath = strings.TrimPrefix(installPath, "/")
 		installPath = strings.TrimPrefix(installPath, "./")
+		installPath = filepath.ToSlash(installPath)
+		installPaths = append(installPaths, installPath)
+		if strings.HasSuffix(installPath, ".app") {
+			appBundlePaths[installPath] = struct{}{}
+		}
+
 		base, isValid := isValidAppFilePath(installPath)
 		if isValid && !foundMetadata {
 			identifier = fleet.Preprocess(bundle.ID)
@@ -590,6 +598,31 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 		if identifier == p.Identifier {
 			foundMetadata = true
 		}
+	}
+
+	writesInsideForeignApp := false
+	for _, installPath := range installPaths {
+		for _, appPath := range enclosingAppPaths(installPath) {
+			if _, ok := appBundlePaths[appPath]; !ok {
+				writesInsideForeignApp = true
+				break
+			}
+		}
+		if writesInsideForeignApp {
+			break
+		}
+	}
+
+	// pkgutil knows an installed package by the identifier in pkg-info, which
+	// can differ from the identifiers of the bundles in the package. A package
+	// that writes inside another app's bundle must not use that receipt to
+	// remove the whole app, and an invalid identifier must not reject a package
+	// that can be uploaded today. Without bundle IDs, keep the existing fallback
+	// so such packages are not newly rejected.
+	if id := fleet.Preprocess(p.Identifier); id != "" &&
+		(len(packageIDSet) == 0 ||
+			(!writesInsideForeignApp && ValidatePackageIdentifiers([]string{id}, "") == nil)) {
+		packageIDSet[id] = struct{}{}
 	}
 
 	for id := range packageIDSet {
@@ -623,17 +656,24 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 
 	name = strings.TrimSuffix(name, ".app")
 
-	// if we didn't find package IDs, use the identifier as the package ID
-	if len(packageIDs) == 0 && identifier != "" {
-		packageIDs = append(packageIDs, identifier)
-	}
-
 	// Sorting package IDs to ensure consistent order
 	// Ex: the uninstall_pkg.sh uses this slice and we want it to
 	// remain consistent/deterministic across generations
 	sort.Strings(packageIDs)
 
 	return name, identifier, version, packageIDs
+}
+
+// enclosingAppPaths returns the .app directories that contain path.
+func enclosingAppPaths(path string) []string {
+	parts := strings.Split(path, "/")
+	var paths []string
+	for i, part := range parts {
+		if strings.HasSuffix(part, ".app") && i < len(parts)-1 {
+			paths = append(paths, strings.Join(parts[:i+1], "/"))
+		}
+	}
+	return paths
 }
 
 // isValidAppFilePath checks if the given input is a file name ending with .app
