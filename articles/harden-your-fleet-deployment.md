@@ -57,7 +57,7 @@ Then set the option:
 
 The setting only affects Windows hosts that have MDM turned on. If fleetd was already installed when a host turned on MDM, the host keeps its original enroll secret and stays enrolled. If it has to enroll again, resend the "Fleetd enroll secret" profile from **Host details > Controls**.
 
-> **Warning:** When MDM is turned off on a device that still runs fleetd, Fleet shows MDM as off and removes the enrollment when the host reports. Fleet isn't notified when a device is re-imaged, because fleetd is gone, so it still treats that device as enrolled. That device can't enroll fleetd with a package. To bring it back, enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. If it can't enroll in MDM again, delete its host in Fleet. Fleet removes the old enrollment after the [`mdm.windows_enrollment_retention`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-enrollment-retention) period, which is 30 days by default. Then fleetd can enroll with a package.
+> **Warning:** When MDM is turned off on a device that still runs fleetd, Fleet shows MDM as off and removes the enrollment when the host reports. Fleet isn't notified when a device is re-imaged, because fleetd is gone, so it still treats that device as enrolled. That device can't enroll with a fleetd package built with a global or fleet-level enroll secret. To bring it back, delete its host in Fleet, then install the package. Or enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**.
 
 > **Note:** A deleted Windows host that has MDM turned on enrolls again on its own. To keep a host from coming back, follow the [unenroll steps](https://fleetdm.com/guides/enroll-hosts#unenroll).
 
@@ -190,7 +190,7 @@ The host already used its one-time enroll secret, so it needs a new one. For a W
 
 **A re-imaged Windows device can't enroll with a fleetd package**
 
-Fleet still treats the device as enrolled in MDM. Enroll it in MDM again, or delete its host and wait for the `mdm.windows_enrollment_retention` period. See the warning in [Windows](#windows).
+Fleet still treats the device as enrolled in MDM. Delete its host in Fleet, then install the package. Or enroll it in MDM again. See the warning in [Windows](#windows).
 
 **A host activity shows `host_enrollment_rejected`**
 
