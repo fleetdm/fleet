@@ -73,6 +73,8 @@ Each package needs a post-install script that writes the agent's configuration a
    systemctl start --no-block step-agent
    ```
 
+   Enter the fingerprint without colons. With colons, the agent can't find the certificate and fails to enroll.
+
    `--no-block` starts the agent in the background. Without it, the install can fail and roll back, because the agent can't start until Smallstep knows about the device.
 
 2. Download the package for your distribution and architecture: [Debian/Ubuntu x64](https://packages.smallstep.com/stable/linux/step-agent_amd64_latest.deb), [Debian/Ubuntu arm64](https://packages.smallstep.com/stable/linux/step-agent_arm64_latest.deb), [RHEL/Fedora x64](https://packages.smallstep.com/stable/linux/step-agent_x86_64_latest.rpm), or [RHEL/Fedora arm64](https://packages.smallstep.com/stable/linux/step-agent_aarch64_latest.rpm). Earlier versions are available at [releases.smallstep.com](https://releases.smallstep.com).
