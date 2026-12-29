@@ -72,8 +72,7 @@ func TestDeleteViewAccountWithoutProfileFolder(t *testing.T) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKeyPrefix+sid.String(), registry.QUERY_VALUE)
 	require.NoError(t, err)
 	folder, _, err := k.GetStringValue("ProfileImagePath")
-	require.NoError(t, err)
-	require.NoError(t, k.Close())
+	require.NoError(t, errors.Join(err, k.Close()))
 	require.DirExists(t, folder)
 	require.Eventually(t, func() bool {
 		_ = exec.Command("cmd", "/c", "rd", "/s", "/q", folder).Run()

@@ -788,9 +788,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	cfg, received := r.currentConfig()
 	// Setup finished before this run, which only deletes the accounts that are back.
 	if r.state.Finished {
-		if err := r.moveEnrollmentAgain(); err != nil {
-			return false, err
-		}
+		r.moveEnrollmentAgain()
 		r.retireSetupAccount()
 		return r.cleanUp()
 	}
@@ -1546,22 +1544,21 @@ func (r *Runner) removeComponents() error {
 	return errors.Join(errs...)
 }
 
-// moveEnrollmentAgain moves the MDM enrollment to SYSTEM on a device whose setup had finished, if zero-touch moved it before and it
-// belongs to the setup account: the power loss that brought the account back can undo that move too. Any other enrollment stays as it is.
-func (r *Runner) moveEnrollmentAgain() error {
-	if r.state.BoundEnrollmentID == "" {
-		return nil
+// moveEnrollmentAgain moves the MDM enrollment to SYSTEM on a device whose setup had finished, if zero-touch moved one before and this
+// one belongs to the setup account that's back: the power loss can undo that move too. Any other enrollment stays as it is. Errors are
+// logged and retried.
+func (r *Runner) moveEnrollmentAgain() {
+	r.checkSetupAccount()
+	if r.state.SetupAccountDeleted || r.state.BoundEnrollmentID == "" {
+		return
 	}
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err == nil && asSetupAccount {
+		_, err = r.sys.BindMDMEnrollmentToSystem()
+	}
 	if err != nil {
-		return fmt.Errorf("check the mdm enrollment's account: %w", err)
+		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system again")
 	}
-	if asSetupAccount {
-		if _, err := r.sys.BindMDMEnrollmentToSystem(); err != nil {
-			return fmt.Errorf("move mdm enrollment to system: %w", err)
-		}
-	}
-	return nil
 }
 
 // cleanUp removes what an earlier step may have put in place, and waits for the setup account to be retired, without telling Fleet:
@@ -1699,8 +1696,8 @@ func (r *Runner) keepsSetupAccount() bool {
 	if r.mdmEnrollment != nil {
 		return true
 	}
-	// Once setup finished, moveEnrollmentAgain already moved an enrollment that was zero-touch's to move.
-	if r.state.Phase == PhaseInactive || r.state.Finished {
+	// A finished setup that never moved an enrollment has none to move now (see moveEnrollmentAgain).
+	if r.state.Phase == PhaseInactive || (r.state.Finished && r.state.BoundEnrollmentID == "") {
 		return false
 	}
 	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1708,7 +1705,10 @@ func (r *Runner) keepsSetupAccount() bool {
 		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
 		return true
 	}
-	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until bindMDMEnrollment moved it.
+	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until that enrollment moved.
+	if r.state.Finished {
+		return asSetupAccount
+	}
 	if r.state.Phase == PhaseDone {
 		// Zero-touch ended, so only while that move is still to come: on a host that Fleet sets up with zero-touch.
 		cfg, received := r.currentConfig()

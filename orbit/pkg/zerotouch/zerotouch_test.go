@@ -75,6 +75,10 @@ type fakeSystem struct {
 	// accountExistsErr fails the checks for the setup account and the view's account.
 	accountExistsErr error
 
+	// bindMovesNothing makes the move of the enrollment succeed without moving it, and enrollmentErr fails the check for its account.
+	bindMovesNothing bool
+	enrollmentErr    error
+
 	// mdmEnrollErr fails the MDM enrollment as SYSTEM.
 	mdmEnrollErr error
 	// mdmEnrollments are the MDM enrollments started as the setup account, which fail to start with mdmEnrollStartErr.
@@ -182,6 +186,9 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	if s.bindErr != nil {
 		return "", s.bindErr
 	}
+	if s.bindMovesNothing {
+		return "", nil
+	}
 	if s.enrollmentAsSetupAccount {
 		s.enrollmentAsSetupAccount = false
 		s.setupAccountEvents = append(s.setupAccountEvents, "enrollment moved")
@@ -200,7 +207,7 @@ func (s *fakeSystem) EnrollMDMAsSetupAccount(windowsmdm.EnrollmentArgs) (Process
 }
 
 func (s *fakeSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error) {
-	return s.enrollmentID != "", s.enrollmentAsSetupAccount, nil
+	return s.enrollmentID != "", s.enrollmentAsSetupAccount, s.enrollmentErr
 }
 func (s *fakeSystem) AllowShiftF10() error {
 	if s.shiftF10Err != nil {
@@ -2211,25 +2218,51 @@ func TestRunnerDeletedAccountsBack(t *testing.T) {
 		}
 	})
 
-	t.Run("finished, with a later mdm enrollment", func(t *testing.T) {
-		h := restart(t, finished, &fakeSystem{setupAccount: true, enrollmentID: "ENROLLMENT-2"})
-		require.True(t, h.step())
-		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
-		require.Zero(t, h.sys.bindCalls, "it isn't zero-touch's to move")
-		require.Empty(t, h.client.accountReports)
+	t.Run("finished, with another mdm enrollment", func(t *testing.T) {
+		for _, asSetupAccount := range []bool{false, true} {
+			h := restart(t, finished, &fakeSystem{
+				setupAccount: true, enrollmentID: "ENROLLMENT-2", enrollmentAsSetupAccount: asSetupAccount,
+			})
+			require.True(t, h.step())
+			require.False(t, h.sys.setupAccount)
+			require.False(t, h.sys.enrollmentAsSetupAccount, "deleting the account it belongs to can unenroll the device")
+			require.Equal(t, asSetupAccount, h.sys.bindCalls == 1, "one that isn't the setup account's stays as it is")
+			require.Empty(t, h.client.accountReports)
+		}
 	})
 
 	t.Run("finished, and the mdm enrollment can't be moved at first", func(t *testing.T) {
-		h := restart(t, finished, &fakeSystem{
-			setupAccount: true, enrollmentID: "ENROLLMENT-1", enrollmentAsSetupAccount: true,
-			bindErr: errors.New("access denied"),
-		})
-		_, err := h.runner.step(h.now)
-		require.Error(t, err)
-		require.Empty(t, h.sys.setupAccountEvents, "the account stays while the enrollment belongs to it")
-		h.sys.bindErr = nil
+		for _, tc := range []struct {
+			name      string
+			sys       *fakeSystem
+			bindCalls int
+		}{
+			{"error", &fakeSystem{bindErr: errors.New("access denied")}, 1},
+			{"nothing moved", &fakeSystem{bindMovesNothing: true}, 1},
+			{"its account can't be checked", &fakeSystem{enrollmentErr: errors.New("access denied")}, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tc.sys.setupAccount, tc.sys.viewAccount = true, true
+				tc.sys.enrollmentID, tc.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+				h := restart(t, finished, tc.sys)
+				require.False(t, h.step())
+				require.Equal(t, tc.bindCalls, h.sys.bindCalls)
+				require.Equal(t, []string{"password"}, h.sys.setupAccountEvents, "it stays while the enrollment can belong to it")
+				require.False(t, h.sys.viewAccount, "this one doesn't wait for the enrollment")
+				require.Equal(t, finished, saved(h))
+
+				h.sys.bindErr, h.sys.bindMovesNothing, h.sys.enrollmentErr = nil, false, nil
+				require.True(t, h.step())
+				require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+			})
+		}
+	})
+
+	t.Run("finished, and only the view account is back", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{viewAccount: true, enrollmentID: "ENROLLMENT-1", enrollmentAsSetupAccount: true})
 		require.True(t, h.step())
-		require.Equal(t, []string{"enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+		require.False(t, h.sys.viewAccount)
+		require.Zero(t, h.sys.bindCalls, "an account that isn't zero-touch's can have the setup account's name")
 	})
 
 	t.Run("finished, and the view account can't be deleted at first", func(t *testing.T) {
