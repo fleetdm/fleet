@@ -29,9 +29,11 @@ func TestCheckZeroTouchServer(t *testing.T) {
 		// Each case changes the settings.
 		NoCacheDatastore: true,
 	})
-	var mdm fleet.MDM
+	// Atomic because a request that timed out can still be handled while the next case changes the settings.
+	var mdm atomic.Pointer[fleet.MDM]
+	mdm.Store(&fleet.MDM{})
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{MDM: mdm}, nil
+		return &fleet.AppConfig{MDM: *mdm.Load()}, nil
 	}
 	withManagedLocalAccount := func(on bool) fleet.TeamConfig {
 		var c fleet.TeamConfig
@@ -62,12 +64,14 @@ func TestCheckZeroTouchServer(t *testing.T) {
 	premiumURL, err := url.Parse(premium.URL)
 	require.NoError(t, err)
 	stopped := make(chan struct{})
+	var afterSettings atomic.Int32
 	settingsOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/config") {
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
 			httputil.NewSingleHostReverseProxy(premiumURL).ServeHTTP(w, r)
 			return
 		}
+		afterSettings.Add(1)
 		<-stopped
 	}))
 	t.Cleanup(func() { close(stopped); settingsOnly.Close() })
@@ -95,6 +99,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 	}{
 		{name: "fleet with the managed local account on", server: premium.URL, secret: "workstations-secret", mdm: ready},
 		{name: "fleet with the managed local account off", server: premium.URL, secret: "servers-secret", mdm: unassignedOn, wantWarning: true},
+		{name: "enroll secret with a trailing newline", server: premium.URL, secret: "servers-secret\n", mdm: unassignedOn, wantWarning: true},
 		{name: "global secret with it off for Unassigned", server: premium.URL, secret: "global-secret", mdm: ready, wantWarning: true},
 		{name: "global secret with it on for Unassigned", server: premium.URL, secret: "global-secret", mdm: unassignedOn},
 		{name: "Fleet Free", server: free.URL, secret: "global-secret", mdm: ready, err: zeroTouchPremiumMessage},
@@ -132,7 +137,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			if tc.fleetURL == "" {
 				tc.fleetURL = tc.server
 			}
-			mdm = tc.mdm
+			mdm.Store(&tc.mdm)
 			// "default" is tried first, then the other contexts by name.
 			var config strings.Builder
 			config.WriteString("contexts:\n")
@@ -164,12 +169,15 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			} else {
 				assert.Empty(t, strings.TrimSpace(errOut.String()))
 			}
+			if tc.server == settingsOnly.URL {
+				assert.Positive(t, afterSettings.Load(), "the settings came in time, so the next request was sent")
+			}
 		})
 	}
 
 	t.Run("fleetctl package checks before building", func(t *testing.T) {
 		t.Chdir(t.TempDir())
-		mdm = withoutMDM
+		mdm.Store(&withoutMDM)
 		config := fmt.Sprintf("contexts:\n  default:\n    address: %s\n    token: admin-token\n    tls-skip-verify: true\n", premium.URL)
 		configPath := filepath.Join(t.TempDir(), "config")
 		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))

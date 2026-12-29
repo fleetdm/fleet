@@ -164,8 +164,9 @@ func fleetWithSecret(fleets []fleet.Team, enrollSecret string) *fleet.Team {
 
 func hasSecret(secrets []*fleet.EnrollSecret, enrollSecret string) bool {
 	for _, s := range secrets {
-		// Fleet masks the secrets the user can't read, so a masked one never identifies the fleet.
-		if s != nil && s.Secret != fleet.MaskedPassword && s.Secret == enrollSecret {
+		// Fleet masks the secrets the user can't read, so a masked one never identifies the fleet. Orbit trims the packaged
+		// secret when it reads it, so the trimmed one is what the device enrolls with.
+		if s != nil && s.Secret != fleet.MaskedPassword && s.Secret == strings.TrimSpace(enrollSecret) {
 			return true
 		}
 	}
