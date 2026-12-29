@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.1.0",
+      "version": "2.2.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Freelens %' AND publisher = 'Freelens Authors';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Freelens %' AND publisher = 'Freelens Authors' AND version_compare(version, '2.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Freelens %' AND publisher = 'Freelens Authors' AND version_compare(version, '2.2.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'freelens.exe');"
       },
-      "installer_url": "https://github.com/freelensapp/freelens/releases/download/v2.1.0/Freelens-2.1.0-windows-amd64.exe",
+      "installer_url": "https://github.com/freelensapp/freelens/releases/download/v2.2.0/Freelens-2.2.0-windows-amd64.exe",
       "install_script_ref": "74d2d605",
       "uninstall_script_ref": "de0b52ff",
-      "sha256": "dbbfeec8f1535e538a23485ec0b8cdb72029ce92004030f8b7bb11119297cfd0",
+      "sha256": "ed598e2489993bd32f5c9004cb62caed9bfd9d65142919e5c9b160dca7a00b8f",
       "default_categories": [
         "Developer tools"
       ]

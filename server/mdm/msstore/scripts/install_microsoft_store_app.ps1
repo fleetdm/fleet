@@ -10,6 +10,7 @@ $timeoutMinutes    = 30  # Fleet lets software installs run for up to 1 hour
 # Store errors this script explains:
 $STORE_LICENSE_FAILED = -2143322111   # The Microsoft Store couldn't license the app (0x803F8001)
 $PACKAGES_IN_USE      = -2147009278   # The app is open and couldn't be closed (0x80073D02)
+$STORE_APP_MISSING    = -2143309798   # The Microsoft Store couldn't install the app, as when the Store app was removed (0x803FB01A)
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager, Windows.ApplicationModel.Store.Preview, ContentType = WindowsRuntime]
@@ -50,6 +51,8 @@ function Write-ErrorMessage([int]$code) {
         Write-Output "The Microsoft Store couldn't license this app. It may be a paid app."
     } elseif ($code -eq $PACKAGES_IN_USE) {
         Write-Output "The app is open and couldn't be closed. Ask the user to close it, then try again."
+    } elseif ($code -eq $STORE_APP_MISSING -and -not (Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore)) {
+        Write-Output "The Microsoft Store app isn't installed on this host. Reinstall it, then try again. To block end users from the Microsoft Store, turn it off with a configuration profile instead of removing it."
     }
 }
 
@@ -87,6 +90,15 @@ $options.InstallForAllUsers = $true
 $options.AllowForcedAppRestart = $true
 $options.InstallInProgressToastNotificationMode = 'NoToast'
 $options.CompletedInstallToastNotificationMode = 'NoToast'
+
+# A failed item stays in the Store's queue and makes every retry fail at once. Clear it for a fresh attempt.
+foreach ($stale in @($manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId })) {
+    if ([string]$stale.GetCurrentStatus().InstallState -in @('Error', 'Canceled')) {
+        $manager.Cancel($storeId)
+        Write-Output "Cleared a failed install from the Microsoft Store queue."
+        break
+    }
+}
 
 $itemListType = [System.Collections.Generic.IReadOnlyList[Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallItem]]
 try {

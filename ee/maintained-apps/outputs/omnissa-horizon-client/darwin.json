@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.20.0",
+      "version": "8.20.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.omnissa.horizon.client.mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.omnissa.horizon.client.mac' AND version_compare(bundle_short_version, '8.20.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.omnissa.horizon.client.mac' AND version_compare(bundle_short_version, '8.20.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.omnissa.horizon.client.mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download3.omnissa.com/software/CART27FQ3_MAC_2609/Omnissa-Horizon-Client-2609-8.20.0-42259346108.dmg",
+      "installer_url": "https://download3.omnissa.com/software/CART27FQ3_MAC_2609.1/Omnissa-Horizon-Client-2609-8.20.1-49466562639.dmg",
       "install_script_ref": "239a8165",
       "uninstall_script_ref": "4652fa0a",
-      "sha256": "056a6deca882aee8665269da75aa300a6d04c5373ee8a1c14c359ea536dd00fd",
+      "sha256": "855047d13973319b59f2813d3a614e4358314c99844960e67379f5042a8c9946",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "126.12.8",
+      "version": "126.13.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.figma.Desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.figma.Desktop' AND version_compare(bundle_short_version, '126.12.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.figma.Desktop' AND version_compare(bundle_short_version, '126.13.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.figma.Desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktop.figma.com/mac-arm/Figma-126.12.8.zip",
+      "installer_url": "https://desktop.figma.com/mac-arm/Figma-126.13.7.zip",
       "install_script_ref": "52382bb6",
       "uninstall_script_ref": "6a51f673",
-      "sha256": "509a12ff25844f51e0ba11b5bc2fb109b3ba9bced110f8b346f546ae26f9a25a",
+      "sha256": "1a79d5ba9ee81b4a5c0be6c0df990804f6b73a93e338b9eb305d55b357fb4f44",
       "default_categories": [
         "Productivity"
       ]

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
@@ -230,6 +231,100 @@ func TestRotateWindowsManagedLocalAccountPassword(t *testing.T) {
 		require.ErrorAs(t, err, &badReq)
 		assert.Equal(t, "Managed local account password rotation is already in progress for this host.", badReq.Message)
 		assert.False(t, ds.InitiateWindowsManagedLocalAccountRotationFuncInvoked)
+	})
+}
+
+type passwordRotationCommander struct {
+	fleet.MDMAppleCommandIssuer
+	err error
+}
+
+func (c *passwordRotationCommander) RotateRecoveryLock(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+	return c.err
+}
+
+func (c *passwordRotationCommander) SetAutoAdminPassword(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
+	return c.err
+}
+
+func TestRotatePasswordEnqueueErrors(t *testing.T) {
+	t.Parallel()
+
+	admin := &fleet.User{ID: 42, GlobalRole: new(fleet.RoleAdmin)}
+	host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "darwin", CPUType: "arm64"}
+	verified := string(fleet.MDMDeliveryVerified)
+
+	setup := func(t *testing.T, commanderErr error) (*mock.Store, *Service, *[]fleet.ActivityDetails) {
+		ds := new(mock.Store)
+		svc, baseSvc := newTestServiceWithMock(t, ds)
+		svc.mdmAppleCommander = &passwordRotationCommander{err: commanderErr}
+		svc.logger = slog.New(slog.DiscardHandler)
+		var acts []fleet.ActivityDetails
+		baseSvc.NewActivityFunc = func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+			require.Equal(t, admin.ID, user.ID)
+			acts = append(acts, activity)
+			return nil
+		}
+
+		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) { return host, nil }
+		ds.IsHostConnectedToFleetMDMFunc = func(ctx context.Context, h *fleet.Host) (bool, error) { return true, nil }
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{MDM: fleet.MDM{EnableRecoveryLockPassword: optjson.SetBool(true)}}, nil
+		}
+		ds.GetRecoveryLockRotationStatusFunc = func(ctx context.Context, hostUUID string) (*fleet.HostRecoveryLockRotationStatus, error) {
+			return &fleet.HostRecoveryLockRotationStatus{HostUUID: hostUUID, HasPassword: true, Status: &verified}, nil
+		}
+		ds.InitiateRecoveryLockRotationFunc = func(ctx context.Context, hostUUID, setCommandUUID, newPassword string) error { return nil }
+		ds.ClearRecoveryLockRotationFunc = func(ctx context.Context, hostUUID string) error { return nil }
+
+		ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) { return host, nil }
+		ds.GetHostManagedLocalAccountStatusFunc = func(ctx context.Context, hostUUID string) (*fleet.HostMDMManagedLocalAccount, error) {
+			return &fleet.HostMDMManagedLocalAccount{Status: &verified, PasswordAvailable: true}, nil
+		}
+		ds.GetManagedLocalAccountUUIDFunc = func(ctx context.Context, hostUUID string) (*string, error) {
+			return new("account-uuid"), nil
+		}
+		ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, pendingPlaintextPassword, cmdUUID string) error {
+			return nil
+		}
+		ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error { return nil }
+
+		return ds, svc, &acts
+	}
+	ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: admin})
+	pushErr := ctxerr.Wrap(context.Background(), &apple_mdm.NotificationFailedError{}, "sending notifications")
+	enqueueErr := errors.New("enqueue failed")
+
+	t.Run("recovery lock: push failure keeps the rotation, logs the activity and succeeds", func(t *testing.T) {
+		ds, svc, acts := setup(t, pushErr)
+		require.NoError(t, svc.RotateRecoveryLockPassword(ctx, host.ID))
+		require.False(t, ds.ClearRecoveryLockRotationFuncInvoked)
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeRotatedHostRecoveryLockPassword{
+			HostID: host.ID, HostDisplayName: host.DisplayName(),
+		}}, *acts)
+	})
+
+	t.Run("recovery lock: enqueue failure clears the rotation and logs nothing", func(t *testing.T) {
+		ds, svc, acts := setup(t, enqueueErr)
+		require.ErrorIs(t, svc.RotateRecoveryLockPassword(ctx, host.ID), enqueueErr)
+		require.True(t, ds.ClearRecoveryLockRotationFuncInvoked)
+		require.Empty(t, *acts)
+	})
+
+	t.Run("managed local account: push failure keeps the rotation, logs the activity and succeeds", func(t *testing.T) {
+		ds, svc, acts := setup(t, pushErr)
+		require.NoError(t, svc.RotateManagedLocalAccountPassword(ctx, host.ID))
+		require.False(t, ds.ClearManagedLocalAccountRotationFuncInvoked)
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeRotatedManagedLocalAccountPassword{
+			HostID: host.ID, HostDisplayName: host.DisplayName(),
+		}}, *acts)
+	})
+
+	t.Run("managed local account: enqueue failure clears the rotation and logs nothing", func(t *testing.T) {
+		ds, svc, acts := setup(t, enqueueErr)
+		require.ErrorIs(t, svc.RotateManagedLocalAccountPassword(ctx, host.ID), enqueueErr)
+		require.True(t, ds.ClearManagedLocalAccountRotationFuncInvoked)
+		require.Empty(t, *acts)
 	})
 }
 

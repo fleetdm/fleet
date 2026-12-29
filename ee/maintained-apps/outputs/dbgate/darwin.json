@@ -10,7 +10,7 @@
       "installer_url": "https://github.com/dbgate/dbgate/releases/download/v7.4.0/dbgate-7.4.0-mac_universal.dmg",
       "install_script_ref": "07447e7e",
       "uninstall_script_ref": "ca8a3691",
-      "sha256": "8a49185ffbca89838c8d719c39f4dfd97853457def69bff59814531cdd0c140d",
+      "sha256": "ad9ebbc808ac102b0e9bed61328406281c28facbc2a7d80836397ee8e5cd7945",
       "default_categories": [
         "Developer tools"
       ]

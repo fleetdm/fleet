@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'fm.overcast.forecast-encoder' AND version_compare(bundle_short_version, '0.9.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'fm.overcast.forecast-encoder' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d2uzvmey2c90kn.cloudfront.net/appcast_download/Forecast_0.9.7_140.zip",
+      "installer_url": "https://d2uzvmey2c90kn.cloudfront.net/appcast_download/Forecast_0.9.7_142.zip",
       "install_script_ref": "0f094329",
       "uninstall_script_ref": "7322825e",
-      "sha256": "0cac64e39b8edf7e2a3d97ebdabf637106575fe2769ce7b6f5e406e999d1cdbb",
+      "sha256": "c95d34eb8e43580470fb2962ad2bbabf76aa93a7655ea175501368de5a4cd45d",
       "default_categories": [
         "Productivity"
       ]

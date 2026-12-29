@@ -128,11 +128,10 @@ require (
 	github.com/shogo82148/rdsmysql/v2 v2.5.0
 	github.com/siderolabs/go-blockdevice/v2 v2.0.3
 	github.com/skratchdot/open-golang v0.0.0-20200116055534-eef842397966
-	github.com/smallstep/pkcs7 v0.2.3
-	github.com/smallstep/scep v0.0.0-20240214080410-892e41795b99
+	github.com/smallstep/pkcs7 v0.3.0
+	github.com/smallstep/scep v0.2.0
 	github.com/spf13/cast v1.10.0
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	github.com/theupdateframework/go-tuf v0.5.2
@@ -361,6 +360,7 @@ require (
 	github.com/skeema/knownhosts v1.3.1 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
+	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/tchap/go-patricia/v2 v2.3.3 // indirect
@@ -413,3 +413,7 @@ ignore (
 	./it-and-security
 	./node_modules
 )
+
+replace github.com/remitly-oss/httpsig-go => ./third_party/httpsig-go
+
+replace github.com/elimity-com/scim => ./third_party/scim

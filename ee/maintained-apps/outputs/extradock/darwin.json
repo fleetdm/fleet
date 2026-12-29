@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.26",
+      "version": "4.4.28",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dignicy.extraDock';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dignicy.extraDock' AND version_compare(bundle_short_version, '4.4.26') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dignicy.extraDock' AND version_compare(bundle_short_version, '4.4.28') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dignicy.extraDock' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/AppitStudio/extra-dock-updates/releases/download/v4.4.26/extraDock.dmg",
+      "installer_url": "https://github.com/AppitStudio/extra-dock-updates/releases/download/v4.4.28/extraDock.dmg",
       "install_script_ref": "c924703d",
       "uninstall_script_ref": "0b43a283",
-      "sha256": "92631b42a24890934c9e14f06542500a8b2ceb1b1cadce49ecdcdeec97099a3b",
+      "sha256": "e6a55d807e501a949b05c856f1115fc6daeeec3c60e46d1c83b93a980ea5e49d",
       "default_categories": [
         "Productivity"
       ]

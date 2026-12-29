@@ -1085,6 +1085,64 @@ func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
 	}
 }
 
+func TestSyncMLConflictsWithDiskEncryption(t *testing.T) {
+	item := func(locURI string) string {
+		return `<Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item>`
+	}
+	replace := func(locURIs ...string) string {
+		var items string
+		for _, u := range locURIs {
+			items += item(u)
+		}
+		return `<Replace>` + items + `</Replace>`
+	}
+	const camera = "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"
+	const fixed = "./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption"
+	const osDrive = "./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication"
+	enforced := DiskEncryptionConfig{WindowsEnabled: true}
+
+	type testCase struct {
+		name   string
+		syncML string
+		want   bool
+	}
+	cases := []testCase{
+		{"OS drive setting", replace(osDrive), true},
+		{"RequireDeviceEncryption", replace("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), true},
+		{"allowed and other mixed in one command", replace(fixed, osDrive), true},
+		{"allowed and other in separate commands", replace(fixed) + `<Add>` + item(osDrive) + `</Add>`, true},
+		{"other inside Atomic", `<Atomic>` + replace(fixed, osDrive) + `</Atomic>`, true},
+		{"Exec on the CSP", `<Exec>` + item("./Device/Vendor/MSFT/BitLocker/RotateRecoveryPasswords") + `</Exec>`, true},
+		{"sub-node of an allowed setting", replace(fixed + "/Extra"), true},
+		{"CSP root", replace("./Device/Vendor/MSFT/BitLocker"), true},
+		{"user scope", replace("./User/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption"), true},
+		{"case differs", replace("./Device/Vendor/MSFT/BitLocker/fixeddrivesrequireencryption"), true},
+		{"other split with CDATA", replace("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/SystemDrivesRequireStartupAuthentication"), true},
+		{"allowed split with a comment", replace("./Device/Vendor/MSFT/BitLocker/Fixed<!-- x -->DrivesRequireEncryption"), false},
+		{"allowed split with CDATA", replace("./Device/Vendor/MSFT/BitLocker/<![CDATA[FixedDrivesEncryptionType]]>"), false},
+		{"allowed with an entity", replace("./Device/Vendor/MSFT/BitLocker&#47;FixedDrivesEncryptionType"), false},
+		{"allowed with surrounding whitespace", replace("\n  " + fixed + "  \n"), false},
+		{"allowed with unrelated settings", replace(camera, fixed), false},
+		{"other BitLocker LocURI only in Data", `<Replace><Item><Target><LocURI>` + fixed + `</LocURI></Target><Data><Target><LocURI>` + osDrive + `</LocURI></Target></Data></Item></Replace>`, false},
+		{"lookalike node", replace("./Device/Vendor/MSFT/BitLockerFoo/Bar"), false},
+		{"unrelated", replace(camera), false},
+	}
+	for setting := range bitLockerAllowedSettings {
+		cases = append(cases,
+			testCase{"allowed " + setting, replace("./Device/Vendor/MSFT/BitLocker/" + setting), false},
+			testCase{"allowed scope-less " + setting, `<Add>` + item("./Vendor/MSFT/BitLocker/"+setting) + `</Add>`, false},
+		)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, SyncMLConflictsWithDiskEncryption([]byte(c.syncML), enforced))
+			require.Equal(t, c.want, SyncMLConflictsWithDiskEncryption([]byte(c.syncML), DiskEncryptionConfig{WindowsEnabled: true, BitLockerPINRequired: true}))
+			require.False(t, SyncMLConflictsWithDiskEncryption([]byte(c.syncML), DiskEncryptionConfig{MacOSEnabled: true, MacOSEscrowEnabled: true, LinuxEscrowEnabled: true}))
+		})
+	}
+	require.Len(t, bitLockerAllowedSettings, 7)
+}
+
 func TestMDMWindowsConfigProfileValidateUserProvidedSetsBitLockerFlag(t *testing.T) {
 	for locURI, want := range map[string]bool{
 		"./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption":      true,

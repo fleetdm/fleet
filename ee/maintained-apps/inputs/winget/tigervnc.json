@@ -7,7 +7,7 @@
   "fuzzy_match_name": true,
   "open_process_names": ["vncviewer.exe"],
   "installer_arch": "x64",
-  "installer_type": "msi",
+  "installer_type": "exe",
   "installer_scope": "machine",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/tigervnc_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/tigervnc_uninstall.ps1",

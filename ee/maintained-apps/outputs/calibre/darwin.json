@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.20.0",
+      "version": "9.21.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.kovidgoyal.calibre';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.kovidgoyal.calibre' AND version_compare(bundle_short_version, '9.20.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.kovidgoyal.calibre' AND version_compare(bundle_short_version, '9.21.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.kovidgoyal.calibre' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.calibre-ebook.com/9.20.0/calibre-9.20.0.dmg",
+      "installer_url": "https://download.calibre-ebook.com/9.21.0/calibre-9.21.0.dmg",
       "install_script_ref": "9f6e4d52",
       "uninstall_script_ref": "e8c5c8be",
-      "sha256": "f8537b8c34f9694eecead09343683ba6f0cebee029926d376ea18c510f998faf",
+      "sha256": "43e5f3991a8800ad390463b479c3162334d1ccb895ae9276fe92d2f2b715c59e",
       "default_categories": [
         "Productivity"
       ]

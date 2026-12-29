@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.GeorgSeifert.Glyphs4' AND version_compare(bundle_short_version, '4.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.GeorgSeifert.Glyphs4' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.glyphsapp.com/Glyphs4.2-4208.zip",
+      "installer_url": "https://updates.glyphsapp.com/Glyphs4.2-4209.zip",
       "install_script_ref": "4eb24b27",
       "uninstall_script_ref": "c3f38507",
-      "sha256": "f7eff3c37c55961647018d238aef03e74b46500a6cb4563f8df6cd0c5c4d1259",
+      "sha256": "c01072b533dc0ab173c298edf030f7fdf673c244fe25d74c31223ed5fd14e4c3",
       "default_categories": [
         "Productivity"
       ]
