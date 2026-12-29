@@ -222,6 +222,8 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
         !!isPremiumTier,
       onSuccess: ({ vpp_tokens }) => {
         if (!vpp_tokens.length) {
+          // Clears the banner after the last token is deleted
+          setVppExpiry("", []);
           return;
         }
         setVppExpiry(

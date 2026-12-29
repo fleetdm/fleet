@@ -13,7 +13,8 @@ interface IVppRenewalMessageProps {
 }
 
 const getExpiredCopy = (orgUnits: string[]) => {
-  if (orgUnits.length === 0) {
+  // A blank name can't be listed without miscounting, so fall back to the unnamed copy.
+  if (orgUnits.length === 0 || orgUnits.some((unit) => !unit.trim())) {
     return "Your Volume Purchasing Program (VPP) content token has expired. You can’t add or install App Store apps. Users with the admin role in Fleet can renew VPP.";
   }
   if (orgUnits.length === 1) {

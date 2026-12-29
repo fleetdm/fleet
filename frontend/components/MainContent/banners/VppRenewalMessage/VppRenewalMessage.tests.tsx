@@ -55,6 +55,18 @@ describe("VppRenewalMessage", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([[[""]], [["   "]], [["Acme Inc.", ""]]])(
+    "uses the unnamed expired copy when an organization unit is blank (%j)",
+    (expiredOrgUnits) => {
+      render(<VppRenewalMessage expired expiredOrgUnits={expiredOrgUnits} />);
+      expect(
+        screen.getByText(
+          "Your Volume Purchasing Program (VPP) content token has expired. You can’t add or install App Store apps. Users with the admin role in Fleet can renew VPP."
+        )
+      ).toBeInTheDocument();
+    }
+  );
+
   it("keeps the expiring copy when no token has expired yet", () => {
     render(<VppRenewalMessage expired={false} />);
     expect(
