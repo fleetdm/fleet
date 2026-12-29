@@ -27,7 +27,9 @@ Configure your EDR to trust binaries signed by Fleet's publisher, or exclude Fle
 
 Most enterprise EDRs support this option through exclusions, exceptions, or trusted application settings.
 
-**Publisher**: Add `Fleet Device Management Inc` as an exclusion rule.
+**Publisher**: Add these publishers as exclusion rules:
+- `Fleet Device Management Inc`
+- `OSQUERY A Series of LF Projects, LLC` (signs `osqueryd`)
 
 **Binary paths**: Use a recursive path exclusion for:
 - macOS/Linux: `/opt/orbit/`
