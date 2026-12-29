@@ -473,4 +473,6 @@ type installedPrograms struct{}
 
 func listPrograms(context.Context, *slog.Logger) installedPrograms { return installedPrograms{} }
 
-func checkOpenProcesses(context.Context, *slog.Logger, string, installedPrograms) error { return nil }
+func checkOpenProcesses(context.Context, *slog.Logger, string, string, installedPrograms) error {
+	return nil
+}

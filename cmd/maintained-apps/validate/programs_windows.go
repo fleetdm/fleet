@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -90,9 +91,9 @@ func listProgramsSince(ctx context.Context, logger *slog.Logger, before *install
 	return programs
 }
 
-// checkOpenProcesses compares the open query with the programs that were added or
-// replaced since before.
-func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery string, before installedPrograms) error {
+// checkOpenProcesses compares the open query, and the paths that the install script closes
+// and reopens, with the programs that were added or replaced since before.
+func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery, installScript string, before installedPrograms) error {
 	added := map[string]string{}
 	for key, exe := range listProgramsSince(ctx, logger, &before).executables {
 		if old, existed := before.executables[key]; !existed || old != exe {
@@ -124,7 +125,10 @@ func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery stri
 	slices.Sort(opened)
 
 	logger.DebugContext(ctx, "Programs the installer added", "executables", executables, "start_menu", opened)
-	return checkOpenQuery(ctx, logger, openQuery, executables, existing, opened)
+	return errors.Join(
+		checkOpenQuery(ctx, logger, openQuery, executables, existing, opened),
+		checkCloseAndReopenPaths(ctx, logger, openQuery, installScript, executables, opened),
+	)
 }
 
 // TargetPath of an advertised MSI shortcut is an icon in C:\Windows\Installer, so ask
