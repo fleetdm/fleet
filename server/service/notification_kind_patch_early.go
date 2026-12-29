@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -50,7 +51,7 @@ func (svc *Service) ensureEarlyNotice(ctx context.Context, hostID uint, deadline
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "list early patch notices")
 	}
-	if len(unshownEarlyPatchApps(apps, rows, deadline)) == 0 {
+	if len(unshownEarlyPatchApps(apps, rows, target.UUID)) == 0 {
 		return nil
 	}
 	for _, row := range rows {
@@ -58,7 +59,7 @@ func (svc *Service) ensureEarlyNotice(ctx context.Context, hostID uint, deadline
 		if err := json.Unmarshal(row.Payload, &payload); err != nil {
 			return ctxerr.Wrap(ctx, err, "read early patch notice payload")
 		}
-		if payload.Deadline.Equal(deadline) && row.DisplayedAt == nil &&
+		if payload.TargetUUID == target.UUID && row.DisplayedAt == nil &&
 			(row.Status == notifications_api.EndUserNotificationPending || row.Status == notifications_api.EndUserNotificationDispatched) &&
 			row.ExpiresAt != nil && row.ExpiresAt.After(now) {
 			return nil
@@ -79,11 +80,11 @@ func (svc *Service) ensureEarlyNotice(ctx context.Context, hostID uint, deadline
 	return ctxerr.Wrap(ctx, err, "create early patch notice")
 }
 
-func unshownEarlyPatchApps(apps []fleet.PatchNotificationAppDetail, rows []*notifications_api.EndUserNotification, deadline time.Time) []fleet.PatchNotificationAppDetail {
+func unshownEarlyPatchApps(apps []fleet.PatchNotificationAppDetail, rows []*notifications_api.EndUserNotification, targetUUID string) []fleet.PatchNotificationAppDetail {
 	shown := make(map[uint]struct{})
 	for _, row := range rows {
 		var payload patchDeadlineEarlyPayload
-		if row.DisplayedAt == nil || json.Unmarshal(row.Payload, &payload) != nil || !payload.Deadline.Equal(deadline) {
+		if row.DisplayedAt == nil || json.Unmarshal(row.Payload, &payload) != nil || payload.TargetUUID != targetUUID {
 			continue
 		}
 		for _, id := range payload.TitleIDs {
@@ -105,6 +106,8 @@ func (*earlyPatchTargetNotFoundError) Error() string    { return "patch deadline
 func (*earlyPatchTargetNotFoundError) IsNotFound() bool { return true }
 
 func validEarlyPatchTarget(ctx context.Context, ds fleet.Datastore, notifications notifications_api.NotificationReadService, notification *notifications_api.EndUserNotification) (*notifications_api.EndUserNotification, []fleet.PatchNotificationAppDetail, error) {
+	// A replica can lag the app that was just displayed.
+	ctx = ctxdb.RequirePrimary(ctx, true)
 	var payload patchDeadlineEarlyPayload
 	if err := json.Unmarshal(notification.Payload, &payload); err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "read early patch notice payload")
@@ -129,6 +132,12 @@ func validEarlyPatchTarget(ctx context.Context, ds fleet.Datastore, notification
 }
 
 func (svc *Service) setEarlyPatchNotificationPayloadForDisplay(ctx context.Context, notification *notifications_api.EndUserNotification) (string, bool) {
+	// The app list follows a prune, and a replica can miss a notice displayed moments ago.
+	ctx = ctxdb.RequirePrimary(ctx, true)
+	// Expiry leaves the script queued, so an offline host fetches it on reconnect.
+	if earlyPatchNoticeClosed(notification) {
+		return "The early patch notice expired, so Fleet didn't show it.", true
+	}
 	var payload patchDeadlineEarlyPayload
 	if err := json.Unmarshal(notification.Payload, &payload); err != nil {
 		return "Fleet couldn't read the early patch notice.", false
@@ -166,7 +175,7 @@ func (svc *Service) setEarlyPatchNotificationPayloadForDisplay(ctx context.Conte
 		if err != nil {
 			return "Fleet couldn't load earlier patch notices.", false
 		}
-		suppress = len(unshownEarlyPatchApps(apps, rows, payload.Deadline)) == 0
+		suppress = len(unshownEarlyPatchApps(apps, rows, target.UUID)) == 0
 		if !suppress && len(payload.TitleIDs) == 0 {
 			// A joining app triggers a fresh notice listing every app on this deadline.
 			for _, app := range apps {
@@ -183,6 +192,10 @@ func (svc *Service) setEarlyPatchNotificationPayloadForDisplay(ctx context.Conte
 		return "The patch deadline no longer needs an early notice, so Fleet didn't show it.", true
 	}
 	return "", false
+}
+
+func earlyPatchNoticeClosed(notification *notifications_api.EndUserNotification) bool {
+	return notification.Status != notifications_api.EndUserNotificationPending && notification.Status != notifications_api.EndUserNotificationDispatched
 }
 
 func earlyPatchApps(apps []fleet.PatchNotificationAppDetail, titleIDs []uint) []fleet.PatchNotificationAppDetail {
@@ -267,8 +280,7 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 	if notification.Status != notifications_api.EndUserNotificationPending && notification.Status != notifications_api.EndUserNotificationDispatched {
 		return nil, nil
 	}
-	_, apps, err := validEarlyPatchTarget(ctx, k.ds, k.notificationSvc, notification)
-	if err != nil {
+	if _, _, err := validEarlyPatchTarget(ctx, k.ds, k.notificationSvc, notification); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "validate early patch notice target before updating")
 	}
 	var payload patchDeadlineEarlyPayload
@@ -282,13 +294,20 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 	if !claimed {
 		return k.renderEarlyView(ctx, notification, true)
 	}
+	// A partial queue failure leaves the installs that went out unrecorded, so handing the notice back would queue them again.
+	partialQueue := false
 	defer func() {
-		if err != nil {
+		if err != nil && !partialQueue {
 			k.putPatchNotificationBack(ctx, notification)
 		}
 	}()
-	apps = earlyPatchApps(apps, payload.TitleIDs)
 	err = k.ds.WithHostLock(ctx, notification.HostID, func(ctx context.Context) error {
+		// A fleet transfer can commit between the check above and this lock, so read the apps again.
+		_, current, err := validEarlyPatchTarget(ctx, k.ds, k.notificationSvc, notification)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "validate early patch notice target under host lock")
+		}
+		apps := earlyPatchApps(current, payload.TitleIDs)
 		titleIDs := make([]uint, 0, len(apps))
 		for _, app := range apps {
 			titleIDs = append(titleIDs, app.SoftwareTitleID)
@@ -303,8 +322,18 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 		}
 		// Queue only the apps renderEarlyView still lists.
 		remaining, _, _ := splitUpdatedPatchNotificationApps(notification.HostID, apps, installedVersionsByTitle(versions), installs)
-		_, err = k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, remaining, installs, false)
-		return ctxerr.Wrap(ctx, err, "queue early patch notice installs")
+		var queueErrs []error
+		queued := false
+		for _, app := range remaining {
+			inserted, err := k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, []fleet.PatchNotificationAppDetail{app}, installs, false)
+			if err != nil {
+				queueErrs = append(queueErrs, err)
+				continue
+			}
+			queued = queued || inserted
+		}
+		partialQueue = queued && len(queueErrs) > 0
+		return ctxerr.Wrap(ctx, errors.Join(queueErrs...), "queue early patch notice installs")
 	})
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "update early patch notice apps under host lock")
@@ -317,7 +346,8 @@ func (k *patchNotificationKind) onEarlyOutcome(ctx context.Context, notification
 	if err := json.Unmarshal(notification.Payload, &payload); err != nil {
 		return ctxerr.Wrap(ctx, err, "read early patch notice payload")
 	}
-	if payload.Suppressed || (!outcome.Displayed && notification.LastExitCode != nil && *notification.LastExitCode == outcome.ExitCode) {
+	if payload.Suppressed || (!outcome.Displayed && (earlyPatchNoticeClosed(notification) ||
+		(notification.LastExitCode != nil && *notification.LastExitCode == outcome.ExitCode))) {
 		return nil
 	}
 	_, apps, err := validEarlyPatchTarget(ctx, k.ds, k.notificationSvc, notification)
@@ -340,8 +370,9 @@ func (k *patchNotificationKind) onEarlyOutcome(ctx context.Context, notification
 		Status: "failed", ScriptExecutionID: outcome.ExecutionID, ExitCode: &outcome.ExitCode,
 	}
 	if outcome.Displayed {
-		activity.Status, activity.InstallAt = "success", &payload.Deadline
+		activity.Status = "success"
 	}
+	activity.InstallAt = &payload.Deadline
 	for _, app := range apps {
 		activity.SoftwareTitles = append(activity.SoftwareTitles, app.Name)
 		activity.Software = append(activity.Software, fleet.NotifySoftwareTitle{Title: app.Name, TitleID: app.SoftwareTitleID, DisplayName: app.DisplayNameOverride})

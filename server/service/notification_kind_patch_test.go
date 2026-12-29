@@ -2087,7 +2087,7 @@ func TestGetHostScriptPatchNotificationWithNothingToShow(t *testing.T) {
 	})
 	t.Run("a suppressed early notice closes even when recording its stand-in result fails", func(t *testing.T) {
 		svc, ds, notificationsSvc := newService(t)
-		row := &notifications_api.EndUserNotification{UUID: notificationUUID, HostID: host.ID,
+		row := &notifications_api.EndUserNotification{UUID: notificationUUID, HostID: host.ID, Status: notifications_api.EndUserNotificationDispatched,
 			Kind: fleet.PatchDeadlineEarlyNotificationKind, Payload: json.RawMessage(`{"target_uuid":"missing"}`)}
 		notificationsSvc.GetNotificationFunc = func(_ context.Context, id string) (*notifications_api.EndUserNotification, error) {
 			if id == row.UUID {
@@ -2171,8 +2171,13 @@ func TestCreatePatchDeadlineEarlyNotice(t *testing.T) {
 			rows[1].DisplayedAt = &now
 			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
 			require.Len(t, rows, 2)
+			// Moving the deadline earns no new notice for apps the last one listed.
+			moved := deadline.Add(time.Hour)
+			target.NextAttemptAt = new(moved.Add(-time.Hour))
+			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, moved, now))
+			require.Len(t, rows, 2)
 			apps = append(apps, fleet.PatchNotificationAppDetail{SoftwareTitleID: 4})
-			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, moved, now))
 			require.Len(t, rows, 3)
 		})
 	}
@@ -2447,6 +2452,101 @@ func TestEarlyPatchNotificationUpdateNow(t *testing.T) {
 	}
 }
 
+func TestEarlyPatchNotificationUpdateNowPartialQueue(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, dropped)
+	f.actions.acts = true
+	f.ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _ uint, installerID uint, _ fleet.HostSoftwareInstallOptions) (string, error) {
+		if installerID == 21 {
+			return "", errors.New("queue failed")
+		}
+		return "install", nil
+	}
+	_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+	require.ErrorContains(t, err, "queue failed")
+	// app 10's install went out unrecorded, so the notice stays acted rather than queueing it again
+	require.Empty(t, f.actions.setStatus)
+}
+
+func TestEarlyPatchNotificationUpdateNowSkipAndFailure(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, dropped)
+	f.actions.acts = true
+	// app 10 already has an install pending, so nothing goes out for it
+	f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
+		return map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData{
+			{HostID: 1, SoftwareTitleID: 10}: {{Status: new(fleet.SoftwareInstallPending)}},
+		}, nil
+	}
+	f.ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _ uint, installerID uint, _ fleet.HostSoftwareInstallOptions) (string, error) {
+		require.EqualValues(t, 21, installerID)
+		return "", errors.New("queue failed")
+	}
+	_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+	require.ErrorContains(t, err, "queue failed")
+	// no install went out, so the notice goes back for another press
+	require.Equal(t, f.row.Status, f.actions.setStatus)
+}
+
+func TestEarlyPatchNotificationUpdateNowRevalidatesUnderLock(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, dropped)
+	f.actions.acts = true
+	f.ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error {
+		// a fleet transfer commits while the press waits for the lock
+		f.apps = nil
+		return fn(ctx)
+	}
+	f.ds.InsertSoftwareInstallRequestFunc = func(context.Context, uint, uint, fleet.HostSoftwareInstallOptions) (string, error) {
+		t.Fatal("queued an install for an app that left the target")
+		return "", nil
+	}
+	_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+	require.Error(t, err)
+	require.False(t, f.ds.InsertSoftwareInstallRequestFuncInvoked)
+	require.Equal(t, f.row.Status, f.actions.setStatus)
+}
+
+func TestEarlyPatchTargetReadsFromPrimary(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	f.ds.ListPatchNotificationAppsFunc = func(ctx context.Context, _ string) ([]fleet.PatchNotificationAppDetail, error) {
+		require.True(t, ctxdb.IsPrimaryRequired(ctx), "a replica can miss an app that was just displayed")
+		return f.apps, nil
+	}
+	_, apps, err := validEarlyPatchTarget(t.Context(), f.ds, f.actions, f.row)
+	require.NoError(t, err)
+	require.Len(t, apps, 2)
+}
+
+func TestEarlyPatchDisplayReadsFromPrimary(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	f.ds.ListPatchNotificationAppsFunc = func(ctx context.Context, _ string) ([]fleet.PatchNotificationAppDetail, error) {
+		require.True(t, ctxdb.IsPrimaryRequired(ctx), "a replica can return apps that were just pruned")
+		return f.apps, nil
+	}
+	f.ns.ListHostNotificationsFunc = func(ctx context.Context, _ uint, _ string) ([]*notifications_api.EndUserNotification, error) {
+		require.True(t, ctxdb.IsPrimaryRequired(ctx), "a replica can miss a notice displayed moments ago")
+		return nil, nil
+	}
+	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, dropped)
+	require.True(t, f.ns.ListHostNotificationsFuncInvoked)
+}
+
+func TestEarlyPatchNoticeExpiredWithScriptQueued(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	f.row.Status = notifications_api.EndUserNotificationExpired
+	msg, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.True(t, dropped, msg)
+	require.False(t, f.ns.SetNotificationPayloadFuncInvoked)
+	// the stand-in result Fleet records for the skipped script
+	require.NoError(t, f.k.OnOutcome(t.Context(), f.row, notifications_api.NotificationOutcome{ExitCode: -5}))
+	require.False(t, f.activities.invoked)
+}
+
 func TestEarlyPatchNotificationOnOutcome(t *testing.T) {
 	for _, exit := range []int64{0, 41, 40, 50} {
 		t.Run(fmt.Sprint(exit), func(t *testing.T) {
@@ -2470,6 +2570,8 @@ func TestEarlyPatchNotificationOnOutcome(t *testing.T) {
 				require.True(t, activity.InstallAt.Equal(f.target.NextAttemptAt.Add(time.Hour)))
 			} else {
 				require.Equal(t, "failed", activity.Status)
+				require.NotNil(t, activity.InstallAt)
+				require.True(t, activity.InstallAt.Equal(f.target.NextAttemptAt.Add(time.Hour)))
 				f.activities.invoked = false
 				f.row.LastExitCode = &exit
 				require.NoError(t, f.k.OnOutcome(t.Context(), f.row, outcome))
