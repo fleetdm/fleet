@@ -87,28 +87,88 @@ func TestHeldFileStillStarts(t *testing.T) {
 
 // TestMicrosoftChainOtherRoot checks the root pin alone: a Microsoft Corporation leaf under any other root fails.
 func TestMicrosoftChainOtherRoot(t *testing.T) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	// A root this machine trusts, as one added for TLS inspection would be, with a "Microsoft Corporation" signer under it: the
+	// chain is valid, and only the pin to Microsoft's root refuses it.
+	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	name := pkix.Name{CommonName: microsoftCorporation, Organization: []string{microsoftCorporation}}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      name,
-		Issuer:       name,
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Test Root"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
+	require.NoError(t, err)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: microsoftCorporation, Organization: []string{microsoftCorporation}},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, rootTmpl, &leafKey.PublicKey, rootKey)
 	require.NoError(t, err)
 
-	cert, err := windows.CertCreateCertificateContext(windows.X509_ASN_ENCODING|windows.PKCS_7_ASN_ENCODING, &der[0],
-		uint32(len(der))) //nolint:gosec // G115: a test certificate's size
+	certContext := func(der []byte) *windows.CertContext {
+		c, err := windows.CertCreateCertificateContext(windows.X509_ASN_ENCODING|windows.PKCS_7_ASN_ENCODING, &der[0],
+			uint32(len(der))) //nolint:gosec // G115: a test certificate's size
+		require.NoError(t, err)
+		t.Cleanup(func() { windows.CertFreeCertificateContext(c) }) //nolint:errcheck
+		return c
+	}
+	root, leaf := certContext(rootDER), certContext(leafDER)
+	roots, err := windows.CertOpenStore(windows.CERT_STORE_PROV_MEMORY, 0, 0, 0, 0)
 	require.NoError(t, err)
-	defer windows.CertFreeCertificateContext(cert) //nolint:errcheck
+	t.Cleanup(func() { windows.CertCloseStore(roots, 0) }) //nolint:errcheck
+	require.NoError(t, windows.CertAddCertificateContextToStore(roots, root, windows.CERT_STORE_ADD_ALWAYS, nil))
+
+	// A chain engine that trusts only that root, so the test doesn't change the machine's trusted roots.
+	config := certChainEngineConfig{ExclusiveRoot: roots}
+	config.Size = uint32(unsafe.Sizeof(config))
+	var engine windows.Handle
+	ok, _, err := procCertCreateCertificateChainEngine.Call(
+		uintptr(unsafe.Pointer(&config)), uintptr(unsafe.Pointer(&engine))) //nolint:gosec // G103: a Windows API call
+	require.NotZero(t, ok, "create the chain engine: %v", err)
+	t.Cleanup(func() { procCertFreeCertificateChainEngine.Call(uintptr(engine)) }) //nolint:errcheck
 	para := windows.CertChainPara{Size: uint32(unsafe.Sizeof(windows.CertChainPara{}))}
 	var chain *windows.CertChainContext
-	require.NoError(t, windows.CertGetCertificateChain(0, cert, nil, 0, &para, 0, 0, &chain))
-	defer windows.CertFreeCertificateChain(chain)
+	require.NoError(t, windows.CertGetCertificateChain(engine, leaf, nil, roots, &para, 0, 0, &chain))
+	t.Cleanup(func() { windows.CertFreeCertificateChain(chain) })
 
-	require.ErrorContains(t, microsoftChain(chain), "not Microsoft's root")
+	status := windows.CertChainPolicyStatus{Size: uint32(unsafe.Sizeof(windows.CertChainPolicyStatus{}))}
+	policy := windows.CertChainPolicyPara{Size: uint32(unsafe.Sizeof(windows.CertChainPolicyPara{}))}
+	require.NoError(t, windows.CertVerifyCertificateChainPolicy(windows.CERT_CHAIN_POLICY_BASE, chain, &policy, &status))
+	require.Zero(t, status.Error, "the test root is trusted")
+	require.Len(t, chainElements(chain), 2)
+
+	require.ErrorContains(t, microsoftChain(chain), `ends at "CN=Test Root", not Microsoft's root`)
+}
+
+var (
+	modcrypt32                           = windows.NewLazySystemDLL("crypt32.dll")
+	procCertCreateCertificateChainEngine = modcrypt32.NewProc("CertCreateCertificateChainEngine")
+	procCertFreeCertificateChainEngine   = modcrypt32.NewProc("CertFreeCertificateChainEngine")
+)
+
+// certChainEngineConfig is CERT_CHAIN_ENGINE_CONFIG, which golang.org/x/sys/windows doesn't have.
+type certChainEngineConfig struct {
+	Size                      uint32
+	RestrictedRoot            windows.Handle
+	RestrictedTrust           windows.Handle
+	RestrictedOther           windows.Handle
+	AdditionalStoreCount      uint32
+	AdditionalStores          *windows.Handle
+	Flags                     uint32
+	URLRetrievalTimeout       uint32
+	MaximumCachedCertificates uint32
+	CycleDetectionModulus     uint32
+	ExclusiveRoot             windows.Handle
+	ExclusiveTrustedPeople    windows.Handle
+	ExclusiveFlags            uint32
 }
