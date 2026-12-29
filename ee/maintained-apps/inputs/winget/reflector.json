@@ -3,6 +3,7 @@
   "slug": "reflector/windows",
   "package_identifier": "Squirrels.Reflector.4",
   "unique_identifier": "Reflector 4",
+  "open_process_names": ["reflector4.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -3,6 +3,7 @@
   "slug": "microsoft-office/windows",
   "package_identifier": "Microsoft.Office",
   "unique_identifier": "Microsoft 365 Apps",
+  "open_process_names": ["winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe", "mspub.exe"],
   "exists_query": "SELECT 1 FROM programs WHERE (name LIKE 'Microsoft 365 Apps %' OR name LIKE 'Microsoft Office %') AND publisher = 'Microsoft Corporation';",
   "ignore_hash": true,
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/microsoft_office_install.ps1",
