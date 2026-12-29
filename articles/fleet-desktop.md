@@ -83,6 +83,8 @@ Fleet can be configured to require an end user to authenticate via SSO to view t
 
 > End users can sign in to the [Fleet Desktop app](#deploy-fleet-desktop) on macOS and Windows with a hardware security key, like a YubiKey.
 
+First, configure your identity provider (IdP) in **Settings > Integrations > Authentication (SSO) > End users**. It's the same IdP used for [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) during setup experience.
+
 To require SSO to view the "My Device" page, click on your profile in the top right and select **Settings**.
 On the settings page, go to **Organization Settings > Fleet Desktop > End user authentication**.
 

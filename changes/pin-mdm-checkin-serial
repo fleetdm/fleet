@@ -1,0 +1,2 @@
+- Fixed an issue where an enrolled Apple device could check in to MDM with a serial number other than its own.
+- A host's serial number reported by fleetd no longer replaces one that's already recorded, as is already done for the UUID.

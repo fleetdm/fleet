@@ -1,0 +1,1 @@
+- Fixed `fleetctl generate-gitops` changing some text in descriptions, such as text ending in `:null`.

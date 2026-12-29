@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.4.2.1000",
+      "version": "3.4.3.1000",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'IronPython 3%' AND publisher = '.NET Foundation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IronPython 3%' AND publisher = '.NET Foundation' AND version_compare(version, '3.4.2.1000') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IronPython 3%' AND publisher = '.NET Foundation' AND version_compare(version, '3.4.3.1000') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ironpython 3.exe');"
       },
-      "installer_url": "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.2/IronPython-3.4.2.msi",
+      "installer_url": "https://github.com/IronLanguages/ironpython3/releases/download/v3.4.3/IronPython-3.4.3.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "2e1f4746",
-      "sha256": "5ba1f2f163544880d48f6a19b2c518ec7742be0c92c3cee96af96ced2cf5374b",
+      "sha256": "7c392260b413d949e95fa2a036c07d2dac2353ae567aa5fd6e2041b9b0cc7849",
       "default_categories": [
         "Developer tools"
       ],
