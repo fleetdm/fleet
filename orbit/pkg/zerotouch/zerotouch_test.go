@@ -1281,6 +1281,32 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
 	})
 
+	t.Run("a restart during the wait keeps Ctrl+Shift+X when preparing fails", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.True(t, h.sys.installed, "the gate is up while the sign-in page waits")
+		for _, b := range h.sys.brokers {
+			b.exited = true // ended by the reboot
+		}
+		brokers := len(h.sys.brokers)
+		h.sys.prepareViewErr = errors.New("view account: access denied")
+		h.runner = h.mustNewRunner()
+		h.config(&fleet.OrbitWindowsZeroTouch{
+			Status:    fleet.WindowsZeroTouchAwaitingSignIn,
+			SignInURL: "https://fleet.example.com/mdm/sso",
+		})
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Len(t, h.sys.brokers, brokers+1)
+		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
+	})
+
 	t.Run("a failed read later doesn't take the sign-in page away", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
