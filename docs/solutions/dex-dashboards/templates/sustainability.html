@@ -240,8 +240,8 @@ function render() {
   } else {
     mount("stats",
       stat(`Energy, ${windowLabel(30)}`, kwh30 == null ? "---" : `${kwhFmt(kwh30)} kWh`, "Macs, measured"),
-      stat(`Estimated carbon, ${windowLabel(30)}`, kgFmt(co2_30), "CO2 at country grid averages"),
-      stat("Average power since boot", wFmt(bootAvg), `across ${fmt.plural(measured.length, "Mac")}, asleep or awake`),
+      stat(`Carbon, ${windowLabel(30)}`, kgFmt(co2_30), "CO2 at country grid averages"),
+      stat("Average power", wFmt(bootAvg), `across ${fmt.plural(measured.length, "Mac")} since boot, asleep or awake`),
       offStat,
       stat("Haven't slept", fmt.n(never.length), `up ${DATA.never_slept_days}+ days without sleeping`),
       battStat);
