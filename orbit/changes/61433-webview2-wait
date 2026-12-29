@@ -1,1 +1,1 @@
-- On Windows zero-touch, a device whose WebView2 runtime is missing or too old for the sign-in page now waits for it at the sign-in screen, instead of skipping the sign-in page. The wait has no time limit, and Ctrl+Shift+X still takes the sign-in screen gate down.
+- On Windows zero-touch, a device whose WebView2 runtime is missing or too old for the sign-in page now waits for it at the sign-in screen, instead of skipping the sign-in page. The wait has no time limit, and Ctrl+Shift+X still takes the sign-in screen gate down once an account can sign in.
