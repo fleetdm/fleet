@@ -1999,8 +1999,7 @@ func IOSiPadOSRefetch(ctx context.Context, ds fleet.Datastore, commander *MDMApp
 	}
 
 	appGroups := groupsByFlag(fleet.RefetchAppsCommandUUIDPrefix, func(device fleet.AppleDevicesToRefetch) bool {
-		isBYODDevice := !device.InstalledFromDEP
-		return isBYODDevice // BYOD devices are only queried for managed apps
+		return RefetchAppsManagedOnly(device.Platform, device.InstalledFromDEP, device.IsPersonalEnrollment)
 	})
 	for _, managedOnly := range []bool{true, false} { // fixed order keeps enqueue order deterministic
 		group, ok := appGroups[managedOnly]

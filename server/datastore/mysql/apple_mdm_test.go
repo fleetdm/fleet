@@ -134,6 +134,7 @@ func TestMDMApple(t *testing.T) {
 		{"MDMAppleUpsertHostIOSiPadOS", testMDMAppleUpsertHostIOSIPadOS},
 		{"MDMAppleUpsertHostPersonalEnrollment", testMDMAppleUpsertHostPersonalEnrollment},
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals},
+		{"MDMAppleUpsertHostPersonalEnrollmentClearsSoftware", testMDMAppleUpsertHostPersonalEnrollmentClearsSoftware},
 		{"MDMAppleUpsertHostEnrolledSerial", testMDMAppleUpsertHostEnrolledSerial},
 		{"NewAppleSCEPChallengeEnrolledSerial", testNewAppleSCEPChallengeEnrolledSerial},
 		{"RejectAppleMDMCheckin", testRejectAppleMDMCheckin},
@@ -9164,6 +9165,85 @@ func testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals(t *testing.T, ds 
 	upsert(true)
 	require.Equal(t, 1, countRows("host_mdm_apple_device_vitals"),
 		"re-enrolling as BYOD again with no classification change must not clear existing vitals")
+}
+
+func testMDMAppleUpsertHostPersonalEnrollmentClearsSoftware(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	createBuiltinLabels(t, ds)
+
+	const (
+		company  = fleet.PersonalEnrollmentTypeNone
+		personal = fleet.PersonalEnrollmentTypeManualProfile
+	)
+
+	upsert := func(t *testing.T, name, platform, model string, personalType fleet.PersonalEnrollmentType) uint {
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID:           "uuid-" + name,
+			HardwareSerial: "serial-" + name,
+			HardwareModel:  model,
+			Platform:       platform,
+		}, personalType))
+		h, err := ds.HostByIdentifier(ctx, "uuid-"+name)
+		require.NoError(t, err)
+		return h.ID
+	}
+	addSoftware := func(t *testing.T, hostID uint, source string) {
+		_, err := ds.UpdateHostSoftware(ctx, hostID, []fleet.Software{
+			{Name: "App A", Version: "1.0", Source: source, BundleIdentifier: "com.example.a"},
+			{Name: "App B", Version: "1.0", Source: source, BundleIdentifier: "com.example.b"},
+		})
+		require.NoError(t, err)
+	}
+	countSoftware := func(t *testing.T, hostID uint) int {
+		var n int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM host_software WHERE host_id = ?`, hostID)
+		})
+		return n
+	}
+
+	otherID := upsert(t, "other", "ipados", "iPad13,1", personal)
+	addSoftware(t, otherID, "ipados_apps")
+
+	for _, tc := range []struct {
+		name, platform, model, source string
+		before, after                 fleet.PersonalEnrollmentType
+		viaOTA                        bool
+		want                          int
+	}{
+		{name: "company-to-personal", platform: "ipados", model: "iPad13,1", source: "ipados_apps", after: personal, want: 0},
+		// the OTA ingest records the host as personal before the device checks in
+		{name: "company-to-personal-ota", platform: "ios", model: "iPhone14,6", source: "ios_apps", after: personal, viaOTA: true, want: 0},
+		{name: "personal-to-personal", platform: "ipados", model: "iPad13,1", source: "ipados_apps", before: personal, after: personal, want: 0},
+		{name: "company-to-company", platform: "ipados", model: "iPad13,1", source: "ipados_apps", after: company, want: 2},
+		{name: "personal-mac", platform: "darwin", model: "MacBookPro16,1", source: "apps", after: personal, want: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hostID := upsert(t, tc.name, tc.platform, tc.model, tc.before)
+			addSoftware(t, hostID, tc.source)
+			require.Equal(t, 2, countSoftware(t, hostID))
+
+			if tc.viaOTA {
+				// a host has to leave its company-owned enrollment before Fleet accepts a personal one
+				_, _, err := ds.MDMTurnOff(ctx, "uuid-"+tc.name)
+				require.NoError(t, err)
+				require.Equal(t, 2, countSoftware(t, hostID))
+				_, err = ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, nil, "", fleet.MDMAppleMachineInfo{
+					Serial:  "serial-" + tc.name,
+					UDID:    "uuid-" + tc.name,
+					Product: tc.model,
+				}, tc.after)
+				require.NoError(t, err)
+				hostMDM, err := ds.GetHostMDM(ctx, hostID)
+				require.NoError(t, err)
+				require.True(t, hostMDM.IsPersonalEnrollment)
+			}
+
+			require.Equal(t, hostID, upsert(t, tc.name, tc.platform, tc.model, tc.after))
+			require.Equal(t, tc.want, countSoftware(t, hostID))
+			require.Equal(t, 2, countSoftware(t, otherID), "other hosts must keep their software")
+		})
+	}
 }
 
 // testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange is a

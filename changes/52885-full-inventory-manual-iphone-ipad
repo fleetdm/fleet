@@ -1,0 +1,2 @@
+- Company-owned iPhones and iPads enrolled via the `/enroll` page (**On (manual)**) now report all installed apps, not just apps installed by Fleet. Personal (BYOD) hosts (**On (manual - personal)**) don't change. If you have hosts enrolled as company-owned that you consider personal, they'll start reporting personal apps after the upgrade. To avoid that, have those end users re-enroll with **Personal (BYOD)** before you upgrade.
+- When an iPhone or iPad enrolls as personal (BYOD), Fleet now clears the app list it holds from an earlier enrollment.

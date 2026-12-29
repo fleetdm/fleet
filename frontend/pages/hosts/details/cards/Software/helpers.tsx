@@ -580,7 +580,7 @@ interface IGetSoftwareSubheader {
 
 /**
  * Returns a subheader string for the software page based on platform and MDM enrollment status.
- * Handles iOS-specific cases for personal and manual MDM enrollment.
+ * Handles iOS/iPadOS-specific cases for personal MDM enrollments.
  */
 export const getSoftwareSubheader = ({
   platform,
@@ -593,10 +593,7 @@ export const getSoftwareSubheader = ({
         ? "Software installed on your work profile (Managed Apple Account)."
         : "Software installed on work profile (Managed Apple Account).";
     }
-    if (
-      hostMdmEnrollmentStatus === "On (manual)" ||
-      isBYODManualEnrollment(hostMdmEnrollmentStatus)
-    ) {
+    if (isBYODManualEnrollment(hostMdmEnrollmentStatus)) {
       return "Software installed by Fleet. Built-in apps (e.g. Calculator) and apps installed by the end user aren't included.";
     }
   }

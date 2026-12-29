@@ -3251,7 +3251,7 @@ func (s *integrationMDMTestSuite) TestVPPAppInstallVerificationXcodeSpecialCase(
 
 // The refetch that follows a verified install must respect the host's
 // enrollment type, like the hourly cron and the manual refetch do.
-func (s *integrationMDMTestSuite) TestVPPInstallRefetchManagedAppsOnlyForBYODiDevices() {
+func (s *integrationMDMTestSuite) TestVPPInstallRefetchManagedAppsOnlyByEnrollmentType() {
 	t := s.T()
 	s.setSkipWorkerJobs(t)
 	ctx := t.Context()
@@ -3283,13 +3283,16 @@ func (s *integrationMDMTestSuite) TestVPPInstallRefetchManagedAppsOnlyForBYODiDe
 	for _, tc := range []struct {
 		name             string
 		installedFromDEP bool
+		personalType     fleet.PersonalEnrollmentType
+		wantManagedOnly  bool
 	}{
-		{"manual enrollment", false},
-		{"automatic enrollment", true},
+		{"manual enrollment", false, fleet.PersonalEnrollmentTypeNone, false},
+		{"personal manual enrollment", false, fleet.PersonalEnrollmentTypeManualProfile, true},
+		{"automatic enrollment", true, fleet.PersonalEnrollmentTypeNone, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host, device := s.createAppleMobileHostThenEnrollMDM("ipados")
-			require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, host.ID, false, true, s.server.URL, tc.installedFromDEP, "", "", fleet.PersonalEnrollmentTypeNone))
+			require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, host.ID, false, true, s.server.URL, tc.installedFromDEP, "", "", tc.personalType))
 			s.awaitRunAppleMDMWorkerSchedule()
 			s.appleVPPConfigSrvConfig.SerialNumbers = append(s.appleVPPConfigSrvConfig.SerialNumbers, device.SerialNumber)
 			s.Do("POST", "/api/latest/fleet/hosts/transfer",
@@ -3338,7 +3341,7 @@ func (s *integrationMDMTestSuite) TestVPPInstallRefetchManagedAppsOnlyForBYODiDe
 				}
 			}
 			require.NotNil(t, refetchManagedOnly, "no refetch apps command was sent")
-			require.Equal(t, !tc.installedFromDEP, *refetchManagedOnly)
+			require.Equal(t, tc.wantManagedOnly, *refetchManagedOnly)
 
 			var getHostSw getHostSoftwareResponse
 			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID), nil, http.StatusOK, &getHostSw)
@@ -3347,10 +3350,10 @@ func (s *integrationMDMTestSuite) TestVPPInstallRefetchManagedAppsOnlyForBYODiDe
 				names = append(names, sw.Name)
 			}
 			require.Contains(t, names, managedApp.Name)
-			if tc.installedFromDEP {
-				require.Contains(t, names, personalApp.Name)
-			} else {
+			if tc.wantManagedOnly {
 				require.NotContains(t, names, personalApp.Name)
+			} else {
+				require.Contains(t, names, personalApp.Name)
 			}
 		})
 	}

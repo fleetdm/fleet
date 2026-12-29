@@ -2165,6 +2165,7 @@ type HostMDMCheckinInfo struct {
 	OsqueryEnrolled    bool   `json:"osquery_enrolled" db:"osquery_enrolled"`
 	// FleetEnrolledCorporate is true while the host is enrolled in Fleet's MDM as a non-personal host.
 	FleetEnrolledCorporate bool `json:"-" db:"fleet_enrolled_corporate"`
+	IsPersonalEnrollment   bool `json:"-" db:"is_personal_enrollment"`
 
 	SCEPRenewalInProgress bool       `json:"-" db:"scep_renewal_in_progress"`
 	MigrationInProgress   bool       `json:"-" db:"migration_in_progress"`

@@ -1951,6 +1951,14 @@ func updateMDMAppleHostDB(
 		}
 	}
 
+	// A personal enrollment starts with an empty app list. This isn't gated on transitioningToPersonal because
+	// the OTA ingest has already recorded the host as personal by now.
+	if personalType.IsPersonal() && fleet.IsAppleMobilePlatform(mdmHost.Platform) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM host_software WHERE host_id = ?`, hostID); err != nil {
+			return ctxerr.Wrap(ctx, err, "clear host software on personal enrollment")
+		}
+	}
+
 	if err := upsertMDMAppleHostMDMInfoDB(ctx, tx, appCfg, appleMDMInfoFromCheckin, personalType, hostID); err != nil {
 		return ctxerr.Wrap(ctx, err, "ingest mdm apple host upsert MDM info")
 	}

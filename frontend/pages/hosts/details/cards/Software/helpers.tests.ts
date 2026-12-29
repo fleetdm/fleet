@@ -626,9 +626,7 @@ describe("getSoftwareSubheader", () => {
       hostMdmEnrollmentStatus: "On (manual)",
       isMyDevicePage: true,
     });
-    expect(result).toBe(
-      "Software installed by Fleet. Built-in apps (e.g. Calculator) and apps installed by the end user aren't included."
-    );
+    expect(result).toBe("Software installed on your device.");
   });
 
   test("iOS device, MDM status 'On (manual)', NOT my device page", () => {
@@ -637,9 +635,7 @@ describe("getSoftwareSubheader", () => {
       hostMdmEnrollmentStatus: "On (manual)",
       isMyDevicePage: false,
     });
-    expect(result).toBe(
-      "Software installed by Fleet. Built-in apps (e.g. Calculator) and apps installed by the end user aren't included."
-    );
+    expect(result).toBe("Software installed on this host.");
   });
 
   test("iOS device, MDM status not special, my device page", () => {

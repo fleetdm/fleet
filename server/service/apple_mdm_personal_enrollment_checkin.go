@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -12,9 +14,11 @@ import (
 	nano_service "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/service"
 )
 
-// personalEnrollmentCheckinService refuses an Authenticate from a personal (byod=1) profile on a company-owned
-// host. Fleet would otherwise record the host with lock and erase that the personal profile doesn't grant. Like
-// abOnlyEnrollmentCheckinService, it wraps the whole chain so the refusal reaches the device.
+// personalEnrollmentCheckinService wraps the whole chain, like abOnlyEnrollmentCheckinService, so that what it returns
+// is what the device gets. For requests from a personal profile, it:
+//   - Refuses an Authenticate on a company-owned host. Fleet would otherwise record the host with lock and erase that
+//     the personal profile doesn't grant.
+//   - Narrows an app refetch to managed apps, in case Fleet wrongly recorded the host as company-owned.
 type personalEnrollmentCheckinService struct {
 	nano_service.CheckinAndCommandService
 	ds     fleet.Datastore
@@ -50,6 +54,36 @@ func (s *personalEnrollmentCheckinService) Authenticate(r *mdm.Request, m *mdm.A
 		return nano_service.NewHTTPStatusError(returnErr.StatusCode(), &returnErr)
 	}
 	return s.CheckinAndCommandService.Authenticate(r, m)
+}
+
+func (s *personalEnrollmentCheckinService) CommandAndReportResults(r *mdm.Request, results *mdm.CommandResults) (*mdm.Command, error) {
+	// Must run first: nanomdm's core service resolves r.EnrollID, which requestFromPersonalProfile reads.
+	cmd, err := s.CheckinAndCommandService.CommandAndReportResults(r, results)
+	if err != nil || cmd == nil {
+		return cmd, err
+	}
+	if strings.TrimSpace(cmd.Command.RequestType) != "InstalledApplicationList" ||
+		!strings.HasPrefix(cmd.CommandUUID, fleet.RefetchAppsCommandUUIDPrefix) ||
+		!requestFromPersonalProfile(r) {
+		return cmd, nil
+	}
+	// Always rebuild rather than inspect the queued command, so there's no parsing that could fail and let it through.
+	managedOnly := apple_mdm.InstalledApplicationListCommand(cmd.CommandUUID, true)
+	if !bytes.Equal(cmd.Raw, managedOnly) {
+		s.logger.WarnContext(r.Context, "rewrote an app refetch as managed apps only: the device's enrollment profile is personal",
+			"host_uuid", results.Identifier(), "command_uuid", cmd.CommandUUID)
+		cmd.Raw = managedOnly
+	}
+	return cmd, nil
+}
+
+// requestFromPersonalProfile reports whether the device's own request, not Fleet's record, says its enrollment is
+// personal.
+func requestFromPersonalProfile(r *mdm.Request) bool {
+	if r.Params[apple_mdm.FleetPersonalEnrollmentKey] == "1" {
+		return true
+	}
+	return r.EnrollID != nil && r.Type == mdm.UserEnrollmentDevice
 }
 
 // refusePersonalEnrollment returns a PersonalEnrollmentForbiddenError if the device can't enroll as personal.

@@ -270,8 +270,7 @@ func NewInstalledApplicationListResultsHandler(
 				if err != nil {
 					return ctxerr.Wrap(ctx, err, "get host mdm checkin info to refetch apps")
 				}
-				// BYOD devices are only queried for managed apps.
-				isBYOD := !hostMDM.InstalledFromDEP
+				managedOnly := apple_mdm.RefetchAppsManagedOnly(installedAppResult.HostPlatform(), hostMDM.InstalledFromDEP, hostMDM.IsPersonalEnrollment)
 
 				// Track before enqueueing so a fast device ack can't race the
 				// insert and leave an orphaned row; on enqueue failure nothing
@@ -285,7 +284,7 @@ func NewInstalledApplicationListResultsHandler(
 					return ctxerr.Wrap(ctx, err, "add host mdm commands")
 				}
 
-				err = commander.InstalledApplicationList(ctx, []string{installedAppResult.HostUUID()}, cmdUUID, isBYOD)
+				err = commander.InstalledApplicationList(ctx, []string{installedAppResult.HostUUID()}, cmdUUID, managedOnly)
 				if err != nil {
 					if _, isNotifErr := errors.AsType[*apple_mdm.NotificationFailedError](err); !isNotifErr {
 						if rmErr := ds.RemoveHostMDMCommand(ctx, hostCmd); rmErr != nil {

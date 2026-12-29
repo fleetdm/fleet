@@ -155,10 +155,13 @@ func TestIOSiPadOSRefetchTracksBeforeEnqueue(t *testing.T) {
 		env := setupRefetchTest(t)
 		env.ds.ListIOSAndIPadOSToRefetchFunc = func(ctx context.Context, refetchInterval time.Duration, limit int) ([]fleet.AppleDevicesToRefetch, error) {
 			return []fleet.AppleDevicesToRefetch{
-				{HostID: 1, UUID: "device-1", InstalledFromDEP: true},
-				{HostID: 2, UUID: "device-2", InstalledFromDEP: false, IsPersonalEnrollment: true},
-				{HostID: 3, UUID: "device-3", InstalledFromDEP: true, CommandsAlreadySent: []string{fleet.RefetchAppsCommandUUIDPrefix}},
-				{HostID: 4, UUID: "device-4", Platform: "tvos", InstalledFromDEP: true, CommandsAlreadySent: []string{fleet.RefetchAppsCommandUUIDPrefix}},
+				{HostID: 1, UUID: "device-1", Platform: "ios", InstalledFromDEP: true},
+				{HostID: 2, UUID: "device-2", Platform: "ios", InstalledFromDEP: false, IsPersonalEnrollment: true},
+				{HostID: 3, UUID: "device-3", Platform: "ipados", InstalledFromDEP: true, CommandsAlreadySent: []string{fleet.RefetchAppsCommandUUIDPrefix}},
+				{HostID: 4, UUID: "device-4", Platform: "tvos", InstalledFromDEP: true},
+				{HostID: 5, UUID: "device-5", Platform: "tvos", InstalledFromDEP: false},
+				{HostID: 6, UUID: "device-6", Platform: "ios", InstalledFromDEP: false},
+				{HostID: 7, UUID: "device-7", Platform: "ipados", InstalledFromDEP: true, IsPersonalEnrollment: true},
 			}, nil
 		}
 		env.ds.AddHostMDMCommandsFunc = func(ctx context.Context, commands []fleet.HostMDMCommand) error {
@@ -180,31 +183,32 @@ func TestIOSiPadOSRefetchTracksBeforeEnqueue(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, batches, 6)
 
-		// apps: the BYOD device gets a managed-only list first, then the DEP
-		// device gets the full list; device-3 already received the command
+		// apps: the personal devices (even one also flagged as DEP) and the
+		// non-DEP Apple TV get a managed-only list first, then the company-owned
+		// devices get the full list; device-3 already received the command
 		require.Equal(t, fleet.RefetchAppsCommandUUIDPrefix, batches[0].commandType)
-		require.Equal(t, []string{"device-2"}, batches[0].uuids)
+		require.ElementsMatch(t, []string{"device-2", "device-5", "device-7"}, batches[0].uuids)
 		require.Contains(t, batches[0].raw, "<true/>")
 		require.Equal(t, fleet.RefetchAppsCommandUUIDPrefix, batches[1].commandType)
-		require.Equal(t, []string{"device-1"}, batches[1].uuids)
+		require.ElementsMatch(t, []string{"device-1", "device-4", "device-6"}, batches[1].uuids)
 		require.Contains(t, batches[1].raw, "<false/>")
 
 		// certs: a single batch for all devices
 		require.Equal(t, fleet.RefetchCertsCommandUUIDPrefix, batches[2].commandType)
-		require.ElementsMatch(t, []string{"device-1", "device-2", "device-3", "device-4"}, batches[2].uuids)
+		require.ElementsMatch(t, []string{"device-1", "device-2", "device-3", "device-4", "device-5", "device-6", "device-7"}, batches[2].uuids)
 
-		// device info: the personal device gets the reduced query set (no
+		// device info: the personal devices get the reduced query set (no
 		// BatteryLevel), the others the full set
 		require.Equal(t, fleet.RefetchDeviceCommandUUIDPrefix, batches[3].commandType)
-		require.Equal(t, []string{"device-2"}, batches[3].uuids)
+		require.ElementsMatch(t, []string{"device-2", "device-7"}, batches[3].uuids)
 		require.NotContains(t, batches[3].raw, "BatteryLevel")
 		require.Equal(t, fleet.RefetchDeviceCommandUUIDPrefix, batches[4].commandType)
-		require.ElementsMatch(t, []string{"device-1", "device-3"}, batches[4].uuids)
+		require.ElementsMatch(t, []string{"device-1", "device-3", "device-6"}, batches[4].uuids)
 		require.Contains(t, batches[4].raw, "BatteryLevel")
 
-		// device info: the Apple TV gets only the keys tvOS answers
+		// device info: the Apple TVs get only the keys tvOS answers
 		require.Equal(t, fleet.RefetchDeviceCommandUUIDPrefix, batches[5].commandType)
-		require.Equal(t, []string{"device-4"}, batches[5].uuids)
+		require.ElementsMatch(t, []string{"device-4", "device-5"}, batches[5].uuids)
 		require.NotContains(t, batches[5].raw, "BatteryLevel")
 		require.NotContains(t, batches[5].raw, "DeviceCapacity")
 	})

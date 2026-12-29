@@ -12110,6 +12110,7 @@ func testHostsGetHostMDMCheckinInfo(t *testing.T, ds *Datastore) {
 		info, err = ds.GetHostMDMCheckinInfo(ctx, host.UUID)
 		require.NoError(t, err)
 		require.Equal(t, tc.want, info.FleetEnrolledCorporate, "%+v", tc)
+		require.Equal(t, tc.personalType.IsPersonal(), info.IsPersonalEnrollment, "%+v", tc)
 	}
 }
 

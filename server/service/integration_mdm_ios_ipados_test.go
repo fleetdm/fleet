@@ -1542,23 +1542,23 @@ func (s *integrationMDMTestSuite) TestIOSiPadOSRefetch() {
 	s.Require().False(failedHostMDMTokenInactive.Enrolled)
 }
 
-func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForBYODiDevices() {
+func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForiDevices() {
 	t := s.T()
 	s.setSkipWorkerJobs(t)
 	ctx := t.Context()
 
-	// create a manually-enrolled (BYOD) ios host
-	hostBYOD, mdmClientBYOD := s.createAppleMobileHostThenEnrollMDM("ios")
-	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, hostBYOD.ID, false, true, s.server.URL, false, "", "", fleet.PersonalEnrollmentTypeNone))
+	// create a company-owned ios host enrolled by link
+	hostManual, mdmClientManual := s.createAppleMobileHostThenEnrollMDM("ios")
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, hostManual.ID, false, true, s.server.URL, false, "", "", fleet.PersonalEnrollmentTypeNone))
 
 	// Refetch host
-	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostBYOD.ID), nil, http.StatusOK)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostManual.ID), nil, http.StatusOK)
 
 	// check expected command types
-	commands, err := s.ds.GetHostMDMCommands(ctx, hostBYOD.ID)
+	commands, err := s.ds.GetHostMDMCommands(ctx, hostManual.ID)
 	require.NoError(t, err)
 	require.Len(t, commands, 3)
-	requireTrackedRefetchCommands(t, commands, hostBYOD.ID,
+	requireTrackedRefetchCommands(t, commands, hostManual.ID,
 		fleet.RefetchAppsCommandUUIDPrefix, fleet.RefetchCertsCommandUUIDPrefix, fleet.RefetchDeviceCommandUUIDPrefix)
 
 	checkExpectedCommands := func(mdmClient *mdmtest.TestAppleMDMClient, managedOnly bool, wantAppListCount int) {
@@ -1590,9 +1590,22 @@ func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForBYODiDev
 		require.Equal(t, wantAppListCount, installedAppListCount)
 	}
 
-	checkExpectedCommands(mdmClientBYOD, true, 1)
+	checkExpectedCommands(mdmClientManual, false, 1)
 
-	// create a company-owned ios host
+	// create a personal ios host enrolled by link
+	mdmClientPersonal := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+		SCEPChallenge: s.scepChallenge,
+		SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+		MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+	}, "iPhone14,6")
+	require.NoError(t, mdmClientPersonal.Enroll())
+	hostPersonal, err := s.ds.HostByIdentifier(ctx, mdmClientPersonal.UUID)
+	require.NoError(t, err)
+
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostPersonal.ID), nil, http.StatusOK)
+	checkExpectedCommands(mdmClientPersonal, true, 1)
+
+	// create an ios host enrolled with Apple Business
 	hostDEP, mdmClientDEP := s.createAppleMobileHostThenEnrollMDM("ios")
 	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, hostDEP.ID, false, true, s.server.URL, true, "", "", fleet.PersonalEnrollmentTypeNone))
 
@@ -1611,19 +1624,62 @@ func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForBYODiDev
 	err = apple_mdm.IOSiPadOSRefetch(ctx, s.ds, s.mdmCommander, s.logger, s.fleetSvc.NewActivity, 1000)
 	require.NoError(t, err)
 
-	checkExpectedCommands(mdmClientBYOD, true, 0)
+	checkExpectedCommands(mdmClientManual, false, 0)
+	checkExpectedCommands(mdmClientPersonal, true, 0)
 	checkExpectedCommands(mdmClientDEP, false, 0)
 
 	// change the detail_updated_at of the devices to > 1h ago, and run the refetch again
-	hostBYOD.DetailUpdatedAt = time.Now().Add(-24 * time.Hour)
+	hostManual.DetailUpdatedAt = time.Now().Add(-24 * time.Hour)
+	hostPersonal.DetailUpdatedAt = time.Now().Add(-24 * time.Hour)
 	hostDEP.DetailUpdatedAt = time.Now().Add(-24 * time.Hour)
-	require.NoError(t, s.ds.UpdateHost(ctx, hostBYOD))
+	require.NoError(t, s.ds.UpdateHost(ctx, hostManual))
+	require.NoError(t, s.ds.UpdateHost(ctx, hostPersonal))
 	require.NoError(t, s.ds.UpdateHost(ctx, hostDEP))
 
 	// run the cron-based refetch again, will enqueue the commands with the correct managed only flag
 	err = apple_mdm.IOSiPadOSRefetch(ctx, s.ds, s.mdmCommander, s.logger, s.fleetSvc.NewActivity, 1000)
 	require.NoError(t, err)
 
-	checkExpectedCommands(mdmClientBYOD, true, 1)
+	checkExpectedCommands(mdmClientManual, false, 1)
+	checkExpectedCommands(mdmClientPersonal, true, 1)
 	checkExpectedCommands(mdmClientDEP, false, 1)
+
+	// Fleet wrongly records the personal host as company-owned: its device still gets the managed-only command.
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, hostPersonal.ID, false, true, s.server.URL, false, "", "", fleet.PersonalEnrollmentTypeNone))
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostPersonal.ID), nil, http.StatusOK)
+	checkExpectedCommands(mdmClientPersonal, true, 1)
+
+	hostMDM, err := s.ds.GetHostMDM(ctx, hostPersonal.ID)
+	require.NoError(t, err)
+	require.False(t, hostMDM.IsPersonalEnrollment, "the delivery check must not change the host's record")
+
+	// An account-driven device's requests don't carry byod=1. Wrongly recorded as company-owned, it still gets the
+	// managed-only command because it's a user enrollment.
+	account := &fleet.MDMIdPAccount{UUID: uuid.NewString(), Username: "refetch-adue", Email: "refetch-adue@example.com"}
+	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, account))
+	enrollToken, err := s.ds.InsertADUEEnrollmentChallenge(ctx, nil, account.UUID, time.Hour)
+	require.NoError(t, err)
+	mdmClientAccountDriven := mdmtest.NewTestMDMClientAppleAccountDrivenUserEnrollment(s.server.URL, "iPhone14,5", enrollToken)
+	require.NoError(t, mdmClientAccountDriven.Enroll())
+	hostAccountDriven, err := s.ds.HostByIdentifier(ctx, mdmClientAccountDriven.EnrollmentID())
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, hostAccountDriven.ID, false, true, s.server.URL, false, "", "", fleet.PersonalEnrollmentTypeNone))
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostAccountDriven.ID), nil, http.StatusOK)
+
+	// checkExpectedCommands answers with a UDID, which a user enrollment doesn't have
+	var appListsManagedOnly []bool
+	cmd, err := mdmClientAccountDriven.Idle()
+	require.NoError(t, err)
+	for cmd != nil {
+		if cmd.Command.RequestType == "InstalledApplicationList" {
+			var fullCmd micromdm.CommandPayload
+			require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
+			require.NotNil(t, fullCmd.Command)
+			require.NotNil(t, fullCmd.Command.InstalledApplicationList)
+			appListsManagedOnly = append(appListsManagedOnly, fullCmd.Command.InstalledApplicationList.ManagedAppsOnly)
+		}
+		cmd, err = mdmClientAccountDriven.Acknowledge(cmd.CommandUUID)
+		require.NoError(t, err)
+	}
+	require.Equal(t, []bool{true}, appListsManagedOnly)
 }
