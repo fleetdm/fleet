@@ -163,6 +163,14 @@ try {
     Write-Host "Per-user registration did not complete cleanly (exit code: $code). Provisioned install is still valid."
   }
 
+  # Windows won't update the app for a user who has it open. Don't report success if
+  # they're still on the old version.
+  $registered = @(Get-AppxPackage -User $userName -Name $identity.Name)
+  if ($registered -and -not ($registered | Where-Object { [version]$_.Version -ge [version]$identity.Version })) {
+    Write-Host "Error: '$userName' is still on $softwareName $($registered[0].Version). Close $softwareName and try again."
+    Exit 1
+  }
+
   Start-Sleep -Seconds 5
   Exit 0
 

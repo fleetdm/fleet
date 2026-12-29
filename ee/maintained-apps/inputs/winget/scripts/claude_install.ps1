@@ -10,6 +10,8 @@ $softwareName = "Claude"
 $taskName = "fleet-install-$softwareName.msix"
 $taskRunning = 267009  # SCHED_S_TASK_RUNNING
 $stageDir = $null
+$serviceName = "CoworkVMService"
+$serviceStopped = $false
 
 try {
 
@@ -77,6 +79,20 @@ try {
     }
     Write-Host "Registered $softwareName for '$userName'."
     Exit 0
+  }
+
+  # Once Claude has been opened, its background service keeps the installed version in use,
+  # even after Claude is closed, and Windows won't update a package that's in use.
+  $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+  if ($service -and $service.Status -ne "Stopped") {
+    Write-Host "Stopping $serviceName so Claude can be updated..."
+    $serviceStopped = $true
+    try {
+      Stop-Service -Name $serviceName -Force -NoWait -ErrorAction Stop
+      $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
+    } catch {
+      Write-Host "Could not stop ${serviceName}: $($_.Exception.Message)"
+    }
   }
 
   Write-Host "Provisioning MSIX for all users..."
@@ -182,6 +198,14 @@ try {
     Write-Host "Per-user registration did not complete cleanly (exit code: $code). Provisioned install is still valid."
   }
 
+  # Windows won't update the app for a user who has it open. Don't report success if
+  # they're still on the old version.
+  $registered = @(Get-AppxPackage -User $userName -Name $identity.Name)
+  if ($registered -and -not ($registered | Where-Object { [version]$_.Version -ge [version]$identity.Version })) {
+    Write-Host "Error: '$userName' is still on $softwareName $($registered[0].Version). Close $softwareName and try again."
+    Exit 1
+  }
+
   Start-Sleep -Seconds 5
   Exit 0
 
@@ -192,5 +216,14 @@ try {
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
   if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
     Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  # The update usually starts the service again. If it didn't, or the install failed, start
+  # it here so that Cowork keeps working.
+  if ($serviceStopped -and (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+    try {
+      Start-Service -Name $serviceName -ErrorAction Stop
+    } catch {
+      Write-Host "Could not start ${serviceName}: $($_.Exception.Message)"
+    }
   }
 }
