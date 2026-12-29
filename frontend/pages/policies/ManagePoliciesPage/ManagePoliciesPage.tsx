@@ -487,6 +487,21 @@ const ManagePolicyPage = ({
     setTableSelection({});
   }, [teamIdForApi]);
 
+  // Clear tableSelection when a filter changes via any path (user handler
+  // OR browser back/forward). The handler-level clears in
+  // onTablePlatformChange + onChangeAutomationFilter cover user-initiated
+  // changes; this effect catches URL-driven changes that don't fire those
+  // handlers. Skips initial mount so an initial selection (today always
+  // empty, but keep the pattern tolerant) isn't wiped.
+  const firstFilterEffectRef = useRef(true);
+  useEffect(() => {
+    if (firstFilterEffectRef.current) {
+      firstFilterEffectRef.current = false;
+      return;
+    }
+    setTableSelection({});
+  }, [targetedPlatformParam, automationFilter]);
+
   const onTeamChange = useCallback(
     (teamId: number) => {
       setSelectedPolicyIds([]);
