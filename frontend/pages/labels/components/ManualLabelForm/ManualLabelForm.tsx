@@ -9,6 +9,7 @@ import TargetsInput from "components/TargetsInput";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { IHost } from "interfaces/host";
 import targetsAPI, { ITargetsSearchResponse } from "services/entities/targets";
+import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 
 import LabelForm from "../LabelForm";
 import { ILabelFormData } from "../LabelForm/LabelForm";
@@ -61,8 +62,6 @@ const ManualLabelForm = ({
     defaultTargetedHosts
   );
 
-  const targetdHostsIds = targetedHosts.map((host) => host.id);
-
   const debounceSearch = useDebouncedCallback(
     (search: string) => {
       setDebouncedSearchQuery(search);
@@ -81,13 +80,14 @@ const ManualLabelForm = ({
   const {
     data: searchResults,
     isLoading: isLoadingSearchResults,
+    isPreviousData: isPreviousSearchResults,
     isError: isErrorSearchResults,
   } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
     [
       {
         scope: "labels-targets-search",
         query: debouncedSearchQuery,
-        excludedHostIds: targetdHostsIds,
+        excludedHostIds: targetedHosts.map((host) => host.id),
       },
     ],
     ({ queryKey }) => {
@@ -98,8 +98,11 @@ const ManualLabelForm = ({
       });
     },
     {
+      ...DEFAULT_USE_QUERY_OPTIONS,
       select: (data) => data.hosts,
       enabled: searchQuery !== "",
+      // Keeps the last results under the loading overlay while typing.
+      keepPreviousData: true,
     }
   );
 
@@ -128,8 +131,7 @@ const ManualLabelForm = ({
     setSearchQuery(value);
   };
 
-  const resultsTableConfig = generateTableHeaders();
-  const selectedHostsTableConfig = generateTableHeaders(onHostRemove);
+  const tableConfig = generateTableHeaders();
 
   return (
     <div className={baseClass}>
@@ -147,14 +149,18 @@ const ManualLabelForm = ({
               label={LABEL_TARGET_HOSTS_INPUT_LABEL}
               placeholder={LABEL_TARGET_HOSTS_INPUT_PLACEHOLDER}
               searchText={searchQuery}
-              searchResultsTableConfig={resultsTableConfig}
-              selectedHostsTableConifg={selectedHostsTableConfig}
-              isTargetsLoading={isLoadingSearchResults || isDebouncing}
+              tableConfig={tableConfig}
+              isTargetsLoading={
+                isLoadingSearchResults ||
+                isPreviousSearchResults ||
+                isDebouncing
+              }
               hasFetchError={isErrorSearchResults}
               searchResults={searchResults ?? []}
               targetedHosts={targetedHosts}
               setSearchText={onChangeSearchQuery}
               handleRowSelect={onHostSelect}
+              handleRowRemove={onHostRemove}
             />
             {labelsGitOpsManaged && (
               <span className="form-field__help-text">

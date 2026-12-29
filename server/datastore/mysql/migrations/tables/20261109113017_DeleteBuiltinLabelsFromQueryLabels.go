@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Remove built-in label targets from reports", Up_20261109113017, Down_20261109113017)
+	MigrationClient.AddMigration("Remove built-in label targets from reports", Up_20261109113017)
 }
 
 // Built-in labels are no longer valid report targets. Removing them intentionally changes which
@@ -54,8 +54,4 @@ func queryIDsTargetingBuiltinLabels(tx *sql.Tx) ([]string, error) {
 		return nil, fmt.Errorf("iterate reports targeting built-in labels: %w", err)
 	}
 	return queryIDs, nil
-}
-
-func Down_20261109113017(tx *sql.Tx) error {
-	return nil
 }

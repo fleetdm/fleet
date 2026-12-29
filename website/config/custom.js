@@ -125,12 +125,14 @@ module.exports.custom = {
     // ⚗️ Reference, config surface, built-in queries, API, and other documentation
     'docs/Configuration': 'noahtalerman', //« Interim API design DRI. Not a required reviewer (no CODEOWNERS entry), so anyone at Fleet can approve.
     'docs/API/rest-api.md': 'noahtalerman', //« Interim API design DRI. Not a required reviewer.
-    'docs/Contributing/reference/api-for-contributors.md': 'noahtalerman', //« Interim API design DRI. Required reviewers are the /docs/Contributing owners in CODEOWNERS.
+    'docs/Contributing/reference/api-for-contributors.md': 'noahtalerman', //« Interim API design DRI. Not a required reviewer.
+    'docs/Contributing/reference/configuration-for-contributors.md': 'noahtalerman', //« Interim API design DRI. Not a required reviewer.
     'schema': 'noahtalerman',                               // Data tables (osquery/fleetd schema) documentation
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': 'noahtalerman', //« Built-in queries
     'docs/get-started/faq': 'zayhanlon',
     'docs/solutions': 'ddribeiro',
-    'ee/cis': 'sharon-fdm',//« Fleet Premium only: built-in queries  (built-in policies for CIS benchmarks)  -- FYI: On 2023-07-15, we changed this so that Sharon, Lucas, and Rachel are all maintainers, but where there is a single DRI who is automatically requested approval from.
+    'docs/integrations.yml': 'allenhouchins', //« Integrations directory on fleetdm.com/integrations. Not a required reviewer (no CODEOWNERS owners).
+    'docs/solutions/cis': 'sharon-fdm',//« Built-in queries  (built-in policies for CIS benchmarks)  -- FYI: On 2023-07-15, we changed this so that Sharon, Lucas, and Rachel are all maintainers, but where there is a single DRI who is automatically requested approval from.
 
     // Fleet's internal IT and security (+dogfooding)
     'it-and-security': 'allenhouchins',
@@ -142,7 +144,7 @@ module.exports.custom = {
     'cmd/fleetctl/fleetctl/templates/new/.claude/skills/fleet-gitops': 'allenhouchins',
 
     // 🫧 Articles and release notes
-    'articles': 'mike-j-thomas',
+    'articles': 'allenhouchins',
     'articles/fleet-usage-statistics.md': 'noahtalerman', //« Usage stats guide (more specific than the 'articles' catch-all above)
     'CHANGELOG.md': 'lukeheath',
 
@@ -157,16 +159,6 @@ module.exports.custom = {
     'website/scripts': 'eashaw',
     'website/package.json': 'eashaw',// « This is where new website dependencies get added
     'website/.sailsrc': 'eashaw', // «This gets changed automatically when docs are compiled, so it's easy to accidentally check in changes that shouldn't be checked in.
-
-    // 🫧 Vulnerability dashboard
-    'ee/vulnerability-dashboard': 'eashaw',// (catch-all)
-    'ee/vulnerability-dashboard/assets': 'eashaw',
-    'ee/vulnerability-dashboard/views': 'eashaw',
-    'ee/vulnerability-dashboard/api': 'eashaw',//« Vulnerability dashboard backend, scripts, deps
-    'ee/vulnerability-dashboard/config': 'eashaw',
-    'ee/vulnerability-dashboard/config/routes.js': 'eashaw',//« Vulnerability dashboard redirects and URLs
-    'ee/vulnerability-dashboard/scripts': 'eashaw',
-    'ee/vulnerability-dashboard/package.json': 'eashaw',
 
     // 🫧 Fleet agent downloader app
     'ee/fleet-agent-downloader': 'eashaw',// (catch-all)
@@ -185,7 +177,7 @@ module.exports.custom = {
     'handbook/it': 'allenhouchins',
     'handbook/sales': 'chazmac6',
     'handbook/customer-success': 'zayhanlon',
-    'handbook/marketing': 'ireedy',
+    'handbook/marketing': 'allenhouchins',
     'handbook/ceo': 'mikermcneil',
     'handbook/README.md': 'mikermcneil',
     'handbook/company/README.md': 'mikermcneil',
@@ -252,13 +244,15 @@ module.exports.custom = {
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': ['rachaelshaw', 'noahtalerman', 'eashaw'],// (standard query library)
     '/docs/get-started/faq': ['rynsatterlee', 'ddribeiro', 'zayhanlon'],
     'docs/solutions': ['ddribeiro', 'allenhouchins'],
+    'docs/mdm-commands.yml': ['mikermcneil', 'noahtalerman'],// (MDM commands library on fleetdm.com/mdm-commands)
+    'docs/integrations.yml': ['allenhouchins', 'eashaw'],// (Integrations directory on fleetdm.com/integrations)
     'docs/API/rest-api.md': ['rachaelshaw', 'noahtalerman', 'lukeheath'],// (REST API reference)
     'schema': ['eashaw', 'lukeheath'],// (Osquery table schema)
-    'ee/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],
+    'docs/solutions/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],
     'server/api_endpoints/api_endpoints.yml': ['rachaelshaw', 'noahtalerman'],// « API endpoint display names in the Fleet UI (API-only users)
 
     // Fleet's internal IT and security (+dogfooding)
-    'it-and-security': ['allenhouchins', 'lukeheath'],
+    'it-and-security': ['allenhouchins'],
 
     // Articles and release notes
     'CHANGELOG.md': ['mikermcneil', 'noahtalerman', 'lukeheath'],
@@ -284,13 +278,6 @@ module.exports.custom = {
     'website/api/controllers/webhooks/receive-from-clay.js': ['eashaw','sampfluger88'],
     'website/api/helpers/salesforce': ['eashaw','sampfluger88'],
 
-    // 🫧 Vulnerability dashboard
-    'ee/vulnerability-dashboard': ['eashaw', 'mikermcneil'],// (catch-all)
-    'ee/vulnerability-dashboard/assets': 'eashaw',
-    'ee/vulnerability-dashboard/views': 'eashaw',
-    'ee/vulnerability-dashboard/config/routes.js': 'eashaw',
-    'ee/vulnerability-dashboard/package.json': 'eashaw',
-
     // 🫧 Fleet agent downloader app
     'ee/fleet-agent-downloader': 'eashaw',
 
@@ -312,8 +299,6 @@ module.exports.custom = {
     // Github workflows
     '.github/workflows/deploy-fleet-website.yml': ['eashaw','mikermcneil'],// (website deploy script)
     '.github/workflows/test-website.yml': ['eashaw','mikermcneil'],//« website CI test script
-    '.github/workflows/deploy-vulnerability-dashboard.yml': ['eashaw','mikermcneil'],// (vulnerabiltiy dashboard deploy script)
-    '.github/workflows/test-vulnerability-dashboard-changes.yml': ['eashaw','mikermcneil'],//« vulnerabiltiy dashboard CI test script
     '.github/workflows': ['lukeheath', 'mikermcneil'],//« CI/CD workflows & misc GitHub Actions. Note that some are also addressed more specifically below in relevant sections)
     '.github/workflows/dogfood-automated-policy-updates.yml': 'allenhouchins',
     '.github/workflows/dogfood-gitops.yml': 'allenhouchins',
@@ -347,7 +332,7 @@ module.exports.custom = {
     'handbook/it': ['sampfluger88', 'mikermcneil', 'allenhouchins'],
     'handbook/finance': ['sampfluger88', 'mikermcneil', 'rfoo2015'],
     'handbook/sales': ['sampfluger88', 'mikermcneil'],
-    'handbook/marketing': ['sampfluger88', 'mikermcneil', 'ireedy'],
+    'handbook/marketing': ['sampfluger88', 'mikermcneil', 'allenhouchins'],
     'handbook/customer-success': ['sampfluger88', ' mikermcneil', 'zayhanlon'],
 
     // 🫧 Pricing and features and dev process
@@ -383,9 +368,9 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/2-expansion.md': ['zayhanlon', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/9-renewal.md': ['zayhanlon', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/prepare-event.md': ['allenhouchins', 'sampfluger88'],
-    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['harrisonravazzolo'],
-    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo','allenhouchins'],
+    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo'],
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM

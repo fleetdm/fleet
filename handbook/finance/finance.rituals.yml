@@ -7,21 +7,20 @@
   autoIssue:
     labels: [":help-finance"]
     repo: "confidential"
+- task: "Check Stripe for new disputes and submit evidence"
+  startedOn: "2026-12-21"
+  frequency: "Weekly"
+  description: "Check the Disputes page in the Stripe dashboard (and any Stripe dispute emails) for new or open disputes. Note each evidence due date, and respond well before it because Stripe deadlines are short (roughly 7 to 21 days, depending on the card network) and evidence can generally be submitted only once. Always respond to the dispute with evidence instead of accepting it: gather the customer's order form or contract, invoice, proof that the service was delivered or the license was activated, customer communication, receipts, and our refund policy, and submit them in Stripe. For a dispute claiming an unauthorized purchase, also email the customer at the same time, using the contact email on the Stripe payment. Say we're surprised by the dispute and happy to refund them if they needed to cancel their subscription. If they cancel and want a refund, refund them per the normal process. Record each dispute and its outcome so the amount charged back can be tracked."
+  dri: "bigaapl"
+  autoIssue:
+    labels: [":help-finance"]
+    repo: "confidential"
 - task: "AP invoice monitoring"
   startedOn: "2024-04-01"
   frequency: "Weekly"
   description: "Look for new accounts payable invoices and make sure that Fleet's suppliers are paid."
   moreInfoUrl: "https://fleetdm.com/handbook/finance#process-a-new-vendor-invoice"
   dri: "rfoo2015"
-- task: "Complete Finance KPI inputs"
-  startedOn: "2024-02-16"
-  frequency: "Weekly"
-  description: "Create the weekly team KPI issue, complete the finance update."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-weekly-kpis"
-  dri: "rfoo2015"
-  autoIssue:
-    labels: [":help-finance"]
-    repo: "confidential"
 - task: "Key review prep"
   startedOn: "2024-02-14"
   frequency: "Triweekly"

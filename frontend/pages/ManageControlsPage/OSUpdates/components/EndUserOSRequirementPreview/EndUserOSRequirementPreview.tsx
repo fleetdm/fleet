@@ -6,6 +6,7 @@ import CustomLink from "components/CustomLink";
 import IOSUpdateScreenshot from "../../../../../assets/images/ios-updates-preview.png";
 import IPadOSUpdateScreenshot from "../../../../../assets/images/ipados-updates-preview.png";
 import MacOSUpdateScreenshot from "../../../../../assets/images/macos-updates-preview.png";
+import TvOSUpdateScreenshot from "../../../../../assets/images/tvos-updates-preview.png";
 import WindowsUpdateScreenshot from "../../../../../assets/images/windows-nudge-screenshot.png";
 import { OSUpdatesSupportedPlatform } from "../../OSUpdates";
 
@@ -52,6 +53,7 @@ const OSRequirementDescription = ({
       );
     case "ios":
     case "ipados":
+    case "tvos":
       return (
         <>
           <h3>End user experience</h3>
@@ -61,12 +63,6 @@ const OSRequirementDescription = ({
             url="https://fleetdm.com/learn-more-about/os-updates-apple"
             newTab
           />
-        </>
-      );
-    case "tvos":
-      return (
-        <>
-          <h3>End user experience</h3>
         </>
       );
     default:
@@ -88,8 +84,7 @@ const OSRequirementImage = ({
       case "ipados":
         return IPadOSUpdateScreenshot;
       case "tvos":
-        // TODO: swap for a real Apple TV screenshot.
-        return IOSUpdateScreenshot;
+        return TvOSUpdateScreenshot;
       default:
         return MacOSUpdateScreenshot;
     }

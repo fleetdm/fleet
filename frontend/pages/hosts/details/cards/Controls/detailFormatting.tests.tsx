@@ -54,7 +54,7 @@ describe("getDetailGuidance", () => {
 
     expect(
       screen.getByRole("link", {
-        name: /fleetdm.com\/learn-more-about\/fleet-5-upgrade/,
+        name: "Learn more",
       })
     ).toHaveAttribute(
       "href",

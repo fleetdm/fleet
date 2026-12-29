@@ -1,6 +1,8 @@
 # How to manually sync an Android device
 
-For testing, if you have physical access to the Android host, you can sync manually to speed things up:
+For testing, if you have physical access to the Android host, you can sync manually to speed things up. The steps depend on how the host is enrolled.
+
+## Personally owned hosts (work profile)
 
 1. Go to your Work Profile in **Settings**:
    1. Google devices: select your name at the top of **Settings**, then select your Work Profile.
@@ -8,6 +10,17 @@ For testing, if you have physical access to the Android host, you can sync manua
 2. Scroll to the bottom and select **Device Policy**.
 3. Select the three dots in the upper right corner, then select **Sync policies**.
    - The message at the top of the screen should change to "Synced now".
+
+## Company-owned hosts (fully managed)
+
+Fully managed hosts, including hosts enrolled with [zero-touch](https://fleetdm.com/guides/android-zero-touch-enrollment), don't have a work profile. Android Device Policy manages the whole device instead.
+
+1. Go to **Settings > Google > All services**, then select **Device Policy**.
+2. Select the three dots in the upper right corner, then select **Sync policies**.
+
+Menu names can vary by manufacturer and Android version. If you can't find these options, restart the host, which also triggers a sync.
+
+## Turn on developer options
 
 On some devices, you may need to enable developer options first.
 

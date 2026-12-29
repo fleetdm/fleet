@@ -295,7 +295,8 @@ func (ds *Datastore) customHostVitalUsedBy(ctx context.Context, tx sqlx.ExtConte
 		FleetName string          `db:"team_name"`
 		Criteria  json.RawMessage `db:"criteria"`
 	}
-	labelStmt := `SELECT l.name, COALESCE(t.name, 'Unassigned') AS team_name, l.criteria
+	// A NULL team_id means a global label, so FleetName stays empty for it.
+	labelStmt := `SELECT l.name, COALESCE(t.name, '') AS team_name, l.criteria
 		FROM labels l
 		LEFT JOIN teams t ON t.id = l.team_id
 		WHERE l.label_membership_type = ? AND l.criteria IS NOT NULL`

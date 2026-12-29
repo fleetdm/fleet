@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.9.0",
+      "version": "2.10.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Antigravity IDE %' AND publisher = 'Google';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Antigravity IDE %' AND publisher = 'Google' AND version_compare(version, '2.9.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Antigravity IDE %' AND publisher = 'Google' AND version_compare(version, '2.10.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'antigravity ide.exe');"
       },
-      "installer_url": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/windows-x64/Antigravity%20IDE.exe",
+      "installer_url": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/windows-x64/Antigravity%20IDE.exe",
       "install_script_ref": "d0bef527",
       "uninstall_script_ref": "f8bedaa8",
-      "sha256": "48d8281011643270ee4d19219c7bcbcf8c7bcf37b8f0c637493062a48de1e453",
+      "sha256": "9e15b8febad544327855a006c91245f95355a3187028a7e3d7982489e5a41e3d",
       "default_categories": [
         "Developer tools"
       ]

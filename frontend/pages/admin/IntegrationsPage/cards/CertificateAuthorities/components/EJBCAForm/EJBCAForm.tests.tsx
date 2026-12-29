@@ -134,9 +134,11 @@ describe("EJBCAForm", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getAllByRole("link", { name: guideURL })).toHaveLength(2)
+      expect(screen.getAllByRole("link", { name: "Learn more" })).toHaveLength(
+        2
+      )
     );
-    const links = screen.getAllByRole("link", { name: guideURL });
+    const links = screen.getAllByRole("link", { name: "Learn more" });
     expect(links.filter((link) => link.closest("label"))).toHaveLength(1);
     links.forEach((link) => expect(link).toHaveAttribute("href", guideURL));
   });

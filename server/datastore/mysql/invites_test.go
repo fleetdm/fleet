@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/guregu/null.v3"
@@ -144,28 +145,43 @@ func testInvitesByToken(t *testing.T, ds *Datastore) {
 	setupTestInvites(t, ds)
 
 	var inviteTests = []struct {
+		name    string
 		token   string
 		wantErr error
 	}{
 		{
+			name:  "valid",
 			token: "admin",
 		},
 		{
+			name:    "unknown",
 			token:   "nosuchtoken",
+			wantErr: errors.New("Invite with provided token was not found in the datastore"),
+		},
+		{
+			name:    "trailing space",
+			token:   "admin ",
 			wantErr: errors.New("Invite with provided token was not found in the datastore"),
 		},
 	}
 
 	for _, tt := range inviteTests {
-		t.Run(tt.token, func(t *testing.T) {
-			invite, err := ds.InviteByToken(context.Background(), tt.token)
+		t.Run(tt.name, func(t *testing.T) {
+			invite, err := ds.InviteByToken(t.Context(), tt.token)
 			if tt.wantErr != nil {
-				require.NotNil(t, err)
+				require.True(t, fleet.IsNotFound(err), err)
 				assert.Contains(t, err.Error(), tt.wantErr.Error())
+				assert.NotContains(t, err.Error(), tt.token)
 				return
 			}
-			require.Nil(t, err)
-			assert.NotEqual(t, invite.ID, 0)
+			require.NoError(t, err)
+			assert.Equal(t, "admin@foo.com", invite.Email)
+			assert.Empty(t, invite.Token)
+
+			var storedHash []byte
+			require.NoError(t, ds.writer(t.Context()).GetContext(t.Context(), &storedHash,
+				`SELECT token_hash FROM invites WHERE id = ?`, invite.ID))
+			assert.Equal(t, fleetcrypto.HashToken(tt.token), storedHash)
 		})
 	}
 }

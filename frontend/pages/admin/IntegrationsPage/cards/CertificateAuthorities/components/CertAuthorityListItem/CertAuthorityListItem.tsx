@@ -3,6 +3,7 @@ import React from "react";
 import Button from "components/buttons/Button";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import ListItem from "components/ListItem";
+import TooltipTruncatedText from "components/TooltipTruncatedText";
 
 import RenewDateCell from "../../../MdmSettings/components/RenewDateCell";
 import { IRenewDateCellStatusConfig } from "../../../MdmSettings/components/RenewDateCell/RenewDateCell";
@@ -84,7 +85,7 @@ const CertAuthorityListItem = ({
     <ListItem
       className={baseClass}
       graphic="file-certificate"
-      title={cert.name}
+      title={<TooltipTruncatedText value={cert.name} />}
       details={
         <>
           {cert.description}

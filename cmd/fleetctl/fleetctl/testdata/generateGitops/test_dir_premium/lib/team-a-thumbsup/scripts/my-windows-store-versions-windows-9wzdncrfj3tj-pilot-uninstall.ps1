@@ -1,0 +1,1 @@
+pilot uninstall $PACKAGE_ID

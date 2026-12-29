@@ -13,7 +13,7 @@ import Icon from "components/Icon";
 import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TruncatedTextList from "components/TruncatedTextList";
@@ -506,12 +506,12 @@ const PolicyDetailsPage = ({
   };
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   return (
     <MainContent className={baseClass}>
-      {isLoading ? <Spinner /> : renderHeader()}
+      {isLoading ? <PageLoadingSpinner /> : renderHeader()}
       {!isLoading && !apiError && storedPolicy && (
         <PolicyAutomationsActivitiesTable
           policy={storedPolicy}

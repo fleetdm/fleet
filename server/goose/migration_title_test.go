@@ -50,12 +50,13 @@ func TestCreateMigrationTitle(t *testing.T) {
 
 	b, err := os.ReadFile(paths[0])
 	require.NoError(t, err)
-	require.Contains(t, string(b), `MigrationClient.AddMigration("Add the \"thing\" table", Up_20261127100000, Down_20261127100000)`)
+	require.Contains(t, string(b), `MigrationClient.AddMigration("Add the \"thing\" table", Up_20261127100000)`)
+	require.NotContains(t, string(b), "Down_")
 }
 
 func TestAddMigrationRequiresTitle(t *testing.T) {
 	c := &Client{}
-	require.Panics(t, func() { c.AddMigration("", nil, nil) })
-	c.AddMigration("Add a table", nil, nil)
+	require.Panics(t, func() { c.AddMigration("", nil) })
+	c.AddMigration("Add a table", nil)
 	require.Equal(t, "Add a table", c.Migrations[0].Title)
 }

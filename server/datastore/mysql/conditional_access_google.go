@@ -122,8 +122,27 @@ func (ds *Datastore) SetGoogleConditionalAccessIntegrationState(
 	ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
 	toState fleet.ConditionalAccessGoogleState, errorMessage *string,
 ) (bool, error) {
-	stmt, args, err := sqlx.In(`UPDATE google_conditional_access_integrations SET state = ?, error_message = ?
-		WHERE id = 1 AND proxy_server_secret = ? AND state IN (?)`, toState, errorMessage, secret, fromStates)
+	return ds.updateGoogleConditionalAccessIntegration(ctx,
+		`UPDATE google_conditional_access_integrations SET state = ?, error_message = ?
+		WHERE id = 1 AND proxy_server_secret = ? AND state IN (?)`, secret, fromStates, toState, errorMessage)
+}
+
+func (ds *Datastore) ClearGoogleConditionalAccessIntegrationSecret(
+	ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
+	toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+) (bool, error) {
+	return ds.updateGoogleConditionalAccessIntegration(ctx,
+		`UPDATE google_conditional_access_integrations SET proxy_server_secret = '', state = ?, error_message = ?
+		WHERE id = 1 AND proxy_server_secret = ? AND state IN (?)`, secret, fromStates, toState, errorMessage)
+}
+
+// updateGoogleConditionalAccessIntegration runs an update of the row that holds secret in
+// one of fromStates, and reports whether there was one.
+func (ds *Datastore) updateGoogleConditionalAccessIntegration(
+	ctx context.Context, update, secret string, fromStates []fleet.ConditionalAccessGoogleState,
+	toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+) (bool, error) {
+	stmt, args, err := sqlx.In(update, toState, errorMessage, secret, fromStates)
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "building update of google conditional access state")
 	}

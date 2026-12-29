@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -311,8 +312,20 @@ func scanVulnerabilities(
 		}
 		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	} else {
-		recentV = vulns
-		matchingMeta = make(map[string]fleet.CVEMeta)
+		// Free doesn't filter by age, but still skips CVEs NVD hasn't published, as Premium does.
+		cves := make([]string, 0, len(vulns))
+		for _, v := range vulns {
+			cves = append(cves, v.GetCVE())
+		}
+		// vulns has one entry per software/CVE pair, so the same CVE repeats across software versions.
+		slices.Sort(cves)
+		cves = slices.Compact(cves)
+		meta, err := ds.ListPublishedCVEs(automationCtx, cves)
+		if err != nil {
+			errHandler(automationCtx, logger, "could not fetch published CVEs", err)
+			return nil
+		}
+		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	}
 
 	automationSpan.SetAttributes(attribute.Int("recent_vulns", len(recentV)))
@@ -1388,8 +1401,9 @@ func newAppleMDMWorkerSchedule(
 	return s, nil
 }
 
-// newPolicyMembershipCleanupSchedule runs the policy result cleanups that policy changes requested.
-func newPolicyMembershipCleanupSchedule(
+// newPolicyCleanupSchedule runs the policy result cleanups that policy changes requested, and removes deleted
+// policies.
+func newPolicyCleanupSchedule(
 	ctx context.Context,
 	instanceID string,
 	ds fleet.Datastore,
@@ -1527,6 +1541,12 @@ func newCleanupsAndAggregationSchedule(
 			"cleanup_expired_password_reset_requests",
 			func(ctx context.Context) error {
 				return ds.CleanupExpiredPasswordResetRequests(ctx)
+			},
+		),
+		schedule.WithJob(
+			"cleanup_expired_email_changes",
+			func(ctx context.Context) error {
+				return ds.CleanupExpiredEmailChanges(ctx)
 			},
 		),
 		schedule.WithJob(

@@ -1,0 +1,1 @@
+* Sent the node key in an `Authorization: NodeKey` header on authenticated requests, so ChromeOS hosts work when Fleet has `osquery_allow_body_auth_fallback` set to `false`.

@@ -338,7 +338,7 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 		return err
 	})
 
-	t.Run("connected and owner checks", func(t *testing.T) {
+	t.Run("MDM checks and enrollment lookup", func(t *testing.T) {
 		connectedByUUID, err := ds.AreHostsConnectedToFleetMDM(ctx, hosts)
 		require.NoError(t, err)
 		for _, h := range hosts {
@@ -353,7 +353,18 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 			ownerID, err := ds.GetWindowsMDMUUIDOwner(ctx, h.UUID)
 			require.NoError(t, err)
 			assert.Zero(t, ownerID, "host UUID %q", h.UUID)
+
+			_, err = ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, h.UUID)
+			assert.True(t, fleet.IsNotFound(err), "host UUID %q: %v", h.UUID, err)
+			// The query doesn't rely on the check before it.
+			_, err = mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx, ds.writer(ctx), h.UUID)
+			assert.True(t, fleet.IsNotFound(err), "host UUID %q: %v", h.UUID, err)
 		}
+
+		// MySQL doesn't see a tab as empty, but it is no more a UUID than a space.
+		insertWindowsEnrollment(t, ds, uuid.NewString(), "\t")
+		_, err = ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, "\t")
+		assert.True(t, fleet.IsNotFound(err), "%v", err)
 	})
 
 	t.Run("commands", func(t *testing.T) {
@@ -366,9 +377,9 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 		require.NoError(t, err)
 		require.Empty(t, pending)
 
-		// Queued by device ID, as Fleet does before the enrollment is linked.
+		// Queued for the enrollment, as a management session does before the enrollment is linked.
 		wipeCmd := newCmd(fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, wipeCmd))
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, wipeCmd, unlinkedDevice))
 		pendingWipes, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), blankHostUUIDs)
 		require.NoError(t, err)
 		assert.Empty(t, pendingWipes)

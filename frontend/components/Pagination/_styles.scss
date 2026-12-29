@@ -5,4 +5,76 @@
   margin-left: auto;
   text-align: right;
   gap: $pad-small;
+
+  &--numbered {
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    margin-left: 0;
+  }
+
+  &__range {
+    font-size: $xx-small;
+    color: $ui-fleet-black-75;
+  }
+
+  &__pages {
+    display: flex;
+    align-items: center;
+    gap: $pad-xsmall;
+  }
+
+  // Fixed width fits "100" and keeps the row from shifting as numbers grow.
+  &__page,
+  &__ellipsis {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 28px;
+    box-sizing: border-box;
+    font-size: $x-small;
+  }
+
+  &__page {
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: $border-radius;
+    background: transparent;
+    font-family: "Inter", sans-serif;
+    font-weight: $regular;
+    color: $ui-fleet-black-75;
+    cursor: pointer;
+    transition: background 150ms ease-in-out;
+
+    &:hover {
+      background-color: $ui-fleet-black-5;
+    }
+
+    &:active {
+      background-color: $ui-fleet-black-5-down;
+    }
+
+    &:focus-visible {
+      outline: 1px solid $core-focused-outline;
+      outline-offset: 0;
+    }
+
+    &--current {
+      border-color: $ui-fleet-black-25;
+      background-color: $core-fleet-white;
+      font-weight: $bold;
+      color: $core-fleet-black;
+      cursor: default;
+
+      &:hover,
+      &:active {
+        background-color: $core-fleet-white;
+      }
+    }
+  }
+
+  &__ellipsis {
+    color: $ui-fleet-black-50;
+  }
 }

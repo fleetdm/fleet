@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.23.0",
+      "version": "7.24.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Duo Desktop' AND publisher = 'Duo Security';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Duo Desktop' AND publisher = 'Duo Security' AND version_compare(version, '7.23.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Duo Desktop' AND publisher = 'Duo Security' AND version_compare(version, '7.24.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'duo desktop.exe');"
       },
-      "installer_url": "https://dl.duosecurity.com/DuoDesktop-7.23.0.msi",
+      "installer_url": "https://dl.duosecurity.com/DuoDesktop-7.24.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "7afff7ca",
-      "sha256": "cf26d615e422be8c055eeccad8892e8d65f4bb165c21e1c8ce7cd7d53ba0364e",
+      "sha256": "5c021e608670eaab2c82dcbbd0df37a5835e5cce396fdc8b39d3e88e7636bed4",
       "default_categories": [
         "Productivity"
       ],

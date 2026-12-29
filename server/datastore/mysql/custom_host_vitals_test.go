@@ -679,7 +679,7 @@ func testDeleteUsedCustomHostVital(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FUNCTION", useErr.CustomHostVitalName)
 		require.Equal(t, fleet.CustomHostVitalEntityLabel, useErr.Entity.Type)
 		require.Equal(t, "chv-del-label", useErr.Entity.Name)
-		require.Equal(t, "Unassigned", useErr.Entity.FleetName)
+		require.Empty(t, useErr.Entity.FleetName) // global label
 
 		require.NoError(t, ds.DeleteLabel(ctx, label.ID))
 	})

@@ -437,7 +437,7 @@ try {
 
 ## Verify
 
-1. In Fleet, open a host's details page and check the **Policies** section. Both Socket Firewall policies for that platform should show **Yes** within an hour. Click **Refetch** to check sooner.
+1. In Fleet, open a host's details page and select the **Policies** tab. Both Socket Firewall policies for that platform should show **Pass** within an hour. Click **Refetch** to check sooner.
 2. On the host, open a new terminal and run `sfw --version`. It prints `Socket Firewall Enterprise, version 1.15.2`.
 3. Run `sfw npm install left-pad` in a scratch project. With a valid key, the install completes and the request appears in your Socket dashboard. Without a key, `sfw` stops with `Configuration Error` and `SOCKET_API_TOKEN must be a valid API token`.
 4. If you deployed aliases, run `type npm` in bash or zsh. It prints `npm is an alias for sfw npm`. In PowerShell, `Get-Command npm` shows `CommandType: Function`.

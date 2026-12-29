@@ -1,6 +1,8 @@
 package packaging
 
 import (
+	"crypto/sha512"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,4 +46,17 @@ func TestWriteOsqueryFlagfile_OverwritesExistingFlags(t *testing.T) {
 
 	assert.Equal(t, originalContent, string(got),
 		"osquery.flags must not be overwritten when no flagfile is supplied")
+}
+
+func TestSaveHashAndRemoveTarGz(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "windows-sign-in.tar.gz")
+	content := []byte("archive")
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+
+	require.NoError(t, saveHashAndRemoveTarGz(path))
+	assert.NoFileExists(t, path, "the package ships the extracted files, not the archive")
+	got, err := os.ReadFile(path + ".sha512")
+	require.NoError(t, err)
+	sum := sha512.Sum512(content)
+	assert.Equal(t, hex.EncodeToString(sum[:]), string(got))
 }

@@ -350,17 +350,47 @@ trash() {
 # Adobe Acrobat can be installed alongside Reader, and Adobe's updater can
 # migrate Reader to it. It shares Adobe's updater (ARMDC), support files and
 # user data with Reader, so never remove those while Acrobat is installed.
-ACROBAT_APP=""
+ACROBAT_APPS=()
 READER_APPS=()
 for app in /Applications/*.app /Applications/*/*.app; do
   [[ -d "$app" ]] || continue
   case "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" in
-    com.adobe.Acrobat.Pro) ACROBAT_APP="$app" ;;
+    com.adobe.Acrobat.Pro) ACROBAT_APPS+=("$app") ;;
     com.adobe.Reader) READER_APPS+=("$app") ;;
   esac
 done
 
-if [[ -n "$ACROBAT_APP" ]]; then
+SCA_PLIST="/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
+sca_flag() {
+  [[ "$(plutil -extract "$1" raw -o - "$SCA_PLIST" 2>/dev/null)" =~ ^([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|1)$ ]]
+}
+
+# When Adobe's updater replaces Reader with its single Acrobat app and Acrobat
+# isn't licensed (Reader mode), that app is this host's Reader, so remove it
+# along with Reader's leftovers. A licensed Acrobat is kept below.
+if [[ ${#ACROBAT_APPS[@]} -gt 0 && ${#READER_APPS[@]} -eq 0 ]] && sca_flag bIsSingleClientApp && ! sca_flag bIsSCAcroAppInstalled; then
+  echo "Adobe's updater replaced Acrobat Reader with Adobe Acrobat in Reader mode. Removing it."
+  quit_application 'com.adobe.Acrobat.Pro' || exit 1
+  quit_application 'com.adobe.distiller'
+  for app in "${ACROBAT_APPS[@]}"; do
+    rm -rf "$app" || exit 1
+  done
+  rm -rf '/Applications/Adobe Acrobat DC'
+  forget_pkg 'com.adobe.acrobat.AcroRdrSCADCUpd*'
+  rm -f "$SCA_PLIST"
+  trash "$LOGGED_IN_USER" '~/Library/Caches/Acrobat'
+  trash "$LOGGED_IN_USER" '~/Library/Preferences/Adobe/Acrobat'
+  trash "$LOGGED_IN_USER" '~/Library/Caches/com.adobe.Acrobat.Pro'
+  trash "$LOGGED_IN_USER" '~/Library/HTTPStorages/com.adobe.Acrobat.Pro'
+  trash "$LOGGED_IN_USER" '~/Library/HTTPStorages/com.adobe.Acrobat.Pro.binarycookies'
+  trash "$LOGGED_IN_USER" '~/Library/Preferences/com.adobe.Acrobat.Pro.plist'
+  trash "$LOGGED_IN_USER" '~/Library/Saved Application State/com.adobe.Acrobat.Pro.savedState'
+  trash "$LOGGED_IN_USER" '~/Library/WebKit/com.adobe.Acrobat.Pro'
+  ACROBAT_APPS=()
+fi
+
+if [[ ${#ACROBAT_APPS[@]} -gt 0 ]]; then
+  ACROBAT_APP="${ACROBAT_APPS[0]}"
   if [[ ${#READER_APPS[@]} -eq 0 ]]; then
     echo "Adobe Acrobat Reader isn't installed. Leaving Adobe Acrobat at '$ACROBAT_APP' and its updater in place."
     exit 0

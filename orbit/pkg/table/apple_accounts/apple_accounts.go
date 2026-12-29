@@ -7,7 +7,9 @@ package apple_accounts
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,17 +35,18 @@ import (
 // signed-in Apple Account can still be read from.
 const accountsDB = "Library/Accounts/Accounts4.sqlite"
 
-// schemaCheckQuery returns 1 only if ZACCOUNT and ZACCOUNTTYPE are ordinary
-// tables without virtual generated columns. The database is user-controlled,
+// schemaCheckQuery returns 1 only if ZACCOUNT, ZACCOUNTTYPE, and
+// ZACCOUNTPROPERTY are ordinary tables without virtual generated columns. The database is user-controlled,
 // and a view, a virtual table, or a generated column would make
 // appleAccountQuery run a query of the user's choosing. This reads only schema
 // metadata, so it can't be subverted the same way. It runs as its own sqlite3
 // process because SQLite still scans a virtual table when a guard in the same
 // statement is false.
 const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type = 'table'
-    AND name IN ('ZACCOUNT', 'ZACCOUNTTYPE') AND sql LIKE 'CREATE TABLE %') = 2
+    AND name IN ('ZACCOUNT', 'ZACCOUNTTYPE', 'ZACCOUNTPROPERTY') AND sql LIKE 'CREATE TABLE %') = 3
   AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNT') WHERE hidden <> 0)
-  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTTYPE') WHERE hidden <> 0) AS ordinary;`
+  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTTYPE') WHERE hidden <> 0)
+  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTPROPERTY') WHERE hidden <> 0) AS ordinary;`
 
 // appleAccountQuery selects the Apple Account rows. Other account types live
 // in the same table: Google, Exchange, and Apple's own helper accounts
@@ -52,10 +55,21 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
 // no ORDER BY so that sqlite3 never sorts (or spills to temp files); the plan
 // is a scan of ZACCOUNT in rowid order with a primary key lookup. The LIMIT
 // lets Generate detect a crafted table with more rows than maxAccounts.
-var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated
+//
+// A user can be signed in to more than one Apple Account: the one in System
+// Settings and others added in Internet Accounts. The primaryAccount and
+// isManagedAppleID properties tell them apart. Their values are archived
+// plists, returned as hex so binary data survives the CSV output. Only BLOBs
+// up to maxPropertyBytes are read: length() counts characters for TEXT, not
+// bytes.
+var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated,
+  (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'primaryAccount'
+    AND typeof(p.ZVALUE) = 'blob' AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS primary_account,
+  (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'isManagedAppleID'
+    AND typeof(p.ZVALUE) = 'blob' AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS managed
 FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
 WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND a.ZUSERNAME IS NOT NULL
-LIMIT %d;`, maxAccounts+1)
+LIMIT %[1]d;`, maxAccounts+1, maxPropertyBytes)
 
 const (
 	queryTimeout     = 5 * time.Second
@@ -65,10 +79,15 @@ const (
 	// crafted database can make fleetd copy, buffer, and hand to osquery:
 	// near-empty rows are a few bytes each, so the output cap alone would still
 	// allow hundreds of thousands of them.
-	maxAccounts    = 100
-	maxFileBytes   = 64 << 20
-	maxStdoutBytes = 64 << 10
-	maxStderrBytes = 4 << 10
+	maxAccounts      = 100
+	maxPropertyBytes = 256
+	maxFileBytes     = 64 << 20
+	maxStderrBytes   = 4 << 10
+
+	// maxStdoutBytes leaves room for every row, including the one past
+	// maxAccounts, to carry both properties at their limit (two hex digits
+	// per byte, plus a separator each) on top of the other columns' budget.
+	maxStdoutBytes = 64<<10 + (maxAccounts+1)*2*(2*maxPropertyBytes+1)
 
 	// osquery calls Generate once per joined row, back to back, for a query
 	// that joins on this table. Reusing the user list that briefly lets those
@@ -119,6 +138,8 @@ type appleAccount struct {
 	AppleAccount  string
 	Active        string
 	Authenticated string
+	IsPrimary     string
+	IsManaged     string
 }
 
 // Columns is the schema of the table.
@@ -129,6 +150,8 @@ func Columns() []table.ColumnDefinition {
 		table.TextColumn("apple_account"),
 		table.IntegerColumn("active"),
 		table.IntegerColumn("authenticated"),
+		table.IntegerColumn("is_primary"),
+		table.IntegerColumn("is_managed"),
 		table.TextColumn("path"),
 	}
 }
@@ -168,6 +191,8 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 				"apple_account": a.AppleAccount,
 				"active":        a.Active,
 				"authenticated": a.Authenticated,
+				"is_primary":    a.IsPrimary,
+				"is_managed":    a.IsManaged,
 				"path":          path,
 			})
 		}
@@ -601,7 +626,199 @@ func parseAccounts(records [][]string) []appleAccount {
 			AppleAccount:  field(record, "apple_account"),
 			Active:        field(record, "active"),
 			Authenticated: field(record, "authenticated"),
+			IsPrimary:     boolProperty(field(record, "primary_account")),
+			IsManaged:     boolProperty(field(record, "managed")),
 		})
 	}
 	return accounts
+}
+
+// boolProperty decodes a hex-encoded account property holding a boolean,
+// either archived with NSKeyedArchiver (as accountsd stores it) or as a plain
+// binary plist. It returns "1" or "0", or "" if the property is missing or
+// isn't a boolean, so a policy checking for 1 fails rather than guessing.
+//
+// The value comes from a user-controlled database and fleetd runs as root, so
+// rather than a general plist decoder, which expands shared references and
+// can turn a few hundred bytes into hundreds of megabytes, this follows only
+// the handful of references that lead to the boolean.
+func boolProperty(hexValue string) string {
+	data, err := hex.DecodeString(hexValue)
+	if err != nil {
+		return ""
+	}
+	bp, ok := parseBinaryPlist(data)
+	if !ok {
+		return ""
+	}
+	obj := bp.top
+	if marker, ok := bp.marker(obj); ok && marker>>4 == 0xD {
+		top, ok := bp.dictValue(obj, "$top")
+		if !ok {
+			return ""
+		}
+		rootRef, ok := bp.dictValue(top, "root")
+		if !ok {
+			return ""
+		}
+		root, ok := bp.uid(rootRef)
+		if !ok {
+			return ""
+		}
+		objects, ok := bp.dictValue(obj, "$objects")
+		if !ok {
+			return ""
+		}
+		if obj, ok = bp.arrayElement(objects, root); !ok {
+			return ""
+		}
+	}
+	switch marker, _ := bp.marker(obj); marker {
+	case 0x09:
+		return "1"
+	case 0x08:
+		return "0"
+	default:
+		return ""
+	}
+}
+
+// binaryPlist gives bounds-checked access to the objects of a binary plist
+// ("bplist00") by index, without decoding the whole object graph.
+type binaryPlist struct {
+	data       []byte
+	offsets    []byte // the offset table
+	offsetSize uint64
+	refSize    uint64
+	numObjects uint64
+	top        uint64
+}
+
+// ulen returns len(b) as a uint64, for offset arithmetic.
+func ulen(b []byte) uint64 {
+	return uint64(len(b)) //nolint:gosec // a length is never negative
+}
+
+func parseBinaryPlist(data []byte) (binaryPlist, bool) {
+	const headerLen, trailerLen = 8, 32
+	if len(data) < headerLen+trailerLen || string(data[:headerLen]) != "bplist00" {
+		return binaryPlist{}, false
+	}
+	trailer := data[len(data)-trailerLen:]
+	bp := binaryPlist{
+		data:       data,
+		offsetSize: uint64(trailer[6]),
+		refSize:    uint64(trailer[7]),
+		numObjects: binary.BigEndian.Uint64(trailer[8:16]),
+		top:        binary.BigEndian.Uint64(trailer[16:24]),
+	}
+	tableStart := binary.BigEndian.Uint64(trailer[24:32])
+	tableEnd := ulen(data) - trailerLen
+	if bp.offsetSize < 1 || bp.offsetSize > 8 || bp.refSize < 1 || bp.refSize > 8 ||
+		bp.top >= bp.numObjects || tableStart < headerLen || tableStart > tableEnd ||
+		bp.numObjects > (tableEnd-tableStart)/bp.offsetSize {
+		return binaryPlist{}, false
+	}
+	bp.offsets = data[tableStart:tableEnd]
+	bp.data = data[:tableStart]
+	return bp, true
+}
+
+// readUint reads a big-endian unsigned integer of size bytes at pos in b.
+func readUint(b []byte, pos, size uint64) (uint64, bool) {
+	if size > 8 || pos > ulen(b) || size > ulen(b)-pos {
+		return 0, false
+	}
+	var v uint64
+	for _, c := range b[pos : pos+size] {
+		v = v<<8 | uint64(c)
+	}
+	return v, true
+}
+
+// offset returns where object i starts.
+func (bp binaryPlist) offset(i uint64) (uint64, bool) {
+	if i >= bp.numObjects {
+		return 0, false
+	}
+	off, ok := readUint(bp.offsets, i*bp.offsetSize, bp.offsetSize)
+	if !ok || off < 8 || off >= ulen(bp.data) {
+		return 0, false
+	}
+	return off, true
+}
+
+func (bp binaryPlist) marker(i uint64) (byte, bool) {
+	off, ok := bp.offset(i)
+	if !ok {
+		return 0, false
+	}
+	return bp.data[off], true
+}
+
+// container returns the element count of the array, dict, or ASCII string at
+// i, and where its contents start.
+func (bp binaryPlist) container(i uint64, kind byte) (count, start uint64, ok bool) {
+	off, ok := bp.offset(i)
+	if !ok || bp.data[off]>>4 != kind {
+		return 0, 0, false
+	}
+	count, start = uint64(bp.data[off]&0x0F), off+1
+	if count == 0x0F {
+		// The count follows as an integer object: 0x1n, then 2^n bytes.
+		if start >= ulen(bp.data) || bp.data[start]>>4 != 0x1 || bp.data[start]&0x0F > 3 {
+			return 0, 0, false
+		}
+		size := uint64(1) << (bp.data[start] & 0x0F)
+		if count, ok = readUint(bp.data, start+1, size); !ok {
+			return 0, 0, false
+		}
+		start += 1 + size
+	}
+	return count, start, true
+}
+
+// ref returns the n-th object reference stored from start.
+func (bp binaryPlist) ref(start, n uint64) (uint64, bool) {
+	if n > ulen(bp.data)/bp.refSize {
+		return 0, false
+	}
+	return readUint(bp.data, start+n*bp.refSize, bp.refSize)
+}
+
+func (bp binaryPlist) arrayElement(i, n uint64) (uint64, bool) {
+	count, start, ok := bp.container(i, 0xA)
+	if !ok || n >= count {
+		return 0, false
+	}
+	return bp.ref(start, n)
+}
+
+// dictValue returns the value of the dict at i whose key is the ASCII string
+// key. A dict stores all its key references, then all its value references.
+func (bp binaryPlist) dictValue(i uint64, key string) (uint64, bool) {
+	count, start, ok := bp.container(i, 0xD)
+	if !ok || count > bp.numObjects {
+		return 0, false
+	}
+	for n := range count {
+		k, ok := bp.ref(start, n)
+		if !ok {
+			return 0, false
+		}
+		if length, kstart, ok := bp.container(k, 0x5); ok && length == uint64(len(key)) &&
+			kstart+length <= ulen(bp.data) && string(bp.data[kstart:kstart+length]) == key {
+			return bp.ref(start, count+n)
+		}
+	}
+	return 0, false
+}
+
+// uid returns the value of the UID object at i.
+func (bp binaryPlist) uid(i uint64) (uint64, bool) {
+	off, ok := bp.offset(i)
+	if !ok || bp.data[off]>>4 != 0x8 || bp.data[off]&0x0F > 7 {
+		return 0, false
+	}
+	return readUint(bp.data, off+1, uint64(bp.data[off]&0x0F)+1)
 }

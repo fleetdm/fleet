@@ -16,6 +16,21 @@ interface IFleetMarkdownProps {
 
 const baseClass = "fleet-markdown";
 
+// Link labels can contain inline markup (e.g. [`sshd_config`](...)), so
+// children may be elements rather than a string.
+const getNodeText = (node: React.ReactNode): string => {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(getNodeText).join("");
+  }
+  if (React.isValidElement(node)) {
+    return getNodeText(node.props.children);
+  }
+  return "";
+};
+
 /** This will give us sensible defaults for how we render markdown across the fleet application.
  * NOTE: can be extended later to take custom components, but dont need that at the moment.
  */
@@ -30,7 +45,9 @@ const FleetMarkdown = ({ markdown, className, name }: IFleetMarkdownProps) => {
         remarkPlugins={[remarkGfm]}
         components={{
           a: ({ href = "", children }) => {
-            return <CustomLink text={String(children)} url={href} newTab />;
+            return (
+              <CustomLink text={getNodeText(children)} url={href} newTab />
+            );
           },
 
           // handles code blocks

@@ -32,16 +32,6 @@ func (svc *Service) CreateSecretVariables(ctx context.Context, secretVariables [
 		return err
 	}
 
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.Wrap(ctx,
-			&fleet.BadRequestError{Message: "Couldn't save secret variables. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"})
-	}
-
 	// Preprocess: strip FLEET_SECRET_ prefix from variable names
 	for i, secretVariable := range secretVariables {
 		secretVariables[i].Name = fleet.Preprocess(strings.TrimPrefix(secretVariable.Name, SecretVariablePrefix))
@@ -121,18 +111,6 @@ func createSecretVariableEndpoint(ctx context.Context, request interface{}, svc 
 func (svc *Service) CreateSecretVariable(ctx context.Context, name string, value string) (id uint, err error) {
 	if err := svc.authz.Authorize(ctx, &fleet.SecretVariable{}, fleet.ActionWrite); err != nil {
 		return 0, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return 0, ctxerr.Wrap(ctx,
-			&fleet.BadRequestError{
-				Message: "Couldn't save secret variable. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-			})
 	}
 
 	if err := fleet.ValidateSecretVariableName(name); err != nil {

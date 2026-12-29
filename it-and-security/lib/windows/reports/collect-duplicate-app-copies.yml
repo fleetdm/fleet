@@ -1,0 +1,24 @@
+- name: Collect duplicate app copies (Windows)
+  automations_enabled: false
+  description: |-
+    Lists programs with more than one entry in Add or Remove Programs, grouped by name, with each copy's install location (or uninstall command) and version. Use it to find the stale copy when an app's patch policy keeps failing after Fleet installs the update, often a per-user copy under AppData next to a per-machine copy. Skips Microsoft Store packages and installer bundle entries in Package Cache, which share a name with their MSI but aren't separate copies.
+  discard_data: false
+  interval: 86400
+  logging: snapshot
+  observer_can_run: true
+  platform: windows
+  query: |-
+    SELECT
+      name,
+      COUNT(*) AS copies,
+      GROUP_CONCAT(COALESCE(NULLIF(install_location, ''), NULLIF(uninstall_string, ''), 'unknown location') || ' (' || COALESCE(NULLIF(version, ''), 'unknown version') || ')', '; ') AS paths
+    FROM (
+      SELECT DISTINCT name, version, install_location, uninstall_string
+      FROM programs
+      WHERE name != ''
+        AND package_family_name = ''
+        AND uninstall_string NOT LIKE '%\Package Cache\%'
+    )
+    GROUP BY name
+    HAVING COUNT(*) > 1
+    ORDER BY name;

@@ -51,7 +51,7 @@ import (
 
 func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fleet.HostDetail) (*fleet.HostDetailResponse, error) {
 	var isADEEnrolledIDevice bool
-	if host.Platform == "ipados" || host.Platform == "ios" {
+	if fleet.IsAppleMobilePlatform(host.Platform) {
 		ac, err := svc.AppConfigObfuscated(ctx)
 		if err != nil {
 			return nil, err
@@ -67,18 +67,19 @@ func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fle
 		}
 	}
 
-	// For ADE-enrolled iDevices, we get geolocation data via the MDM protocol
-	// and store it in Fleet.
-	var geoLoc *fleet.GeoLocation
-	if isADEEnrolledIDevice {
+	// For ADE-enrolled iDevices, we get a more precise location via the MDM protocol if in lost mode and location is queried
+	// and store it in Fleet, if not found use the known public ip
+	geoLoc := svc.LookupGeoIP(ctx, host.PublicIP)
+	if isADEEnrolledIDevice && (host.MDM.DeviceStatus == nil || *host.MDM.DeviceStatus == string(fleet.DeviceStatusLocked)) {
 		var err error
-		geoLoc, err = svc.GetHostLocationData(ctx, host.ID)
+		hostLocationData, err := svc.GetHostLocationData(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, err
 		}
-	} else {
-		// For other types of hosts, use the MaxMind geoIP data (if it's enabled)
-		geoLoc = svc.LookupGeoIP(ctx, host.PublicIP)
+
+		if hostLocationData != nil {
+			geoLoc = hostLocationData
+		}
 	}
 
 	return &fleet.HostDetailResponse{
@@ -100,8 +101,11 @@ func (svc *Service) GetHostLocationData(ctx context.Context, hostID uint) (*flee
 	}
 
 	ret.Geometry = &fleet.Geometry{
+		Type:        fleet.PointGeometryType,
 		Coordinates: []float64{locData.Latitude, locData.Longitude},
 	}
+
+	ret.Source = fleet.DeviceLocationSource
 
 	return &ret, nil
 }
@@ -2252,6 +2256,16 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 	}
 	host.MDM.MacOSSetup = macOSSetup
 
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			host.MDM.ZeroTouchStatus = &zt.Status
+		}
+	}
+
 	mdmActions, err := svc.ds.GetHostLockWipeStatus(ctx, host)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get host mdm lock/wipe status")
@@ -4240,10 +4254,7 @@ func (svc *Service) OSVersions(
 		key := fmt.Sprintf("%s-%s", osV.NameOnly, osV.Version)
 		if vulnData, ok := vulnsMap[key]; ok {
 			osV.VulnerabilitiesCount = vulnData.Count
-			for _, v := range vulnData.Vulnerabilities {
-				v.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", v.CVE)
-				osV.Vulnerabilities = append(osV.Vulnerabilities, v)
-			}
+			osV.Vulnerabilities = append(osV.Vulnerabilities, vulnData.Vulnerabilities...)
 		}
 	}
 
@@ -4483,10 +4494,7 @@ func (svc *Service) populateOSVersionDetails(ctx context.Context, osVersion *fle
 
 	osVersion.Vulnerabilities = make(fleet.Vulnerabilities, 0) // avoid null in JSON
 	osVersion.VulnerabilitiesCount = vulnData.Count
-	for _, vuln := range vulnData.Vulnerabilities {
-		vuln.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE)
-		osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vuln)
-	}
+	osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vulnData.Vulnerabilities...)
 
 	if fleet.IsLinux(osVersion.Platform) && includeKernels {
 		emptyKernels := make([]*fleet.Kernel, 0)
@@ -4604,25 +4612,15 @@ func (svc *Service) getHostDiskEncryptionKey(ctx context.Context, host *fleet.Ho
 	var decryptFn func(b64 string) (string, error)
 	switch {
 	case host.IsLUKSSupported():
-		if svc.config.Server.PrivateKey == "" {
-			return nil, errors.New("private key is unavailable")
-		}
 		decryptFn = func(b64 string) (string, error) {
 			return mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
 		}
 	case host.FleetPlatform() == "windows":
 		// The server private key is tried first: it reads every key escrowed by this release and is cheap to try. Keys
 		// escrowed by older releases are encrypted to the WSTEP certificate until the hourly job re-encrypts them, so
-		// the certificate is the fallback, loaded only then. Older releases needed no private key, so a deployment
-		// without one still reads its legacy keys. Windows MDM does not need to be on to read a key.
-		if svc.config.Server.PrivateKey == "" && !svc.config.MDM.IsMicrosoftWSTEPSet() {
-			return nil, errors.New("private key is unavailable")
-		}
+		// the certificate is the fallback, loaded only then. Windows MDM does not need to be on to read a key.
 		decryptFn = func(b64 string) (string, error) {
-			plain, err := "", errors.New("private key is unavailable")
-			if svc.config.Server.PrivateKey != "" {
-				plain, err = mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
-			}
+			plain, err := mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
 			if err == nil || !svc.config.MDM.IsMicrosoftWSTEPSet() {
 				return plain, err
 			}
@@ -4938,11 +4936,16 @@ func (svc *Service) AddLabelsToHost(ctx context.Context, id uint, labelNames []s
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.AddLabelsToHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "add labels to host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, true, before)
 }
 
 func removeLabelsFromHostEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
@@ -4978,23 +4981,48 @@ func (svc *Service) RemoveLabelsFromHost(ctx context.Context, id uint, labelName
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.RemoveLabelsFromHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "remove labels from host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, false, before)
 }
 
-// emitEditedLabelActivities emits an edited_label activity per label affected
-// by an add/remove-labels-on-host call. labelNames are assumed already
-// validated against the host's team scope.
-func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []string, hostTeamID uint) error {
+// hostLabelIDs returns the IDs of the labels the host is in. It reads from the
+// primary so that a membership change made just before is not missed.
+func (svc *Service) hostLabelIDs(ctx context.Context, hostID uint) (map[uint]struct{}, error) {
+	labels, err := svc.ds.ListLabelsForHost(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list labels for host")
+	}
+	ids := make(map[uint]struct{}, len(labels))
+	for _, l := range labels {
+		ids[l.ID] = struct{}{}
+	}
+	return ids, nil
+}
+
+// emitHostLabelActivities emits an edited_label activity per label in an
+// add/remove-labels-on-host call, and an added_label_to_host (or
+// removed_label_from_host) activity for each label whose membership actually
+// changed. before holds the host's label IDs from before the call, and
+// labelNames are assumed already validated against the host's team scope.
+func (svc *Service) emitHostLabelActivities(ctx context.Context, host *fleet.Host, labelNames []string, added bool, before map[uint]struct{}) error {
 	if len(labelNames) == 0 {
 		return nil
 	}
 	vc, ok := viewer.FromContext(ctx)
 	if !ok {
 		return fleet.ErrNoContext
+	}
+	var hostTeamID uint
+	if host.TeamID != nil {
+		hostTeamID = *host.TeamID
 	}
 	labels, err := svc.ds.LabelsByName(ctx, labelNames, fleet.TeamFilter{
 		User:   authz.UserFromContext(ctx),
@@ -5031,6 +5059,30 @@ func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []
 			FleetName: fleetName,
 		}); err != nil {
 			return ctxerr.Wrap(ctx, err, "create activity for edited label")
+		}
+
+		// Adding a label the host already has, or removing one it doesn't have,
+		// changes nothing.
+		if _, had := before[l.ID]; had == added {
+			continue
+		}
+
+		var hostActivity fleet.ActivityDetails = fleet.ActivityTypeRemovedLabelFromHost{
+			HostID:          host.ID,
+			HostDisplayName: host.DisplayName(),
+			LabelID:         l.ID,
+			LabelName:       l.Name,
+		}
+		if added {
+			hostActivity = fleet.ActivityTypeAddedLabelToHost{
+				HostID:          host.ID,
+				HostDisplayName: host.DisplayName(),
+				LabelID:         l.ID,
+				LabelName:       l.Name,
+			}
+		}
+		if err := svc.NewActivity(ctx, vc.User, hostActivity); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for host label change")
 		}
 	}
 	return nil

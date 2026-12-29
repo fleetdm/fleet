@@ -1,13 +1,13 @@
 {
   "versions": [
     {
-      "version": "2026.4.5",
+      "version": "2026.4.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.busymac.busycontacts';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.busymac.busycontacts' AND version_compare(bundle_short_version, '2026.4.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.busymac.busycontacts' AND version_compare(bundle_short_version, '2026.4.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.busymac.busycontacts' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.busymac.com/download/bct-2026.4.5.zip",
+      "installer_url": "https://www.busymac.com/download/bct-2026.4.6.zip",
       "install_script_ref": "5ff2de3c",
       "uninstall_script_ref": "32fd4f0a",
       "sha256": "no_check",

@@ -124,21 +124,27 @@ if [[ ! -d "$MOUNT_POINT/QGIS.app" ]]; then
   exit 1
 fi
 
-quit_app_at_path "$APP_PATH"
+rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new" || exit 1
 
-rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
-if [[ -d "$APP_PATH" ]]; then
-  mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp" || exit $?
+if ! mkdir "$APPDIR/.QGIS-LTR.app.fleet-new" || ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new/QGIS-LTR.app"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
+  exit 1
 fi
-if ! cp -R "$MOUNT_POINT/QGIS.app" "$APP_PATH"; then
-  # remove the partial copy so a failed install isn't inventoried as the new
-  # version, then restore the previous version if there was one
-  rm -rf "$APP_PATH"
-  if [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
+quit_app_at_path "$APP_PATH"
+if [[ -d "$APP_PATH" ]] && ! mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
+  exit 1
+fi
+if ! mv "$APPDIR/.QGIS-LTR.app.fleet-new/QGIS-LTR.app" "$APPDIR"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
+  if [[ -e "$APP_PATH" ]]; then
+    echo "QGIS-LTR.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+  elif [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
     mv "$TMPDIR/QGIS-LTR.app.bkp" "$APP_PATH"
   fi
   exit 1
 fi
+rmdir "$APPDIR/.QGIS-LTR.app.fleet-new"
 rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
 
 echo "Installed $APP_PATH"

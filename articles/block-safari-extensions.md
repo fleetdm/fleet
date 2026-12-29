@@ -49,7 +49,7 @@ Here, the composed identifier is `com.example.WebExtension (ABCDE12345)`.
 }
 ```
 
-2. In Fleet, go to **Controls > OS settings > Configuration profiles** and select **Add profile**.
+2. In Fleet, go to **Controls > OS settings > Configuration profiles**, select **Add profile**, then select **Create manually**.
 3. Choose the `.json` file and select **Add profile** to upload it.
 
 Each key under `ManagedExtensions` is a composed identifier, and `State` is one of:
@@ -130,7 +130,7 @@ Keep `"PayloadScope": "User"` in the JSON file. Then run GitOps to apply the cha
 ## Verify
 
 1. In Fleet, go to **Hosts** and select a host.
-2. Select the **OS settings** tab.
+2. Select the **Controls** tab.
 3. Confirm the profile shows **Verified**.
 4. On the Mac, open Safari, go to **Settings > Extensions**, and confirm the extension is off.
 

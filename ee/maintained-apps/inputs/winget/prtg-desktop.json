@@ -1,0 +1,12 @@
+{
+  "name": "PRTG Desktop",
+  "slug": "prtg-desktop/windows",
+  "package_identifier": "Paessler.PRTGDesktop",
+  "unique_identifier": "PRTG Desktop",
+  "program_publisher": "Paessler GmbH",
+  "open_process_names": ["prtgdesktop.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

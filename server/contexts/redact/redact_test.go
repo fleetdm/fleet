@@ -71,3 +71,36 @@ func TestWriter(t *testing.T) {
 	require.Equal(t, len(msg), n)
 	require.Equal(t, "invalid PayloadType: [redacted], [redacted] and \"[redacted]\"\n", sb.String())
 }
+
+func TestPlaceholderNotRewritten(t *testing.T) {
+	t.Run("Writer single secret occurring in placeholder", func(t *testing.T) {
+		var sb strings.Builder
+		w := Writer(&sb, []string{"e"})
+		_, err := fmt.Fprint(w, "[!] skipping profile /Users/me")
+		require.NoError(t, err)
+		require.Equal(t, "[!] skipping profil[redacted] /Us[redacted]rs/m[redacted]", sb.String())
+	})
+
+	t.Run("Writer multiple secrets occurring in placeholder", func(t *testing.T) {
+		var sb strings.Builder
+		w := Writer(&sb, []string{"secret", "dact", "e"})
+		_, err := fmt.Fprint(w, "secret dact e")
+		require.NoError(t, err)
+		require.Equal(t, "[redacted] [redacted] [redacted]", sb.String())
+	})
+
+	t.Run("ScrubJSON secret occurring in placeholder", func(t *testing.T) {
+		ctx := NewContext(t.Context())
+		Record(ctx, "e", "dact", "secret")
+
+		var sb strings.Builder
+		enc := json.NewEncoder(JSONWriter(ctx, &sb))
+		require.NoError(t, enc.Encode(map[string]string{
+			"msg": "secret dact profile",
+		}))
+
+		var got map[string]string
+		require.NoError(t, json.Unmarshal([]byte(sb.String()), &got))
+		require.Equal(t, "[redacted] [redacted] profil[redacted]", got["msg"])
+	})
+}

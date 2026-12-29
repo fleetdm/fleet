@@ -29,7 +29,7 @@ custom_host_vitals:
 
 The sync needs to find hosts, read one vital, and write that vital. Create an API-only user that can do only that:
 
-1. Go to **Settings > Users**, click **Create user**, and select **API-only**.
+1. Go to **Settings > Users**, click **Add user**, and select **API-only user**.
 2. Assign the global **Maintainer** role.
 3. Under API access, select **Specific API endpoints**, then select only these three:
 
@@ -45,7 +45,7 @@ Setting a host's custom host vital value requires the admin or maintainer role. 
 
 > **Note:** A maintainer on a specific fleet can only update hosts in that fleet, and can't update hosts in **Unassigned**. If all your Retriever devices are in known fleets, you can assign **Maintainer** on those fleets instead of the global role.
 
-This guide doesn't use [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier), even though it would save a request. When several host records share a serial number, for example after a device is wiped and re-enrolled, it returns only one of them.
+This guide doesn't look up hosts by serial number with [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), even though it would save a request. When several host records share a serial number, for example after a device is wiped and re-enrolled, it returns only one of them.
 
 ## Step 3: Get a Retriever API key
 

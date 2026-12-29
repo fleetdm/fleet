@@ -1,6 +1,8 @@
 package tables
 
 import (
+	"bytes"
+	"log"
 	"slices"
 	"testing"
 
@@ -90,22 +92,22 @@ func TestFleet5BaselineFleet4Database(t *testing.T) {
 		requireBaselineRefused(t, db, "Fleet 4 data migrations not applied (20230525175650)")
 	})
 
-	t.Run("newer than fleet 4_95", func(t *testing.T) {
-		db := newFleet4DB(t, append(slices.Clone(Fleet4Migrations), Fleet4Migrations[last]+1), fleet4DataMigrations)
-		requireBaselineRefused(t, db, "applied migrations not part of Fleet 4.95.0 (20261102142139)")
-	})
-
-	t.Run("many unknown migrations", func(t *testing.T) {
-		extra := []int64{20261102142143, 20261102142139, 20261102142142, 20261102142140, 20261102142141}
+	t.Run("fleet 4_95 unknown extras", func(t *testing.T) {
+		// Pre-release builds record migrations under versions renumbered before release.
+		extra := []int64{20261102142139, 20260316120011, 20260217181748}
 		db := newFleet4DB(t, slices.Concat(Fleet4Migrations, extra), fleet4DataMigrations)
-		requireBaselineRefused(t, db, "applied migrations not part of Fleet 4.95.0 (20261102142139, 20261102142140, 20261102142141, and 2 more)")
+		warnings := captureWarnings(t)
+		require.NoError(t, runBaseline(t, db))
+		requireNoBaselineTables(t, db)
+		require.Contains(t, warnings.String(), "Ignoring applied migrations not part of Fleet 4.95.0, usually recorded by a pre-release Fleet 4 build: [20260217181748 20260316120011 20261102142139]")
 	})
 
 	t.Run("every mismatch", func(t *testing.T) {
 		db := newFleet4DB(t, append(slices.Clone(Fleet4Migrations[:last]), 20250101000000), nil)
+		warnings := captureWarnings(t)
 		requireBaselineRefused(t, db, "1 of 690 Fleet 4.95.0 migrations not applied (first missing 20261102142138, latest applied 20261102134303); "+
-			"applied migrations not part of Fleet 4.95.0 (20250101000000); "+
 			"Fleet 4 data migrations not applied (20161229171615, 20170223171234, 20170301093653, and 6 more)")
+		require.Contains(t, warnings.String(), "[20250101000000]")
 	})
 
 	t.Run("data migrations only", func(t *testing.T) {
@@ -118,6 +120,14 @@ func TestFleet4MigrationsSorted(t *testing.T) {
 	require.True(t, slices.IsSorted(Fleet4Migrations))
 	require.Len(t, slices.Compact(slices.Clone(Fleet4Migrations)), len(Fleet4Migrations))
 	require.Less(t, Fleet4Migrations[len(Fleet4Migrations)-1], int64(Fleet5BaselineVersion))
+}
+
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	var buf bytes.Buffer
+	orig := logger.Warn
+	logger.Warn = log.New(&buf, "", 0)
+	t.Cleanup(func() { logger.Warn = orig })
+	return &buf
 }
 
 // runBaseline calls Up directly because goose exits the process when a migration fails.

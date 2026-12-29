@@ -14,17 +14,16 @@ import (
 func TestResolveHostNameIDPVars(t *testing.T) {
 	ds := new(mock.Store)
 	var scimCalls int
-	ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
 		scimCalls++
-		return &fleet.ScimUser{
+		return &fleet.HostScimUser{
 			ID:         1,
 			UserName:   "jdoe@corp.com",
 			GivenName:  new("Jane"),
 			FamilyName: new("Doe"),
 			Department: new("Eng"),
 			ExternalID: new("ext-1"),
-			Groups:     []fleet.ScimUserGroup{{DisplayName: "Admins"}, {DisplayName: "Eng"}},
-		}, nil
+			Groups:     []fleet.ScimUserGroup{{DisplayName: "Admins"}, {DisplayName: "Eng"}}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(_ context.Context, _ uint) ([]*fleet.HostDeviceMapping, error) {
 		return nil, nil
@@ -55,9 +54,9 @@ func TestResolveHostNameIDPVars(t *testing.T) {
 	})
 
 	t.Run("missing IdP field fails with the profile-style detail", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
 			// no department and no external id
-			return &fleet.ScimUser{ID: 1, UserName: "jdoe@corp.com"}, nil
+			return &fleet.HostScimUser{ID: 1, UserName: "jdoe@corp.com"}, nil
 		}
 		name, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", 42)
 		require.NoError(t, err)
@@ -71,8 +70,17 @@ func TestResolveHostNameIDPVars(t *testing.T) {
 	})
 
 	t.Run("no IdP user fails with the username detail", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
 			return nil, nil // no SCIM user mapped
+		}
+		_, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", 42)
+		require.NoError(t, err)
+		require.Contains(t, detail, "no IdP username for this host")
+	})
+
+	t.Run("device-reported IdP user fails with the username detail", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{ID: 1, UserName: "jdoe@corp.com", DeviceReportedHostLink: true}, nil
 		}
 		_, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", 42)
 		require.NoError(t, err)

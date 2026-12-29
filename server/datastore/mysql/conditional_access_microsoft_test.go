@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -306,14 +307,16 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	win1 := newTestHostWithPlatform(t, ds, "win1", "windows", nil)
 	win2 := newTestHostWithPlatform(t, ds, "win2", "windows", nil)
 	var conflictErr *fleet.ConflictError
+	// Reads the table directly, since unverified device IDs don't load.
 	assertDeviceID := func(hostID uint, deviceID string) {
-		status, err := ds.LoadHostConditionalAccessStatus(ctx, hostID)
+		var got []string
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &got,
+			`SELECT device_id FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, hostID))
 		if deviceID == "" {
-			require.True(t, fleet.IsNotFound(err), err)
+			require.Empty(t, got)
 			return
 		}
-		require.NoError(t, err)
-		require.Equal(t, deviceID, status.DeviceID)
+		require.Equal(t, []string{deviceID}, got)
 	}
 
 	changed, err := ds.CreateHostConditionalAccessStatus(ctx, mac1.ID, "macDeviceID", "user1@example.com", true)
@@ -337,6 +340,10 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	changed, err = ds.CreateHostConditionalAccessStatus(ctx, win1.ID, "winDeviceID", "", false)
 	require.NoError(t, err)
 	require.True(t, changed)
+	// Fleet only reports verified device IDs, so an unverified one (e.g. written by an older Fleet
+	// server against an upgraded database) loads as no status.
+	_, err = ds.LoadHostConditionalAccessStatus(ctx, win1.ID)
+	require.True(t, fleet.IsNotFound(err), err)
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, win2.ID, "winDeviceID", "", false)
 	require.ErrorAs(t, err, &conflictErr)
 	assertDeviceID(win2.ID, "")

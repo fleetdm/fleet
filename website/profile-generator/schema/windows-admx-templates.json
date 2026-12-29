@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T14:08:30.957Z",
+  "generatedAt": "2026-12-04T21:21:29.013Z",
   "templates": [
     {
       "id": "google-chrome",
@@ -7,11 +7,11 @@
       "keywords": [
         "chrome"
       ],
-      "vendorVersion": "155.0.8059.40",
+      "vendorVersion": "158.0.8127.108",
       "sourceUrl": "https://dl.google.com/dl/edgedl/chrome/policy/policy_templates.zip",
       "appName": "GoogleChrome",
       "path": "admx-templates/google-chrome/chrome.admx",
-      "bytes": 453673,
+      "bytes": 457069,
       "installLocUri": "./Device/Vendor/MSFT/Policy/ConfigOperations/ADMXInstall/GoogleChrome/Policy/GoogleChromeAdmxFile"
     },
     {
@@ -23,11 +23,11 @@
         "google drive",
         "gcpw"
       ],
-      "vendorVersion": "2025-08-10",
+      "vendorVersion": "2026-11-12",
       "sourceUrl": "https://dl.google.com/dl/update2/enterprise/googleupdateadmx.zip",
       "appName": "GoogleUpdate",
       "path": "admx-templates/google-update/GoogleUpdate.admx",
-      "bytes": 353529,
+      "bytes": 353633,
       "installLocUri": "./Device/Vendor/MSFT/Policy/ConfigOperations/ADMXInstall/GoogleUpdate/Policy/GoogleUpdateAdmxFile"
     },
     {
@@ -37,11 +37,11 @@
         "firefox",
         "mozilla"
       ],
-      "vendorVersion": "2026-09-16",
-      "sourceUrl": "https://github.com/mozilla/policy-templates/releases/download/v8.3/policy_templates_v8.3.zip",
+      "vendorVersion": "2026-10-13",
+      "sourceUrl": "https://github.com/mozilla/policy-templates/releases/download/v8.4/policy_templates_v8.4.zip",
       "appName": "MozillaFirefox",
       "path": "admx-templates/mozilla-firefox/firefox.admx",
-      "bytes": 265665,
+      "bytes": 270991,
       "installLocUri": "./Device/Vendor/MSFT/Policy/ConfigOperations/ADMXInstall/MozillaFirefox/Policy/MozillaFirefoxAdmxFile"
     },
     {
@@ -257,7 +257,8 @@
         {
           "type": "text",
           "id": "AllowedDomainsForApps",
-          "label": "Define domains allowed to access Google Workspace"
+          "label": "Define domains allowed to access Google Workspace",
+          "defaultValue": ""
         }
       ]
     },
@@ -362,7 +363,8 @@
         {
           "type": "text",
           "id": "ApplicationLocaleValue",
-          "label": "Application locale"
+          "label": "Application locale",
+          "defaultValue": ""
         }
       ]
     },
@@ -398,7 +400,8 @@
         {
           "type": "list",
           "id": "AudioCaptureAllowedUrlsDesc",
-          "label": "URLs that will be granted access to audio capture devices without prompt"
+          "label": "URLs that will be granted access to audio capture devices without prompt",
+          "defaultValue": ""
         }
       ]
     },
@@ -449,7 +452,8 @@
         {
           "type": "text",
           "id": "AutoLaunchProtocolsFromOrigins",
-          "label": "Define a list of protocols that can launch an external application from listed origins without prompting the user"
+          "label": "Define a list of protocols that can launch an external application from listed origins without prompting the user",
+          "defaultValue": ""
         }
       ]
     },
@@ -470,7 +474,8 @@
         {
           "type": "list",
           "id": "AutoOpenAllowedForURLsDesc",
-          "label": "URLs where AutoOpenFileTypes can apply"
+          "label": "URLs where AutoOpenFileTypes can apply",
+          "defaultValue": ""
         }
       ]
     },
@@ -491,39 +496,10 @@
         {
           "type": "list",
           "id": "AutoOpenFileTypesDesc",
-          "label": "List of file types that should be automatically opened on download"
+          "label": "List of file types that should be automatically opened on download",
+          "defaultValue": ""
         }
       ]
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome",
-      "name": "AutofillAddressEnabled",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillAddressEnabled",
-      "description": "Enable AutoFill for addresses -- Setting the policy to True or leaving it unset gives users control of Autofill for addresses in the UI. Setting the policy to False means Autofill never suggests or fills address information, nor…",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome",
-      "name": "AutofillCreditCardEnabled",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillCreditCardEnabled",
-      "description": "Enable AutoFill for credit cards -- Setting the policy to True or leaving it unset means users can control autofill suggestions for credit cards in the UI. Setting the policy to False means autofill never suggests or fills credit card…",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -542,7 +518,8 @@
         {
           "type": "text",
           "id": "AutofillSettings",
-          "label": "Block Autofill data types for specific sites"
+          "label": "Block Autofill data types for specific sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -578,24 +555,10 @@
         {
           "type": "list",
           "id": "AutoplayAllowlistDesc",
-          "label": "Allow media autoplay on a allowlist of URL patterns"
+          "label": "Allow media autoplay on a allowlist of URL patterns",
+          "defaultValue": ""
         }
       ]
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome",
-      "name": "BackForwardCacheForWebSocketsAllowed",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/BackForwardCacheForWebSocketsAllowed",
-      "description": "Allow Back/Forward Cache for WebSockets -- This policy controls whether active WebSocket connections are disconnected when a page enters back/forward cache.",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -834,7 +797,8 @@
         {
           "type": "text",
           "id": "BrowserThemeColor",
-          "label": "Configure the color of the browser's theme"
+          "label": "Configure the color of the browser's theme",
+          "defaultValue": ""
         }
       ]
     },
@@ -855,7 +819,8 @@
         {
           "type": "text",
           "id": "BrowsingDataLifetime",
-          "label": "Browsing Data Lifetime Settings"
+          "label": "Browsing Data Lifetime Settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -936,7 +901,8 @@
         {
           "type": "list",
           "id": "CertificateTransparencyEnforcementDisabledForCasDesc",
-          "label": "Disable Certificate Transparency enforcement for a list of subjectPublicKeyInfo hashes"
+          "label": "Disable Certificate Transparency enforcement for a list of subjectPublicKeyInfo hashes",
+          "defaultValue": ""
         }
       ]
     },
@@ -957,7 +923,8 @@
         {
           "type": "list",
           "id": "CertificateTransparencyEnforcementDisabledForUrlsDesc",
-          "label": "Disable Certificate Transparency enforcement for a list of URLs"
+          "label": "Disable Certificate Transparency enforcement for a list of URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -1028,7 +995,8 @@
         {
           "type": "list",
           "id": "ClearBrowsingDataOnExitListDesc",
-          "label": "Clear Browsing Data on Exit"
+          "label": "Clear Browsing Data on Exit",
+          "defaultValue": ""
         }
       ]
     },
@@ -1064,7 +1032,8 @@
         {
           "type": "text",
           "id": "CloudManagementEnrollmentToken",
-          "label": "The enrollment token of cloud policy"
+          "label": "The enrollment token of cloud policy",
+          "defaultValue": ""
         }
       ]
     },
@@ -1162,7 +1131,8 @@
           "id": "CpuPerformanceTierOverride",
           "label": "Override for the CPU performance tier:",
           "min": 0,
-          "max": 4
+          "max": 4,
+          "defaultValue": "1"
         }
       ]
     },
@@ -1328,7 +1298,8 @@
         {
           "type": "list",
           "id": "DeveloperToolsAvailabilityAllowlistDesc",
-          "label": "List of URL patterns for which Chrome DevTools are allowed to be opened"
+          "label": "List of URL patterns for which Chrome DevTools are allowed to be opened",
+          "defaultValue": ""
         }
       ]
     },
@@ -1349,7 +1320,8 @@
         {
           "type": "list",
           "id": "DeveloperToolsAvailabilityBlocklistDesc",
-          "label": "List of URL patterns for which Chrome DevTools are blocked"
+          "label": "List of URL patterns for which Chrome DevTools are blocked",
+          "defaultValue": ""
         }
       ]
     },
@@ -1400,7 +1372,8 @@
         {
           "type": "text",
           "id": "DiskCacheDir",
-          "label": "Set disk cache directory"
+          "label": "Set disk cache directory",
+          "defaultValue": ""
         }
       ]
     },
@@ -1423,7 +1396,8 @@
           "id": "DiskCacheSize",
           "label": "Set disk cache size:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -1479,7 +1453,8 @@
         {
           "type": "text",
           "id": "DnsOverHttpsTemplates",
-          "label": "Specify URI template of desired DNS-over-HTTPS resolver"
+          "label": "Specify URI template of desired DNS-over-HTTPS resolver",
+          "defaultValue": ""
         }
       ]
     },
@@ -1515,7 +1490,8 @@
         {
           "type": "text",
           "id": "DownloadDirectory",
-          "label": "Set download directory"
+          "label": "Set download directory",
+          "defaultValue": ""
         }
       ]
     },
@@ -1599,7 +1575,7 @@
       "area": "GoogleChrome~Policy~googlechrome",
       "name": "EditBookmarksEnabled",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/EditBookmarksEnabled",
-      "description": "Enable or disable bookmark editing -- Setting the policy to True or leaving it unset lets users add, remove, modify, or upload bookmarks.",
+      "description": "Enable or disable bookmark editing -- Setting the policy to Enabled or leaving it unset lets users add, remove, modify, or upload bookmarks.",
       "scopes": [
         "Device",
         "User"
@@ -1625,7 +1601,8 @@
         {
           "type": "list",
           "id": "EnableExperimentalPoliciesDesc",
-          "label": "Enables experimental policies"
+          "label": "Enables experimental policies",
+          "defaultValue": ""
         }
       ]
     },
@@ -1691,7 +1668,8 @@
         {
           "type": "text",
           "id": "EnterpriseCustomLabel",
-          "label": "Set a custom enterprise label for a managed profile"
+          "label": "Set a custom enterprise label for a managed profile",
+          "defaultValue": ""
         }
       ]
     },
@@ -1712,7 +1690,8 @@
         {
           "type": "text",
           "id": "EnterpriseCustomLabelForBrowser",
-          "label": "Set a custom enterprise label for a managed browser"
+          "label": "Set a custom enterprise label for a managed browser",
+          "defaultValue": ""
         }
       ]
     },
@@ -1748,7 +1727,8 @@
         {
           "type": "text",
           "id": "EnterpriseLogoUrl",
-          "label": "Enterprise Logo URL for a managed profile"
+          "label": "Enterprise Logo URL for a managed profile",
+          "defaultValue": ""
         }
       ]
     },
@@ -1769,7 +1749,8 @@
         {
           "type": "text",
           "id": "EnterpriseLogoUrlForBrowser",
-          "label": "Enterprise Logo URL for a managed browser"
+          "label": "Enterprise Logo URL for a managed browser",
+          "defaultValue": ""
         }
       ]
     },
@@ -1836,7 +1817,8 @@
         {
           "type": "text",
           "id": "EnterpriseSearchAggregatorSettings",
-          "label": "Enterprise search aggregator settings"
+          "label": "Enterprise search aggregator settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -1857,7 +1839,8 @@
         {
           "type": "text",
           "id": "ExemptDomainFileTypePairsFromFileTypeDownloadWarnings",
-          "label": "Disable download file type extension-based warnings for specified file types on domains"
+          "label": "Disable download file type extension-based warnings for specified file types on domains",
+          "defaultValue": ""
         }
       ]
     },
@@ -1878,7 +1861,8 @@
         {
           "type": "list",
           "id": "ExplicitlyAllowedNetworkPortsDesc",
-          "label": "Explicitly allowed network ports"
+          "label": "Explicitly allowed network ports",
+          "defaultValue": ""
         }
       ]
     },
@@ -1931,7 +1915,8 @@
           "id": "FetchKeepaliveDurationSecondsOnShutdown",
           "label": "Fetch keepalive duration on Shutdown:",
           "min": 0,
-          "max": 5
+          "max": 5,
+          "defaultValue": "1"
         }
       ]
     },
@@ -1952,7 +1937,8 @@
         {
           "type": "list",
           "id": "FileOrDirectoryPickerWithoutGestureAllowedForOriginsDesc",
-          "label": "Allow file or directory picker APIs to be called without prior user gesture"
+          "label": "Allow file or directory picker APIs to be called without prior user gesture",
+          "defaultValue": ""
         }
       ]
     },
@@ -2003,7 +1989,8 @@
         {
           "type": "list",
           "id": "ForceForegroundPriorityForUrlsDesc",
-          "label": "Force foreground priority for specific URLs"
+          "label": "Force foreground priority for specific URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -2089,7 +2076,8 @@
         {
           "type": "list",
           "id": "ForcedLanguagesDesc",
-          "label": "Configure the content and order of preferred languages"
+          "label": "Configure the content and order of preferred languages",
+          "defaultValue": ""
         }
       ]
     },
@@ -2155,7 +2143,8 @@
         {
           "type": "list",
           "id": "HSTSPolicyBypassListDesc",
-          "label": "List of names that will bypass the HSTS policy check"
+          "label": "List of names that will bypass the HSTS policy check",
+          "defaultValue": ""
         }
       ]
     },
@@ -2267,7 +2256,8 @@
         {
           "type": "list",
           "id": "HttpAllowlistDesc",
-          "label": "HTTP Allowlist"
+          "label": "HTTP Allowlist",
+          "defaultValue": ""
         }
       ]
     },
@@ -2467,7 +2457,8 @@
         {
           "type": "list",
           "id": "IncognitoModeUrlAllowlistDesc",
-          "label": "Allow access to a list of URLs in Incognito mode."
+          "label": "Allow access to a list of URLs in Incognito mode.",
+          "defaultValue": ""
         }
       ]
     },
@@ -2488,7 +2479,8 @@
         {
           "type": "list",
           "id": "IncognitoModeUrlBlocklistDesc",
-          "label": "Block access to a list of URLs in Incognito mode."
+          "label": "Block access to a list of URLs in Incognito mode.",
+          "defaultValue": ""
         }
       ]
     },
@@ -2563,7 +2555,8 @@
         {
           "type": "text",
           "id": "IsolateOrigins",
-          "label": "Enable Site Isolation for specified origins"
+          "label": "Enable Site Isolation for specified origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -2584,7 +2577,8 @@
         {
           "type": "list",
           "id": "LookalikeWarningAllowlistDomainsDesc",
-          "label": "Suppress lookalike domain warnings on domains"
+          "label": "Suppress lookalike domain warnings on domains",
+          "defaultValue": ""
         }
       ]
     },
@@ -2605,7 +2599,8 @@
         {
           "type": "text",
           "id": "ManagedBookmarks",
-          "label": "Managed Bookmarks"
+          "label": "Managed Bookmarks",
+          "defaultValue": ""
         }
       ]
     },
@@ -2626,7 +2621,8 @@
         {
           "type": "text",
           "id": "ManagedConfigurationPerOrigin",
-          "label": "Sets managed configuration values to websites to specific origins"
+          "label": "Sets managed configuration values to websites to specific origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -2871,7 +2867,8 @@
         {
           "type": "text",
           "id": "NTPShortcuts",
-          "label": "Setting shortcuts on the New Tab Page"
+          "label": "Setting shortcuts on the New Tab Page",
+          "defaultValue": ""
         }
       ]
     },
@@ -2972,7 +2969,8 @@
         {
           "type": "list",
           "id": "OverrideSecurityRestrictionsOnInsecureOriginDesc",
-          "label": "Origins or hostname patterns for which restrictions on insecure origins should not apply"
+          "label": "Origins or hostname patterns for which restrictions on insecure origins should not apply",
+          "defaultValue": ""
         }
       ]
     },
@@ -3053,7 +3051,8 @@
         {
           "type": "list",
           "id": "PolicyDictionaryMultipleSourceMergeListDesc",
-          "label": "Allow merging dictionary policies from different sources"
+          "label": "Allow merging dictionary policies from different sources",
+          "defaultValue": ""
         }
       ]
     },
@@ -3074,7 +3073,8 @@
         {
           "type": "list",
           "id": "PolicyListMultipleSourceMergeListDesc",
-          "label": "Allow merging list policies from different sources"
+          "label": "Allow merging list policies from different sources",
+          "defaultValue": ""
         }
       ]
     },
@@ -3259,7 +3259,8 @@
         {
           "type": "text",
           "id": "ProxySettings",
-          "label": "Proxy settings"
+          "label": "Proxy settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -3285,21 +3286,6 @@
       "name": "QuicAllowed",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/QuicAllowed",
       "description": "Allow QUIC protocol -- Setting the policy to Enabled or leaving it unset allows the use of QUIC protocol in Google Chrome.",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome",
-      "name": "ReduceAcceptLanguageEnabled",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/ReduceAcceptLanguageEnabled",
-      "description": "Control Accept-Language Reduction -- The Accept-Language HTTP request header and the JavaScript navigator.languages getter are planned for reduction for privacy reasons.",
       "scopes": [
         "Device",
         "User"
@@ -3400,7 +3386,8 @@
         {
           "type": "text",
           "id": "RestrictPdfSaveToGoogleDriveAccountsToPattern",
-          "label": "Restrict eligible Google accounts for saving PDF files to Google Drive from the Google Chrome PDF Viewer"
+          "label": "Restrict eligible Google accounts for saving PDF files to Google Drive from the Google Chrome PDF Viewer",
+          "defaultValue": ""
         }
       ]
     },
@@ -3421,7 +3408,8 @@
         {
           "type": "text",
           "id": "RestrictSigninToPattern",
-          "label": "Restrict which Google accounts are allowed to be set as browser primary accounts in Google Chrome"
+          "label": "Restrict which Google accounts are allowed to be set as browser primary accounts in Google Chrome",
+          "defaultValue": ""
         }
       ]
     },
@@ -3457,7 +3445,8 @@
         {
           "type": "list",
           "id": "SSLErrorOverrideAllowedForOriginsDesc",
-          "label": "Allow proceeding from the SSL warning page on specific origins"
+          "label": "Allow proceeding from the SSL warning page on specific origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -3554,7 +3543,8 @@
         {
           "type": "list",
           "id": "ScreenCaptureWithoutGestureAllowedForOriginsDesc",
-          "label": "Allow screen capture without prior user gesture"
+          "label": "Allow screen capture without prior user gesture",
+          "defaultValue": ""
         }
       ]
     },
@@ -3605,7 +3595,8 @@
         {
           "type": "list",
           "id": "SecurityKeyPermitAttestationDesc",
-          "label": "URLs/domains automatically permitted direct Security Key attestation"
+          "label": "URLs/domains automatically permitted direct Security Key attestation",
+          "defaultValue": ""
         }
       ]
     },
@@ -3821,7 +3812,8 @@
         {
           "type": "text",
           "id": "SiteSearchSettings",
-          "label": "Site search settings"
+          "label": "Site search settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -3872,7 +3864,8 @@
         {
           "type": "list",
           "id": "SpellcheckLanguageDesc",
-          "label": "Force enable spellcheck languages"
+          "label": "Force enable spellcheck languages",
+          "defaultValue": ""
         }
       ]
     },
@@ -3893,7 +3886,8 @@
         {
           "type": "list",
           "id": "SpellcheckLanguageBlocklistDesc",
-          "label": "Force disable spellcheck languages"
+          "label": "Force disable spellcheck languages",
+          "defaultValue": ""
         }
       ]
     },
@@ -4004,7 +3998,8 @@
         {
           "type": "list",
           "id": "SyncTypesListDisabledDesc",
-          "label": "List of types that should be excluded from synchronization"
+          "label": "List of types that should be excluded from synchronization",
+          "defaultValue": ""
         }
       ]
     },
@@ -4040,7 +4035,8 @@
         {
           "type": "list",
           "id": "TabDiscardingExceptionsDesc",
-          "label": "URL pattern Exceptions to tab discarding"
+          "label": "URL pattern Exceptions to tab discarding",
+          "defaultValue": ""
         }
       ]
     },
@@ -4129,7 +4125,8 @@
         {
           "type": "list",
           "id": "URLAllowlistDesc",
-          "label": "Allow access to a list of URLs"
+          "label": "Allow access to a list of URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -4150,7 +4147,8 @@
         {
           "type": "list",
           "id": "URLBlocklistDesc",
-          "label": "Block access to a list of URLs"
+          "label": "Block access to a list of URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -4186,7 +4184,8 @@
         {
           "type": "text",
           "id": "UserDataDir",
-          "label": "Set user data directory"
+          "label": "Set user data directory",
+          "defaultValue": ""
         }
       ]
     },
@@ -4209,7 +4208,8 @@
           "id": "UserDataSnapshotRetentionLimit",
           "label": "Limits the number of user data snapshots retained for use in case of emergency rollback.:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -4260,7 +4260,8 @@
         {
           "type": "list",
           "id": "VideoCaptureAllowedUrlsDesc",
-          "label": "URLs that will be granted access to video capture devices without prompt"
+          "label": "URLs that will be granted access to video capture devices without prompt",
+          "defaultValue": ""
         }
       ]
     },
@@ -4311,7 +4312,8 @@
         {
           "type": "text",
           "id": "WebAppInstallForceList",
-          "label": "URLs for Web Apps to be silently installed."
+          "label": "URLs for Web Apps to be silently installed.",
+          "defaultValue": ""
         }
       ]
     },
@@ -4332,7 +4334,8 @@
         {
           "type": "text",
           "id": "WebAppSettings",
-          "label": "Web App management settings"
+          "label": "Web App management settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -4368,7 +4371,8 @@
         {
           "type": "list",
           "id": "WebAuthenticationRemoteDesktopAllowedOriginsDesc",
-          "label": "Allowed Origins for Proxied WebAuthn Requests from Remote Desktop Applications."
+          "label": "Allowed Origins for Proxied WebAuthn Requests from Remote Desktop Applications.",
+          "defaultValue": ""
         }
       ]
     },
@@ -4404,7 +4408,8 @@
         {
           "type": "list",
           "id": "WebRtcLocalIpsAllowedUrlsDesc",
-          "label": "URLs for which local IPs are exposed in WebRTC ICE candidates"
+          "label": "URLs for which local IPs are exposed in WebRTC ICE candidates",
+          "defaultValue": ""
         }
       ]
     },
@@ -4440,7 +4445,8 @@
         {
           "type": "text",
           "id": "WebRtcUdpPortRange",
-          "label": "Restrict the range of local UDP ports used by WebRTC"
+          "label": "Restrict the range of local UDP ports used by WebRTC",
+          "defaultValue": ""
         }
       ]
     },
@@ -4506,39 +4512,10 @@
         {
           "type": "text",
           "id": "ApplicationLocaleValue",
-          "label": "Application locale"
+          "label": "Application locale",
+          "defaultValue": ""
         }
       ]
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome_recommended",
-      "name": "AutofillAddressEnabled_recommended",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillAddressEnabled_recommended",
-      "description": "Enable AutoFill for addresses -- Setting the policy to True or leaving it unset gives users control of Autofill for addresses in the UI. Setting the policy to False means Autofill never suggests or fills address information, nor…",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome_recommended",
-      "name": "AutofillCreditCardEnabled_recommended",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillCreditCardEnabled_recommended",
-      "description": "Enable AutoFill for credit cards -- Setting the policy to True or leaving it unset means users can control autofill suggestions for credit cards in the UI. Setting the policy to False means autofill never suggests or fills credit card…",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -4637,7 +4614,8 @@
         {
           "type": "text",
           "id": "DefaultDownloadDirectory",
-          "label": "Set default download directory"
+          "label": "Set default download directory",
+          "defaultValue": ""
         }
       ]
     },
@@ -4688,7 +4666,8 @@
         {
           "type": "text",
           "id": "DownloadDirectory",
-          "label": "Set download directory"
+          "label": "Set download directory",
+          "defaultValue": ""
         }
       ]
     },
@@ -5036,7 +5015,8 @@
         {
           "type": "text",
           "id": "RegisteredProtocolHandlers",
-          "label": "Register protocol handlers"
+          "label": "Register protocol handlers",
+          "defaultValue": ""
         }
       ]
     },
@@ -5057,7 +5037,8 @@
         {
           "type": "list",
           "id": "DefaultSearchProviderAlternateURLsDesc",
-          "label": "List of alternate URLs for the default search provider"
+          "label": "List of alternate URLs for the default search provider",
+          "defaultValue": ""
         }
       ]
     },
@@ -5093,7 +5074,8 @@
         {
           "type": "list",
           "id": "DefaultSearchProviderEncodingsDesc",
-          "label": "Default search provider encodings"
+          "label": "Default search provider encodings",
+          "defaultValue": ""
         }
       ]
     },
@@ -5114,7 +5096,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderImageURLPostParams",
-          "label": "Parameters for image URL which uses POST"
+          "label": "Parameters for image URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -5135,7 +5118,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderImageURL",
-          "label": "Parameter providing search-by-image feature for the default search provider"
+          "label": "Parameter providing search-by-image feature for the default search provider",
+          "defaultValue": ""
         }
       ]
     },
@@ -5156,7 +5140,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderKeyword",
-          "label": "Default search provider keyword"
+          "label": "Default search provider keyword",
+          "defaultValue": ""
         }
       ]
     },
@@ -5177,7 +5162,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderName",
-          "label": "Default search provider name"
+          "label": "Default search provider name",
+          "defaultValue": ""
         }
       ]
     },
@@ -5198,7 +5184,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderNewTabURL",
-          "label": "Default search provider new tab page URL"
+          "label": "Default search provider new tab page URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -5219,7 +5206,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSearchURLPostParams",
-          "label": "Parameters for search URL which uses POST"
+          "label": "Parameters for search URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -5240,7 +5228,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSearchURL",
-          "label": "Default search provider search URL"
+          "label": "Default search provider search URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -5261,7 +5250,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSuggestURLPostParams",
-          "label": "Parameters for suggest URL which uses POST"
+          "label": "Parameters for suggest URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -5282,7 +5272,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSuggestURL",
-          "label": "Default search provider suggest URL"
+          "label": "Default search provider suggest URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -5293,6 +5284,38 @@
       "name": "AutoFillEnabled_recommended",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutoFillEnabled_recommended",
       "description": "Enable AutoFill -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended",
+      "name": "AutofillAddressEnabled_recommended",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillAddressEnabled_recommended",
+      "description": "Enable AutoFill for addresses -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended",
+      "name": "AutofillCreditCardEnabled_recommended",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillCreditCardEnabled_recommended",
+      "description": "Enable AutoFill for credit cards -- This policy is deprecated.",
       "scopes": [
         "Device",
         "User"
@@ -5395,7 +5418,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderIconURL",
-          "label": "Default search provider icon"
+          "label": "Default search provider icon",
+          "defaultValue": ""
         }
       ]
     },
@@ -5416,7 +5440,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderInstantURLPostParams",
-          "label": "Parameters for instant URL which uses POST"
+          "label": "Parameters for instant URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -5437,7 +5462,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderInstantURL",
-          "label": "Default search provider instant URL"
+          "label": "Default search provider instant URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -5458,7 +5484,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSearchTermsReplacementKey",
-          "label": "Parameter controlling search term placement for the default search provider"
+          "label": "Parameter controlling search term placement for the default search provider",
+          "defaultValue": ""
         }
       ]
     },
@@ -5559,9 +5586,25 @@
         {
           "type": "text",
           "id": "HomepageLocation",
-          "label": "Home page URL"
+          "label": "Home page URL",
+          "defaultValue": ""
         }
       ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome_recommended~Startup_recommended",
+      "name": "LaunchOnStartupEnabled_recommended",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~Startup_recommended/LaunchOnStartupEnabled_recommended",
+      "description": "Start Google Chrome with Microsoft® Windows® -- Controls whether Google Chrome opens a browser window when the user signs in to Microsoft® Windows®. Google Chrome has a \"Start Google Chrome with Microsoft® Windows®\" setting that registers it to…",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -5580,7 +5623,8 @@
         {
           "type": "list",
           "id": "RestoreOnStartupURLsDesc",
-          "label": "URLs to open on startup"
+          "label": "URLs to open on startup",
+          "defaultValue": ""
         }
       ]
     },
@@ -5718,7 +5762,8 @@
           "id": "IdleTimeout",
           "label": "Delay before running idle actions:",
           "min": 1,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -5739,7 +5784,8 @@
         {
           "type": "list",
           "id": "IdleTimeoutActionsDesc",
-          "label": "Actions to run when the computer is idle"
+          "label": "Actions to run when the computer is idle",
+          "defaultValue": ""
         }
       ]
     },
@@ -5760,7 +5806,8 @@
         {
           "type": "list",
           "id": "AlternativeBrowserParametersDesc",
-          "label": "Command-line parameters for the alternative browser."
+          "label": "Command-line parameters for the alternative browser.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5781,7 +5828,8 @@
         {
           "type": "text",
           "id": "AlternativeBrowserPath",
-          "label": "Alternative browser to launch for configured websites."
+          "label": "Alternative browser to launch for configured websites.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5802,7 +5850,8 @@
         {
           "type": "list",
           "id": "BrowserSwitcherChromeParametersDesc",
-          "label": "Command-line parameters for switching from the alternative browser."
+          "label": "Command-line parameters for switching from the alternative browser.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5823,7 +5872,8 @@
         {
           "type": "text",
           "id": "BrowserSwitcherChromePath",
-          "label": "Path to Chrome for switching from the alternative browser."
+          "label": "Path to Chrome for switching from the alternative browser.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5846,7 +5896,8 @@
           "id": "BrowserSwitcherDelay",
           "label": "Delay before launching alternative browser (milliseconds):",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -5882,7 +5933,8 @@
         {
           "type": "text",
           "id": "BrowserSwitcherExternalGreylistUrl",
-          "label": "URL of an XML file that contains URLs that should never trigger a browser switch."
+          "label": "URL of an XML file that contains URLs that should never trigger a browser switch.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5903,7 +5955,8 @@
         {
           "type": "text",
           "id": "BrowserSwitcherExternalSitelistUrl",
-          "label": "URL of an XML file that contains URLs to load in an alternative browser."
+          "label": "URL of an XML file that contains URLs to load in an alternative browser.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5970,7 +6023,8 @@
         {
           "type": "list",
           "id": "BrowserSwitcherUrlGreylistDesc",
-          "label": "Websites that should never trigger a browser switch."
+          "label": "Websites that should never trigger a browser switch.",
+          "defaultValue": ""
         }
       ]
     },
@@ -5991,7 +6045,8 @@
         {
           "type": "list",
           "id": "BrowserSwitcherUrlListDesc",
-          "label": "Websites to open in alternative browser"
+          "label": "Websites to open in alternative browser",
+          "defaultValue": ""
         }
       ]
     },
@@ -6062,7 +6117,8 @@
         {
           "type": "list",
           "id": "CACertificatesDesc",
-          "label": "TLS certificates that should be trusted by Google Chrome for server authentication"
+          "label": "TLS certificates that should be trusted by Google Chrome for server authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -6083,7 +6139,8 @@
         {
           "type": "text",
           "id": "CACertificatesWithConstraints",
-          "label": "TLS certificates that should be trusted by Google Chrome for server authentication with constraints"
+          "label": "TLS certificates that should be trusted by Google Chrome for server authentication with constraints",
+          "defaultValue": ""
         }
       ]
     },
@@ -6104,7 +6161,8 @@
         {
           "type": "list",
           "id": "CADistrustedCertificatesDesc",
-          "label": "TLS certificates that should be distrusted by Google Chrome for server authentication"
+          "label": "TLS certificates that should be distrusted by Google Chrome for server authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -6125,7 +6183,8 @@
         {
           "type": "list",
           "id": "CAHintCertificatesDesc",
-          "label": "TLS certificates that are not trusted or distrusted but can be used in path-building for server authentication"
+          "label": "TLS certificates that are not trusted or distrusted but can be used in path-building for server authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -6161,7 +6220,8 @@
         {
           "type": "list",
           "id": "AutoSelectCertificateForUrlsDesc",
-          "label": "Automatically select client certificates for these sites"
+          "label": "Automatically select client certificates for these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6182,7 +6242,8 @@
         {
           "type": "list",
           "id": "AutomaticDownloadsAllowedForUrlsDesc",
-          "label": "Allow automatic downloads on these sites"
+          "label": "Allow automatic downloads on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6203,7 +6264,8 @@
         {
           "type": "list",
           "id": "AutomaticDownloadsBlockedForUrlsDesc",
-          "label": "Block automatic downloads on these sites"
+          "label": "Block automatic downloads on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6224,7 +6286,8 @@
         {
           "type": "list",
           "id": "AutomaticFullscreenAllowedForUrlsDesc",
-          "label": "Allow automatic fullscreen on these sites"
+          "label": "Allow automatic fullscreen on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6245,7 +6308,8 @@
         {
           "type": "list",
           "id": "AutomaticFullscreenBlockedForUrlsDesc",
-          "label": "Block automatic fullscreen on these sites"
+          "label": "Block automatic fullscreen on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6266,7 +6330,8 @@
         {
           "type": "list",
           "id": "ClipboardAllowedForUrlsDesc",
-          "label": "Allow clipboard on these sites"
+          "label": "Allow clipboard on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6287,7 +6352,8 @@
         {
           "type": "list",
           "id": "ClipboardBlockedForUrlsDesc",
-          "label": "Block clipboard on these sites"
+          "label": "Block clipboard on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6308,7 +6374,8 @@
         {
           "type": "list",
           "id": "CookiesAllowedForUrlsDesc",
-          "label": "Allow cookies on these sites"
+          "label": "Allow cookies on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6329,7 +6396,8 @@
         {
           "type": "list",
           "id": "CookiesBlockedForUrlsDesc",
-          "label": "Block cookies on these sites"
+          "label": "Block cookies on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -6350,7 +6418,8 @@
         {
           "type": "list",
           "id": "CookiesSessionOnlyForUrlsDesc",
-          "label": "Limit cookies from matching URLs to the current session"
+          "label": "Limit cookies from matching URLs to the current session",
+          "defaultValue": ""
         }
       ]
     },
@@ -7061,7 +7130,8 @@
         {
           "type": "list",
           "id": "FileSystemReadAskForUrlsDesc",
-          "label": "Allow read access via the File System API on these sites"
+          "label": "Allow read access via the File System API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7082,7 +7152,8 @@
         {
           "type": "list",
           "id": "FileSystemReadBlockedForUrlsDesc",
-          "label": "Block read access via the File System API on these sites"
+          "label": "Block read access via the File System API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7103,7 +7174,8 @@
         {
           "type": "list",
           "id": "FileSystemWriteAskForUrlsDesc",
-          "label": "Allow write access to files and directories on these sites"
+          "label": "Allow write access to files and directories on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7124,7 +7196,8 @@
         {
           "type": "list",
           "id": "FileSystemWriteBlockedForUrlsDesc",
-          "label": "Block write access to files and directories on these sites"
+          "label": "Block write access to files and directories on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7145,7 +7218,8 @@
         {
           "type": "list",
           "id": "GeolocationBlockedForUrlsDesc",
-          "label": "Block geolocation on these sites"
+          "label": "Block geolocation on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7166,7 +7240,8 @@
         {
           "type": "list",
           "id": "IdleDetectionAllowedForUrlsDesc",
-          "label": "Allowed sites for idle detection"
+          "label": "Allowed sites for idle detection",
+          "defaultValue": ""
         }
       ]
     },
@@ -7187,7 +7262,8 @@
         {
           "type": "list",
           "id": "IdleDetectionBlockedForUrlsDesc",
-          "label": "Blocked sites for idle detection"
+          "label": "Blocked sites for idle detection",
+          "defaultValue": ""
         }
       ]
     },
@@ -7208,7 +7284,8 @@
         {
           "type": "list",
           "id": "ImagesAllowedForUrlsDesc",
-          "label": "Allow images on these sites"
+          "label": "Allow images on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7229,7 +7306,8 @@
         {
           "type": "list",
           "id": "ImagesBlockedForUrlsDesc",
-          "label": "Block images on these sites"
+          "label": "Block images on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7250,7 +7328,8 @@
         {
           "type": "list",
           "id": "InsecureContentAllowedForUrlsDesc",
-          "label": "Allow insecure content on these sites"
+          "label": "Allow insecure content on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7271,7 +7350,8 @@
         {
           "type": "list",
           "id": "InsecureContentBlockedForUrlsDesc",
-          "label": "Block insecure content on these sites"
+          "label": "Block insecure content on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7292,7 +7372,8 @@
         {
           "type": "list",
           "id": "JavaScriptAllowedForUrlsDesc",
-          "label": "Allow JavaScript on these sites"
+          "label": "Allow JavaScript on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7313,7 +7394,8 @@
         {
           "type": "list",
           "id": "JavaScriptBlockedForUrlsDesc",
-          "label": "Block JavaScript on these sites"
+          "label": "Block JavaScript on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7334,7 +7416,8 @@
         {
           "type": "list",
           "id": "JavaScriptJitAllowedForSitesDesc",
-          "label": "Allow JavaScript to use JIT on these sites"
+          "label": "Allow JavaScript to use JIT on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7355,7 +7438,8 @@
         {
           "type": "list",
           "id": "JavaScriptJitBlockedForSitesDesc",
-          "label": "Block JavaScript from using JIT on these sites"
+          "label": "Block JavaScript from using JIT on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7376,7 +7460,8 @@
         {
           "type": "list",
           "id": "JavaScriptOptimizerAllowedForSitesDesc",
-          "label": "Allow JavaScript optimization on these sites"
+          "label": "Allow JavaScript optimization on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7397,7 +7482,8 @@
         {
           "type": "list",
           "id": "JavaScriptOptimizerBlockedForSitesDesc",
-          "label": "Block JavaScript optimizations on these sites"
+          "label": "Block JavaScript optimizations on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7418,7 +7504,8 @@
         {
           "type": "list",
           "id": "LocalFontsAllowedForUrlsDesc",
-          "label": "Allow Local Fonts permission on these sites"
+          "label": "Allow Local Fonts permission on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7439,7 +7526,8 @@
         {
           "type": "list",
           "id": "LocalFontsBlockedForUrlsDesc",
-          "label": "Block Local Fonts permission on these sites"
+          "label": "Block Local Fonts permission on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7460,7 +7548,8 @@
         {
           "type": "list",
           "id": "NotificationsAllowedForUrlsDesc",
-          "label": "Allow notifications on these sites"
+          "label": "Allow notifications on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7481,7 +7570,8 @@
         {
           "type": "list",
           "id": "NotificationsBlockedForUrlsDesc",
-          "label": "Block notifications on these sites"
+          "label": "Block notifications on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7517,7 +7607,8 @@
         {
           "type": "list",
           "id": "PdfLocalFileAccessAllowedForDomainsDesc",
-          "label": "Allow local file access to file:// URLs on these sites in the PDF Viewer"
+          "label": "Allow local file access to file:// URLs on these sites in the PDF Viewer",
+          "defaultValue": ""
         }
       ]
     },
@@ -7538,7 +7629,8 @@
         {
           "type": "list",
           "id": "PopupsAllowedForUrlsDesc",
-          "label": "Allow pop-ups on these sites"
+          "label": "Allow pop-ups on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7559,7 +7651,8 @@
         {
           "type": "list",
           "id": "PopupsBlockedForUrlsDesc",
-          "label": "Block pop-ups on these sites"
+          "label": "Block pop-ups on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7580,7 +7673,8 @@
         {
           "type": "list",
           "id": "PreciseGeolocationAllowedForUrlsDesc",
-          "label": "Allow precise geolocation on these sites"
+          "label": "Allow precise geolocation on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7616,7 +7710,8 @@
         {
           "type": "list",
           "id": "SensorsAllowedForUrlsDesc",
-          "label": "Allow access to sensors on these sites"
+          "label": "Allow access to sensors on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7637,7 +7732,8 @@
         {
           "type": "list",
           "id": "SensorsBlockedForUrlsDesc",
-          "label": "Block access to sensors on these sites"
+          "label": "Block access to sensors on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7658,7 +7754,8 @@
         {
           "type": "list",
           "id": "SerialAllowAllPortsForUrlsDesc",
-          "label": "Automatically grant permission to sites to connect all serial ports."
+          "label": "Automatically grant permission to sites to connect all serial ports.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7679,7 +7776,8 @@
         {
           "type": "text",
           "id": "SerialAllowUsbDevicesForUrls",
-          "label": "Automatically grant permission to sites to connect to USB serial devices."
+          "label": "Automatically grant permission to sites to connect to USB serial devices.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7700,7 +7798,8 @@
         {
           "type": "list",
           "id": "SerialAskForUrlsDesc",
-          "label": "Allow the Serial API on these sites"
+          "label": "Allow the Serial API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7721,7 +7820,8 @@
         {
           "type": "list",
           "id": "SerialBlockedForUrlsDesc",
-          "label": "Block the Serial API on these sites"
+          "label": "Block the Serial API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7742,7 +7842,8 @@
         {
           "type": "list",
           "id": "WebHidAllowAllDevicesForUrlsDesc",
-          "label": "Automatically grant permission to sites to connect to any HID device."
+          "label": "Automatically grant permission to sites to connect to any HID device.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7763,7 +7864,8 @@
         {
           "type": "text",
           "id": "WebHidAllowDevicesForUrls",
-          "label": "Automatically grant permission to these sites to connect to HID devices with the given vendor and product IDs."
+          "label": "Automatically grant permission to these sites to connect to HID devices with the given vendor and product IDs.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7784,7 +7886,8 @@
         {
           "type": "text",
           "id": "WebHidAllowDevicesWithHidUsagesForUrls",
-          "label": "Automatically grant permission to these sites to connect to HID devices containing top-level collections with the given HID usage."
+          "label": "Automatically grant permission to these sites to connect to HID devices containing top-level collections with the given HID usage.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7805,7 +7908,8 @@
         {
           "type": "list",
           "id": "WebHidAskForUrlsDesc",
-          "label": "Allow the WebHID API on these sites"
+          "label": "Allow the WebHID API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7826,7 +7930,8 @@
         {
           "type": "list",
           "id": "WebHidBlockedForUrlsDesc",
-          "label": "Block the WebHID API on these sites"
+          "label": "Block the WebHID API on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7847,7 +7952,8 @@
         {
           "type": "text",
           "id": "WebUsbAllowDevicesForUrls",
-          "label": "Automatically grant permission to these sites to connect to USB devices with the given vendor and product IDs."
+          "label": "Automatically grant permission to these sites to connect to USB devices with the given vendor and product IDs.",
+          "defaultValue": ""
         }
       ]
     },
@@ -7868,7 +7974,8 @@
         {
           "type": "list",
           "id": "WebUsbAskForUrlsDesc",
-          "label": "Allow WebUSB on these sites"
+          "label": "Allow WebUSB on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7889,7 +7996,8 @@
         {
           "type": "list",
           "id": "WebUsbBlockedForUrlsDesc",
-          "label": "Block WebUSB on these sites"
+          "label": "Block WebUSB on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7910,7 +8018,8 @@
         {
           "type": "list",
           "id": "WindowManagementAllowedForUrlsDesc",
-          "label": "Allow Window Management permission on these sites"
+          "label": "Allow Window Management permission on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -7931,7 +8040,8 @@
         {
           "type": "list",
           "id": "WindowManagementBlockedForUrlsDesc",
-          "label": "Block Window Management permission on these sites"
+          "label": "Block Window Management permission on these sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -8014,7 +8124,8 @@
         {
           "type": "list",
           "id": "DefaultSearchProviderAlternateURLsDesc",
-          "label": "List of alternate URLs for the default search provider"
+          "label": "List of alternate URLs for the default search provider",
+          "defaultValue": ""
         }
       ]
     },
@@ -8050,7 +8161,8 @@
         {
           "type": "list",
           "id": "DefaultSearchProviderEncodingsDesc",
-          "label": "Default search provider encodings"
+          "label": "Default search provider encodings",
+          "defaultValue": ""
         }
       ]
     },
@@ -8071,7 +8183,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderImageURL",
-          "label": "Parameter providing search-by-image feature for the default search provider"
+          "label": "Parameter providing search-by-image feature for the default search provider",
+          "defaultValue": ""
         }
       ]
     },
@@ -8092,7 +8205,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderImageURLPostParams",
-          "label": "Parameters for image URL which uses POST"
+          "label": "Parameters for image URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -8113,7 +8227,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderKeyword",
-          "label": "Default search provider keyword"
+          "label": "Default search provider keyword",
+          "defaultValue": ""
         }
       ]
     },
@@ -8134,7 +8249,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderName",
-          "label": "Default search provider name"
+          "label": "Default search provider name",
+          "defaultValue": ""
         }
       ]
     },
@@ -8155,7 +8271,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderNewTabURL",
-          "label": "Default search provider new tab page URL"
+          "label": "Default search provider new tab page URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -8176,7 +8293,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSearchURL",
-          "label": "Default search provider search URL"
+          "label": "Default search provider search URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -8197,7 +8315,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSearchURLPostParams",
-          "label": "Parameters for search URL which uses POST"
+          "label": "Parameters for search URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -8218,7 +8337,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSuggestURL",
-          "label": "Default search provider suggest URL"
+          "label": "Default search provider suggest URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -8239,7 +8359,8 @@
         {
           "type": "text",
           "id": "DefaultSearchProviderSuggestURLPostParams",
-          "label": "Parameters for suggest URL which uses POST"
+          "label": "Parameters for suggest URL which uses POST",
+          "defaultValue": ""
         }
       ]
     },
@@ -8250,6 +8371,90 @@
       "name": "AutoFillEnabled",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutoFillEnabled",
       "description": "Enable AutoFill -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~DeprecatedPolicies",
+      "name": "AutofillAddressEnabled",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillAddressEnabled",
+      "description": "Enable AutoFill for addresses -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~DeprecatedPolicies",
+      "name": "AutofillCreditCardEnabled",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillCreditCardEnabled",
+      "description": "Enable AutoFill for credit cards -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~DeprecatedPolicies",
+      "name": "AutofillPredictionSettings",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillPredictionSettings",
+      "description": "Settings for enhanced autofill -- This policy is deprecated.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "enum",
+          "id": "AutofillPredictionSettings",
+          "label": "Settings for enhanced autofill",
+          "items": [
+            {
+              "value": "0",
+              "label": "Allow enhanced autofill without improving AI models (improves AI models prior to M153)."
+            },
+            {
+              "value": "1",
+              "label": "Allow enhanced autofill without improving AI models."
+            },
+            {
+              "value": "2",
+              "label": "Do not allow enhanced autofill."
+            }
+          ]
+        }
+      ],
+      "deprecated": true
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~DeprecatedPolicies",
+      "name": "BackForwardCacheForWebSocketsAllowed",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/BackForwardCacheForWebSocketsAllowed",
+      "description": "Allow Back/Forward Cache for WebSockets -- This policy is deprecated.",
       "scopes": [
         "Device",
         "User"
@@ -8356,7 +8561,8 @@
         {
           "type": "list",
           "id": "DisabledSchemesDesc",
-          "label": "List of disabled protocol schemes"
+          "label": "List of disabled protocol schemes",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8678,7 +8884,8 @@
         {
           "type": "text",
           "id": "ProxyBypassList",
-          "label": "Comma-separated list of proxy bypass rules"
+          "label": "Comma-separated list of proxy bypass rules",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8744,7 +8951,8 @@
         {
           "type": "text",
           "id": "ProxyPacUrl",
-          "label": "URL to a proxy .pac file"
+          "label": "URL to a proxy .pac file",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8766,7 +8974,8 @@
         {
           "type": "text",
           "id": "ProxyServer",
-          "label": "Address or URL of proxy server"
+          "label": "Address or URL of proxy server",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8828,7 +9037,8 @@
         {
           "type": "text",
           "id": "RemoteAccessHostClientDomain",
-          "label": "Configure the required domain name for remote access clients"
+          "label": "Configure the required domain name for remote access clients",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8850,7 +9060,8 @@
         {
           "type": "text",
           "id": "RemoteAccessHostDomain",
-          "label": "Configure the required domain name for remote access hosts"
+          "label": "Configure the required domain name for remote access hosts",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8872,7 +9083,8 @@
         {
           "type": "text",
           "id": "RoamingProfileLocation",
-          "label": "Set the roaming profile directory"
+          "label": "Set the roaming profile directory",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8942,7 +9154,8 @@
         {
           "type": "list",
           "id": "UnsafelyTreatInsecureOriginAsSecureDesc",
-          "label": "Origins or hostname patterns for which restrictions on insecure origins should not apply"
+          "label": "Origins or hostname patterns for which restrictions on insecure origins should not apply",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8964,7 +9177,8 @@
         {
           "type": "list",
           "id": "WindowPlacementAllowedForUrlsDesc",
-          "label": "Allow Window Placement permission on these sites"
+          "label": "Allow Window Placement permission on these sites",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -8986,7 +9200,8 @@
         {
           "type": "list",
           "id": "WindowPlacementBlockedForUrlsDesc",
-          "label": "Block Window Placement permission on these sites"
+          "label": "Block Window Placement permission on these sites",
+          "defaultValue": ""
         }
       ],
       "deprecated": true
@@ -9023,7 +9238,8 @@
         {
           "type": "list",
           "id": "ExtensionAllowedTypesDesc",
-          "label": "Types of extensions/apps that are allowed to be installed"
+          "label": "Types of extensions/apps that are allowed to be installed",
+          "defaultValue": ""
         }
       ]
     },
@@ -9075,9 +9291,25 @@
         {
           "type": "list",
           "id": "ExtensionExtendedBackgroundLifetimeForPortConnectionsToUrlsDesc",
-          "label": "Configure a list of origins that grant extended background lifetime to the connecting extensions."
+          "label": "Configure a list of origins that grant extended background lifetime to the connecting extensions.",
+          "defaultValue": ""
         }
       ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~Extensions",
+      "name": "ExtensionForceInstallWithSearchOrNewTabOverridesEnabled",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionForceInstallWithSearchOrNewTabOverridesEnabled",
+      "description": "Enable policy-installed extensions that override default search or New Tab Page settings -- Controls whether policy-installed extensions (force-installed or recommended) that override the default search engine or New Tab Page settings are allowed in low-trust environments.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -9096,7 +9328,8 @@
         {
           "type": "list",
           "id": "ExtensionInstallAllowlistDesc",
-          "label": "Extension IDs to exempt from the blocklist"
+          "label": "Extension IDs to exempt from the blocklist",
+          "defaultValue": ""
         }
       ]
     },
@@ -9117,7 +9350,8 @@
         {
           "type": "list",
           "id": "ExtensionInstallBlocklistDesc",
-          "label": "Extension IDs the user should be prevented from installing (or * for all)"
+          "label": "Extension IDs the user should be prevented from installing (or * for all)",
+          "defaultValue": ""
         }
       ]
     },
@@ -9138,7 +9372,8 @@
         {
           "type": "list",
           "id": "ExtensionInstallForcelistDesc",
-          "label": "Extension/App IDs and update URLs to be silently installed"
+          "label": "Extension/App IDs and update URLs to be silently installed",
+          "defaultValue": ""
         }
       ]
     },
@@ -9159,7 +9394,8 @@
         {
           "type": "list",
           "id": "ExtensionInstallSourcesDesc",
-          "label": "URL patterns to allow extension, app, and user script installs from"
+          "label": "URL patterns to allow extension, app, and user script installs from",
+          "defaultValue": ""
         }
       ]
     },
@@ -9180,7 +9416,8 @@
         {
           "type": "list",
           "id": "ExtensionInstallTypeBlocklistDesc",
-          "label": "Blocklist for install types of extensions"
+          "label": "Blocklist for install types of extensions",
+          "defaultValue": ""
         }
       ]
     },
@@ -9216,7 +9453,8 @@
         {
           "type": "text",
           "id": "ExtensionSettings",
-          "label": "Extension management settings"
+          "label": "Extension management settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -9286,9 +9524,9 @@
       "csp": "Policy",
       "admxTemplate": "google-chrome",
       "area": "GoogleChrome~Policy~googlechrome~GenerativeAI",
-      "name": "AutofillPredictionSettings",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillPredictionSettings",
-      "description": "Settings for enhanced autofill -- Specifies whether users can let Google Chrome use Generative AI to better understand forms and help them fill more fields. 0 = Has the same effect as 1.",
+      "name": "AutofillGenAiSettings",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillGenAiSettings",
+      "description": "Settings for generative AI features in Autofill -- These features in Google Chrome employ generative AI models to help users fill out forms on the web.",
       "scopes": [
         "Device",
         "User"
@@ -9298,20 +9536,20 @@
       "admxElements": [
         {
           "type": "enum",
-          "id": "AutofillPredictionSettings",
-          "label": "Settings for enhanced autofill",
+          "id": "AutofillGenAiSettings",
+          "label": "Settings for generative AI features in Autofill",
           "items": [
             {
               "value": "0",
-              "label": "Allow enhanced autofill without improving AI models (improves AI models prior to M153)."
+              "label": "Allow generative AI features in Autofill and improve AI models."
             },
             {
               "value": "1",
-              "label": "Allow enhanced autofill without improving AI models."
+              "label": "Allow generative AI features in Autofill without improving AI models."
             },
             {
               "value": "2",
-              "label": "Do not allow enhanced autofill."
+              "label": "Do not allow generative AI features in Autofill."
             }
           ]
         }
@@ -9336,7 +9574,8 @@
           "id": "ChromeSuggestionsSettings",
           "label": "Settings for ChromeSuggestions:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -9427,7 +9666,8 @@
         {
           "type": "list",
           "id": "GeminiActOnWebAllowedForURLsDesc",
-          "label": "Allow Gemini app integrations to directly act on specified sites"
+          "label": "Allow Gemini app integrations to directly act on specified sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -9448,7 +9688,8 @@
         {
           "type": "list",
           "id": "GeminiActOnWebBlockedForURLsDesc",
-          "label": "Block Gemini app integrations to directly act on specified sites"
+          "label": "Block Gemini app integrations to directly act on specified sites",
+          "defaultValue": ""
         }
       ]
     },
@@ -9863,7 +10104,8 @@
           "id": "AccessCodeCastDeviceDuration",
           "label": "Specifies how long (in seconds) a cast device selected with an access code or QR code stays in the Google Cast menu's list of cast devices.:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -9959,7 +10201,30 @@
         {
           "type": "list",
           "id": "AllHttpAuthSchemesAllowedForOriginsDesc",
-          "label": "List of origins allowing all HTTP authentication"
+          "label": "List of origins allowing all HTTP authentication",
+          "defaultValue": ""
+        }
+      ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~HTTPAuthentication",
+      "name": "AllHttpAuthSchemesAllowedForProxies",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~HTTPAuthentication/AllHttpAuthSchemesAllowedForProxies",
+      "description": "List of proxy servers allowing all HTTP authentication schemes -- Setting the policy specifies for which proxy servers to allow all the HTTP authentication schemes Google Chrome supports, regardless of the AuthSchemes policy.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "list",
+          "id": "AllHttpAuthSchemesAllowedForProxiesDesc",
+          "label": "List of proxy servers allowing all HTTP authentication schemes",
+          "defaultValue": ""
         }
       ]
     },
@@ -9995,7 +10260,8 @@
         {
           "type": "text",
           "id": "AuthNegotiateDelegateAllowlist",
-          "label": "Kerberos delegation server allowlist"
+          "label": "Kerberos delegation server allowlist",
+          "defaultValue": ""
         }
       ]
     },
@@ -10016,7 +10282,8 @@
         {
           "type": "text",
           "id": "AuthSchemes",
-          "label": "Supported authentication schemes"
+          "label": "Supported authentication schemes",
+          "defaultValue": ""
         }
       ]
     },
@@ -10037,7 +10304,8 @@
         {
           "type": "text",
           "id": "AuthServerAllowlist",
-          "label": "Authentication server allowlist"
+          "label": "Authentication server allowlist",
+          "defaultValue": ""
         }
       ]
     },
@@ -10103,7 +10371,8 @@
         {
           "type": "list",
           "id": "LocalNetworkAccessAllowedForUrlsDesc",
-          "label": "Allow sites to make network requests to local devices and local network endpoints."
+          "label": "Allow sites to make network requests to local devices and local network endpoints.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10124,7 +10393,8 @@
         {
           "type": "list",
           "id": "LocalNetworkAccessBlockedForUrlsDesc",
-          "label": "Block sites from making network requests to local devices and local network endpoints."
+          "label": "Block sites from making network requests to local devices and local network endpoints.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10145,7 +10415,8 @@
         {
           "type": "list",
           "id": "LocalNetworkAccessIpAddressSpaceOverridesDesc",
-          "label": "Override IP address space mappings"
+          "label": "Override IP address space mappings",
+          "defaultValue": ""
         }
       ]
     },
@@ -10196,7 +10467,8 @@
         {
           "type": "list",
           "id": "LocalNetworkAllowedForUrlsDesc",
-          "label": "Allow sites to make network requests to local network endpoints."
+          "label": "Allow sites to make network requests to local network endpoints.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10217,7 +10489,8 @@
         {
           "type": "list",
           "id": "LocalNetworkBlockedForUrlsDesc",
-          "label": "Block sites from making network requests to local network endpoints."
+          "label": "Block sites from making network requests to local network endpoints.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10238,7 +10511,8 @@
         {
           "type": "list",
           "id": "LoopbackNetworkAllowedForUrlsDesc",
-          "label": "Allow sites to make network requests to the local device."
+          "label": "Allow sites to make network requests to the local device.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10259,7 +10533,8 @@
         {
           "type": "list",
           "id": "LoopbackNetworkBlockedForUrlsDesc",
-          "label": "Block sites from making network requests to the local device."
+          "label": "Block sites from making network requests to the local device.",
+          "defaultValue": ""
         }
       ]
     },
@@ -10280,7 +10555,8 @@
         {
           "type": "list",
           "id": "NativeMessagingAllowlistDesc",
-          "label": "Names of the native messaging hosts to exempt from the blocklist"
+          "label": "Names of the native messaging hosts to exempt from the blocklist",
+          "defaultValue": ""
         }
       ]
     },
@@ -10301,7 +10577,8 @@
         {
           "type": "list",
           "id": "NativeMessagingBlocklistDesc",
-          "label": "Names of the forbidden native messaging hosts (or * for all)"
+          "label": "Names of the forbidden native messaging hosts (or * for all)",
+          "defaultValue": ""
         }
       ]
     },
@@ -10397,7 +10674,8 @@
         {
           "type": "text",
           "id": "HttpHeaderInjection",
-          "label": "Configure HTTP Header Injection for specific URL patterns"
+          "label": "Configure HTTP Header Injection for specific URL patterns",
+          "defaultValue": ""
         }
       ]
     },
@@ -10513,7 +10791,8 @@
         {
           "type": "list",
           "id": "PasswordManagerBlocklistDesc",
-          "label": "Configure the list of domains for which the Password Manager (Save and Fill) will be disabled"
+          "label": "Configure the list of domains for which the Password Manager (Save and Fill) will be disabled",
+          "defaultValue": ""
         }
       ]
     },
@@ -10579,7 +10858,8 @@
         {
           "type": "text",
           "id": "DefaultPrinterSelection",
-          "label": "Default printer selection rules"
+          "label": "Default printer selection rules",
+          "defaultValue": ""
         }
       ]
     },
@@ -10754,7 +11034,8 @@
           "id": "PrintRasterizePdfDpi",
           "label": "Print Rasterize PDF DPI:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -10775,7 +11056,8 @@
         {
           "type": "list",
           "id": "PrinterTypeDenyListDesc",
-          "label": "Disable printer types on the deny list"
+          "label": "Disable printer types on the deny list",
+          "defaultValue": ""
         }
       ]
     },
@@ -10892,7 +11174,8 @@
         {
           "type": "text",
           "id": "PrintingPaperSizeDefault",
-          "label": "Default printing page size"
+          "label": "Default printing page size",
+          "defaultValue": ""
         }
       ]
     },
@@ -10917,7 +11200,7 @@
       "area": "GoogleChrome~Policy~googlechrome~Proxy",
       "name": "EnableProxyOverrideRulesForAllUsers",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Proxy/EnableProxyOverrideRulesForAllUsers",
-      "description": "Controls which managed users can set the ProxyOverrideRules policy. -- When this policy is set to 0 or left unset, the ProxyOverrideRules policy will only be applied at the user scope for affiliated users.",
+      "description": "Controls which managed users can set the ProxyOverrideRules and ProxyProvisioningDomains policies. -- When this policy is set to 0 or left unset, the ProxyOverrideRules and ProxyProvisioningDomains policies will only be applied at the user scope for affiliated users on a managed browser.",
       "scopes": [
         "Device",
         "User"
@@ -10928,9 +11211,10 @@
         {
           "type": "decimal",
           "id": "EnableProxyOverrideRulesForAllUsers",
-          "label": "Controls which managed users can set the ProxyOverrideRules policy.:",
+          "label": "Controls which managed users can set the ProxyOverrideRules and ProxyProvisioningDomains policies.:",
           "min": 0,
-          "max": 2000000000
+          "max": 2000000000,
+          "defaultValue": "1"
         }
       ]
     },
@@ -11028,7 +11312,8 @@
         {
           "type": "text",
           "id": "RelaunchWindow",
-          "label": "Relaunch time window"
+          "label": "Relaunch time window",
+          "defaultValue": ""
         }
       ]
     },
@@ -11169,7 +11454,8 @@
         {
           "type": "list",
           "id": "RemoteAccessHostClientDomainListDesc",
-          "label": "Configure the required domain names for remote access clients"
+          "label": "Configure the required domain names for remote access clients",
+          "defaultValue": ""
         }
       ]
     },
@@ -11192,7 +11478,8 @@
           "id": "RemoteAccessHostClipboardSizeBytes",
           "label": "The maximum size, in bytes, that can be transferred between client and host via clipboard synchronization:",
           "min": 0,
-          "max": 2147483647
+          "max": 2147483647,
+          "defaultValue": "1"
         }
       ]
     },
@@ -11213,7 +11500,8 @@
         {
           "type": "list",
           "id": "RemoteAccessHostDomainListDesc",
-          "label": "Configure the required domain names for remote access hosts"
+          "label": "Configure the required domain names for remote access hosts",
+          "defaultValue": ""
         }
       ]
     },
@@ -11287,7 +11575,8 @@
         {
           "type": "text",
           "id": "RemoteAccessHostUdpPortRange",
-          "label": "Restrict the UDP port range used by the remote access host"
+          "label": "Restrict the UDP port range used by the remote access host",
+          "defaultValue": ""
         }
       ]
     },
@@ -11323,7 +11612,8 @@
         {
           "type": "text",
           "id": "PasswordProtectionChangePasswordURL",
-          "label": "Configure the change password URL."
+          "label": "Configure the change password URL.",
+          "defaultValue": ""
         }
       ]
     },
@@ -11344,7 +11634,8 @@
         {
           "type": "list",
           "id": "PasswordProtectionLoginURLsDesc",
-          "label": "Configure the list of enterprise login URLs where password protection service should capture salted hashes of passwords."
+          "label": "Configure the list of enterprise login URLs where password protection service should capture salted hashes of passwords.",
+          "defaultValue": ""
         }
       ]
     },
@@ -11400,7 +11691,8 @@
         {
           "type": "list",
           "id": "SafeBrowsingAllowlistDomainsDesc",
-          "label": "Configure the list of domains on which Safe Browsing will not trigger warnings."
+          "label": "Configure the list of domains on which Safe Browsing will not trigger warnings.",
+          "defaultValue": ""
         }
       ]
     },
@@ -11411,21 +11703,6 @@
       "name": "SafeBrowsingDeepScanningEnabled",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingDeepScanningEnabled",
       "description": "Allow download deep scanning for Safe Browsing-enabled users -- When this policy is enabled or left unset, Google Chrome can send suspicious downloads from Safe Browsing-enabled users to Google to scan for malware, or prompt users to provide a password for…",
-      "scopes": [
-        "Device",
-        "User"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "admxElements": []
-    },
-    {
-      "csp": "Policy",
-      "admxTemplate": "google-chrome",
-      "area": "GoogleChrome~Policy~googlechrome~SafeBrowsing",
-      "name": "SafeBrowsingExtendedReportingEnabled",
-      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingExtendedReportingEnabled",
-      "description": "Enable Safe Browsing Extended Reporting -- Setting the policy to Enabled turns on Google Chrome's Safe Browsing Extended Reporting, which sends some system information and page content to Google servers to help detect dangerous apps and sites.",
       "scopes": [
         "Device",
         "User"
@@ -11516,7 +11793,8 @@
         {
           "type": "list",
           "id": "SameOriginTabCaptureAllowedByOriginsDesc",
-          "label": "Allow Same Origin Tab capture by these origins"
+          "label": "Allow Same Origin Tab capture by these origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -11552,7 +11830,8 @@
         {
           "type": "list",
           "id": "ScreenCaptureAllowedByOriginsDesc",
-          "label": "Allow Desktop, Window, and Tab capture by these origins"
+          "label": "Allow Desktop, Window, and Tab capture by these origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -11573,7 +11852,8 @@
         {
           "type": "list",
           "id": "TabCaptureAllowedByOriginsDesc",
-          "label": "Allow Tab capture by these origins"
+          "label": "Allow Tab capture by these origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -11594,7 +11874,8 @@
         {
           "type": "list",
           "id": "WindowCaptureAllowedByOriginsDesc",
-          "label": "Allow Window and Tab capture by these origins"
+          "label": "Allow Window and Tab capture by these origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -11630,7 +11911,8 @@
         {
           "type": "list",
           "id": "ProfileSeparationDomainExceptionListDesc",
-          "label": "Enterprise profile separation secondary domain allowlist"
+          "label": "Enterprise profile separation secondary domain allowlist",
+          "defaultValue": ""
         }
       ]
     },
@@ -11666,9 +11948,25 @@
         {
           "type": "text",
           "id": "HomepageLocation",
-          "label": "Home page URL"
+          "label": "Home page URL",
+          "defaultValue": ""
         }
       ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "google-chrome",
+      "area": "GoogleChrome~Policy~googlechrome~Startup",
+      "name": "LaunchOnStartupEnabled",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/LaunchOnStartupEnabled",
+      "description": "Start Google Chrome with Microsoft® Windows® -- Controls whether Google Chrome opens a browser window when the user signs in to Microsoft® Windows®. Google Chrome has a \"Start Google Chrome with Microsoft® Windows®\" setting that registers it to…",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
     },
     {
       "csp": "Policy",
@@ -11687,7 +11985,8 @@
         {
           "type": "text",
           "id": "NewTabPageLocation",
-          "label": "New Tab page URL"
+          "label": "New Tab page URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -11747,7 +12046,8 @@
         {
           "type": "list",
           "id": "RestoreOnStartupURLsDesc",
-          "label": "URLs to open on startup"
+          "label": "URLs to open on startup",
+          "defaultValue": ""
         }
       ]
     },
@@ -11783,7 +12083,8 @@
         {
           "type": "list",
           "id": "WebRtcDiagnosticLogCollectionAllowedForOriginsDesc",
-          "label": "Enable WebRTC diagnostic log collection for specific origins"
+          "label": "Enable WebRTC diagnostic log collection for specific origins",
+          "defaultValue": ""
         }
       ]
     },
@@ -11843,7 +12144,8 @@
         {
           "type": "text",
           "id": "WebRtcIPHandlingUrl",
-          "label": "WebRTC per URL IP Handling"
+          "label": "WebRTC per URL IP Handling",
+          "defaultValue": ""
         }
       ]
     },
@@ -11893,7 +12195,8 @@
               "value": "0",
               "label": "Installs disabled"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -11932,7 +12235,8 @@
               "value": "0",
               "label": "Updates disabled"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -11975,7 +12279,8 @@
               "value": "6",
               "label": "Force Installs (Per-User)"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12010,7 +12315,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12045,7 +12351,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12079,7 +12386,8 @@
         {
           "type": "text",
           "id": "Part_TargetChannel",
-          "label": "Target Channel"
+          "label": "Target Channel",
+          "defaultValue": ""
         }
       ]
     },
@@ -12099,7 +12407,8 @@
         {
           "type": "text",
           "id": "Part_TargetVersionPrefix",
-          "label": "Target version prefix"
+          "label": "Target version prefix",
+          "defaultValue": ""
         }
       ]
     },
@@ -12138,7 +12447,8 @@
               "value": "0",
               "label": "Updates disabled"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12177,7 +12487,8 @@
               "value": "5",
               "label": "Force Installs (Machine-Wide)"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12212,7 +12523,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12247,7 +12559,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12281,7 +12594,8 @@
         {
           "type": "text",
           "id": "Part_TargetChannel",
-          "label": "Target Channel"
+          "label": "Target Channel",
+          "defaultValue": ""
         }
       ]
     },
@@ -12301,7 +12615,8 @@
         {
           "type": "text",
           "id": "Part_TargetVersionPrefix",
-          "label": "Target version prefix"
+          "label": "Target version prefix",
+          "defaultValue": ""
         }
       ]
     },
@@ -12340,7 +12655,8 @@
               "value": "0",
               "label": "Updates disabled"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12379,7 +12695,8 @@
               "value": "5",
               "label": "Force Installs (Machine-Wide)"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12414,7 +12731,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12449,7 +12767,8 @@
               "value": "2",
               "label": "Update immediately when gradual rollout starts"
             }
-          ]
+          ],
+          "defaultValue": "0"
         }
       ]
     },
@@ -12483,7 +12802,8 @@
         {
           "type": "text",
           "id": "Part_TargetChannel",
-          "label": "Target Channel"
+          "label": "Target Channel",
+          "defaultValue": ""
         }
       ]
     },
@@ -12503,7 +12823,8 @@
         {
           "type": "text",
           "id": "Part_TargetVersionPrefix",
-          "label": "Target version prefix"
+          "label": "Target version prefix",
+          "defaultValue": ""
         }
       ]
     },
@@ -12542,7 +12863,8 @@
               "value": "0",
               "label": "Updates disabled"
             }
-          ]
+          ],
+          "defaultValue": "1"
         }
       ]
     },
@@ -12565,7 +12887,8 @@
           "label": "Minutes between update checks",
           "required": true,
           "min": 0,
-          "max": 43200
+          "max": 43200,
+          "defaultValue": "295"
         }
       ]
     },
@@ -12605,7 +12928,8 @@
               "value": "cacheable",
               "label": "Cacheable download URLs"
             }
-          ]
+          ],
+          "defaultValue": "cacheable"
         }
       ]
     },
@@ -12628,7 +12952,8 @@
           "label": "Hour",
           "required": true,
           "min": 0,
-          "max": 23
+          "max": 23,
+          "defaultValue": "0"
         },
         {
           "type": "decimal",
@@ -12636,7 +12961,8 @@
           "label": "Minute",
           "required": true,
           "min": 0,
-          "max": 59
+          "max": 59,
+          "defaultValue": "0"
         },
         {
           "type": "decimal",
@@ -12644,7 +12970,8 @@
           "label": "Duration",
           "required": true,
           "min": 1,
-          "max": 960
+          "max": 960,
+          "defaultValue": "60"
         }
       ]
     },
@@ -12686,7 +13013,8 @@
               "value": "system",
               "label": "Use system proxy settings"
             }
-          ]
+          ],
+          "defaultValue": "direct"
         }
       ]
     },
@@ -12706,7 +13034,8 @@
         {
           "type": "text",
           "id": "Part_ProxyPacUrl",
-          "label": "URL to a proxy .pac file"
+          "label": "URL to a proxy .pac file",
+          "defaultValue": ""
         }
       ]
     },
@@ -12726,7 +13055,8 @@
         {
           "type": "text",
           "id": "Part_ProxyServer",
-          "label": "Address or URL of proxy server"
+          "label": "Address or URL of proxy server",
+          "defaultValue": ""
         }
       ]
     },
@@ -12761,7 +13091,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -12839,7 +13170,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -12859,7 +13191,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -12909,7 +13242,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "WebsiteFilter"
+          "id": "WebsiteFilter",
+          "defaultValue": ""
         }
       ]
     },
@@ -12929,7 +13263,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "WebsiteFilter"
+          "id": "WebsiteFilter",
+          "defaultValue": ""
         }
       ]
     },
@@ -13054,7 +13389,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -13074,7 +13410,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -13095,42 +13432,50 @@
         {
           "type": "boolean",
           "id": "FirefoxHome_Search",
-          "label": "Search"
+          "label": "Search",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_TopSites",
-          "label": "Shortcuts"
+          "label": "Shortcuts",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_SponsoredTopSites",
-          "label": "Sponsored shortcuts"
+          "label": "Sponsored shortcuts",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_Highlights",
-          "label": "Recent activity"
+          "label": "Recent activity",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_Pocket",
-          "label": "Recommended stories"
+          "label": "Recommended stories",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_SponsoredPocket",
-          "label": "Sponsored stories"
+          "label": "Sponsored stories",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_Snippets",
-          "label": "Snippets (deprecated)"
+          "label": "Snippets (deprecated)",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "FirefoxHome_Locked",
-          "label": "Don't allow settings to be changed"
+          "label": "Don't allow settings to be changed",
+          "defaultValue": "false"
         }
       ]
     },
@@ -13165,7 +13510,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "Preferences_String"
+          "id": "Preferences_String",
+          "defaultValue": ""
         }
       ]
     },
@@ -13707,7 +14053,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "Preferences_String"
+          "id": "Preferences_String",
+          "defaultValue": ""
         }
       ]
     },
@@ -13727,7 +14074,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -13747,7 +14095,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -13782,7 +14131,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "Handlers"
+          "id": "Handlers",
+          "defaultValue": ""
         }
       ]
     },
@@ -13802,7 +14152,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -13837,7 +14188,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "List"
+          "id": "List",
+          "defaultValue": ""
         }
       ]
     },
@@ -13940,7 +14292,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "LegacySameSiteCookieBehaviorEnabledForDomainList"
+          "id": "LegacySameSiteCookieBehaviorEnabledForDomainList",
+          "defaultValue": ""
         }
       ]
     },
@@ -13960,7 +14313,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "LocalFileLinks"
+          "id": "LocalFileLinks",
+          "defaultValue": ""
         }
       ]
     },
@@ -13980,7 +14334,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -14000,7 +14355,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -14111,7 +14467,8 @@
         {
           "type": "text",
           "id": "OverridePage",
-          "label": "URL:"
+          "label": "URL:",
+          "defaultValue": ""
         }
       ]
     },
@@ -14132,7 +14489,8 @@
         {
           "type": "text",
           "id": "OverridePage",
-          "label": "URL:"
+          "label": "URL:",
+          "defaultValue": ""
         }
       ]
     },
@@ -14197,7 +14555,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "List"
+          "id": "List",
+          "defaultValue": ""
         }
       ]
     },
@@ -14232,7 +14591,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -14252,7 +14612,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -14351,7 +14712,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "RequestedLocales"
+          "id": "RequestedLocales",
+          "defaultValue": ""
         }
       ]
     },
@@ -14371,7 +14733,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "Preferences_String"
+          "id": "Preferences_String",
+          "defaultValue": ""
         }
       ]
     },
@@ -14409,7 +14772,8 @@
               "value": "tls1.3",
               "label": "TLS 1.3"
             }
-          ]
+          ],
+          "defaultValue": "tls1.3"
         }
       ]
     },
@@ -14447,7 +14811,8 @@
               "value": "tls1.3",
               "label": "TLS 1.3"
             }
-          ]
+          ],
+          "defaultValue": "tls1.2"
         }
       ]
     },
@@ -14498,7 +14863,8 @@
         {
           "type": "list",
           "id": "SecurityDevices",
-          "explicitValue": true
+          "explicitValue": true,
+          "defaultValue": ""
         }
       ]
     },
@@ -14518,7 +14884,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -14538,7 +14905,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -14601,7 +14969,8 @@
         {
           "type": "text",
           "id": "SupportMenuAccessKey",
-          "label": "Access key:"
+          "label": "Access key:",
+          "defaultValue": ""
         }
       ]
     },
@@ -14666,7 +15035,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -14686,7 +15056,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -15051,7 +15422,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -15087,12 +15459,14 @@
         {
           "type": "boolean",
           "id": "Authentication_AllowNonFQDN_NTLM",
-          "label": "Always allow NTLM on non FQDNs"
+          "label": "Always allow NTLM on non FQDNs",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "Authentication_AllowNonFQDN_SPNEGO",
-          "label": "Always allow SPNEGO on non FQDNs"
+          "label": "Always allow SPNEGO on non FQDNs",
+          "defaultValue": "false"
         }
       ]
     },
@@ -15113,12 +15487,14 @@
         {
           "type": "boolean",
           "id": "Authentication_AllowProxies_NTLM",
-          "label": "Allow NTLM to automatically authenticate with proxy servers"
+          "label": "Allow NTLM to automatically authenticate with proxy servers",
+          "defaultValue": "false"
         },
         {
           "type": "boolean",
           "id": "Authentication_AllowProxies_SPNEGO",
-          "label": "Allow SPNEGO to automatically authenticate with proxy servers"
+          "label": "Allow SPNEGO to automatically authenticate with proxy servers",
+          "defaultValue": "false"
         }
       ]
     },
@@ -15138,7 +15514,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Authentication"
+          "id": "Authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -15173,7 +15550,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Authentication"
+          "id": "Authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -15208,7 +15586,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Authentication"
+          "id": "Authentication",
+          "defaultValue": ""
         }
       ]
     },
@@ -15228,7 +15607,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "JSON"
+          "id": "JSON",
+          "defaultValue": ""
         }
       ]
     },
@@ -15248,7 +15628,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -15281,12 +15662,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15334,12 +15717,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15387,12 +15772,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15440,12 +15827,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15493,12 +15882,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15546,12 +15937,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15599,12 +15992,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15652,12 +16047,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15705,12 +16102,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15758,12 +16157,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15811,12 +16212,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15864,12 +16267,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15917,12 +16322,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -15970,12 +16377,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16023,12 +16432,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16076,12 +16487,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16129,12 +16542,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16182,12 +16597,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16235,12 +16652,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16288,12 +16707,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16341,12 +16762,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16394,12 +16817,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16447,12 +16872,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16500,12 +16927,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16553,12 +16982,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16606,12 +17037,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16659,12 +17092,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16712,12 +17147,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16765,12 +17202,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16818,12 +17257,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16871,12 +17312,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16924,12 +17367,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -16977,12 +17422,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17030,12 +17477,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17083,12 +17532,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17136,12 +17587,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17189,12 +17642,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17242,12 +17697,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17295,12 +17752,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17348,12 +17807,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17401,12 +17862,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17454,12 +17917,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17507,12 +17972,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17560,12 +18027,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17613,12 +18082,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17666,12 +18137,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17719,12 +18192,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17772,12 +18247,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17825,12 +18302,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17878,12 +18357,14 @@
         {
           "type": "text",
           "id": "BookmarkFolder",
-          "label": "Folder name:"
+          "label": "Folder name:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "BookmarkFavicon",
-          "label": "Favicon URL:"
+          "label": "Favicon URL:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -17963,7 +18444,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Certificates_Install"
+          "id": "Certificates_Install",
+          "defaultValue": ""
         }
       ]
     },
@@ -17983,7 +18465,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -18003,7 +18486,8 @@
       "admxElements": [
         {
           "type": "decimal",
-          "id": "Number"
+          "id": "Number",
+          "defaultValue": "1"
         }
       ]
     },
@@ -18023,7 +18507,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -18058,7 +18543,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -18112,7 +18598,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -18150,6 +18637,29 @@
       "csp": "Policy",
       "admxTemplate": "mozilla-firefox",
       "area": "MozillaFirefox~Policy~firefox~ContentAnalysis",
+      "name": "ContentAnalysis_MaxConnectionsCount",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_MaxConnectionsCount",
+      "description": "Maximum connections -- If this policy is enabled, it sets the maximum number of concurrent connections to the DLP agent.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "decimal",
+          "id": "Number",
+          "min": 0,
+          "max": 256,
+          "defaultValue": "1"
+        }
+      ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~ContentAnalysis",
       "name": "ContentAnalysis_PipePathName",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_PipePathName",
       "description": "Pipe Path Name -- If this policy is enabled, you can change the name of the pipe for the DLP agent.",
@@ -18162,7 +18672,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -18293,6 +18804,36 @@
     {
       "csp": "Policy",
       "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy",
+      "name": "ContentAnalysis_InterceptionPoints_ClipboardCopy",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy",
+      "description": "Enabled -- If this policy is disabled, clipboard copy operations will not use DLP. If this policy is enabled or not configured, clipboard copy operations will use DLP.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy",
+      "name": "ContentAnalysis_InterceptionPoints_ClipboardCopy_PlainTextOnly",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy_PlainTextOnly",
+      "description": "Plain Text Only -- If this policy is disabled, all formats will be analyzed on clipboard copy, which some DLP agents may not expect.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
       "area": "MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_DragAndDrop",
       "name": "ContentAnalysis_InterceptionPoints_DragAndDrop",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_DragAndDrop/ContentAnalysis_InterceptionPoints_DragAndDrop",
@@ -18370,7 +18911,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -18390,7 +18932,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -18510,7 +19053,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -18605,7 +19149,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "List"
+          "id": "List",
+          "defaultValue": ""
         }
       ]
     },
@@ -18655,7 +19200,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "String"
+          "id": "String",
+          "defaultValue": ""
         }
       ]
     },
@@ -19005,7 +19551,8 @@
       "admxElements": [
         {
           "type": "multiText",
-          "id": "ExtensionSettings"
+          "id": "ExtensionSettings",
+          "defaultValue": ""
         }
       ]
     },
@@ -19025,7 +19572,8 @@
       "admxElements": [
         {
           "type": "text",
-          "id": "JSONOneLine"
+          "id": "JSONOneLine",
+          "defaultValue": ""
         }
       ]
     },
@@ -19060,7 +19608,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Extensions"
+          "id": "Extensions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19080,7 +19629,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Extensions"
+          "id": "Extensions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19100,7 +19650,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Extensions"
+          "id": "Extensions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19240,7 +19791,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "List"
+          "id": "List",
+          "defaultValue": ""
         }
       ]
     },
@@ -19265,7 +19817,7 @@
       "area": "MozillaFirefox~Policy~firefox~FirefoxSuggest",
       "name": "FirefoxSuggest_ImproveSuggest",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_ImproveSuggest",
-      "description": "Improve the Firefox Suggest experience -- If this policy is enabled, you will help create a richer search experience by allowing Mozilla to process your search queries.",
+      "description": "Improve the Firefox Suggest experience (Deprecated) -- This policy is deprecated.",
       "scopes": [
         "Device",
         "User"
@@ -19281,6 +19833,21 @@
       "name": "FirefoxSuggest_Locked",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_Locked",
       "description": "Do not allow preferences to be changed -- If this policy is enabled, Firefox Suggest preferences cannot be changed by the user.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~FirefoxSuggest",
+      "name": "FirefoxSuggest_OnlineEnabled",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_OnlineEnabled",
+      "description": "Enable online suggestions -- If this policy is enabled, Firefox Suggest fetches suggestions as the user types.",
       "scopes": [
         "Device",
         "User"
@@ -19335,7 +19902,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19355,7 +19923,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19453,6 +20022,21 @@
       "csp": "Policy",
       "admxTemplate": "mozilla-firefox",
       "area": "MozillaFirefox~Policy~firefox~GenerativeAI",
+      "name": "GenerativeAI_SmartWindow",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_SmartWindow",
+      "description": "Smart Window -- If this policy is disabled, Smart Window is not available.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": []
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~GenerativeAI",
       "name": "GenerativeAI_TabGroups",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_TabGroups",
       "description": "Tab Groups -- If this policy is disabled, AI is not used to suggest names and tabs for tab groups.",
@@ -19481,7 +20065,8 @@
         {
           "type": "list",
           "id": "HomepageAdditional",
-          "label": "Additional homepages"
+          "label": "Additional homepages",
+          "defaultValue": ""
         }
       ]
     },
@@ -19546,7 +20131,8 @@
         {
           "type": "boolean",
           "id": "HomepageLocked",
-          "label": "Don't allow the homepage to be changed."
+          "label": "Don't allow the homepage to be changed.",
+          "defaultValue": "false"
         }
       ]
     },
@@ -19656,7 +20242,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "LocalNetworkAccess_SkipDomains"
+          "id": "LocalNetworkAccess_SkipDomains",
+          "defaultValue": ""
         }
       ]
     },
@@ -19706,7 +20293,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19726,7 +20314,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19795,7 +20384,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19815,7 +20405,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19865,7 +20456,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19885,7 +20477,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19935,7 +20528,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -19955,7 +20549,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20005,7 +20600,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20025,7 +20621,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20075,7 +20672,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20095,7 +20693,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20145,7 +20744,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20165,7 +20765,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -20245,7 +20846,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -21130,7 +21732,8 @@
         {
           "type": "text",
           "id": "Proxy_AutoConfigURL",
-          "label": "URL:"
+          "label": "URL:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21208,7 +21811,8 @@
         {
           "type": "text",
           "id": "Proxy_HTTPProxy",
-          "label": "Host including port:"
+          "label": "Host including port:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21244,7 +21848,8 @@
         {
           "type": "text",
           "id": "Proxy_Passthrough",
-          "label": "No proxy for"
+          "label": "No proxy for",
+          "defaultValue": ""
         }
       ]
     },
@@ -21265,7 +21870,8 @@
         {
           "type": "text",
           "id": "Proxy_SOCKSProxy",
-          "label": "Host including port:"
+          "label": "Host including port:",
+          "defaultValue": ""
         },
         {
           "type": "enum",
@@ -21300,7 +21906,8 @@
         {
           "type": "text",
           "id": "Proxy_SSLProxy",
-          "label": "Host including port:"
+          "label": "Host including port:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21333,6 +21940,73 @@
       "format": "chr",
       "accessType": "Add, Delete, Get, Replace",
       "admxElements": []
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~RelaunchRequired",
+      "name": "RelaunchRequired_NotificationPeriodHours",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_NotificationPeriodHours",
+      "description": "Notification period (hours) -- If this policy is enabled, users are notified at least this many hours before a required relaunch.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "decimal",
+          "id": "Number",
+          "defaultValue": "1"
+        }
+      ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~RelaunchRequired",
+      "name": "RelaunchRequired_RestartTimeOfDay_Hour",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Hour",
+      "description": "Relaunch hour -- If this policy is enabled, the required relaunch is scheduled at this hour, in 24-hour format between 0 and 23.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "decimal",
+          "id": "Number",
+          "min": 0,
+          "max": 23,
+          "defaultValue": "1"
+        }
+      ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~RelaunchRequired",
+      "name": "RelaunchRequired_RestartTimeOfDay_Minute",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Minute",
+      "description": "Relaunch minute -- If this policy is enabled, the required relaunch is scheduled at this minute, between 0 and 59.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "decimal",
+          "id": "Number",
+          "min": 0,
+          "max": 59,
+          "defaultValue": "1"
+        }
+      ]
     },
     {
       "csp": "Policy",
@@ -21485,7 +22159,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "Permissions"
+          "id": "Permissions",
+          "defaultValue": ""
         }
       ]
     },
@@ -21532,32 +22207,38 @@
         {
           "type": "text",
           "id": "SearchEngine_IconURL",
-          "label": "Icon URL:"
+          "label": "Icon URL:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Alias",
-          "label": "Alias:"
+          "label": "Alias:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Description",
-          "label": "Description:"
+          "label": "Description:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_SuggestURLTemplate",
-          "label": "Suggest URL Template:"
+          "label": "Suggest URL Template:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_PostData",
-          "label": "POST data:"
+          "label": "POST data:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Encoding",
-          "label": "Encoding:"
+          "label": "Encoding:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21604,32 +22285,38 @@
         {
           "type": "text",
           "id": "SearchEngine_IconURL",
-          "label": "Icon URL:"
+          "label": "Icon URL:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Alias",
-          "label": "Alias:"
+          "label": "Alias:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Description",
-          "label": "Description:"
+          "label": "Description:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_SuggestURLTemplate",
-          "label": "Suggest URL Template:"
+          "label": "Suggest URL Template:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_PostData",
-          "label": "POST data:"
+          "label": "POST data:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Encoding",
-          "label": "Encoding:"
+          "label": "Encoding:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21676,32 +22363,38 @@
         {
           "type": "text",
           "id": "SearchEngine_IconURL",
-          "label": "Icon URL:"
+          "label": "Icon URL:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Alias",
-          "label": "Alias:"
+          "label": "Alias:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Description",
-          "label": "Description:"
+          "label": "Description:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_SuggestURLTemplate",
-          "label": "Suggest URL Template:"
+          "label": "Suggest URL Template:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_PostData",
-          "label": "POST data:"
+          "label": "POST data:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Encoding",
-          "label": "Encoding:"
+          "label": "Encoding:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21748,32 +22441,38 @@
         {
           "type": "text",
           "id": "SearchEngine_IconURL",
-          "label": "Icon URL:"
+          "label": "Icon URL:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Alias",
-          "label": "Alias:"
+          "label": "Alias:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Description",
-          "label": "Description:"
+          "label": "Description:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_SuggestURLTemplate",
-          "label": "Suggest URL Template:"
+          "label": "Suggest URL Template:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_PostData",
-          "label": "POST data:"
+          "label": "POST data:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Encoding",
-          "label": "Encoding:"
+          "label": "Encoding:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21820,32 +22519,38 @@
         {
           "type": "text",
           "id": "SearchEngine_IconURL",
-          "label": "Icon URL:"
+          "label": "Icon URL:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Alias",
-          "label": "Alias:"
+          "label": "Alias:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Description",
-          "label": "Description:"
+          "label": "Description:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_SuggestURLTemplate",
-          "label": "Suggest URL Template:"
+          "label": "Suggest URL Template:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_PostData",
-          "label": "POST data:"
+          "label": "POST data:",
+          "defaultValue": ""
         },
         {
           "type": "text",
           "id": "SearchEngine_Encoding",
-          "label": "Encoding:"
+          "label": "Encoding:",
+          "defaultValue": ""
         }
       ]
     },
@@ -21866,6 +22571,27 @@
         {
           "type": "text",
           "id": "SearchEngines_Default",
+          "required": true
+        }
+      ]
+    },
+    {
+      "csp": "Policy",
+      "admxTemplate": "mozilla-firefox",
+      "area": "MozillaFirefox~Policy~firefox~Search",
+      "name": "SearchEngines_DefaultPrivate",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Search/SearchEngines_DefaultPrivate",
+      "description": "Default search engine for private browsing -- If this policy is enabled, the named search engine is used as the default in private browsing windows.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "admxElements": [
+        {
+          "type": "text",
+          "id": "SearchEngines_DefaultPrivate",
           "required": true
         }
       ]
@@ -21901,7 +22627,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "SearchEngines_Remove"
+          "id": "SearchEngines_Remove",
+          "defaultValue": ""
         }
       ]
     },
@@ -21937,7 +22664,8 @@
         {
           "type": "list",
           "id": "SecurityDevices",
-          "explicitValue": true
+          "explicitValue": true,
+          "defaultValue": ""
         }
       ]
     },
@@ -21957,7 +22685,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "SecurityDevices"
+          "id": "SecurityDevices",
+          "defaultValue": ""
         }
       ]
     },
@@ -22022,7 +22751,8 @@
       "admxElements": [
         {
           "type": "list",
-          "id": "TrackingProtection_Exceptions"
+          "id": "TrackingProtection_Exceptions",
+          "defaultValue": ""
         }
       ]
     },
@@ -22267,7 +22997,8 @@
         {
           "type": "text",
           "id": "AllowedIMFileTransferDomain_Part",
-          "label": "Allowed IM file transfer domain list"
+          "label": "Allowed IM file transfer domain list",
+          "defaultValue": ""
         }
       ]
     },
@@ -22360,7 +23091,8 @@
           "label": "Setting up message notifications preferences for Team Chat",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "1"
         }
       ]
     },
@@ -22408,7 +23140,8 @@
         {
           "type": "text",
           "id": "PreferredLanguage_Part",
-          "label": "Use this language when translating messages"
+          "label": "Use this language when translating messages",
+          "defaultValue": ""
         }
       ]
     },
@@ -22428,7 +23161,8 @@
         {
           "type": "text",
           "id": "ReceiveNotificationsByKeyword_Part",
-          "label": "Setting keywords as the basis for triggering message notifications"
+          "label": "Setting keywords as the basis for triggering message notifications",
+          "defaultValue": ""
         }
       ]
     },
@@ -22563,7 +23297,8 @@
           "label": "Where to start when viewing unread messages in a channel",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23143,7 +23878,8 @@
         {
           "type": "text",
           "id": "EmbedDeviceTag_Part",
-          "label": "Set to embed one specified device tag string for all HTTP requests from Zoom client application; this piece of string will be appended to the head of the regular HTTP requests"
+          "label": "Set to embed one specified device tag string for all HTTP requests from Zoom client application; this piece of string will be appended to the head of the regular HTTP requests",
+          "defaultValue": ""
         }
       ]
     },
@@ -23163,7 +23899,8 @@
         {
           "type": "text",
           "id": "EmbedUserAgentString_Part",
-          "label": "Set to embed one specified user agent string for all HTTP requests from Zoom client application; this piece of string will be appended to the end of regular user agent string"
+          "label": "Set to embed one specified user agent string for all HTTP requests from Zoom client application; this piece of string will be appended to the end of regular user agent string",
+          "defaultValue": ""
         }
       ]
     },
@@ -23452,7 +24189,8 @@
           "label": "Set whether zSafeChecker is allowed to run",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23503,7 +24241,8 @@
           "label": "Set preferences for client exit",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23551,7 +24290,8 @@
         {
           "type": "text",
           "id": "ForceSSOURL_Part",
-          "label": "Set and lock the default SSO URL for client login"
+          "label": "Set and lock the default SSO URL for client login",
+          "defaultValue": ""
         }
       ]
     },
@@ -23644,7 +24384,8 @@
           "label": "Set Memory Saver optimization level for WebView recycle behavior",
           "required": true,
           "min": 1,
-          "max": 3
+          "max": 3,
+          "defaultValue": "2"
         }
       ]
     },
@@ -23667,7 +24408,8 @@
           "label": "Set up to use the different policy to do proxy pre-detection",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23687,7 +24429,8 @@
         {
           "type": "text",
           "id": "ProxyBypass_Part",
-          "label": "Set proxy by-pass rule to client"
+          "label": "Set proxy by-pass rule to client",
+          "defaultValue": ""
         }
       ]
     },
@@ -23709,7 +24452,8 @@
           "id": "ProxyDetectInterval_Part",
           "label": "Set the proxy detect interval in seconds",
           "required": true,
-          "min": 0
+          "min": 0,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23732,7 +24476,8 @@
           "label": "Set the delay time for proxy requests in PK requests",
           "required": true,
           "min": 0,
-          "max": 100000
+          "max": 100000,
+          "defaultValue": "500"
         }
       ]
     },
@@ -23752,7 +24497,8 @@
         {
           "type": "text",
           "id": "ProxyPac_Part",
-          "label": "Set proxy server to client with PAC URL"
+          "label": "Set proxy server to client with PAC URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -23772,7 +24518,8 @@
         {
           "type": "text",
           "id": "ProxyServer_Part",
-          "label": "Set proxy server to client as named proxy like server:port"
+          "label": "Set proxy server to client as named proxy like server:port",
+          "defaultValue": ""
         }
       ]
     },
@@ -23792,7 +24539,8 @@
         {
           "type": "text",
           "id": "SetAccEventsOptions_Part",
-          "label": "Set screen reader alerts"
+          "label": "Set screen reader alerts",
+          "defaultValue": ""
         }
       ]
     },
@@ -23812,7 +24560,8 @@
         {
           "type": "text",
           "id": "SetAccountIDsRestrictedToJoin_Part",
-          "label": "Set account IDs that client is restricted to join meeting hosted by"
+          "label": "Set account IDs that client is restricted to join meeting hosted by",
+          "defaultValue": ""
         }
       ]
     },
@@ -23832,7 +24581,8 @@
         {
           "type": "text",
           "id": "SetDevicePolicyToken_Part",
-          "label": "Set device policy's token from web settings"
+          "label": "Set device policy's token from web settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -23852,7 +24602,8 @@
         {
           "type": "text",
           "id": "SetEmailDomainsRestrictedToLogin_Part",
-          "label": "Set email domains that client is restricted to log in with"
+          "label": "Set email domains that client is restricted to log in with",
+          "defaultValue": ""
         }
       ]
     },
@@ -23872,7 +24623,8 @@
         {
           "type": "text",
           "id": "SetEnrollToken4CloudMDM_Part",
-          "label": "Set enrollment token for cloud-based device management"
+          "label": "Set enrollment token for cloud-based device management",
+          "defaultValue": ""
         }
       ]
     },
@@ -23892,7 +24644,8 @@
         {
           "type": "text",
           "id": "SetMultipleSSOVanityUrl_Part",
-          "label": "Set multiple SSO vanity URLs"
+          "label": "Set multiple SSO vanity URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -23912,7 +24665,8 @@
         {
           "type": "text",
           "id": "SetNoRevocationCheckUrls_Part",
-          "label": "Set a whitelist to ignore the revocation check error"
+          "label": "Set a whitelist to ignore the revocation check error",
+          "defaultValue": ""
         }
       ]
     },
@@ -23932,7 +24686,8 @@
         {
           "type": "text",
           "id": "SetSSOURL_Part",
-          "label": "Set SSO host"
+          "label": "Set SSO host",
+          "defaultValue": ""
         }
       ]
     },
@@ -23955,7 +24710,8 @@
           "label": "Set the specified update channel when silent auto update is enabled",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -23975,7 +24731,8 @@
         {
           "type": "text",
           "id": "SetWebDomain_Part",
-          "label": "Set default web domain for client login and join meeting"
+          "label": "Set default web domain for client login and join meeting",
+          "defaultValue": ""
         }
       ]
     },
@@ -24040,7 +24797,8 @@
           "label": "Set the client mode for web request rate limiting",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "1"
         }
       ]
     },
@@ -24060,7 +24818,8 @@
         {
           "type": "text",
           "id": "WebviewProxy_Part",
-          "label": "Configure the webview proxy server"
+          "label": "Configure the webview proxy server",
+          "defaultValue": ""
         }
       ]
     },
@@ -24080,7 +24839,8 @@
         {
           "type": "text",
           "id": "AllowedMeetingSurvivability_Part",
-          "label": "Allow the client to switch to survivable mode"
+          "label": "Allow the client to switch to survivable mode",
+          "defaultValue": ""
         }
       ]
     },
@@ -24187,7 +24947,8 @@
           "label": "Set audio capture and playback API",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -24210,7 +24971,8 @@
           "label": "Turns on windows system enhancements for the speaker and microphone in use",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -24300,7 +25062,8 @@
         {
           "type": "text",
           "id": "BandwidthLimitDown_Part",
-          "label": "Set bandwidth limit down value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps"
+          "label": "Set bandwidth limit down value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps",
+          "defaultValue": ""
         }
       ]
     },
@@ -24320,7 +25083,8 @@
         {
           "type": "text",
           "id": "BandwidthLimitUp_Part",
-          "label": "Set bandwidth limit up value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps"
+          "label": "Set bandwidth limit up value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps",
+          "defaultValue": ""
         }
       ]
     },
@@ -24343,7 +25107,8 @@
           "label": "Set the default dialer for click-to-dial calls",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -25189,7 +25954,8 @@
         {
           "type": "text",
           "id": "SetCommand4IncomingCalls_Part",
-          "label": "Set the commands to launch an external app or a URL for incoming calls"
+          "label": "Set the commands to launch an external app or a URL for incoming calls",
+          "defaultValue": ""
         }
       ]
     },
@@ -25727,7 +26493,8 @@
         {
           "type": "text",
           "id": "MeshListenPortRange_Part",
-          "label": "Set network port range for Zoom Mesh parent-child node communication"
+          "label": "Set network port range for Zoom Mesh parent-child node communication",
+          "defaultValue": ""
         }
       ]
     },
@@ -25747,7 +26514,8 @@
         {
           "type": "text",
           "id": "MeshMulticastIP_Part",
-          "label": "Set IP address for Zoom Mesh local detection"
+          "label": "Set IP address for Zoom Mesh local detection",
+          "defaultValue": ""
         }
       ]
     },
@@ -25770,7 +26538,8 @@
           "label": "Set network port for for Zoom Mesh nodes",
           "required": true,
           "min": 0,
-          "max": 65535
+          "max": 65535,
+          "defaultValue": "36699"
         }
       ]
     },
@@ -25863,7 +26632,8 @@
           "label": "Set specified sharing option when user shares screen in a meeting",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -25900,7 +26670,8 @@
           "label": "Set specified sharing option when user shares directly to a Zoom Room",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "1"
         }
       ]
     },
@@ -25934,7 +26705,8 @@
         {
           "type": "text",
           "id": "RecordingFilePath_Part",
-          "label": "Set path for local meeting recording files"
+          "label": "Set path for local meeting recording files",
+          "defaultValue": ""
         }
       ]
     },
@@ -25957,7 +26729,8 @@
           "label": "Set the default self-view option",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -25980,7 +26753,8 @@
           "label": "Set to enable 'signal processing by windows audio device drivers' for windows",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26003,7 +26777,8 @@
           "label": "Set the value of \"Touch up my appearance\"",
           "required": true,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "defaultValue": "25"
         }
       ]
     },
@@ -26026,7 +26801,8 @@
           "label": "Set the manual value of \"Adjust for low light\"",
           "required": true,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "defaultValue": "20"
         }
       ]
     },
@@ -26049,7 +26825,8 @@
           "label": "Set the specified screen capture mode",
           "required": true,
           "min": 0,
-          "max": 5
+          "max": 5,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26072,7 +26849,8 @@
           "label": "Set a level for suppressing background noise",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26151,7 +26929,8 @@
           "label": "Set video capturing method",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26174,7 +26953,8 @@
           "label": "Set to enable video rendering post processing",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26239,7 +27019,8 @@
           "label": "Set specified video rendering method",
           "required": true,
           "min": 0,
-          "max": 4
+          "max": 4,
+          "defaultValue": "0"
         }
       ]
     },
@@ -26262,7 +27043,8 @@
           "label": "Setting up message notifications for Zoom Contact Center",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "1"
         }
       ]
     },
@@ -26282,7 +27064,8 @@
         {
           "type": "text",
           "id": "AU2_DeploySpecificVersion_Part",
-          "label": "Specify the update target version"
+          "label": "Specify the update target version",
+          "defaultValue": ""
         }
       ]
     },
@@ -26414,7 +27197,8 @@
         {
           "type": "text",
           "id": "AU2_SafeUpgradePeriod_Part",
-          "label": "Set to install auto updates within a specified time period"
+          "label": "Set to install auto updates within a specified time period",
+          "defaultValue": ""
         }
       ]
     },
@@ -26434,7 +27218,8 @@
         {
           "type": "text",
           "id": "AU2_SetUpdateChannel_Part",
-          "label": "Set the specified update channel when auto-update feature is enabled"
+          "label": "Set the specified update channel when auto-update feature is enabled",
+          "defaultValue": ""
         }
       ]
     },
@@ -26454,7 +27239,8 @@
         {
           "type": "text",
           "id": "AU2_SetUpdateSchedule_Part",
-          "label": "Set the specified update channel when auto-update feature is enabled"
+          "label": "Set the specified update channel when auto-update feature is enabled",
+          "defaultValue": ""
         }
       ]
     },
@@ -26474,7 +27260,8 @@
         {
           "type": "text",
           "id": "AU2_Update3rdStorageUrl_Part",
-          "label": "Set a local storage url for update"
+          "label": "Set a local storage url for update",
+          "defaultValue": ""
         }
       ]
     },
@@ -26494,7 +27281,8 @@
         {
           "type": "text",
           "id": "AU2_UpdateChannelCandidates_Part",
-          "label": "Set the update channel list"
+          "label": "Set the update channel list",
+          "defaultValue": ""
         }
       ]
     },
@@ -26514,7 +27302,8 @@
         {
           "type": "text",
           "id": "AllowedIMFileTransferDomain_Part",
-          "label": "Allowed IM file transfer domain list"
+          "label": "Allowed IM file transfer domain list",
+          "defaultValue": ""
         }
       ]
     },
@@ -26607,7 +27396,8 @@
           "label": "Setting up message notifications preferences for Team Chat",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "1"
         }
       ]
     },
@@ -26655,7 +27445,8 @@
         {
           "type": "text",
           "id": "PreferredLanguage_Part",
-          "label": "Use this language when translating messages"
+          "label": "Use this language when translating messages",
+          "defaultValue": ""
         }
       ]
     },
@@ -26675,7 +27466,8 @@
         {
           "type": "text",
           "id": "ReceiveNotificationsByKeyword_Part",
-          "label": "Setting keywords as the basis for triggering message notifications"
+          "label": "Setting keywords as the basis for triggering message notifications",
+          "defaultValue": ""
         }
       ]
     },
@@ -26810,7 +27602,8 @@
           "label": "Where to start when viewing unread messages in a channel",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -27418,7 +28211,8 @@
         {
           "type": "text",
           "id": "EmbedDeviceTag_Part",
-          "label": "Set to embed one specified device tag string for all HTTP requests from Zoom client application; this piece of string will be appended to the head of the regular HTTP requests"
+          "label": "Set to embed one specified device tag string for all HTTP requests from Zoom client application; this piece of string will be appended to the head of the regular HTTP requests",
+          "defaultValue": ""
         }
       ]
     },
@@ -27438,7 +28232,8 @@
         {
           "type": "text",
           "id": "EmbedUserAgentString_Part",
-          "label": "Set to embed one specified user agent string for all HTTP requests from Zoom client application; this piece of string will be appended to the end of regular user agent string"
+          "label": "Set to embed one specified user agent string for all HTTP requests from Zoom client application; this piece of string will be appended to the end of regular user agent string",
+          "defaultValue": ""
         }
       ]
     },
@@ -27741,7 +28536,8 @@
           "label": "Set whether zSafeChecker is allowed to run",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -27792,7 +28588,8 @@
           "label": "Set preferences for client exit",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -27840,7 +28637,8 @@
         {
           "type": "text",
           "id": "ForceSSOURL_Part",
-          "label": "Set and lock the default SSO URL for client login"
+          "label": "Set and lock the default SSO URL for client login",
+          "defaultValue": ""
         }
       ]
     },
@@ -27933,7 +28731,8 @@
           "label": "Set Memory Saver optimization level for WebView recycle behavior",
           "required": true,
           "min": 1,
-          "max": 3
+          "max": 3,
+          "defaultValue": "2"
         }
       ]
     },
@@ -27956,7 +28755,8 @@
           "label": "Set up to use the different policy to do proxy pre-detection",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -27976,7 +28776,8 @@
         {
           "type": "text",
           "id": "ProxyBypass_Part",
-          "label": "Set proxy by-pass rule to client"
+          "label": "Set proxy by-pass rule to client",
+          "defaultValue": ""
         }
       ]
     },
@@ -27998,7 +28799,8 @@
           "id": "ProxyDetectInterval_Part",
           "label": "Set the proxy detect interval in seconds",
           "required": true,
-          "min": 0
+          "min": 0,
+          "defaultValue": "0"
         }
       ]
     },
@@ -28021,7 +28823,8 @@
           "label": "Set the delay time for proxy requests in PK requests",
           "required": true,
           "min": 0,
-          "max": 100000
+          "max": 100000,
+          "defaultValue": "500"
         }
       ]
     },
@@ -28041,7 +28844,8 @@
         {
           "type": "text",
           "id": "ProxyPac_Part",
-          "label": "Set proxy server to client with PAC URL"
+          "label": "Set proxy server to client with PAC URL",
+          "defaultValue": ""
         }
       ]
     },
@@ -28061,7 +28865,8 @@
         {
           "type": "text",
           "id": "ProxyServer_Part",
-          "label": "Set proxy server to client as named proxy like server:port"
+          "label": "Set proxy server to client as named proxy like server:port",
+          "defaultValue": ""
         }
       ]
     },
@@ -28081,7 +28886,8 @@
         {
           "type": "text",
           "id": "SetAccEventsOptions_Part",
-          "label": "Set screen reader alerts"
+          "label": "Set screen reader alerts",
+          "defaultValue": ""
         }
       ]
     },
@@ -28101,7 +28907,8 @@
         {
           "type": "text",
           "id": "SetAccountIDsRestrictedToJoin_Part",
-          "label": "Set account IDs that client is restricted to join meeting hosted by"
+          "label": "Set account IDs that client is restricted to join meeting hosted by",
+          "defaultValue": ""
         }
       ]
     },
@@ -28121,7 +28928,8 @@
         {
           "type": "text",
           "id": "SetDevicePolicyToken_Part",
-          "label": "Set device policy's token from web settings"
+          "label": "Set device policy's token from web settings",
+          "defaultValue": ""
         }
       ]
     },
@@ -28141,7 +28949,8 @@
         {
           "type": "text",
           "id": "SetEmailDomainsRestrictedToLogin_Part",
-          "label": "Set email domains that client is restricted to log in with"
+          "label": "Set email domains that client is restricted to log in with",
+          "defaultValue": ""
         }
       ]
     },
@@ -28161,7 +28970,8 @@
         {
           "type": "text",
           "id": "SetEnrollToken4CloudMDM_Part",
-          "label": "Set enrollment token for cloud-based device management"
+          "label": "Set enrollment token for cloud-based device management",
+          "defaultValue": ""
         }
       ]
     },
@@ -28181,7 +28991,8 @@
         {
           "type": "text",
           "id": "SetMultipleSSOVanityUrl_Part",
-          "label": "Set multiple SSO vanity URLs"
+          "label": "Set multiple SSO vanity URLs",
+          "defaultValue": ""
         }
       ]
     },
@@ -28201,7 +29012,8 @@
         {
           "type": "text",
           "id": "SetNoRevocationCheckUrls_Part",
-          "label": "Set a whitelist to ignore the revocation check error"
+          "label": "Set a whitelist to ignore the revocation check error",
+          "defaultValue": ""
         }
       ]
     },
@@ -28221,7 +29033,8 @@
         {
           "type": "text",
           "id": "SetSSOURL_Part",
-          "label": "Set SSO host"
+          "label": "Set SSO host",
+          "defaultValue": ""
         }
       ]
     },
@@ -28244,7 +29057,8 @@
           "label": "Set the specified update channel when silent auto update is enabled",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -28264,7 +29078,8 @@
         {
           "type": "text",
           "id": "SetWebDomain_Part",
-          "label": "Set default web domain for client login and join meeting"
+          "label": "Set default web domain for client login and join meeting",
+          "defaultValue": ""
         }
       ]
     },
@@ -28329,7 +29144,8 @@
           "label": "Set the client mode for web request rate limiting",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "1"
         }
       ]
     },
@@ -28349,7 +29165,8 @@
         {
           "type": "text",
           "id": "WebviewProxy_Part",
-          "label": "Configure the webview proxy server"
+          "label": "Configure the webview proxy server",
+          "defaultValue": ""
         }
       ]
     },
@@ -28369,7 +29186,8 @@
         {
           "type": "text",
           "id": "AllowedMeetingSurvivability_Part",
-          "label": "Allow the client to switch to survivable mode"
+          "label": "Allow the client to switch to survivable mode",
+          "defaultValue": ""
         }
       ]
     },
@@ -28476,7 +29294,8 @@
           "label": "Set audio capture and playback API",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -28499,7 +29318,8 @@
           "label": "Turns on windows system enhancements for the speaker and microphone in use",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -28589,7 +29409,8 @@
         {
           "type": "text",
           "id": "BandwidthLimitDown_Part",
-          "label": "Set bandwidth limit down value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps"
+          "label": "Set bandwidth limit down value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps",
+          "defaultValue": ""
         }
       ]
     },
@@ -28609,7 +29430,8 @@
         {
           "type": "text",
           "id": "BandwidthLimitUp_Part",
-          "label": "Set bandwidth limit up value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps"
+          "label": "Set bandwidth limit up value, like \"800\" unit Kbps; if it's lower than 800Kbps, the value will be 800Kbps",
+          "defaultValue": ""
         }
       ]
     },
@@ -28632,7 +29454,8 @@
           "label": "Set the default dialer for click-to-dial calls",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -29478,7 +30301,8 @@
         {
           "type": "text",
           "id": "SetCommand4IncomingCalls_Part",
-          "label": "Set the commands to launch an external app or a URL for incoming calls"
+          "label": "Set the commands to launch an external app or a URL for incoming calls",
+          "defaultValue": ""
         }
       ]
     },
@@ -30016,7 +30840,8 @@
         {
           "type": "text",
           "id": "MeshListenPortRange_Part",
-          "label": "Set network port range for Zoom Mesh parent-child node communication"
+          "label": "Set network port range for Zoom Mesh parent-child node communication",
+          "defaultValue": ""
         }
       ]
     },
@@ -30036,7 +30861,8 @@
         {
           "type": "text",
           "id": "MeshMulticastIP_Part",
-          "label": "Set IP address for Zoom Mesh local detection"
+          "label": "Set IP address for Zoom Mesh local detection",
+          "defaultValue": ""
         }
       ]
     },
@@ -30059,7 +30885,8 @@
           "label": "Set network port for for Zoom Mesh nodes",
           "required": true,
           "min": 0,
-          "max": 65535
+          "max": 65535,
+          "defaultValue": "36699"
         }
       ]
     },
@@ -30152,7 +30979,8 @@
           "label": "Set specified sharing option when user shares screen in a meeting",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30189,7 +31017,8 @@
           "label": "Set specified sharing option when user shares directly to a Zoom Room",
           "required": true,
           "min": 0,
-          "max": 1
+          "max": 1,
+          "defaultValue": "1"
         }
       ]
     },
@@ -30223,7 +31052,8 @@
         {
           "type": "text",
           "id": "RecordingFilePath_Part",
-          "label": "Set path for local meeting recording files"
+          "label": "Set path for local meeting recording files",
+          "defaultValue": ""
         }
       ]
     },
@@ -30246,7 +31076,8 @@
           "label": "Set the default self-view option",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30269,7 +31100,8 @@
           "label": "Set to enable 'signal processing by windows audio device drivers' for windows",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30292,7 +31124,8 @@
           "label": "Set the value of \"Touch up my appearance\"",
           "required": true,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "defaultValue": "25"
         }
       ]
     },
@@ -30315,7 +31148,8 @@
           "label": "Set the manual value of \"Adjust for low light\"",
           "required": true,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "defaultValue": "20"
         }
       ]
     },
@@ -30338,7 +31172,8 @@
           "label": "Set the specified screen capture mode",
           "required": true,
           "min": 0,
-          "max": 5
+          "max": 5,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30361,7 +31196,8 @@
           "label": "Set a level for suppressing background noise",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30440,7 +31276,8 @@
           "label": "Set video capturing method",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30463,7 +31300,8 @@
           "label": "Set to enable video rendering post processing",
           "required": true,
           "min": 0,
-          "max": 2
+          "max": 2,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30528,7 +31366,8 @@
           "label": "Set specified video rendering method",
           "required": true,
           "min": 0,
-          "max": 4
+          "max": 4,
+          "defaultValue": "0"
         }
       ]
     },
@@ -30551,7 +31390,8 @@
           "label": "Setting up message notifications for Zoom Contact Center",
           "required": true,
           "min": 0,
-          "max": 3
+          "max": 3,
+          "defaultValue": "1"
         }
       ]
     },
@@ -30585,7 +31425,8 @@
         {
           "type": "text",
           "id": "AU2_DeploySpecificVersion_Part",
-          "label": "Specify the update target version"
+          "label": "Specify the update target version",
+          "defaultValue": ""
         }
       ]
     },
@@ -30717,7 +31558,8 @@
         {
           "type": "text",
           "id": "AU2_SafeUpgradePeriod_Part",
-          "label": "Set to install auto updates within a specified time period"
+          "label": "Set to install auto updates within a specified time period",
+          "defaultValue": ""
         }
       ]
     },
@@ -30737,7 +31579,8 @@
         {
           "type": "text",
           "id": "AU2_SetUpdateChannel_Part",
-          "label": "Set the specified update channel when auto-update feature is enabled"
+          "label": "Set the specified update channel when auto-update feature is enabled",
+          "defaultValue": ""
         }
       ]
     },
@@ -30757,7 +31600,8 @@
         {
           "type": "text",
           "id": "AU2_SetUpdateSchedule_Part",
-          "label": "Set the specified update channel when auto-update feature is enabled"
+          "label": "Set the specified update channel when auto-update feature is enabled",
+          "defaultValue": ""
         }
       ]
     },
@@ -30777,7 +31621,8 @@
         {
           "type": "text",
           "id": "AU2_Update3rdStorageUrl_Part",
-          "label": "Set a local storage url for update"
+          "label": "Set a local storage url for update",
+          "defaultValue": ""
         }
       ]
     },
@@ -30797,7 +31642,8 @@
         {
           "type": "text",
           "id": "AU2_UpdateChannelCandidates_Part",
-          "label": "Set the update channel list"
+          "label": "Set the update channel list",
+          "defaultValue": ""
         }
       ]
     }

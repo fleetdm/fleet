@@ -187,21 +187,25 @@ relaunch_application() {
 ditto -xk --noqtn "$INSTALLER_PATH" "$TMPDIR" || exit $?
 
 # copy to the applications folder (do not modify the app bundle after extraction)
-quit_and_track_application 'com.github.GitHubClient' || exit 1
-if [ -d "$APPDIR/GitHub Desktop.app" ]; then
-  mv "$APPDIR/GitHub Desktop.app" "$TMPDIR/GitHub Desktop.app.bkp" || exit $?
+rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.GitHub Desktop.app.fleet-new" || ! cp -R "$TMPDIR/GitHub Desktop.app" "$APPDIR/.GitHub Desktop.app.fleet-new/GitHub Desktop.app"; then
+  rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"
+  exit 1
 fi
-if ! cp -R "$TMPDIR/GitHub Desktop.app" "$APPDIR"; then
-  # remove the partial copy so a failed install isn't inventoried as the new
-  # version, then restore the previous version if there was one
-  rm -rf "$APPDIR/GitHub Desktop.app"
-  if [ -d "$TMPDIR/GitHub Desktop.app.bkp" ]; then
+quit_and_track_application 'com.github.GitHubClient' || { rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/GitHub Desktop.app" ] && ! mv "$APPDIR/GitHub Desktop.app" "$TMPDIR/GitHub Desktop.app.bkp"; then
+  rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"
+  exit 1
+fi
+if ! mv "$APPDIR/.GitHub Desktop.app.fleet-new/GitHub Desktop.app" "$APPDIR"; then
+  rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"
+  if [ -e "$APPDIR/GitHub Desktop.app" ]; then
+    echo "GitHub Desktop.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+  elif [ -d "$TMPDIR/GitHub Desktop.app.bkp" ]; then
     mv "$TMPDIR/GitHub Desktop.app.bkp" "$APPDIR/GitHub Desktop.app"
   fi
   exit 1
 fi
+rmdir "$APPDIR/.GitHub Desktop.app.fleet-new"
 
 relaunch_application 'com.github.GitHubClient' "$APPDIR/GitHub Desktop.app"
-
-mkdir -p .
-/bin/ln -h -f -s -- "$APPDIR/GitHub Desktop.app/Contents/Resources/app/static/github.sh" "github"

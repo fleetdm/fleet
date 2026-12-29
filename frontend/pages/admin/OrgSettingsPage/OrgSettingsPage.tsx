@@ -3,7 +3,7 @@ import { useErrorHandler } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter, Params } from "react-router/lib/Router";
 
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { IConfig } from "interfaces/config";
@@ -140,7 +140,7 @@ const OrgSettingsPage = ({ params, router }: IOrgSettingsPageProps) => {
               router={router}
             />
           ) : (
-            <Spinner />
+            <PageLoadingSpinner />
           )
         }
       />

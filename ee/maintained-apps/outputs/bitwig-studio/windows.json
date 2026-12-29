@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.1.7",
+      "version": "6.1.10",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Bitwig Studio %' AND publisher = 'Bitwig GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Bitwig Studio %' AND publisher = 'Bitwig GmbH' AND version_compare(version, '6.1.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Bitwig Studio %' AND publisher = 'Bitwig GmbH' AND version_compare(version, '6.1.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'bitwig studio.exe');"
       },
-      "installer_url": "https://www.bitwig.com/dl/Bitwig%20Studio/6.1.7/installer_windows/",
+      "installer_url": "https://www.bitwig.com/dl/Bitwig%20Studio/6.1.10/installer_windows/",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "30d0677e",
-      "sha256": "e7d800530ff01fabbdbfcb39c64f68a5456a9be4141bae2133722905fe138000",
+      "sha256": "4b0288bb9c440646d2a50dd6c91f3bcbb1c4c0a8f677a3c1a1838b096889e7e2",
       "default_categories": [
         "Productivity"
       ],

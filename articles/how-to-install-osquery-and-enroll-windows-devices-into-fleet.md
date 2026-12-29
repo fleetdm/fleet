@@ -33,7 +33,7 @@ fleetctl.exe - version 4.8.0
   go version:  go1.17.2
 ```
 
-> You can generate an osquery installer using `fleetctl` for Windows on macOS and even Linux distributions, but for this article we are assuming generating on a Windows device. To generate an osquery installer for a different OS, check out the guides for [macOS](https://fleetdm.com//guides/how-to-install-osquery-and-enroll-macos-devices-into-fleet) and [Linux](https://fleetdm.com//guides/how-to-install-osquery-and-enroll-linux-devices-into-fleet).
+> You can generate an osquery installer using `fleetctl` for Windows on macOS and even Linux distributions, but for this article we are assuming generating on a Windows device. To generate an osquery installer for a different OS, check out the guides for [macOS](https://fleetdm.com/guides/how-to-install-osquery-and-enroll-macos-devices-into-fleet) and [Linux](https://fleetdm.com/guides/how-to-install-osquery-and-enroll-linux-devices-into-fleet).
 
 ## Installing osquery
 
@@ -44,7 +44,7 @@ Head over to the Hosts page on Fleet and click on the “Add hosts” button, wh
 
 Next, head over to your Windows command prompt (making sure that you are running with administrator privilege and Docker is running), paste the copied command, and then hit enter.
 
-Once `fleetctl` has finished creating your osquery installer, it will produce an installer file called `fleet-osquery.msi` in your current directory and display instructions on how to proceed.
+Once `fleetctl` has finished creating your osquery installer, it will produce an installer file called `fleet-windows-amd64.msi` in your current directory and display instructions on how to proceed. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the file name includes the fleet's name, like `fleet-windows-amd64-workstations.msi`. To choose the name yourself, add `--outfile` to the command.
 
 ## Running the installer
 

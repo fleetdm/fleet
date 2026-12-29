@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,12 +17,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	android_service "github.com/fleetdm/fleet/v4/server/mdm/android/service"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	scep_server "github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/fleetdm/fleet/v4/server/worker"
@@ -1007,13 +1010,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		// Insert certificate template records with all status/operation combinations
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			for _, tc := range testCases {
-				challenge := "challenge"
-				if tc.status == fleet.CertificateTemplatePending || tc.status == fleet.CertificateTemplateFailed {
-					challenge = "" // No challenge for pending/failed
+				var challenge []byte
+				if tc.status != fleet.CertificateTemplatePending && tc.status != fleet.CertificateTemplateFailed {
+					challenge = mustEncryptFleetChallenge(t, s.ds, "challenge")
 				}
 				_, err := q.ExecContext(ctx, `
-					INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name)
-					VALUES (?, ?, ?, ?, NULLIF(?, ''), ?)
+					INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name)
+					VALUES (?, ?, ?, ?, ?, ?)
 				`, host.UUID, tc.templateID, tc.status, tc.operation, challenge, tc.templateName)
 				if err != nil {
 					return err
@@ -1112,9 +1115,9 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
 				UPDATE host_certificate_templates
-				SET status = ?, fleet_challenge = 'challenge'
+				SET status = ?, fleet_challenge_encrypted = ?
 				WHERE host_uuid = ?
-			`, fleet.CertificateTemplateVerified, host.UUID)
+			`, fleet.CertificateTemplateVerified, mustEncryptFleetChallenge(t, s.ds, "challenge"), host.UUID)
 			return err
 		})
 
@@ -1645,6 +1648,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Record UUID before resend
 	originalUUID := verifiedRecord.UUID
 
+	// A stored challenge that won't decrypt must not block the resend that replaces it.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_certificate_templates SET fleet_challenge_encrypted = 'not-ciphertext'
+			WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+		return err
+	})
+
 	// Call the resend endpoint
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/certificates/%d/resend", host.ID, certTemplateID),
 		nil, http.StatusOK, &struct{}{})
@@ -1667,7 +1677,12 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	require.NoError(t, err)
 	require.Equal(t, fleet.CertificateTemplatePending, updatedRecord.Status)
 	require.NotEqual(t, originalUUID, updatedRecord.UUID, "UUID should change after resend")
-	require.Nil(t, updatedRecord.FleetChallenge, "fleet_challenge should be cleared after resend")
+	var clearedChallenge []byte
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &clearedChallenge,
+			`SELECT fleet_challenge_encrypted FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+	})
+	require.Nil(t, clearedChallenge, "fleet_challenge should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidBefore, "not_valid_before should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidAfter, "not_valid_after should be cleared after resend")
 	require.Nil(t, updatedRecord.Serial, "serial should be cleared after resend")
@@ -1709,8 +1724,8 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Verify the new fleet_challenge exists in the challenges table (GetCACaps doesn't consume it)
 	checkChallengeExists := func(challenge string, expectFound bool) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			var found string
-			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge FROM challenges WHERE challenge = ?", challenge)
+			var found []byte
+			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge_hash FROM challenges WHERE challenge_hash = ?", fleetcrypto.HashToken(challenge))
 			if errors.Is(err, sql.ErrNoRows) {
 				require.False(t, expectFound, "expected challenge to exist in DB but it was not found")
 				return nil
@@ -2291,4 +2306,11 @@ func (s *integrationMDMTestSuite) assertONCProfilesReleased(t *testing.T, hostUU
 				"profile %s should not have waiting detail after %s", ps.ProfileName, context)
 		}
 	}
+}
+
+func mustEncryptFleetChallenge(t *testing.T, _ *mysql.Datastore, challenge string) []byte {
+	t.Helper()
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	return encrypted
 }

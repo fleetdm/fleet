@@ -1,0 +1,11 @@
+{
+  "name": "Speedtest by Ookla",
+  "slug": "speedtest/windows",
+  "package_identifier": "Ookla.Speedtest.Desktop",
+  "unique_identifier": "Speedtest by Ookla",
+  "open_process_names": ["speedtest.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

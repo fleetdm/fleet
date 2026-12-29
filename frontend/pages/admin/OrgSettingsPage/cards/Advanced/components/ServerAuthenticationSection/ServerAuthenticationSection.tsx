@@ -77,60 +77,85 @@ const ServerAuthenticationSection = ({
           )}
         />
       )}
-      <InputField
-        label="Domain"
-        onChange={onInputChange}
-        onBlur={onInputBlur}
-        name="domain"
-        value={domain}
-        parseTarget
-        error={formErrors.domain}
-        tooltip={
-          <>
-            If you need to specify a HELO domain, you can do it here.
-            <br />
-            <i>
-              (Default: <strong>Blank</strong>)
-            </i>
-          </>
-        }
+      <GitOpsModeTooltipWrapper
+        position="left"
+        isInputField
+        renderChildren={(disableChildren) => (
+          <InputField
+            disabled={disableChildren}
+            label="Domain"
+            onChange={onInputChange}
+            onBlur={onInputBlur}
+            name="domain"
+            value={domain}
+            parseTarget
+            error={formErrors.domain}
+            tooltip={
+              !disableChildren && (
+                <>
+                  If you need to specify a HELO domain, you can do it here.
+                  <br />
+                  <i>
+                    (Default: <strong>Blank</strong>)
+                  </i>
+                </>
+              )
+            }
+          />
+        )}
       />
-      <Checkbox
-        onChange={onInputChange}
-        name="verifySSLCerts"
-        value={verifySSLCerts}
-        parseTarget
-        labelTooltipContent={
-          <>
-            Turn this off (not recommended) if you use a self-signed
-            certificate.
-            <br />
-            <i>
-              (Default: <strong>On</strong>)
-            </i>
-          </>
-        }
-      >
-        Verify SSL certs
-      </Checkbox>
-      <Checkbox
-        onChange={onInputChange}
-        name="enableStartTLS"
-        value={enableStartTLS}
-        parseTarget
-        labelTooltipContent={
-          <>
-            Detects if STARTTLS is enabled in your SMTP server and starts to use
-            it.
-            <br />
-            <i>
-              (Default: <strong>On</strong>)
-            </i>
-          </>
-        }
-      >
-        Enable STARTTLS
-      </Checkbox>
+      <GitOpsModeTooltipWrapper
+        position="left"
+        renderChildren={(disableChildren) => (
+          <Checkbox
+            disabled={disableChildren}
+            onChange={onInputChange}
+            name="verifySSLCerts"
+            value={verifySSLCerts}
+            parseTarget
+            labelTooltipContent={
+              !disableChildren && (
+                <>
+                  Turn this off (not recommended) if you use a self-signed
+                  certificate.
+                  <br />
+                  <i>
+                    (Default: <strong>On</strong>)
+                  </i>
+                </>
+              )
+            }
+          >
+            Verify SSL certs
+          </Checkbox>
+        )}
+      />
+      <GitOpsModeTooltipWrapper
+        position="left"
+        renderChildren={(disableChildren) => (
+          <Checkbox
+            disabled={disableChildren}
+            onChange={onInputChange}
+            name="enableStartTLS"
+            value={enableStartTLS}
+            parseTarget
+            labelTooltipContent={
+              !disableChildren && (
+                <>
+                  Detects if STARTTLS is enabled in your SMTP server and starts
+                  to use it.
+                  <br />
+                  <i>
+                    (Default: <strong>On</strong>)
+                  </i>
+                </>
+              )
+            }
+          >
+            Enable STARTTLS
+          </Checkbox>
+        )}
+      />
     </SettingsSection>
   );
 };

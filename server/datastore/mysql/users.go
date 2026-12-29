@@ -292,6 +292,21 @@ func (ds *Datastore) SaveUsers(ctx context.Context, users []*fleet.User) error {
 	})
 }
 
+func (ds *Datastore) SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error {
+	result, err := ds.writer(ctx).ExecContext(ctx, `UPDATE users SET admin_forced_password_reset = ? WHERE id = ?`, required, userID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "set admin forced password reset")
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "rows affected set admin forced password reset")
+	}
+	if rows == 0 {
+		return ctxerr.Wrap(ctx, notFound("User").WithID(userID))
+	}
+	return nil
+}
+
 // lockUserRolesDB locks the users and returns their identity and current roles. Writers that take this lock, including
 // saveUserDB's UPDATE, serialize with it; SaveTeam does not. Call it first in the transaction, because an earlier plain
 // read would fix the snapshot that the role read uses.

@@ -184,7 +184,6 @@ const GlobalVariables = ({ router, location }: IGlobalVariablesProps) => {
             renderChildren={(disableChildren) => (
               <Button
                 variant="secondary"
-                size="small"
                 onClick={onClickAddVariable}
                 disabled={disableChildren}
                 icon="plus"

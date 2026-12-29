@@ -5,7 +5,7 @@
 # best-effort, then waits for the package to be gone and exits 1603 only if it's still
 # there when the wait runs out. Already absent counts as success.
 
-$packageFamilyName = $PACKAGE_ID
+$packageFamilyName = 'MSTeams_8wekyb3d8bbwe'
 # Under Fleet's 5-minute script timeout, so a failure exits 1603 instead of being killed.
 $timeoutSeconds = 240
 $start = Get-Date

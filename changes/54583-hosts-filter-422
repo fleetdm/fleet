@@ -1,0 +1,3 @@
+- Fixed the list hosts and count hosts API endpoints, and `fleetctl get hosts --mdm --fleet`, failing with a 422 error when `connected_to_fleet` was combined with another filter, such as `fleet_id` or `policy_id`.
+- Fixed the count hosts API endpoint returning an error when sorted by `issues` and, with `label_id`, when sorted by an issue count or `software_updated_at`, or when `page` was greater than 0.
+- Fixed the list hosts and count hosts API endpoints returning no hosts when `connected_to_fleet`, `os_settings`, `apple_settings`, or a disk encryption filter was combined with a software, Munki issue, or low disk space filter.

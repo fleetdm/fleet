@@ -465,6 +465,63 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       // Spinner has a built-in anti-flash delay, so wait for it to appear.
       expect(await screen.findByTestId("spinner")).toBeVisible();
     });
+
+    // Renders the error toast shown when confirmation returns this setup_error.
+    const renderSetupErrorToast = async (setupError: string) => {
+      mockServer.use(
+        http.post(baseUrl("/conditional-access/microsoft/confirm"), () =>
+          HttpResponse.json({
+            configuration_completed: false,
+            setup_error: setupError,
+          })
+        )
+      );
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPremiumTier: true,
+            config: createMockConfig({
+              conditional_access: {
+                ...EMPTY_CONDITIONAL_ACCESS,
+                microsoft_entra_tenant_id: TEST_TENANT_ID,
+              },
+            }),
+          },
+        },
+      });
+      render(<ConditionalAccess />);
+
+      await waitFor(() => expect(notify.error).toHaveBeenCalledTimes(1));
+      const toast = (notify.error as jest.Mock).mock.calls[0][0];
+      return within(rtlRender(<>{toast}</>).container);
+    };
+
+    // fleetdm.com's PartnerTenants provisioning error, saved in
+    // website/api/controllers/microsoft-proxy/receive-redirect-from-microsoft.js.
+    it("Shows the compliance partner error when PartnerTenants provisioning failed", async () => {
+      const toast = await renderSetupErrorToast(
+        "Provisioning failed: Microsoft's PartnerTenants API did not provision Fleet as a compliance partner on this Entra tenant (HTTP 200). Provisioned: 2. ErrorDetail: undefined"
+      );
+
+      expect(
+        toast.getByText(
+          /Couldn't connect. Entra didn't set up Fleet as a compliance partner. Please try again./
+        )
+      ).toBeInTheDocument();
+      expect(toast.getByRole("link", { name: /Learn more/ })).toHaveAttribute(
+        "href",
+        "https://fleetdm.com/guides/entra-conditional-access-integration#troubleshooting"
+      );
+    });
+
+    it("Shows the generic Entra error for an unrecognized setup_error", async () => {
+      const toast = await renderSetupErrorToast("Error: something unexpected");
+
+      expect(
+        toast.getByText(/Couldn't connect. Entra returned an error./)
+      ).toBeInTheDocument();
+    });
   });
 
   describe("Configured", () => {

@@ -37,6 +37,14 @@ type ScimUser struct {
 	Groups      []ScimUserGroup
 }
 
+// HostScimUser is the SCIM user linked to a host, as ScimUserByHostID returns it.
+type HostScimUser struct {
+	ScimUser
+	// DeviceReportedHostLink is set when the host is linked to this user only because it reported the user as its Entra join user,
+	// which nothing verifies.
+	DeviceReportedHostLink bool `db:"device_reported_host_link"`
+}
+
 type ScimUserGroup struct {
 	ID          uint   `db:"id"`
 	DisplayName string `db:"display_name"`

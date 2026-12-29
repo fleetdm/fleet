@@ -1,14 +1,12 @@
 import { mapValues } from "lodash";
 import React from "react";
 
-import CustomLink from "components/CustomLink";
 import { notify } from "components/ToastNotification";
 import { IFormErrors } from "hooks/useFormValidation";
 import { ICertificateAuthorityType } from "interfaces/certificates";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { getErrorReason, hasStatusKey } from "interfaces/errors";
 import { IAddCertAuthorityFormData } from "services/entities/certificates";
-import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 import { ICertFormData } from "../AddCertAuthorityModal/AddCertAuthorityModal";
@@ -219,17 +217,6 @@ const INVALID_API_TOKEN_ERROR =
 const INVALID_PROFILE_GUID_ERROR =
   "Invalid profile GUID. Please correct and try again.";
 const INVALID_URL_ERROR = "Invalid URL. Please correct and try again.";
-const PRIVATE_KEY_NOT_CONFIGURED_ERROR = (
-  <>
-    Private key must be configured.{" "}
-    <CustomLink
-      text="Learn more"
-      url={`${LEARN_MORE_ABOUT_BASE_LINK}/fleet-server-private-key`}
-      newTab
-      variant="flash-message-link"
-    />
-  </>
-);
 const INVALID_ADMIN_URL_OR_CREDENTIALS_ERROR =
   "Invalid admin URL or credentials. Please correct and try again.";
 const INVALID_ADMIN_URL_ERROR =
@@ -288,8 +275,6 @@ export const getDisplayErrMessage = (
     message = INVALID_API_TOKEN_ERROR;
   } else if (reason.includes("invalid profile guid")) {
     message = INVALID_PROFILE_GUID_ERROR;
-  } else if (reason.includes("private key")) {
-    message = PRIVATE_KEY_NOT_CONFIGURED_ERROR;
   } else if (reason.includes("admin url or credentials")) {
     // the server names the CA type in this message, e.g. "Invalid NDES SCEP admin URL or
     // credentials", so match on the part that doesn't vary
@@ -337,8 +322,6 @@ export const getErrorMessage = (
   );
 };
 
-const PRIVATE_KEY_NOT_CONFIGURED_REASON = "Private key must be configured";
-
 /**
  * The toast for the reasons of a failed EJBCA request that don't belong to a field.
  */
@@ -354,13 +337,7 @@ export const getEJBCAErrorMessage = (
       Couldn&apos;t {action} certificate authority.{" "}
       {otherReasons.map((otherReason) => {
         const reason = otherReason.replace(SERVER_ERROR_PREFIX, "");
-        return (
-          <React.Fragment key={reason}>
-            {reason.startsWith(PRIVATE_KEY_NOT_CONFIGURED_REASON)
-              ? PRIVATE_KEY_NOT_CONFIGURED_ERROR
-              : reason}{" "}
-          </React.Fragment>
-        );
+        return <React.Fragment key={reason}>{reason} </React.Fragment>;
       })}
     </>
   );

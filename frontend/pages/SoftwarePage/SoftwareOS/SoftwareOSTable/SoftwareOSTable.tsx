@@ -13,13 +13,14 @@ import TableContainer from "components/TableContainer";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { SelectedPlatform } from "interfaces/platform";
-import generateTableConfig from "pages/DashboardPage/cards/OperatingSystems/OSTableConfig";
 import EmptySoftwareTable from "pages/SoftwarePage/components/tables/EmptySoftwareTable";
 import PATHS from "router/paths";
 import { IOSVersionsResponse } from "services/entities/operating_systems";
 import { GITHUB_NEW_ISSUE_LINK } from "utilities/constants";
 import { getNextLocationPath } from "utilities/helpers";
 import { getPathWithQueryParams } from "utilities/url";
+
+import generateTableConfig from "./OSTableConfig";
 
 const baseClass = "software-os-table";
 

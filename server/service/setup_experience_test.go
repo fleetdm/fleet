@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -850,6 +851,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 			name                 string
 			primary              func(context.Context, string) (*fleet.MDMWindowsHostConfigState, error)
 			fallbackDevice       *fleet.MDMWindowsEnrolledDevice // nil = fallback also returns notFound
+			zeroTouch            fleet.WindowsZeroTouchStatus
 			expectCancel         bool
 			expectFallbackLookup bool
 		}{
@@ -871,6 +873,18 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 			{
 				name:         "case 4: post-OOBE manual orbit + auto-Windows-MDM (Programmatic -> None)",
 				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				expectCancel: false,
+			},
+			{
+				name:         "case 4, Windows zero-touch setup after the sign-in",
+				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				zeroTouch:    fleet.WindowsZeroTouchSettingUp,
+				expectCancel: true,
+			},
+			{
+				name:         "case 4, Windows zero-touch setup that already failed",
+				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				zeroTouch:    fleet.WindowsZeroTouchFailed,
 				expectCancel: false,
 			},
 			{
@@ -930,6 +944,13 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					}, nil
 				}
 				ds.GetMDMWindowsHostConfigStateFunc = tc.primary
+				ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the sign-in may not be on a replica yet")
+					if tc.zeroTouch == "" {
+						return nil, &notFoundError{}
+					}
+					return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.zeroTouch}, nil
+				}
 				ds.MDMWindowsGetUnlinkedEnrolledDeviceWithDeviceNameFunc = func(ctx context.Context, deviceName string) (*fleet.MDMWindowsEnrolledDevice, error) {
 					require.Equal(t, computerName, deviceName)
 					if tc.fallbackDevice == nil {
@@ -938,6 +959,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return tc.fallbackDevice, nil
 				}
 				ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hUUID string, tID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the failed result may not be on a replica yet")
 					return []*fleet.SetupExperienceStatusResult{
 						{
 							ID:                              5,

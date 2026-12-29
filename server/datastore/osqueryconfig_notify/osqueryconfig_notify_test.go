@@ -44,6 +44,10 @@ func (c *captureNotifier) NotifyOsqueryConfigScope(ctx context.Context, scope fl
 	return nil
 }
 
+func (c *captureNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return nil
+}
+
 func newTestDatastore() (*mock.Store, *captureNotifier, *Datastore) {
 	ds := new(mock.Store)
 	notifier := &captureNotifier{}
@@ -367,7 +371,6 @@ func TestCoversETagInvalidation(t *testing.T) {
 		"ApplyLabelSpecs":                       "label membership",
 		"ApplyLabelSpecsWithAuthor":             "label membership",
 		"SaveLabel":                             "label membership",
-		"UpdateLabelMembershipByHostIDs":        "label membership",
 		"UpdateLabelMembershipByHostCriteria":   "label membership",
 		"AddLabelsToHost":                       "label membership",
 		"RemoveLabelsFromHost":                  "label membership",

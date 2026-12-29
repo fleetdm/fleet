@@ -63,6 +63,32 @@ func setReenrollGracePeriod(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { unauthenticatedReenrollGracePeriod = orig })
 }
 
+func TestEnrollEndUserAuthRequiredHook(t *testing.T) {
+	t.Setenv("FLEETD_ENROLL_RETRY_INTERVAL", "1ms")
+	_, nodeKeyPath := newNodeKeyFile(t, "")
+
+	var enrollCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enrollCalls++
+		if enrollCalls == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"message": fleet.OrbitIDPAuthRequiredMessage}))
+			return
+		}
+		writeEnrollResponse(t, w, "new-key")
+	}))
+	defer srv.Close()
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	var hookCalls int
+	oc.SetOnEndUserAuthRequired(func() { hookCalls++ })
+	key, err := oc.getNodeKeyOrEnroll()
+	require.NoError(t, err)
+	require.Equal(t, "new-key", key)
+	require.Equal(t, 2, enrollCalls)
+	require.Equal(t, 1, hookCalls)
+}
+
 func TestGetNodeKeyOrEnrollEmptyFileEnrolls(t *testing.T) {
 	// An empty/whitespace-only file must be treated like a missing one and trigger enrollment
 	_, nodeKeyPath := newNodeKeyFile(t, "  \n")

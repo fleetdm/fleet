@@ -1,0 +1,2 @@
+- Added the `is_roaming` and `carrier` Android host vitals and `agent_vitals_reported_at`, reported by the Fleet Android agent through the new `PUT /api/fleetd/vitals` endpoint and returned by the host details and My device endpoints, including for personally owned hosts.
+- Android hosts with the Fleet Android agent now report their public IP (taken from the agent's requests) and private IP, which the host API returns as `public_ip` and `primary_ip`, along with the GeoIP-based `geolocation`.

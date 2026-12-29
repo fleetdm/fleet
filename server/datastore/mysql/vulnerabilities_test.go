@@ -51,6 +51,8 @@ func TestVulnerabilities(t *testing.T) {
 		{"TestVulnerabilityWithOS", testVulnerabilityWithOS},
 		{"TestVulnerabilityWithSoftware", testVulnerabilityWithSoftware},
 		{"TestIsCVEKnownToFleet", testIsCVEKnownToFleet},
+		{"TestListCVEs", testListCVEs},
+		{"TestListPublishedCVEs", testListPublishedCVEs},
 		{"TestOSVersionsByCVEFailsGracefullyWithNoOSVersionRows", testOSVersionsByCVEFailsGracefullyWithNoOSVersionRows},
 		{"TestOSVersionsByCVE", testOSVersionsByCVE},
 		{"TestSoftwareByCVE", testSoftwareByCVE},
@@ -137,6 +139,7 @@ func testListVulnerabilities(t *testing.T, ds *Datastore) {
 		"CVE-2020-1234": {
 			CVE: fleet.CVE{
 				CVE:              "CVE-2020-1234",
+				DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 				CVSSScore:        ptr.Float64Ptr(7.5),
 				EPSSProbability:  ptr.Float64Ptr(0.5),
 				CISAKnownExploit: ptr.BoolPtr(true),
@@ -167,10 +170,10 @@ func testListVulnerabilities(t *testing.T, ds *Datastore) {
 		require.Equal(t, expectedVuln.HostsCount, vuln.HostsCount)
 	}
 
-	// Test Fleet Free
+	// Test Fleet Free: the NVD link still depends on the published date.
 	expected = map[string]fleet.VulnerabilityWithMetadata{
 		"CVE-2020-1234": {
-			CVE:        fleet.CVE{CVE: "CVE-2020-1234"},
+			CVE:        fleet.CVE{CVE: "CVE-2020-1234", DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234"},
 			HostsCount: 10,
 			Source:     fleet.MSRCSource,
 		},
@@ -261,7 +264,8 @@ func testVulnerabilityWithOS(t *testing.T, ds *Datastore) {
 
 	expected := fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
-			CVE: "CVE-2020-1234",
+			CVE:         "CVE-2020-1234",
+			DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 		},
 		HostsCount: 10,
 		Source:     fleet.MSRCSource,
@@ -303,6 +307,7 @@ func testVulnerabilityWithOS(t *testing.T, ds *Datastore) {
 	expected = fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
 			CVE:              "CVE-2020-1234",
+			DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 			CVSSScore:        ptr.Float64Ptr(7.5),
 			EPSSProbability:  ptr.Float64Ptr(0.5),
 			CISAKnownExploit: ptr.BoolPtr(true),
@@ -399,7 +404,8 @@ func testVulnerabilityWithSoftware(t *testing.T, ds *Datastore) {
 	// No CVSSScores
 	expected := fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
-			CVE: "CVE-2020-1234",
+			CVE:         "CVE-2020-1234",
+			DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 		},
 		HostsCount: 10,
 		Source:     fleet.NVDSource,
@@ -442,6 +448,7 @@ func testVulnerabilityWithSoftware(t *testing.T, ds *Datastore) {
 	expected = fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
 			CVE:              "CVE-2020-1234",
+			DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 			CVSSScore:        ptr.Float64Ptr(7.5),
 			EPSSProbability:  ptr.Float64Ptr(0.5),
 			CISAKnownExploit: ptr.BoolPtr(true),
@@ -1771,4 +1778,57 @@ func seedVulnerabilities(t *testing.T, ds *Datastore) {
 		_, err = ds.writer(context.Background()).Exec(insertStmt, vuln.cve, vuln.teamID, vuln.hostCount, vuln.globalstats)
 		require.NoError(t, err)
 	}
+}
+
+func testListCVEs(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+
+	now := time.Now().UTC()
+	threeDaysAgo := now.Add(-3 * 24 * time.Hour)
+	twoWeeksAgo := now.Add(-14 * 24 * time.Hour)
+	twoMonthsAgo := now.Add(-60 * 24 * time.Hour)
+
+	testCases := []fleet.CVEMeta{
+		{CVE: "cve-1", Published: &threeDaysAgo, Description: "cve-1 description"},
+		{CVE: "cve-2", Published: &twoWeeksAgo, Description: "cve-2 description"},
+		{CVE: "cve-3", Published: &twoMonthsAgo}, // past maxAge
+		{CVE: "cve-4"},                           // no published date
+	}
+
+	err := ds.InsertCVEMeta(ctx, testCases)
+	require.NoError(t, err)
+
+	result, err := ds.ListCVEs(ctx, 30*24*time.Hour)
+	require.NoError(t, err)
+
+	expected := []string{"cve-1", "cve-1 description", "cve-2", "cve-2 description"}
+	var actual []string
+	for _, r := range result {
+		actual = append(actual, r.CVE)
+		actual = append(actual, r.Description)
+	}
+	require.ElementsMatch(t, expected, actual)
+}
+
+func testListPublishedCVEs(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	twoMonthsAgo := time.Now().UTC().Add(-60 * 24 * time.Hour).Truncate(time.Second)
+	require.NoError(t, ds.InsertCVEMeta(ctx, []fleet.CVEMeta{
+		{CVE: "cve-published", Published: &twoMonthsAgo, CVSSScore: new(7.5)},
+		{CVE: "cve-unrequested", Published: &twoMonthsAgo},
+		{CVE: "cve-no-date"},
+	}))
+
+	result, err := ds.ListPublishedCVEs(ctx, []string{"cve-published", "cve-no-date", "cve-no-meta"})
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	require.Equal(t, "cve-published", result[0].CVE)
+	require.NotNil(t, result[0].Published)
+	require.True(t, twoMonthsAgo.Equal(*result[0].Published))
+	require.Nil(t, result[0].CVSSScore)
+
+	result, err = ds.ListPublishedCVEs(ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, result)
 }
