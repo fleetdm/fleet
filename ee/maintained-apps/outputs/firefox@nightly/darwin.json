@@ -4,13 +4,13 @@
       "version": "164.0a1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.nightly';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.nightly' AND version_compare(bundle_version, '16426.12.28') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.nightly' AND version_compare(bundle_version, '16426.12.29') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.mozilla.nightly' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/12/2026-12-28-21-48-03-mozilla-central/firefox-164.0a1.en-US.mac.dmg",
+      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/12/2026-12-29-09-43-15-mozilla-central/firefox-164.0a1.en-US.mac.dmg",
       "install_script_ref": "ebcd81e2",
       "uninstall_script_ref": "f0a4247c",
-      "sha256": "56d9f713fb7625572e8cce0f393207b68babdd05fcec683a527c0d0a75baddcf",
+      "sha256": "1bd4e83bee95dad04c853fa1d2bb2b5ea2a58c265549f58dd68a791f19ad627d",
       "default_categories": [
         "Browsers"
       ]

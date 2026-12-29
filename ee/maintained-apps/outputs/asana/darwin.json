@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.12.1",
+      "version": "2.13.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.asana';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.asana' AND version_compare(bundle_short_version, '2.12.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.asana' AND version_compare(bundle_short_version, '2.13.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.asana' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktop-downloads.asana.com/darwin_arm64/prod/v2.12.1/Asana-darwin-arm64-2.12.1.zip",
+      "installer_url": "https://desktop-downloads.asana.com/darwin_arm64/prod/v2.13.0/Asana-darwin-arm64-2.13.0.zip",
       "install_script_ref": "c8548040",
       "uninstall_script_ref": "d24ba83f",
-      "sha256": "c8262d12911ac16a0baaa7bfe80436bb2af30a183ce6648e6565bbc9a05fb2f5",
+      "sha256": "05785b869415b2334e2ffc81069348284a8ac6ca495857cba05fe2d281290025",
       "default_categories": [
         "Productivity"
       ]

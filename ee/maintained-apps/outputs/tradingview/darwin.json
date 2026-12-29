@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.5.1",
+      "version": "4.0.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tradingview.tradingviewapp.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tradingview.tradingviewapp.desktop' AND version_compare(bundle_short_version, '3.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tradingview.tradingviewapp.desktop' AND version_compare(bundle_short_version, '4.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tradingview.tradingviewapp.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://tvd-packages.tradingview.com/stable/3.5.1/darwin/TradingView.dmg",
+      "installer_url": "https://tvd-packages.tradingview.com/stable/4.0.0/darwin/TradingView.dmg",
       "install_script_ref": "65c6c518",
       "uninstall_script_ref": "a9c0eaec",
-      "sha256": "cdad82143590dcdf82efcd9e7f0cb4c994d331cb3bc76c7a96362910d02d3c23",
+      "sha256": "b1cb5972fbb5160f4ef1ce5cd67f16ed4c51dfd8abc1c6c4f8a5d73349775c99",
       "default_categories": [
         "Productivity"
       ]
