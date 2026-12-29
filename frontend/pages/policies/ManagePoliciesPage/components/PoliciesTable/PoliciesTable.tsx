@@ -48,7 +48,10 @@ interface IPoliciesTableProps {
   sortHeader?: "name" | "failing_host_count" | "passing_host_count";
   sortDirection?: "asc" | "desc";
   page: number;
-  count: number;
+  /** Undefined when the count is loading or the request failed. Table's
+   *  invalid-page recovery skips when `totalCount === undefined`, so an
+   *  unknown count can't clamp a valid populated page. */
+  count?: number;
   isFiltered?: boolean;
   router: InjectedRouter;
   platform?: SelectedPlatform;

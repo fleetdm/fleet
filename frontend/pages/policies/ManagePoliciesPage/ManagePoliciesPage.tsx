@@ -573,6 +573,10 @@ const ManagePolicyPage = ({
   };
 
   const onTablePlatformChange = (next: string) => {
+    // Table's reconcile effect skips while isLoading is true; a filter change
+    // that completes the list before the count leaves ghost selection in
+    // place. Clear here so Delete can't fire against a stale set.
+    setTableSelection({});
     router?.push(
       getNextLocationPath({
         pathPrefix: PATHS.MANAGE_POLICIES,
@@ -603,14 +607,19 @@ const ManagePolicyPage = ({
       setSelectedPolicyIds([]);
       setTableSelection({});
       invalidateAllPolicies();
-      toggleDeletePoliciesModal();
+      // Explicit close, not toggle: if the user already cancelled the modal
+      // mid-request, a toggle here would flip closed -> open.
+      setShowDeletePoliciesModal(false);
       setIsUpdatingPolicies(false);
     }
-  }, [invalidateAllPolicies, selectedPolicyIds, toggleDeletePoliciesModal]);
+  }, [invalidateAllPolicies, selectedPolicyIds]);
 
   const onChangeAutomationFilter = (val: SingleValue<CustomOptionType>) => {
     const automationType = val?.value;
 
+    // See onTablePlatformChange: filter changes bypass Table's reconcile,
+    // so clear selection explicitly.
+    setTableSelection({});
     const locationPath = getNextLocationPath({
       pathPrefix: PATHS.MANAGE_POLICIES,
       queryParams: {
@@ -834,10 +843,12 @@ const ManagePolicyPage = ({
       return (
         <PoliciesTable
           policiesList={globalPolicies || []}
-          // Count loads independently from rows. Without `isFetchingGlobalCount`
-          // in the loading guard, a `?page=2` reload lands with `count=0` (the
-          // unresolved-count substitute), and Table's invalid-page recovery
-          // snaps to page 0 before the real count arrives.
+          // Count loads independently from rows. Without the count-fetching
+          // guard, a `?page=2` reload lands with `count=0` (the unresolved-
+          // count substitute), and Table's invalid-page recovery snaps to
+          // page 0 before the real count arrives. Also pass `count` through
+          // undefined when unknown so Table doesn't clamp against the
+          // fallback zero on a count-request failure.
           isLoading={
             isFetchingGlobalPolicies ||
             isFetchingGlobalCount ||
@@ -849,7 +860,7 @@ const ManagePolicyPage = ({
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
           isPremiumTier={isPremiumTier}
-          count={globalPoliciesCount || 0}
+          count={globalPoliciesCount}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
@@ -896,7 +907,7 @@ const ManagePolicyPage = ({
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
           isPremiumTier={isPremiumTier}
-          count={teamPoliciesCountMergeInherited || 0}
+          count={teamPoliciesCountMergeInherited}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}

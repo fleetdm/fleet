@@ -215,6 +215,15 @@ const getPendingTooltip = (osqueryPolicyMs: number): JSX.Element => (
 // ─── Column definitions (v9 shape via Fleet's features-aware helper) ─
 const helper = createFleetColumnHelper<IPolicyStats>();
 
+// HeaderCell's tri-state: undefined = unsorted (no arrow), false = asc,
+// true = desc. `getIsSorted() === "desc"` collapses unsorted + asc into
+// `false`, so unsorted columns light up ascending arrows.
+const sortedDesc = (sorted: "asc" | "desc" | false): boolean | undefined => {
+  if (sorted === "desc") return true;
+  if (sorted === "asc") return false;
+  return undefined;
+};
+
 interface IGenerateColumnsArgs {
   selectedTeamId?: number | null;
   otherAutomationType?: OtherAutomationType;
@@ -239,7 +248,7 @@ export const generatePoliciesColumns = ({
       header: ({ column }) => (
         <HeaderCell
           value="Name"
-          isSortedDesc={column.getIsSorted() === "desc"}
+          isSortedDesc={sortedDesc(column.getIsSorted())}
         />
       ),
       cell: ({ getValue, row }) => {
@@ -310,7 +319,7 @@ export const generatePoliciesColumns = ({
       header: ({ column }) => (
         <HeaderCell
           value={<PassingColumnHeader isPassing />}
-          isSortedDesc={column.getIsSorted() === "desc"}
+          isSortedDesc={sortedDesc(column.getIsSorted())}
         />
       ),
       cell: ({ getValue, row }) => {
@@ -348,7 +357,7 @@ export const generatePoliciesColumns = ({
       header: ({ column }) => (
         <HeaderCell
           value={<PassingColumnHeader isPassing={false} />}
-          isSortedDesc={column.getIsSorted() === "desc"}
+          isSortedDesc={sortedDesc(column.getIsSorted())}
         />
       ),
       cell: ({ getValue, row }) => {

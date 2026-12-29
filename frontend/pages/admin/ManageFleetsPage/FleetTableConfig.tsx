@@ -76,14 +76,20 @@ const generateActionDropdownOptions = (): IDropdownOption[] => [
   { label: "Delete", disabled: false, value: "delete" },
 ];
 
-// Sort case-insensitively by name before pagination slices the list; the
-// legacy TableContainer applied this ordering even with headers unsortable,
-// so API response order can't drive first-load ordering or page membership.
+// Sort by lowercased name before pagination slices the list; mirrors the
+// legacy TableContainer's comparator so first-load ordering and page
+// membership stay stable regardless of API response order. Intentionally NOT
+// localeCompare: locale-aware collation reorders diacritics (`Éclair` sorts
+// before `Zoo` in most locales, after under the lowercased-string compare).
 export const generateDataSet = (fleets: IFleet[]): IFleetTableData[] =>
   [...fleets]
-    .sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
-    )
+    .sort((a, b) => {
+      const aLower = a.name.toLowerCase();
+      const bLower = b.name.toLowerCase();
+      if (aLower < bLower) return -1;
+      if (aLower > bLower) return 1;
+      return 0;
+    })
     .map((fleet) => ({
       ...fleet,
       actions: generateActionDropdownOptions(),

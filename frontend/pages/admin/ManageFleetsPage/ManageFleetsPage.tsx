@@ -174,6 +174,10 @@ const ManageFleetsPage = ({
     setFleetEditing(fleet);
   }, []);
 
+  // Completion handlers close modals explicitly instead of toggling them.
+  // Toggling is racy against user-initiated cancel mid-request: Cancel closes
+  // the modal, then the request's success/error toggle flips closed -> open,
+  // reopening the dismissed modal.
   const onCreateSubmit = useCallback(
     (formData: IFleetFormData) => {
       setIsUpdatingFleets(true);
@@ -182,7 +186,7 @@ const ManageFleetsPage = ({
         .then(() => {
           notify.success(`Successfully created ${formData.name}.`);
           setBackendValidators({});
-          toggleCreateFleetModal();
+          setShowCreateFleetModal(false);
           refetchMe();
           refetchFleets();
         })
@@ -194,14 +198,15 @@ const ManageFleetsPage = ({
             notify.error("Could not create fleet. Please try again.", {
               response: createError,
             });
-            toggleCreateFleetModal();
+            setShowCreateFleetModal(false);
+            setBackendValidators({});
           }
         })
         .finally(() => {
           setIsUpdatingFleets(false);
         });
     },
-    [toggleCreateFleetModal, refetchMe, refetchFleets]
+    [refetchMe, refetchFleets]
   );
 
   const onDeleteSubmit = useCallback(() => {
@@ -224,22 +229,17 @@ const ManageFleetsPage = ({
           setIsUpdatingFleets(false);
           refetchMe();
           refetchFleets();
-          toggleDeleteFleetModal();
+          setShowDeleteFleetModal(false);
+          setFleetEditing(undefined);
         });
     }
-  }, [
-    currentTeam,
-    fleetEditing,
-    refetchMe,
-    refetchFleets,
-    setCurrentTeam,
-    toggleDeleteFleetModal,
-  ]);
+  }, [currentTeam, fleetEditing, refetchMe, refetchFleets, setCurrentTeam]);
 
   const onRenameSubmit = useCallback(
     (formData: IFleetFormData) => {
       if (formData.name === fleetEditing?.name) {
-        toggleRenameFleetModal();
+        setShowRenameFleetModal(false);
+        setFleetEditing(undefined);
       } else if (fleetEditing) {
         setIsUpdatingFleets(true);
         teamsAPI
@@ -249,7 +249,8 @@ const ManageFleetsPage = ({
               `Successfully updated fleet name to ${formData.name}.`
             );
             setBackendValidators({});
-            toggleRenameFleetModal();
+            setShowRenameFleetModal(false);
+            setFleetEditing(undefined);
             refetchFleets();
           })
           .catch((updateError: unknown) => {
@@ -268,7 +269,7 @@ const ManageFleetsPage = ({
           });
       }
     },
-    [fleetEditing, toggleRenameFleetModal, refetchFleets]
+    [fleetEditing, refetchFleets]
   );
 
   const onActionSelection = useCallback(
