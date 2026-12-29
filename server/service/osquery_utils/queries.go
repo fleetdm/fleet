@@ -45,6 +45,10 @@ import (
 // https://github.com/fleetdm/fleet/issues/25993
 var invalidHardwareSerialRegexp = regexp.MustCompile("(?i)(?:default|serial|string)")
 
+func isPlaceholderHardwareSerial(serial string) bool {
+	return serial == "-1" || invalidHardwareSerialRegexp.MatchString(serial) || fleet.IsPlaceholderHardwareSerial(serial)
+}
+
 type DetailQuery struct {
 	// Description is an optional description of the query to be displayed in the
 	// Host Vitals documentation https://fleetdm.com/docs/using-fleet/understanding-host-vitals
@@ -438,12 +442,25 @@ var hostDetailQueries = map[string]DetailQuery{
 			host.HardwareVendor = rows[0]["hardware_vendor"]
 			host.HardwareModel = rows[0]["hardware_model"]
 			host.HardwareVersion = rows[0]["hardware_version"]
-			if invalidHardwareSerialRegexp.Match([]byte(rows[0]["hardware_serial"])) {
-				// If the serial number is a default (uninitialize) value, set to empty
-				host.HardwareSerial = ""
-			} else if rows[0]["hardware_serial"] != "-1" {
+			// Like the UUID, a recorded serial isn't replaced: Apple MDM check-ins compare against it. A recorded
+			// placeholder, such as one stored at enrollment, isn't a serial, so it can be.
+			recorded := !isPlaceholderHardwareSerial(host.HardwareSerial)
+			switch reported := rows[0]["hardware_serial"]; {
+			case reported == "-1":
 				// ignoring the default -1 serial. See: https://github.com/fleetdm/fleet/issues/19789
-				host.HardwareSerial = rows[0]["hardware_serial"]
+			case invalidHardwareSerialRegexp.MatchString(reported):
+				// If the serial number is a default (uninitialized) value, set to empty
+				if !recorded {
+					host.HardwareSerial = ""
+				}
+			case !recorded:
+				host.HardwareSerial = reported
+			case reported == "":
+				// not reported this time
+			case !strings.EqualFold(host.HardwareSerial, reported):
+				logger.WarnContext(ctx, "ignoring a different serial reported by the host",
+					"component", "service", "method", "IngestFunc", "host_id", host.ID, "hardware_serial", host.HardwareSerial,
+					"reported_hardware_serial", reported)
 			}
 			host.ComputerName = rows[0]["computer_name"]
 			return nil
