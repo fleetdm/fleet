@@ -85,9 +85,6 @@ const (
 	signInScreenCheckMaxWaits = 10
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
-	// webViewWaitLimit is how long the sign-in page waits for a usable WebView2 runtime once Fleet holds the host: for Edge
-	// Update to update it, or for fleetd to install it.
-	webViewWaitLimit = 20 * time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
 	brokerQuickExit     = time.Minute
@@ -137,11 +134,6 @@ type State struct {
 	// SetupElapsed is how long setup had run when last saved. Each run counts on its monotonic clock, not the wall clock,
 	// which can jump on a new device, for example at its first time sync after a restart.
 	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
-	// WebViewWait is how long the sign-in page had waited for a usable WebView2 runtime under Fleet's hold, counted like
-	// SetupElapsed. WebViewWaiting is set as soon as that wait starts, so a restart before its first save still continues it.
-	// Fleet no longer holding the host resets both.
-	WebViewWait    time.Duration `json:"webview_wait,omitempty"`
-	WebViewWaiting bool          `json:"webview_waiting,omitempty"`
 	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: the host was deleted in Fleet
 	// after the IdP sign-in, Fleet doesn't hold a host someone already signed in to, or the sign-in screen can't work on this
 	// device.
@@ -382,9 +374,6 @@ type Runner struct {
 	notHeld bool
 	// heldUnsaved is set while Fleet holds this install but saving FleetHeld failed. It's retried on every step.
 	heldUnsaved bool
-	// webViewResetUnsaved is set while saving the reset of the WebView2 wait failed. It's retried on every step, also once Fleet
-	// holds the host again.
-	webViewResetUnsaved bool
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
@@ -396,10 +385,6 @@ type Runner struct {
 	// webViewReady is set once this run found a usable WebView2 runtime: a registry read failing later mustn't take the sign-in
 	// page away. webViewWaitLogged is set once this run logged that it waits for one.
 	webViewReady, webViewWaitLogged bool
-	// webViewClock is when this run started counting the wait for a usable WebView2 runtime, and webViewClockBase how long
-	// it had waited by then.
-	webViewClock     time.Time
-	webViewClockBase time.Duration
 	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
 	// does in this step.
 	noAccountNoticeUntil time.Time
@@ -754,39 +739,6 @@ func (r *Runner) webViewUsable() bool {
 	return true
 }
 
-// waitForWebView keeps the sign-in page back while the WebView2 runtime is missing or too old. There's no time limit until
-// Fleet holds the host, as at the sign-in page while the device is offline. From then on, zero-touch ends early once
-// webViewWaitLimit passed, counted across restarts and, after one, until Fleet answers. Fleet no longer holding the host
-// starts the wait over.
-func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
-	// Before Fleet answers, only a wait started under a hold goes on: Fleet may have stopped holding the host since.
-	if cfg == nil && !r.state.WebViewWaiting {
-		return nil
-	}
-	if r.webViewClock.IsZero() {
-		r.webViewClock, r.webViewClockBase = now, r.state.WebViewWait
-	}
-	if !r.state.WebViewWaiting {
-		r.state.WebViewWaiting = true
-		if err := r.writeState(r.state); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: save state")
-		}
-	}
-	waited := r.webViewClockBase + now.Sub(r.webViewClock)
-	if waited >= webViewWaitLimit {
-		log.Error().Str("minimum", minWebViewVersion).Stringer("waited", waited).
-			Msg("windows zero-touch: no usable WebView2 runtime, setting up without the sign-in screen")
-		return r.endEarly()
-	}
-	if waited-r.state.WebViewWait >= setupElapsedSaveInterval {
-		r.state.WebViewWait = waited
-		if err := r.writeState(r.state); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: save state")
-		}
-	}
-	return nil
-}
-
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -841,21 +793,6 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			log.Error().Err(err).Msg("windows zero-touch: save state")
 		}
 		r.heldUnsaved = err != nil
-	}
-	// In every phase and whether or not the runtime is usable: a wait left saved would come back after a restart.
-	if cfg == nil && received {
-		r.webViewClock = time.Time{}
-		if r.state.WebViewWait != 0 || r.state.WebViewWaiting {
-			r.state.WebViewWait, r.state.WebViewWaiting = 0, false
-			r.webViewResetUnsaved = true
-		}
-	}
-	if r.webViewResetUnsaved {
-		err := r.writeState(r.state)
-		if err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: save state")
-		}
-		r.webViewResetUnsaved = err != nil
 	}
 
 	if r.state.Phase != PhaseDone && r.state.Phase != PhaseInactive {
@@ -924,7 +861,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	switch r.state.Phase {
 	case PhasePreparing:
-		return false, r.prepare(cfg, received, now)
+		return false, r.prepare()
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
@@ -952,7 +889,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 }
 
-func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) error {
+func (r *Runner) prepare() error {
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
@@ -973,14 +910,9 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, received bool, now ti
 			return nil
 		}
 	}
-	// Before the steps that can keep failing, so the wait ends on time. Without a usable runtime the gate still goes up
-	// (password fields hidden, Ctrl+Shift+X working), but no view starts.
+	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts until
+	// there is one. No time limit: Ctrl+Shift+X is the way out.
 	usable := r.webViewUsable()
-	if !usable {
-		if err := r.waitForWebView(cfg, now); err != nil || r.state.Phase != PhasePreparing {
-			return err
-		}
-	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
@@ -1401,7 +1333,6 @@ func (r *Runner) signInAgain() error {
 	st.Phase = PhaseSignIn
 	st.Username, st.FullName = "", ""
 	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported = false, false, 0, false
-	st.WebViewWait, st.WebViewWaiting = 0, false
 	if err := r.writeState(st); err != nil {
 		return err
 	}
