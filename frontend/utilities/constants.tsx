@@ -469,6 +469,7 @@ export const DOCUMENT_TITLE_SUFFIX = "Fleet";
 // timezone rides along to let HostSummary format patch_deadline_at in the host's
 // local time without a second trip through the host record.
 export const HOST_SUMMARY_DATA: (keyof IHost)[] = [
+  "fleet_id",
   "id",
   "status",
   "issues",

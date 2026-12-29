@@ -476,7 +476,7 @@ export interface IActivityDetails {
   targets_count?: number;
   fleets?: ITeamSummary[];
   /** Seconds before the patch install (drives "1 hour" vs "5 minutes" copy). */
-  time_before?: number;
+  time_before?: number | null;
   triggered_by?: string;
   from_setup_experience?: boolean;
   from_auto_update?: boolean;

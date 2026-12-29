@@ -93,7 +93,7 @@ describe("FleetMaintainedAppDetailsPage", () => {
     // Force patch on macOS preselects Deadline.
     expect(
       await screen.findByText(
-        /Patch is done silently when app is closed or forced on/i
+        /Patch silently when app is closed. If it's open, end user is notified and patch is forced on/i
       )
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add software" }));

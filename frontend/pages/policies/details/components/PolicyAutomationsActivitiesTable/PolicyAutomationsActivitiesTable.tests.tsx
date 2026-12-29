@@ -942,4 +942,20 @@ describe("PolicyAutomationsActivitiesTable", () => {
     expect(await screen.findByText("host-51")).toBeInTheDocument();
     expect(screen.queryByTestId("spinner")).not.toBeInTheDocument();
   });
+
+  it("renders early notice output", () => {
+    expect(
+      getDetailOutputText(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            policy_id: 123,
+            software_title: "Slack",
+            time_before: null,
+          },
+        })
+      )
+    ).toBe("End user was notified about the patch deadline.");
+  });
 });

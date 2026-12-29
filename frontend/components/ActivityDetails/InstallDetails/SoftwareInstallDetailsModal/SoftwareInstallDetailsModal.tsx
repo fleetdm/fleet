@@ -47,6 +47,7 @@ import {
 } from "../../NotifyBeforePatchingDetailsModal/helpers";
 import {
   INSTALL_DETAILS_STATUS_ICONS,
+  formatPreInstallQueryOutput,
   SKIPPED_INSTALL_DETAILS,
   SKIPPED_INSTALL_DETAILS_LINK_TEXT,
   SKIPPED_INSTALL_DETAILS_LINK_URL,
@@ -196,7 +197,7 @@ export const StatusMessage = ({
 
     const getSkipCopy = () => {
       if (isDeadlineVariant) {
-        return "The app was open. Fleet will notify the end user 1 hour before the patch deadline.";
+        return "The app was open. Fleet will notify the end user about the patch deadline.";
       }
       if (isNotifyVariant) {
         return "The app was open. Fleet notifies the end user 1 hour before the patch is forced.";
@@ -398,7 +399,9 @@ export const SoftwareInstallDetailsModal = ({
       {
         label: "Pre-install query output:",
         value:
-          swInstallResult?.pre_install_query_output ||
+          formatPreInstallQueryOutput(
+            swInstallResult?.pre_install_query_output ?? ""
+          ) ||
           (detailsFromProps.skipped_install
             ? SKIPPED_PRE_INSTALL_OUTPUT
             : undefined),

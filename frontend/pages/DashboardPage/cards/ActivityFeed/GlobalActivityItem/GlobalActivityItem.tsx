@@ -2779,7 +2779,8 @@ const TAGGED_TEMPLATES = {
       status,
       time_before: timeBefore,
     } = details;
-    const timeLabel = formatNotifyTimeLabel(timeBefore);
+    const timeLabel =
+      timeBefore === null ? null : formatNotifyTimeLabel(timeBefore);
     const failed = isNotifyFailure(status);
     const verb = failed ? "failed to notify" : "notified";
 
@@ -2790,9 +2791,16 @@ const TAGGED_TEMPLATES = {
     return (
       <>
         {" "}
-        {verb} end user {timeLabel} before patching
-        {titleList && <> {titleList}</>} on{" "}
-        <strong>{hostName || "the host"}</strong>.
+        {verb} end user{" "}
+        {timeBefore === null
+          ? "about the patch deadline"
+          : `${timeLabel} before patching`}
+        {titleList && (
+          <>
+            {timeBefore === null && " for"} {titleList}
+          </>
+        )}{" "}
+        on <strong>{hostName || "the host"}</strong>.
       </>
     );
   },

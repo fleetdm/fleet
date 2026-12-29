@@ -91,7 +91,7 @@ describe("SoftwareDeploySelector", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Patch is done silently when app is closed or forced on/i
+        /Patch silently when app is closed. If it's open, end user is notified and patch is forced on/i
       )
     ).toBeInTheDocument();
     // Rendered as a Button (not <a href>) so navigation stays in-SPA and the
@@ -156,7 +156,7 @@ describe("SoftwareDeploySelector", () => {
     expect(await screen.findByText("---")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Patch is done silently when app is closed or forced on/i
+        /Patch silently when app is closed. If it's open, end user is notified and patch is forced on/i
       )
     ).toBeInTheDocument();
     expect(
@@ -176,7 +176,7 @@ describe("SoftwareDeploySelector", () => {
     expect(screen.getByText("---")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Patch is done silently when app is closed or forced on/i
+        /Patch silently when app is closed. If it's open, end user is notified and patch is forced on/i
       )
     ).toBeInTheDocument();
     expect(
