@@ -139,7 +139,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:        "zero-touch",
-				Usage:       "Generates a folder with the files for Windows zero-touch, named like the MSI or by '--outfile' (only available with '--type msi')",
+				Usage:       "Generates a folder with the files for Windows zero-touch, named like the MSI or by '--outfile' (experimental, only available with '--type msi')",
 				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
