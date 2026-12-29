@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Omnissa Horizon Client' AND publisher = 'Omnissa, LLC';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Omnissa Horizon Client' AND publisher = 'Omnissa, LLC' AND version_compare(version, '8.20.1') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'omnissa horizon client.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'horizon-client.exe');"
       },
       "installer_url": "https://download3.omnissa.com/software/CART27FQ3_WIN_2609.1/Omnissa-Horizon-Client-2609-8.20.1-47112793152.exe",
       "install_script_ref": "8bdcbfb2",
