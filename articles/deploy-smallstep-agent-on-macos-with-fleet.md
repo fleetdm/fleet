@@ -22,7 +22,7 @@ Deploy Smallstep's osquery extension before creating the report. It supplies the
 1. Download the macOS `step-agent-osquery` package from the [v0.73.1 release on GitHub](https://github.com/smallstep/step-agent/releases/tag/v0.73.1). The macOS package isn't on [Smallstep's releases page](https://releases.smallstep.com) yet.
 2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the package.
 3. Enable **Deploy**, then select **Add software**.
-4. Check whether your [agent options](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) include `command_line_flags`. If they do, Fleet replaces the osquery flags on the host, including the one that loads the extension. Confirm that `/opt/orbit/extensions-smallstep.load` exists on a host with the extension installed, then add `extensions_autoload` alongside the flags you already set:
+4. Check whether your [agent options](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) include `command_line_flags`. For hosts in a fleet, go to **Settings > Fleets**, select the fleet, and select **Agent options**. For hosts with no fleet, go to **Settings > Organization settings > Agent options**. If they include it, Fleet replaces the osquery flags on the host, including the one that loads the extension. Confirm that `/opt/orbit/extensions-smallstep.load` exists on a host with the extension installed, then add `extensions_autoload` alongside the flags you already set:
 
    ```yaml
    command_line_flags:
