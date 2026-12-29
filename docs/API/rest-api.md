@@ -8861,6 +8861,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
+- [Trigger Linux disk encryption escrow by Fleet Desktop token](#trigger-linux-disk-encryption-escrow-by-fleet-desktop-token)
 - [Update host name template](#update-host-name-template)
 - [Resend host name template](#resend-host-name-template)
 - [Get OS settings (configuration profiles) status](#get-os-settings-configuration-profiles-status)
@@ -10016,6 +10017,52 @@ The summary can optionally be filtered by fleet ID.
   "enforcing": {"macos": 123, "windows": 123, "linux": 0},
   "failed": {"macos": 123, "windows": 123, "linux": 0},
   "removing_enforcement": {"macos": 123, "windows": 0, "linux": 0}
+}
+```
+
+### Trigger Linux disk encryption escrow by Fleet Desktop token
+
+((Public with valid token))
+
+_Available in Fleet Premium_
+
+Prompts the end user for their LUKS passphrase so fleetd can escrow the host's disk encryption key. Disk encryption must be turned on for the host's fleet, the host must run a supported Linux distribution, its disk must already be encrypted, and its fleetd version must be new enough. If a request is already queued and fleetd hasn't picked it up yet, Fleet returns `204` without queuing another.
+
+Returns `400` if a key is already escrowed for the host or one of these conditions isn't met, and `409` if fleetd is already handling an earlier request for the host (for example, the end user has a passphrase prompt open). Fleet accepts a new request as soon as fleetd reports that the prompt was cancelled or timed out. Older fleetd versions don't report this, so Fleet waits up to 5 minutes.
+
+`POST /api/v1/fleet/device/:token/mdm/linux/trigger_escrow`
+
+#### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+
+#### Example
+
+`POST /api/v1/fleet/device/abcdef012456789/mdm/linux/trigger_escrow`
+
+##### Default response
+
+`Status: 204`
+
+##### Escrow already in progress
+
+Nothing was queued. The `Retry-After` header carries the number of seconds until a new request is accepted if fleetd reports nothing further.
+
+`Status: 409`
+
+`Retry-After: 287`
+
+```json
+{
+  "message": "A disk encryption key is already being created for this host.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "A disk encryption key is already being created for this host."
+    }
+  ]
 }
 ```
 
