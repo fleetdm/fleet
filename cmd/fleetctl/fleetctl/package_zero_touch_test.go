@@ -105,6 +105,10 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			mdm: ready,
 		},
 		{
+			name: "role that can't read enroll secrets with Windows MDM off", server: premium.URL, tokens: []string{"observer-token"},
+			secret: "servers-secret", mdm: withoutMDM, err: zeroTouchMDMMessage,
+		},
+		{
 			name: "role that can't read enroll secrets in one context and admin in another", server: premium.URL,
 			tokens: []string{"observer-token", "admin-token"}, secret: "servers-secret", mdm: ready, wantWarning: true,
 		},
