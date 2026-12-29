@@ -1169,7 +1169,11 @@ func TestGitOpsVPPMissingTeamKeepsExistingAssignments(t *testing.T) {
 		tok := *vppToken
 		tok.Teams = nil
 		for teamID := range tokensByTeams {
-			tok.Teams = append(tok.Teams, fleet.TeamTuple{ID: teamID})
+			name := existingTeamName
+			if teamID != existingTeam.ID {
+				name = newTeamName
+			}
+			tok.Teams = append(tok.Teams, fleet.TeamTuple{ID: teamID, Name: name})
 		}
 		return []*fleet.VPPTokenDB{&tok}, nil
 	}
@@ -2203,4 +2207,157 @@ func TestGitOpsSoftwareDownloadProgress(t *testing.T) {
 		require.Contains(t, out.String(), "Error: could not download software package notfound.deb\n")
 		require.NotContains(t, out.String(), "[+] downloaded software package - notfound.deb")
 	})
+}
+
+// A token that default.yml moves to a fleet created in the same run must keep its current fleets
+// until that fleet exists, so a run that fails in between doesn't clear them.
+func TestGitOpsMissingTeamKeepsReplacedAssignments(t *testing.T) {
+	testing_utils.StartAndServeVPPServer(t)
+
+	for _, tc := range []struct {
+		name             string
+		hostExpiryWindow int
+		fleetAHasApps    bool
+		wantErr          string
+	}{
+		{name: "new fleet fails to apply", hostExpiryWindow: 0, wantErr: "host expiry window must be a positive number"},
+		{name: "replaced fleet still has App Store apps", hostExpiryWindow: 30, fleetAHasApps: true, wantErr: `doesn't assign one to fleet "Fleet A"`},
+		{name: "new fleet applies", hostExpiryWindow: 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds, _, savedTeams := testing_utils.SetupFullGitOpsPremiumServer(t)
+
+			fleetA, fleetB := &fleet.Team{ID: 42, Name: "Fleet A"}, &fleet.Team{ID: 43, Name: "Fleet B"}
+			savedTeams[fleetA.Name] = &fleetA
+			savedTeams[fleetB.Name] = &fleetB
+
+			ds.GetLabelSpecsFunc = func(ctx context.Context, filter fleet.TeamFilter) ([]*fleet.LabelSpec, error) {
+				return nil, nil
+			}
+			ds.GetVPPAppsFunc = func(ctx context.Context, teamID *uint) ([]fleet.VPPAppResponse, error) {
+				return []fleet.VPPAppResponse{}, nil
+			}
+			ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+				return []*fleet.CertificateTemplateResponseSummary{}, &fleet.PaginationMetadata{}, nil
+			}
+			ds.ListCertificateAuthoritiesFunc = func(ctx context.Context) ([]*fleet.CertificateAuthoritySummary, error) {
+				return nil, nil
+			}
+			ds.InsertOrReplaceMDMConfigAssetFunc = func(ctx context.Context, asset fleet.MDMConfigAsset) error { return nil }
+			ds.HardDeleteMDMConfigAssetFunc = func(ctx context.Context, assetName fleet.MDMAssetName) error { return nil }
+			ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{}, nil }
+
+			// The server changes the tokens it lists, so list copies.
+			abmToken := fleet.ABMToken{
+				ID: 1, OrganizationName: "Fleet ABM",
+				MacOSDefaultTeamID: &fleetA.ID, MacOSTeam: fleet.ABMTokenTeam{ID: fleetA.ID, Name: fleetA.Name},
+				IOSDefaultTeamID: &fleetB.ID, IOSTeam: fleet.ABMTokenTeam{ID: fleetB.ID, Name: fleetB.Name},
+			}
+			ds.GetABMTokenCountFunc = func(ctx context.Context) (int, error) { return 1, nil }
+			ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) {
+				tok := abmToken
+				return []*fleet.ABMToken{&tok}, nil
+			}
+			var macOSSaves, iOSSaves []uint
+			ds.SaveABMTokenFunc = func(ctx context.Context, tok *fleet.ABMToken) error {
+				macOSSaves = append(macOSSaves, ptr.ValOrZero(tok.MacOSDefaultTeamID))
+				iOSSaves = append(iOSSaves, ptr.ValOrZero(tok.IOSDefaultTeamID))
+				return nil
+			}
+
+			vppToken := fleet.VPPTokenDB{
+				ID: 1, OrgName: "Fleet", Location: "Earth", RenewDate: time.Now().Add(24 * time.Hour), CountryCode: "us",
+				Teams: []fleet.TeamTuple{{ID: fleetA.ID, Name: fleetA.Name}, {ID: fleetB.ID, Name: fleetB.Name}},
+			}
+			ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) {
+				tok := vppToken
+				return []*fleet.VPPTokenDB{&tok}, nil
+			}
+			var vppSaves [][]uint
+			ds.UpdateVPPTokenTeamsFunc = func(ctx context.Context, id uint, teams []uint) (*fleet.VPPTokenDB, error) {
+				vppSaves = append(vppSaves, teams)
+				return &vppToken, nil
+			}
+
+			tmpDir := t.TempDir()
+			globalFile := filepath.Join(tmpDir, "default.yml")
+			require.NoError(t, os.WriteFile(globalFile, []byte(`
+policies:
+queries:
+agent_options:
+controls:
+org_settings:
+  mdm:
+    apple_business:
+      - organization_name: Fleet ABM
+        macos_fleet: Brand New Fleet
+        ios_fleet: Fleet B
+    volume_purchasing_program:
+      - location: Earth
+        fleets:
+          - Brand New Fleet
+          - Fleet B
+  server_settings:
+    server_url: https://example.com
+  org_info:
+    org_name: Fleet
+  secrets:
+    - secret: "global-secret"
+`), 0o600))
+			newFleetFile := filepath.Join(tmpDir, "brand-new-fleet.yml")
+			require.NoError(t, os.WriteFile(newFleetFile, fmt.Appendf(nil, `
+name: Brand New Fleet
+settings:
+  secrets:
+    - secret: "new-secret"
+  host_expiry_settings:
+    host_expiry_enabled: true
+    host_expiry_window: %d
+agent_options:
+controls:
+policies:
+queries:
+software:
+`, tc.hostExpiryWindow), 0o600))
+
+			args := []string{"gitops", "-f", globalFile, "-f", newFleetFile}
+			if tc.fleetAHasApps {
+				fleetAFile := filepath.Join(tmpDir, "fleet-a.yml")
+				require.NoError(t, os.WriteFile(fleetAFile, []byte(`
+name: Fleet A
+settings:
+  secrets:
+    - secret: "fleet-a-secret"
+agent_options:
+controls:
+policies:
+queries:
+software:
+  app_store_apps:
+    - app_store_id: "1"
+`), 0o600))
+				args = append(args, "-f", fleetAFile)
+			}
+
+			_, err := fleetctltest.RunAppNoChecks(args)
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.Equal(t, []uint{fleetA.ID}, macOSSaves)
+				assert.Equal(t, []uint{fleetB.ID}, iOSSaves)
+				require.Len(t, vppSaves, 1)
+				assert.ElementsMatch(t, []uint{fleetA.ID, fleetB.ID}, vppSaves[0])
+				return
+			}
+
+			require.NoError(t, err)
+			require.Contains(t, savedTeams, "Brand New Fleet")
+			newFleetID := (*savedTeams["Brand New Fleet"]).ID
+			assert.Equal(t, []uint{fleetA.ID, newFleetID}, macOSSaves)
+			assert.Equal(t, []uint{fleetB.ID, fleetB.ID}, iOSSaves)
+			require.Len(t, vppSaves, 2)
+			assert.ElementsMatch(t, []uint{fleetA.ID, fleetB.ID}, vppSaves[0])
+			assert.ElementsMatch(t, []uint{newFleetID, fleetB.ID}, vppSaves[1])
+		})
+	}
 }

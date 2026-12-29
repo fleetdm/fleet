@@ -1,0 +1,1 @@
+- Fixed a failed `fleetctl gitops` run clearing an Apple Business token's default fleet, or unassigning a VPP token from its current fleets and deleting their App Store apps, when `default.yml` assigned the token to a fleet that the run hadn't created yet.
