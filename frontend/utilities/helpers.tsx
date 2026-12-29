@@ -423,6 +423,62 @@ export const internationalNumberFormat = (number: number): string => {
   return new Intl.NumberFormat(navigator.language).format(number);
 };
 
+/** Formats an early notice deadline in the browser locale and timezone. */
+export const formatEarlyNotificationDeadline = (
+  deadlineISO: string,
+  timeZone?: string
+): { date: string; time: string } | null => {
+  const deadline = new Date(deadlineISO);
+  const locale = navigator.language;
+  try {
+    const date = new Intl.DateTimeFormat(locale, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      timeZone,
+    }).format(deadline);
+    const formatter = new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    });
+    const {
+      hourCycle,
+    } = formatter.resolvedOptions() as Intl.ResolvedDateTimeFormatOptions & {
+      hourCycle: "h11" | "h12" | "h23" | "h24";
+    };
+    const getTime = () => {
+      const formatted = formatter.format(deadline);
+      // The compact "5pm" form is English copy, so other locales keep their own.
+      if (!/^en(-|$)/i.test(locale)) return formatted;
+      if (hourCycle !== "h12" && hourCycle !== "h11") return formatted;
+      const parts = formatter.formatToParts(deadline);
+      const hourIndex = parts.findIndex((part) => part.type === "hour");
+      const periodIndex = parts.findIndex((part) => part.type === "dayPeriod");
+      const hour = parts[hourIndex]?.value;
+      const minute = parts.find((part) => part.type === "minute")?.value;
+      const period = parts[periodIndex]?.value;
+      if (
+        !hour ||
+        !minute ||
+        !period ||
+        periodIndex < hourIndex ||
+        !/^[0-9]+$/.test(hour) ||
+        !/^[ap]m$/i.test(period) ||
+        !/^[0-9]+$/.test(minute)
+      )
+        return formatted;
+      const minutes = minute === "00" ? "" : `:${minute}`;
+      return `${hour}${minutes}${period.toLowerCase()}`;
+    };
+    const time = getTime();
+    return { date, time };
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
+};
+
 /** Renders a deadline like "Tue, Nov 10 at 5:00 PM" (en-US) or
  * "Tue, 10 Nov at 17:00" (en-GB) in the host's timezone, with 12/24-hour
  * following the viewer's browser locale. Returns null when the browser doesn't
