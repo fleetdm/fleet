@@ -781,11 +781,15 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// By default, MDM SSO shares the login rate limit bucket; if MDM SSO limit is overridden, MDM SSO gets its
 	// own rate limit bucket.
 	loginRateLimit := throttled.PerMin(10)
+	// Looser than the per-IP quota, so one client staying within its own limit can't keep an account locked out.
+	loginAccountRateLimit := throttled.PerMin(30)
 	if extra.loginRateLimit != nil {
 		loginRateLimit = *extra.loginRateLimit
+		loginAccountRateLimit = *extra.loginRateLimit
 	}
 	loginLimiter := limiter.Limit("login", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9},
-		ratelimit.PerClientIP(), ratelimit.PerAccount(loginRequestEmail))
+		ratelimit.PerClientIP(),
+		ratelimit.PerAccount(throttled.RateQuota{MaxRate: loginAccountRateLimit, MaxBurst: 29}, loginRequestEmail))
 	mdmSsoLimiter := loginLimiter
 	if extra.mdmSsoRateLimit != nil {
 		mdmSsoLimiter = limiter.Limit("mdm_sso", throttled.RateQuota{MaxRate: *extra.mdmSsoRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())
@@ -1125,7 +1129,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	quota := throttled.RateQuota{MaxRate: throttled.PerHour(10), MaxBurst: forgotPasswordRateLimitMaxBurst}
 	ne.
-		WithCustomMiddleware(limiter.Limit("forgot_password", quota, ratelimit.PerClientIP(), ratelimit.PerAccount(forgotPasswordRequestEmail))).
+		WithCustomMiddleware(limiter.Limit("forgot_password", quota, ratelimit.PerClientIP(), ratelimit.PerAccount(quota, forgotPasswordRequestEmail))).
 		POST("/api/_version_/fleet/forgot_password", forgotPasswordEndpoint, forgotPasswordRequest{})
 
 	ne.WithCustomMiddleware(loginLimiter).

@@ -38,8 +38,9 @@ func WithClientIP(ctx context.Context, ip string) context.Context {
 }
 
 type limitKeys struct {
-	contextKey func(context.Context) string
-	accountKey func(req any) string
+	contextKey   func(context.Context) string
+	accountKey   func(req any) string
+	accountQuota throttled.RateQuota
 }
 
 // LimitOption changes how Limit keys its buckets. Without options, every request shares one bucket.
@@ -64,8 +65,11 @@ func PerClientIP() LimitOption {
 
 // PerAccount adds a bucket per account when accountKey returns a value, which still caps attempts against an account
 // from clients that rotate IPs.
-func PerAccount(accountKey func(req any) string) LimitOption {
-	return func(k *limitKeys) { k.accountKey = accountKey }
+func PerAccount(quota throttled.RateQuota, accountKey func(req any) string) LimitOption {
+	return func(k *limitKeys) {
+		k.accountKey = accountKey
+		k.accountQuota = quota
+	}
 }
 
 // Limit returns a new middleware function enforcing the provided quota.
@@ -76,6 +80,10 @@ func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...Li
 	}
 	return func(next endpoint.Endpoint) endpoint.Endpoint {
 		limiter := m.newLimiter(quota)
+		var accountLimiter *throttled.GCRARateLimiter
+		if keys.accountKey != nil {
+			accountLimiter = m.newLimiter(keys.accountQuota)
+		}
 		return func(ctx context.Context, req any) (any, error) {
 			key := keyName
 			if keys.contextKey != nil {
@@ -90,7 +98,7 @@ func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...Li
 				if account := keys.accountKey(req); account != "" {
 					// Hashed so account identifiers like emails don't show up as store keys.
 					sum := sha256.Sum256([]byte(account))
-					if err := rateLimit(ctx, limiter, keyName+":account:"+hex.EncodeToString(sum[:])); err != nil {
+					if err := rateLimit(ctx, accountLimiter, keyName+":account:"+hex.EncodeToString(sum[:])); err != nil {
 						return nil, err
 					}
 				}

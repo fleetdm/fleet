@@ -441,10 +441,10 @@ func TestLoginRateLimitPerClient(t *testing.T) {
 		}
 	}
 
-	// The burst of 9 lets 10 requests through; failed logins take ~1s each, so send them concurrently.
-	burst := func(login func(i int) int) {
+	// A burst of n-1 lets n requests through; failed logins take ~1s each, so send them concurrently.
+	burstN := func(n int, login func(i int) int) {
 		var wg sync.WaitGroup
-		codes := make([]int, 10)
+		codes := make([]int, n)
 		for i := range codes {
 			wg.Go(func() { codes[i] = login(i) })
 		}
@@ -453,6 +453,7 @@ func TestLoginRateLimitPerClient(t *testing.T) {
 			require.Equal(t, http.StatusUnauthorized, code)
 		}
 	}
+	burst := func(login func(i int) int) { burstN(10, login) }
 
 	t.Run("per client IP and account", func(t *testing.T) {
 		login := newLogin("none")
@@ -460,7 +461,12 @@ func TestLoginRateLimitPerClient(t *testing.T) {
 		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "", "other@example.com"))
 		require.Equal(t, http.StatusUnauthorized, login("10.0.0.2", "", "other@example.com"), "another client can still log in")
 
-		burst(func(i int) int { return login(fmt.Sprintf("10.1.0.%d", i), "", "target@example.com") })
+		burst(func(i int) int { return login("10.0.0.4", "", "target@example.com") })
+		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.4", "", "target@example.com"))
+		require.Equal(t, http.StatusUnauthorized, login("10.0.0.5", "", "target@example.com"),
+			"one client using up its own quota doesn't lock the account")
+
+		burstN(19, func(i int) int { return login(fmt.Sprintf("10.1.0.%d", i), "", "target@example.com") })
 		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.3", "", " Tárget@example.com"),
 			"attempts against one account are capped across IPs and spellings the database treats as equal")
 	})
