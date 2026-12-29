@@ -14992,6 +14992,86 @@ Deletes the session specified by ID. When the user associated with the session n
 
 ---
 
+## Setup
+
+- [Set up Fleet](#set-up-fleet)
+
+### Set up Fleet
+
+((Public))
+
+Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its starter library.
+
+This endpoint doesn't require an API token. It's only available until the first user is created.
+
+`POST /api/v1/setup`
+
+#### Parameters
+
+| Name       | Type   | In   | Description |
+| ---------- | ------ | ---- | ----------- |
+| admin      | object | body | **Required**. The first user, who becomes a global admin. Contains the following **required** fields: `name`, `email`, and `password`. The password must be at least 12 characters long and include at least 1 number and 1 symbol. |
+| org_info   | object | body | Contains the organization name (`org_name`). |
+| server_url | string | body | **Required**. The URL of the Fleet instance. Must start with `https://` or `http://`. |
+
+#### Example
+
+`POST /api/v1/setup`
+
+##### Request body
+
+```json
+{
+  "admin": {
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "password": "password!234"
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management"
+  },
+  "server_url": "https://fleet.example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+Use the returned `token` to authenticate further API requests.
+
+```json
+{
+  "admin": {
+    "created_at": "2026-12-29T19:40:04Z",
+    "updated_at": "2026-12-29T19:40:04Z",
+    "id": 1,
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "force_password_reset": false,
+    "gravatar_url": "",
+    "sso_enabled": false,
+    "mfa_enabled": false,
+    "global_role": "admin",
+    "api_only": false,
+    "last_login_at": null,
+    "last_activity_at": null,
+    "fleets": []
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management",
+    "org_logo_url_dark_mode": "",
+    "org_logo_url_light_mode": "",
+    "contact_url": ""
+  },
+  "server_url": "https://fleet.example.com",
+  "osquery_enroll_secret": null,
+  "token": "{your token}"
+}
+```
+
+---
+
 ## Software
 
 - [List software](#list-software)
