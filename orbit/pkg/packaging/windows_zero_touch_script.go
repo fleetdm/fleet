@@ -32,7 +32,7 @@ func windowsZeroTouchScript(arch string) ([]byte, error) {
 	s := strings.NewReplacer(
 		"{{ppkg}}", windowsZeroTouchPackageFile,
 		"{{unattend}}", windowsZeroTouchAnswerFile,
-		"{{account}}", unattend.SetupAccountName,
+		"{{description}}", unattend.SetupAccountDescription,
 		// WinPE's %PROCESSOR_ARCHITECTURE%: AMD64 or ARM64.
 		"{{arch}}", strings.ToUpper(arch),
 		"{{wrong_arch}}", wrongArch,
@@ -115,7 +115,8 @@ exit /b 1
 
 :no_windows
 call :count_internal_disks
-if %INTERNAL%==0 goto no_disk
+rem No disk listed means diskpart's labels aren't English, as on a localized WinPE: the likelier message is then the better one.
+if not %LISTED%==0 if %INTERNAL%==0 goto no_disk
 echo No Windows installation found. Install Windows first, then try again.
 exit /b 1
 
@@ -129,9 +130,9 @@ exit /b 1
 
 :copy_failed
 rem One file without the other, including one left by an earlier run, mustn't reach the first boot. An answer file that isn't
-rem Fleet's, like an OEM's, stays unless this run started replacing it.
+rem Fleet's, like an OEM's, stays unless this run started replacing it. Fleet's holds the setup account's description.
 del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\{{ppkg}}" >nul 2>&1
-if %COPYING_ANSWER%==0 find "{{account}}" "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" >nul 2>&1 || goto copy_failed_log
+if %COPYING_ANSWER%==0 find "{{description}}" "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" >nul 2>&1 || goto copy_failed_log
 del /f /q "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" >nul 2>&1
 :copy_failed_log
 echo Failed to copy zero-touch files to %TARGET%:.
@@ -196,9 +197,11 @@ goto :eof
 :count_internal_disks
 rem A USB drive, like the one this script usually runs from, isn't an internal drive.
 set INTERNAL=0
+set LISTED=0
 echo list disk> "%TEMP%\fleet-zt-diskpart.txt"
 diskpart /s "%TEMP%\fleet-zt-diskpart.txt" > "%TEMP%\fleet-zt-disks.txt" 2>&1
 (for /f "tokens=2" %%N in ('type "%TEMP%\fleet-zt-disks.txt" ^| find "  Disk "') do if not "%%N"=="###" (
+  set /a LISTED+=1
   echo select disk %%N
   echo detail disk
 )) > "%TEMP%\fleet-zt-diskpart.txt"

@@ -135,7 +135,8 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			// What can be checked without WinPE: the architecture is checked before any drive is read; only drives
 			// sealed with /generalize are offered, and the accepted state is in one place; a drive sealed without
 			// it gets its own message before "already booted"; a failed copy removes both files, but an answer file
-			// that isn't Fleet's only if this run started replacing it.
+			// that isn't Fleet's only if this run started replacing it; with no disk listed, as on a localized WinPE,
+			// a missing Windows isn't reported as a missing drive.
 			lines := strings.Split(script, "\r\n")
 			index := func(line string) int {
 				i := slices.Index(lines, line)
@@ -157,11 +158,13 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			answer := `"%TARGET%:\Windows\Panther\Unattend\` + windowsZeroTouchAnswerFile + `"`
 			assert.Equal(t, []string{
 				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
-				`if %COPYING_ANSWER%==0 find "` + unattend.SetupAccountName + `" ` + answer + ` >nul 2>&1 || goto copy_failed_log`,
+				`if %COPYING_ANSWER%==0 find "` + unattend.SetupAccountDescription + `" ` + answer + ` >nul 2>&1 || goto copy_failed_log`,
 				"del /f /q " + answer + " >nul 2>&1",
 				":copy_failed_log",
 				"echo Failed to copy zero-touch files to %TARGET%:.",
 			}, lines[index(":copy_failed")+3:][:5])
+			assert.Contains(t, lines, "if not %LISTED%==0 if %INTERNAL%==0 goto no_disk")
+			assert.Less(t, index("set LISTED=0"), index("  set /a LISTED+=1"))
 			assert.Less(t, index("set COPYING_ANSWER=0"), index("set COPYING_ANSWER=1"))
 			assert.True(t, strings.HasPrefix(lines[index("set COPYING_ANSWER=1")+1], `copy /y "%SOURCE%`+windowsZeroTouchAnswerFile+`"`))
 			assert.Less(t, index(`reg unload HKLM\FleetZeroTouch >nul 2>&1`), slices.IndexFunc(lines, func(l string) bool {
