@@ -81,7 +81,7 @@ This change is imperceptible to users, as clicking on the "My device" tray item 
 
 Fleet can be configured to require an end user to authenticate via SSO to view the "My Device" page. 
 
-> End users can sign in to the [Fleet Desktop app](#deploy-fleet-desktop) on macOS and Windows with a hardware security key, like a YubiKey.
+> End users can sign in to the [Fleet Desktop app](#deploy-fleet-desktop) on macOS and Windows with a hardware security key, like a YubiKey. To require one with Okta, see [Require a security key for Fleet Desktop with Okta](https://fleetdm.com/guides/require-a-security-key-for-fleet-desktop-with-okta).
 
 First, configure your identity provider (IdP) in **Settings > Integrations > Authentication (SSO) > End users**. It's the same IdP used for [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) during setup experience.
 
