@@ -77,7 +77,7 @@ Create an authentication policy that only applies to the Fleet app, so your othe
 1. In Fleet, go to **Settings > Integrations > Authentication (SSO) > End users**.
 2. Enter an **Identity provider name** (for example, "Okta"), the **Entity ID** from step 1, and the **Metadata URL**. Select **Save**.
 3. Go to **Settings > Organization settings > Fleet Desktop**.
-4. Under **End user authentication**, select **SSO** and select **Save**.
+4. Under **End user authentication**, select **Single sign-on (SSO)** and select **Save**.
 
 To use GitOps instead, set `mdm.end_user_authentication` and [`fleet_desktop.sso_enabled`](https://fleetdm.com/docs/configuration/yaml-files#fleet-desktop) in your YAML files.
 
