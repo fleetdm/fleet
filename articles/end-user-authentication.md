@@ -4,6 +4,8 @@
 
 Fleet simplifies the macOS setup experience. With Fleet, organizations can automate device enrollment, configure system settings, and provide compliance with minimal user intervention. With single sign-on (SSO) integration, the end user's username and name can be automatically populated in the local macOS account, allowing for a secure and efficient onboarding process. This article goes under the hood and dives into the technical details of how this end-user authentication integration works.
 
+> This guide explains how end user authentication works on macOS. To set it up, or to learn about other platforms, see the [setup experience guide](https://fleetdm.com/guides/setup-experience#end-user-authentication).
+
 ## Prerequisites
 
 To use this flow, we must have Apple MDM enabled in Fleet and a macOS host ready to set up in [Apple Business (AB)](https://business.apple.com/) linked to Fleet.
