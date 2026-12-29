@@ -18,7 +18,6 @@ Unless otherwise specified, endpoints that accept a request body limit its size 
 - [SSO config](#sso-config)
 - [Initiate SSO](#initiate-sso)
 - [SSO callback](#sso-callback)
-- [Set up Fleet](#set-up-fleet)
 
 ### Retrieve your API token
 
@@ -513,81 +512,6 @@ Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT
 
 `Status: 200`
 
----
-
-### Set up Fleet
-
-((Public))
-
-Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its starter library.
-
-This endpoint doesn't require an API token. It's only available until the first user is created.
-
-`POST /api/v1/setup`
-
-#### Parameters
-
-| Name       | Type   | In   | Description |
-| ---------- | ------ | ---- | ----------- |
-| admin      | object | body | **Required**. The first user, who becomes a global admin. Contains the following **required** fields: `name`, `email`, and `password`. The password must be at least 12 characters long and include at least 1 number and 1 symbol. |
-| org_info   | object | body | Contains the organization name (`org_name`). |
-| server_url | string | body | **Required**. The URL of the Fleet instance. Must start with `https://` or `http://`. |
-
-#### Example
-
-`POST /api/v1/setup`
-
-##### Request body
-
-```json
-{
-  "admin": {
-    "name": "Jane Doe",
-    "email": "janedoe@example.com",
-    "password": "password!234"
-  },
-  "org_info": {
-    "org_name": "Fleet Device Management"
-  },
-  "server_url": "https://fleet.example.com"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-Use the returned `token` to authenticate further API requests.
-
-```json
-{
-  "admin": {
-    "created_at": "2026-12-29T19:40:04Z",
-    "updated_at": "2026-12-29T19:40:04Z",
-    "id": 1,
-    "name": "Jane Doe",
-    "email": "janedoe@example.com",
-    "force_password_reset": false,
-    "gravatar_url": "",
-    "sso_enabled": false,
-    "mfa_enabled": false,
-    "global_role": "admin",
-    "api_only": false,
-    "last_login_at": null,
-    "last_activity_at": null,
-    "fleets": []
-  },
-  "org_info": {
-    "org_name": "Fleet Device Management",
-    "org_logo_url_dark_mode": "",
-    "org_logo_url_light_mode": "",
-    "contact_url": ""
-  },
-  "server_url": "https://fleet.example.com",
-  "osquery_enroll_secret": null,
-  "token": "{your token}"
-}
-```
 
 ---
 
@@ -2195,6 +2119,7 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 
 ## Fleet configuration
 
+- [Set up Fleet](#set-up-fleet)
 - [Get Fleet certificate](#get-fleet-certificate)
 - [Get configuration](#get-configuration)
 - [Update configuration](#update-configuration)
@@ -2206,8 +2131,82 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 - [Update fleet-level enroll secrets](#update-fleet-level-enroll-secrets)
 - [Get version](#get-version)
 
-The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations. These endpoints require prior authentication, you so you'll need to log in before calling any of the endpoints documented below.
+The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations. Except for [Set up Fleet](#set-up-fleet), these endpoints require authentication, so you'll need to log in before calling them.
 
+
+### Set up Fleet
+
+((Public))
+
+Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its starter library.
+
+This endpoint doesn't require an API token. It's only available until the first user is created.
+
+`POST /api/v1/setup`
+
+#### Parameters
+
+| Name       | Type   | In   | Description |
+| ---------- | ------ | ---- | ----------- |
+| admin      | object | body | **Required**. The first user, who becomes a global admin. Contains the following **required** fields: `name`, `email`, and `password`. The password must be at least 12 characters long and include at least 1 number and 1 symbol. |
+| org_info   | object | body | Contains the organization name (`org_name`). |
+| server_url | string | body | **Required**. The URL of the Fleet instance. Must start with `https://` or `http://`. |
+
+#### Example
+
+`POST /api/v1/setup`
+
+##### Request body
+
+```json
+{
+  "admin": {
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "password": "password!234"
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management"
+  },
+  "server_url": "https://fleet.example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+Use the returned `token` to authenticate further API requests.
+
+```json
+{
+  "admin": {
+    "created_at": "2026-12-29T19:40:04Z",
+    "updated_at": "2026-12-29T19:40:04Z",
+    "id": 1,
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "force_password_reset": false,
+    "gravatar_url": "",
+    "sso_enabled": false,
+    "mfa_enabled": false,
+    "global_role": "admin",
+    "api_only": false,
+    "last_login_at": null,
+    "last_activity_at": null,
+    "fleets": []
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management",
+    "org_logo_url_dark_mode": "",
+    "org_logo_url_light_mode": "",
+    "contact_url": ""
+  },
+  "server_url": "https://fleet.example.com",
+  "osquery_enroll_secret": null,
+  "token": "{your token}"
+}
+```
 
 ### Get Fleet certificate
 
