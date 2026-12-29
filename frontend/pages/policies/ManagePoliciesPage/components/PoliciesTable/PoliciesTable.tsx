@@ -3,6 +3,7 @@ import { InjectedRouter } from "react-router";
 
 import Button from "components/buttons/Button";
 import EmptyState from "components/EmptyState";
+import LastUpdatedText from "components/LastUpdatedText";
 import {
   RowSelectionState,
   SortState,
@@ -97,6 +98,13 @@ const PoliciesTable = ({
   const { config } = useContext(AppContext);
 
   const isPrimoMode = !!config?.partnerships?.enable_primo;
+  // GitOps mode makes the fleet declarative; the legacy UI wrapped Delete in
+  // `GitOpsModeTooltipWrapper` to disable interaction. The new Table's auto-
+  // generated checkboxes have no such gate, so disable selection outright
+  // when GitOps mode is active to preserve read-only behavior.
+  const isGitOpsModeEnabled = !!(
+    config?.gitops?.gitops_mode_enabled && config?.gitops?.repository_url
+  );
   const selectedTeamId = currentTeam?.id;
   const viewingTeamPolicies =
     selectedTeamId !== undefined &&
@@ -171,7 +179,18 @@ const PoliciesTable = ({
     isPrimoMode ||
     policiesList.some((p) => p.fleet_id !== null);
   const selectionEnabled =
-    canAddOrDeletePolicies && hasPoliciesToDelete && pageHasSelectableRows;
+    canAddOrDeletePolicies &&
+    hasPoliciesToDelete &&
+    pageHasSelectableRows &&
+    !isGitOpsModeEnabled;
+
+  // Host counts (used by the Pass/Fail columns) refresh hourly server-side;
+  // surface that via LastUpdatedText so users can distinguish stale totals
+  // from current results. Picks the first row's timestamp since Fleet writes
+  // the same value to every policy in a batch.
+  const hostCountsUpdatedAt =
+    policiesList.find((p) => !!p.host_count_updated_at)
+      ?.host_count_updated_at || "";
 
   // Memoized so v9's state memos don't invalidate per render of the parent.
   const sortValue = useMemo(
@@ -192,6 +211,7 @@ const PoliciesTable = ({
     <>
       {additionalHeaderControls}
       <TableFilterDropdown
+        ariaLabel="Filter by platform"
         value={platform}
         options={PLATFORM_OPTIONS}
         onChange={onPlatformChange}
@@ -203,7 +223,20 @@ const PoliciesTable = ({
     <div className={baseClass}>
       <Table<IPolicyStats>
         ariaLabel="Policies"
-        countContent={<TableCount name="policies" count={count} />}
+        countContent={
+          <>
+            <TableCount name="policies" count={count} />
+            <LastUpdatedText
+              lastUpdatedAt={hostCountsUpdatedAt}
+              customTooltipText={
+                <>
+                  Counts are updated hourly. Click host counts for the most
+                  up-to-date count.
+                </>
+              }
+            />
+          </>
+        }
         columns={columns}
         data={data}
         getRowId={(row) => String(row.id)}

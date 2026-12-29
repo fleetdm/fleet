@@ -478,15 +478,19 @@ const ManagePolicyPage = ({
   }, [queryClient]);
 
   // Browser Back changes the fleet without onTeamChange; a delete
-  // confirmation must not carry another fleet's selection.
+  // confirmation must not carry another fleet's selection, and the Table's
+  // visual checkboxes must drop the prior fleet's rows before the user can
+  // confirm Delete on them.
   useEffect(() => {
     setShowDeletePoliciesModal(false);
     setSelectedPolicyIds([]);
+    setTableSelection({});
   }, [teamIdForApi]);
 
   const onTeamChange = useCallback(
     (teamId: number) => {
       setSelectedPolicyIds([]);
+      setTableSelection({});
       handleTeamChange(teamId);
     },
     [handleTeamChange]
@@ -830,7 +834,15 @@ const ManagePolicyPage = ({
       return (
         <PoliciesTable
           policiesList={globalPolicies || []}
-          isLoading={isFetchingGlobalPolicies || isFetchingGlobalConfig}
+          // Count loads independently from rows. Without `isFetchingGlobalCount`
+          // in the loading guard, a `?page=2` reload lands with `count=0` (the
+          // unresolved-count substitute), and Table's invalid-page recovery
+          // snaps to page 0 before the real count arrives.
+          isLoading={
+            isFetchingGlobalPolicies ||
+            isFetchingGlobalCount ||
+            isFetchingGlobalConfig
+          }
           onDeletePoliciesClick={onDeletePoliciesClick}
           onAddPolicyClick={onAddPolicyClick}
           canAddOrDeletePolicies={canAddOrDeletePolicies}
@@ -871,8 +883,10 @@ const ManagePolicyPage = ({
       <div>
         <PoliciesTable
           policiesList={displayedTeamPolicies}
+          // Count loads independently (see global branch above for rationale).
           isLoading={
             isFetchingTeamPolicies ||
+            isFetchingTeamCountMergeInherited ||
             isFetchingTeamConfig ||
             isFetchingGlobalConfig
           }
