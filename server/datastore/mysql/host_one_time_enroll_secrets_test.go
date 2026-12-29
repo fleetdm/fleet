@@ -565,16 +565,28 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("a new Windows host no enrollment claims enrolls with a shared secret", func(t *testing.T) {
-		fresh := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), HardwareSerial: "SERIAL-FRESH", Platform: "windows"}
-		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(fresh, nil, rejectWindows)...)
-		require.NoError(t, err)
+		// orbit can enroll again before it turns on MDM, for example when it never got Fleet's response.
+		for _, orbitEnrollments := range []int{1, 2} {
+			fresh := &fleet.Host{
+				UUID:           strings.ToUpper(uuid.NewString()),
+				HardwareSerial: fmt.Sprintf("SERIAL-FRESH-%d", orbitEnrollments),
+				Platform:       "windows",
+			}
+			var enrolled *fleet.Host
+			for range orbitEnrollments {
+				var err error
+				enrolled, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(fresh, nil, rejectWindows)...)
+				require.NoError(t, err)
+			}
 
-		// orbit enrolls the device in MDM within seconds, and osquery's first enrollment with the same shared secret still lands.
-		insertWindowsEnrollment(t, ds, "hw-"+fresh.UUID, fresh.UUID)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
-		require.NoError(t, err)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &enrolled.ID)
+			// orbit enrolls the device in MDM within seconds, and osquery's first enrollment with the same shared secret still
+			// lands.
+			insertWindowsEnrollment(t, ds, "hw-"+fresh.UUID, fresh.UUID)
+			_, err := ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
+			require.NoError(t, err, "orbit enrollments: %d", orbitEnrollments)
+			_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
+			requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &enrolled.ID)
+		}
 	})
 
 	t.Run("a Windows Autopilot host is only matched with a one-time secret", func(t *testing.T) {

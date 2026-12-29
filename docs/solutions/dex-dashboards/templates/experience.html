@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2);
   display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
@@ -107,11 +107,11 @@ textarea.json { width: 100%; min-height: 160px; box-sizing: border-box; font-fam
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 // ---- scoring core: kept in step with build.py's scoring_config() and exp_scorer(). ----
 const SIGS = DATA.signals, S = SIGS.length, SIDX = Object.fromEntries(SIGS.map((s, i) => [s.id, i]));
 const CATS = DATA.categories, C = CATS.length, CIDX = Object.fromEntries(CATS.map((c, i) => [c.id, i]));
@@ -397,6 +397,7 @@ function selectedNow() {
 }
 
 function render() {
+  if (leave.aborted) return;
   hideTip();
   renderPreview();
   if (VIEW.kind === "host") return renderHost(BY_ID.get(VIEW.arg));
@@ -905,6 +906,7 @@ function discardDraft() {
 }
 // Inputs change DRAFT in place; scoring follows a moment later, so typing stays quick on a big fleet.
 let recomputeTimer = null;
+onLeave(leave, () => clearTimeout(recomputeTimer));
 function draftChanged() {
   clearTimeout(recomputeTimer);
   recomputeTimer = setTimeout(() => { DRAFT_EFF = mergeScoring(DRAFT); computeAll(active()); renderImpact(); renderEditorButtons(); }, 200);
@@ -1142,6 +1144,7 @@ function scoreToday(cfg, hosts) {
 }
 
 async function renderLog() {
+  if (leave.aborted) return;
   const el = document.getElementById("log");
   if (!el) return;
   if (!DB) { el.replaceChildren(empty("No change log here", "The change log works in the published dashboard.")); return; }
@@ -1167,7 +1170,8 @@ async function initStore() {
   DB = db; USER = user; DOWNLOADS = downloads;
   EDIT = user ? await user.canEdit() : false;
   if (db) {
-    db.doc("scoring/config").onSnapshot((s) => {
+    onLeave(leave, db.doc("scoring/config").onSnapshot((s) => {
+      if (leave.aborted) return;
       const d = s.exists ? s.data() : null;
       SAVED = mergeScoring(d && d.settings ? d.settings : DATA.scoring);
       SAVED_META = d && d.settings ? { at: d.updated_at, by: d.updated_by } : null;
@@ -1175,11 +1179,11 @@ async function initStore() {
       computeAll(active());
       if (VIEW.kind !== "scoring") render();
       else { renderImpact(); renderEditorButtons(); }
-    }, () => {});
-    db.collection("scoring-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
+    }, () => {}));
+    onLeave(leave, db.collection("scoring-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
       LOG = s.docs.map((d) => d.data());
       renderLog();
-    }, () => { LOG = []; renderLog(); });
+    }, () => { LOG = []; renderLog(); }));
   }
   if (VIEW.kind === "fleet") render();
 }
@@ -1189,7 +1193,8 @@ const platformCounts = {};
 for (const x of HOSTS) if (PRESENT[x.i * DAYS + TODAY]) platformCounts[x.p] = (platformCounts[x.p] || 0) + 1;
 computeAll(active());
 renderTop(fleets, render, platformCounts);
-window.addEventListener("hashchange", route);
+// Back and forward can change the fragment and the page at once; then this page is on its way out.
+window.addEventListener("hashchange", () => { if (onThisPage()) route(); }, { signal: leave });
 route();
 initStore();
 </script>

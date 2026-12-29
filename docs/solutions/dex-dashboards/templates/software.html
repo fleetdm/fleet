@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -79,11 +79,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const G = [
   { key: "remove", label: "Remove or unassign", tone: "bad", min: 80, hint: "80% or more of installs are idle. Pull it from the assignment, or stop deploying it." },
   { key: "rightsize", label: "Right-size at renewal", tone: "warn", min: 40, hint: "40–79% idle. Some people use it. Reclaim the idle seats and keep the rest." },

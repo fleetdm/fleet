@@ -23,7 +23,7 @@ type Invite struct {
 	Email      string      `json:"email" db:"email"`
 	Name       string      `json:"name" db:"name"`
 	Position   string      `json:"position,omitempty"`
-	Token      string      `json:"-"`
+	Token      string      `json:"-" db:"-"` // set only on creation; only its hash is stored
 	SSOEnabled bool        `json:"sso_enabled" db:"sso_enabled"`
 	MFAEnabled bool        `json:"mfa_enabled" db:"mfa_enabled"`
 	GlobalRole null.String `json:"global_role" db:"global_role"`

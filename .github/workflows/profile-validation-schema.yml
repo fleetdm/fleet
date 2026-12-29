@@ -43,6 +43,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Regenerate at the pinned upstream versions
         # -fetch-pinned downloads what the committed schema pins: the Apple commit from codeload (no
@@ -99,6 +100,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Regenerate from the latest upstream versions
         shell: bash  # explicit bash adds -o pipefail, so tee doesn't hide the generator's exit code

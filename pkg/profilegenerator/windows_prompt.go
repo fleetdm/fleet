@@ -40,6 +40,7 @@ var (
 	wordSuffix               = regexp.MustCompile(`(ing|ed|es|s)$`)
 	genericValue             = jstext.MustCompileRegexp(`(?i)^(disabled|enabled|allowed|not allowed|allow|block|blocked|off|on|true|false|disable|enable|not configured)\.?$`)
 	mentionsRemovableStorage = jstext.MustCompileRegexp(`(?i)\b(usb|removable)\b`)
+	mentionsBluetooth        = jstext.MustCompileRegexp(`(?i)\b(bluetooth|bt)\b`)
 	descriptionBoilerplate   = jstext.MustCompileRegexp(`(?i)^This (?:policy setting|policy|setting) (?:determines|specifies|controls|allows you to (?:specify|configure)|lets you (?:specify|configure)|configures|enables or disables|allows or disallows)(?: whether(?: or not)?)?\s*`)
 	trailingPartialWord      = jstext.MustCompileRegexp(`\s+\S*$`)
 	trailingPeriod           = regexp.MustCompile(`\.$`)
@@ -274,6 +275,13 @@ func (index windowsAreaIndex) areasToProvide(lookupAnswer *jsjson.Value, instruc
 	// leaves out about one time in six, and then the model falls back to Storage's write-only block.
 	if mentionsRemovableStorage.MatchString(instructions) && !slices.Contains(provided, "ADMX_RemovableStorage") {
 		provided = append(provided, "ADMX_RemovableStorage")
+	}
+	// The Bluetooth area only covers discovery and pairing: the switch for the radio is in Connectivity, which the lookup
+	// sometimes leaves out.  Not added to an empty list, which would hold the model to Connectivity's nodes and make it
+	// decline the request's other settings.
+	involvesBluetooth := slices.Contains(provided, "Bluetooth") || mentionsBluetooth.MatchString(instructions)
+	if involvesBluetooth && len(provided) > 0 && !slices.Contains(provided, "Connectivity") {
+		provided = append(provided, "Connectivity")
 	}
 	return provided
 }

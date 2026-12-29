@@ -2851,50 +2851,6 @@ Signals the Fleet server to send a webbook request with the device UUID and seri
 
 ---
 
-### Trigger Linux disk encryption escrow
-
-_Available in Fleet Premium_
-
-Signals the Fleet server to queue up the LUKS disk encryption escrow process (LUKS passphrase and slot key). If validation succeeds (disk encryption must be enforced for the fleet, the host's platform must be supported, the host's disk must already be encrypted, and the host's Orbit version must be new enough), this adds a notification flag for Orbit that, triggers escrow from the Orbit side.
-
-`POST /api/v1/fleet/device/{token}/mdm/linux/trigger_escrow`
-
-##### Parameters
-
-| Name  | Type   | In   | Description                        |
-| ----- | ------ | ---- | ---------------------------------- |
-| token | string | path | The device's authentication token. |
-
-##### Example
-
-`POST /api/v1/fleet/device/abcdef012456789/mdm/linux/trigger_escrow`
-
-##### Default response
-
-`Status: 204`
-
-##### Escrow already in progress
-
-Orbit is already handling an earlier request for this host, so nothing was queued. The end user has a passphrase prompt open, or dismissed the one they were given, rather than having one on the way. The `Retry-After` header carries the number of seconds until a new request is accepted if Orbit reports nothing further.
-
-`Status: 409`
-
-`Retry-After: 287`
-
-```json
-{
-  "message": "A disk encryption key is already being created for this host.",
-  "errors": [
-    {
-      "name": "base",
-      "reason": "A disk encryption key is already being created for this host."
-    }
-  ]
-}
-```
-
----
-
 ### Submit a BitLocker PIN
 
 _Available in Fleet Premium_
@@ -2984,6 +2940,8 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 - The error gets saved in Redis and can later be accessed using `fleetctl debug archive`.
 
+Errors are kept for [`logging_error_retention_period`](https://fleetdm.com/docs/configuration/fleet-server-configuration#logging-error-retention-period), or for 24 hours if it's set to 0. An error that takes more than 64 KiB once stored is only logged by the server.
+
 > Note: to allow `fleetd` agents to use this endpoint, you need to set a [custom environment variable](./configuration-for-contributors.md#fleet-enable-post-client-debug-errors). `fleetd` agents will always report vital errors to Fleet.
 
 `POST /api/v1/fleet/device/{token}/debug/errors`
@@ -2996,12 +2954,24 @@ Notifies the server about an agent error, resulting in two outcomes:
 | error_source_version  | string   | version of error_source                                                                                                                   |
 | error_timestamp       | datetime | Time in UTC that error occurred                                                                                                            |
 | error_message         | string   | error message                                                                                                                             |
-| error_additional_info | obj      | Any additional identifiers to assist debugging                                                                                            |
+| error_additional_info | obj      | Any additional identifiers to assist debugging. Can be nested up to 20 levels deep.                                                       |
 | vital                 | boolean  | Whether the error is vital and should also be reported to Fleet via usage statistics. Do not put sensitive information into vital errors. |
 
 ##### Default response
 
 `Status: 200`
+
+##### Request body too large
+
+The request body is limited to 64 KiB.
+
+`Status: 413`
+
+##### Too many requests
+
+Each host can send 10 reports at once, then one per minute. All hosts together can send 30 reports at once, then 10 per minute. The `Retry-After` header holds the number of seconds to wait.
+
+`Status: 429`
 
 ---
 
@@ -4965,8 +4935,6 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 ## Configuration profile generator fleetdm.com API
 
 The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
-
-The public generator at https://fleetdm.com/configuration-generator uses separate, CSRF-protected endpoints. Fleet doesn't call them.
 
 ### Authentication
 

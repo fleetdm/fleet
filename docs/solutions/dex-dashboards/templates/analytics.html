@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .domains { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -103,11 +103,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const CONTROLS = {
   macos: [["disk", "Disk encryption"], ["firewall", "Firewall"], ["gatekeeper", "Gatekeeper"], ["sip", "System Integrity Protection"]],
   windows: [["disk", "Disk encryption"], ["firewall", "Firewall"], ["antivirus", "Antivirus"], ["secure_boot", "Secure Boot"], ["tpm", "TPM"]],

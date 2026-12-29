@@ -48,10 +48,10 @@ func (s *integrationEnterpriseTestSuite) TestInvitedUserMFA() {
 	require.NotZero(t, createInviteResp.Invite.ID)
 	validInvite := *createInviteResp.Invite
 
-	// create user from valid invite - the token was not returned via the
-	// response's json, must get it from the db
+	// create user from valid invite - the token was only emailed, so set a known one
 	inv, err := s.ds.Invite(context.Background(), validInvite.ID)
 	require.NoError(t, err)
+	setKnownInviteToken(t, s.ds, inv)
 
 	// verify the token with valid invite
 	var verifyInvResp verifyInviteResponse
