@@ -72,6 +72,8 @@ type fakeSystem struct {
 	setupAccountDeleteErr   error
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
+	// accountExistsErr fails the checks for the setup account and the view's account.
+	accountExistsErr error
 
 	// mdmEnrollErr fails the MDM enrollment as SYSTEM.
 	mdmEnrollErr error
@@ -151,6 +153,10 @@ func (s *fakeSystem) DeleteViewAccount() error {
 	return nil
 }
 
+func (s *fakeSystem) ViewAccountExists() (bool, error) {
+	return s.viewAccount && s.accountExistsErr == nil, s.accountExistsErr
+}
+
 func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
 	p := &fakeProcess{exited: prewarm && !s.prewarmRunning}
 	if prewarm {
@@ -227,6 +233,10 @@ func (s *fakeSystem) DeleteSetupAccount() error {
 		s.setupAccountEvents = append(s.setupAccountEvents, "deleted")
 	}
 	return nil
+}
+
+func (s *fakeSystem) SetupAccountExists() (bool, error) {
+	return s.setupAccount && s.accountExistsErr == nil, s.accountExistsErr
 }
 
 func (s *fakeSystem) setupAccountPasswordChanges() int {
@@ -2139,6 +2149,160 @@ func TestRunnerSetupAccount(t *testing.T) {
 			require.Equal(t, events, h.sys.setupAccountEvents)
 		})
 	}
+}
+
+// Windows can lose the last seconds before a power loss, and with them an account's deletion, while fleetd's saved state is kept.
+func TestRunnerDeletedAccountsBack(t *testing.T) {
+	restart := func(t *testing.T, st State, sys *fakeSystem) *harness {
+		h := &harness{t: t, root: t.TempDir(), sys: sys, client: &fakeClient{}, now: time.Now()}
+		require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+		h.runner = h.newRunner()
+		return h
+	}
+	saved := func(h *harness) State {
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(h.t, err)
+		return st
+	}
+	finished := State{
+		Phase: PhaseDone, FleetHeld: true, CompletedReported: true, BoundEnrollmentID: "ENROLLMENT-1",
+		SetupAccountDeleted: true, Finished: true,
+	}
+
+	completed := &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCompleted}
+
+	t.Run("finished", func(t *testing.T) {
+		ended := State{Phase: PhaseDone, FleetHeld: true, SetupAccountDeleted: true, Finished: true}
+		keptUser := State{Phase: PhaseInactive, KeptUser: true, AfterReset: true, SetupAccountDeleted: true, Finished: true}
+		for _, tc := range []struct {
+			name   string
+			state  State
+			sys    *fakeSystem
+			config *fleet.OrbitWindowsZeroTouch
+			events []string
+		}{
+			{"setup account", finished, &fakeSystem{setupAccount: true}, nil, []string{"deleted"}},
+			{"view account", finished, &fakeSystem{viewAccount: true}, nil, nil},
+			{"with Fleet's config", finished, &fakeSystem{setupAccount: true}, completed, []string{"deleted"}},
+			{"mdm enrollment back too", finished, &fakeSystem{setupAccount: true, enrollmentAsSetupAccount: true}, completed,
+				[]string{"enrollment moved", "deleted"}},
+			{"mdm enrollment that zero-touch never moved", ended,
+				&fakeSystem{setupAccount: true, enrollmentAsSetupAccount: true}, completed, []string{"deleted"}},
+			{"reset that kept accounts", keptUser, &fakeSystem{setupAccount: true}, nil, []string{"deleted"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tc.sys.enrollmentID = "ENROLLMENT-1"
+				h := restart(t, tc.state, tc.sys)
+				require.NotNil(t, h.runner)
+				require.False(t, h.runner.AsksForHold())
+				require.False(t, h.runner.ComponentsNeeded())
+				require.True(t, h.runner.SignInScreenReleased())
+				if tc.config != nil {
+					h.config(tc.config)
+				}
+				require.True(t, h.step())
+				require.Equal(t, tc.events, h.sys.setupAccountEvents)
+				require.False(t, h.sys.viewAccount)
+				require.Empty(t, h.client.results)
+				require.Empty(t, h.client.accountReports)
+				require.Equal(t, tc.state, saved(h))
+				require.Nil(t, h.newRunner())
+			})
+		}
+	})
+
+	t.Run("finished, with a later mdm enrollment", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{setupAccount: true, enrollmentID: "ENROLLMENT-2"})
+		require.True(t, h.step())
+		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+		require.Zero(t, h.sys.bindCalls, "it isn't zero-touch's to move")
+		require.Empty(t, h.client.accountReports)
+	})
+
+	t.Run("finished, and the mdm enrollment can't be moved at first", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{
+			setupAccount: true, enrollmentID: "ENROLLMENT-1", enrollmentAsSetupAccount: true,
+			bindErr: errors.New("access denied"),
+		})
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Empty(t, h.sys.setupAccountEvents, "the account stays while the enrollment belongs to it")
+		h.sys.bindErr = nil
+		require.True(t, h.step())
+		require.Equal(t, []string{"enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+	})
+
+	t.Run("finished, and the view account can't be deleted at first", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{setupAccount: true, viewAccount: true, deleteViewErr: errors.New("profile in use")})
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+		require.Equal(t, finished, saved(h), "another restart now goes on from here, not from the end of setup")
+		h.sys.deleteViewErr = nil
+		require.True(t, h.step())
+		require.False(t, h.sys.viewAccount)
+	})
+
+	t.Run("finished, and the accounts can't be checked at first", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{setupAccount: true, accountExistsErr: errors.New("not ready")})
+		require.NotNil(t, h.runner)
+		require.False(t, h.step())
+		require.True(t, h.sys.setupAccount)
+		h.sys.accountExistsErr = nil
+		require.True(t, h.step())
+		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+	})
+
+	t.Run("done, and the setup account can't be checked at first", func(t *testing.T) {
+		st := finished
+		st.Finished = false
+		sys := &fakeSystem{setupAccount: true, enrollmentID: "ENROLLMENT-1", accountExistsErr: errors.New("not ready")}
+		h := restart(t, st, sys)
+		require.False(t, h.step())
+		require.False(t, saved(h).Finished)
+		h.sys.accountExistsErr = nil
+		require.True(t, h.step())
+		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+		require.Equal(t, finished, saved(h))
+	})
+
+	t.Run("done, waiting for the mdm enrollment", func(t *testing.T) {
+		st := State{Phase: PhaseDone, FleetHeld: true, CompletedReported: true, SetupAccountDeleted: true}
+		h := restart(t, st, &fakeSystem{setupAccount: true})
+		require.False(t, h.step())
+		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+		require.Equal(t, st, saved(h))
+	})
+
+	t.Run("at the sign-in page, with its mdm enrollment back too", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.step()
+		h.step()
+		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+
+		h.sys.setupAccount, h.sys.enrollmentAsSetupAccount, h.sys.setupAccountEvents = true, true, nil
+		h.runner = h.mustNewRunner()
+		h.held()
+		h.step()
+		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents,
+			"deleting the account that an enrollment belongs to can unenroll the device")
+		require.Len(t, h.client.accountReports, 1)
+	})
+
+	t.Run("windows setup runs again", func(t *testing.T) {
+		h := restart(t, finished, &fakeSystem{setupAccount: true, inSetup: true, enrollmentID: "ENROLLMENT-1"})
+		require.False(t, h.step())
+		require.Equal(t, []string{"password"}, h.sys.setupAccountEvents, "never deleted during windows setup")
+	})
+
+	t.Run("zero-touch never ran", func(t *testing.T) {
+		require.Nil(t, restart(t, State{Phase: PhaseInactive}, &fakeSystem{setupAccount: true, viewAccount: true}).runner)
+		h := &harness{t: t, root: t.TempDir(), sys: &fakeSystem{setupAccount: true, viewAccount: true}, client: &fakeClient{}}
+		require.Nil(t, h.newRunner())
+	})
 }
 
 func TestRunnerRestartResumes(t *testing.T) {

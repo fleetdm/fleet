@@ -251,6 +251,8 @@ type System interface {
 	PrepareViewAccount() error
 	// DeleteViewAccount deletes the view's account and its profile.
 	DeleteViewAccount() error
+	// ViewAccountExists reports whether the view's account is there. One with another description isn't it.
+	ViewAccountExists() (bool, error)
 	// StartBroker starts the process that runs the view on the sign-in desktop. With prewarm it runs the view once on a
 	// hidden desktop and exits, so the sign-in screen doesn't wait for WebView2's first start.
 	StartBroker(prewarm bool) (Process, error)
@@ -271,6 +273,8 @@ type System interface {
 	// DeleteSetupAccount deletes the account from unattend.xml, its profile and the registry entry that hides it. An account
 	// that's missing, or that has another description, is left as it is.
 	DeleteSetupAccount() error
+	// SetupAccountExists reports whether the account from unattend.xml is there. One with another description isn't it.
+	SetupAccountExists() (bool, error)
 	// EnrollMDM enrolls the device in Fleet's Windows MDM from fleetd's own process, which runs as SYSTEM.
 	EnrollMDM(args windowsmdm.EnrollmentArgs) error
 	// EnrollMDMAsSetupAccount starts the same enrollment in a process that runs as the account from unattend.xml.
@@ -377,6 +381,8 @@ type Runner struct {
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
+	// setupAccountChecked is set once this run made sure that a setup account saved as deleted is gone, or found it back.
+	setupAccountChecked bool
 	// cleanedUp is set once this run removed the sign-in screen components, and leftoversRemoved once it deleted what they no
 	// longer need: files and the view account.
 	cleanedUp        bool
@@ -588,8 +594,8 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 	return st.Phase != PhaseInactive && st.Phase != PhaseDone && st.Phase != phaseUnreadable, nil
 }
 
-// NewRunner returns a Runner, or nil if there's nothing left to do: not a zero-touch device, or setup finished and was
-// reported.
+// NewRunner returns a Runner, or nil if there's nothing left to do: not a zero-touch device, or setup finished, was reported, and
+// the accounts it deleted aren't back.
 func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r := &Runner{
 		rootDir:       opts.RootDir,
@@ -613,7 +619,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Phase == "" || (st.Phase == PhaseInactive && !st.KeptUser) || st.Finished {
+	if st.Phase == "" || (st.Phase == PhaseInactive && !st.KeptUser) || (st.Finished && !accountsBack(sys)) {
 		return nil, nil
 	}
 	r.state = st
@@ -630,6 +636,21 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
 	return r, nil
+}
+
+// accountsBack reports whether an account that a finished setup deleted is there again: Windows can lose the deletion in a power loss
+// right after it, while fleetd's saved state is kept. An account that can't be checked counts as back, for the runner to try again.
+func accountsBack(sys System) bool {
+	for _, exists := range []func() (bool, error){sys.SetupAccountExists, sys.ViewAccountExists} {
+		back, err := exists()
+		if err != nil {
+			log.Warn().Err(err).Msg("windows zero-touch: check for accounts left from setup")
+		}
+		if back || err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ComponentsNeeded reports whether setup still needs the sign-in screen components, so fleetd keeps them updated.
@@ -742,9 +763,9 @@ func (r *Runner) loop() {
 			log.Info().Msg("windows zero-touch: finished")
 			return
 		}
-		if r.cleanedUp && r.state.SetupAccountDeleted {
-			// Only the MDM enrollment is left, which can take as long as the device has no MDM enrollment fleetd can move
-			// (none yet, or an Entra ID one).
+		if r.state.Finished || (r.cleanedUp && r.state.SetupAccountDeleted) {
+			// Only accounts that are back are left, or the MDM enrollment, which can take as long as the device has no MDM
+			// enrollment fleetd can move (none yet, or an Entra ID one).
 			time.Sleep(waitingLoopInterval)
 			continue
 		}
@@ -765,6 +786,14 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
+	// Setup finished before this run, which only deletes the accounts that are back.
+	if r.state.Finished {
+		if err := r.moveEnrollmentAgain(); err != nil {
+			return false, err
+		}
+		r.retireSetupAccount()
+		return r.cleanUp()
+	}
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
 	// A hold starts awaiting the sign-in, so before this install was held any other status is an earlier install's, which Fleet
@@ -867,7 +896,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseDone:
 		return r.finish(cfg, received)
 	case PhaseInactive:
-		return r.cleanUpForKeptUser()
+		return r.cleanUp()
 	default:
 		// A phase this fleetd doesn't know, saved by a newer one before a downgrade: it can't resume setup, and leaving
 		// the sign-in screen components in place would lock everyone out.
@@ -1456,7 +1485,7 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 		}
 		r.leftoversRemoved = true
 	}
-	if !r.state.SetupAccountDeleted {
+	if !r.setupAccountGone() {
 		return false, reportErr
 	}
 	// Only now, since the setup account is deleted once Windows setup ended: Shift+F10 stays off during Windows setup, also
@@ -1517,9 +1546,27 @@ func (r *Runner) removeComponents() error {
 	return errors.Join(errs...)
 }
 
-// cleanUpForKeptUser removes what an earlier step may have put in place, and waits for the setup account to be retired, on a
-// device whose reset kept its accounts.
-func (r *Runner) cleanUpForKeptUser() (bool, error) {
+// moveEnrollmentAgain moves the MDM enrollment to SYSTEM on a device whose setup had finished, if zero-touch moved it before and it
+// belongs to the setup account: the power loss that brought the account back can undo that move too. Any other enrollment stays as it is.
+func (r *Runner) moveEnrollmentAgain() error {
+	if r.state.BoundEnrollmentID == "" {
+		return nil
+	}
+	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err != nil {
+		return fmt.Errorf("check the mdm enrollment's account: %w", err)
+	}
+	if asSetupAccount {
+		if _, err := r.sys.BindMDMEnrollmentToSystem(); err != nil {
+			return fmt.Errorf("move mdm enrollment to system: %w", err)
+		}
+	}
+	return nil
+}
+
+// cleanUp removes what an earlier step may have put in place, and waits for the setup account to be retired, without telling Fleet:
+// on a device whose reset kept its accounts, or whose setup had finished before this run.
+func (r *Runner) cleanUp() (bool, error) {
 	// As Decide does for a device that doesn't run zero-touch.
 	if !r.shiftF10Allowed {
 		if err := r.sys.AllowShiftF10(); err != nil {
@@ -1539,7 +1586,7 @@ func (r *Runner) cleanUpForKeptUser() (bool, error) {
 		}
 		r.leftoversRemoved = true
 	}
-	if !r.state.SetupAccountDeleted {
+	if !r.setupAccountGone() {
 		return false, nil
 	}
 	r.state.Finished = true
@@ -1588,6 +1635,7 @@ func (r *Runner) breakOutRequested() bool {
 // retireSetupAccount makes the password of the account from unattend.xml useless during Windows setup, and deletes the
 // account once Windows setup ended. Errors are logged: it's retried on every step until it works.
 func (r *Runner) retireSetupAccount() {
+	r.checkSetupAccount()
 	if r.state.SetupAccountDeleted {
 		return
 	}
@@ -1616,10 +1664,33 @@ func (r *Runner) retireSetupAccount() {
 		log.Error().Err(err).Msg("windows zero-touch: delete the setup account")
 		return
 	}
-	r.state.SetupAccountDeleted = true
+	r.state.SetupAccountDeleted, r.setupAccountChecked = true, true
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+}
+
+// checkSetupAccount looks once per fleetd start whether a setup account saved as deleted is there again (see accountsBack), so it's
+// retired like the first time. Errors are logged and retried.
+func (r *Runner) checkSetupAccount() {
+	if r.setupAccountChecked || !r.state.SetupAccountDeleted {
+		return
+	}
+	back, err := r.sys.SetupAccountExists()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check for the setup account")
+		return
+	}
+	r.setupAccountChecked = true
+	if back {
+		log.Info().Msg("windows zero-touch: the setup account saved as deleted is there again")
+		r.state.SetupAccountDeleted = false
+	}
+}
+
+// setupAccountGone reports whether the setup account is deleted and this run made sure of it.
+func (r *Runner) setupAccountGone() bool {
+	return r.state.SetupAccountDeleted && r.setupAccountChecked
 }
 
 // keepsSetupAccount reports whether the setup account outlives Windows setup for now. Until someone signs in, Windows only enrolls
@@ -1628,7 +1699,8 @@ func (r *Runner) keepsSetupAccount() bool {
 	if r.mdmEnrollment != nil {
 		return true
 	}
-	if r.state.Phase == PhaseInactive {
+	// Once setup finished, moveEnrollmentAgain already moved an enrollment that was zero-touch's to move.
+	if r.state.Phase == PhaseInactive || r.state.Finished {
 		return false
 	}
 	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()

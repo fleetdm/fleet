@@ -6,7 +6,9 @@ package zerotouch
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
@@ -44,6 +46,47 @@ func TestSetupAccountWithAnotherDescription(t *testing.T) {
 	exists, err = localAccountExists(SetupAccountName)
 	require.NoError(t, err)
 	require.True(t, exists, "an account fleetd didn't create is left alone")
+	exists, err = (&WindowsSystem{}).SetupAccountExists()
+	require.NoError(t, err)
+	require.False(t, exists, "it isn't the account from unattend.xml")
+}
+
+// A power loss after the account's deletion can bring back the account and its profile's entry, but not the profile's folder.
+func TestDeleteViewAccountWithoutProfileFolder(t *testing.T) {
+	if os.Getenv("CI") == "" {
+		t.Skip("creates a local account: runs on CI only")
+	}
+	exists, err := localAccountExists(ViewAccountName)
+	require.NoError(t, err)
+	if exists {
+		t.Skipf("%s already exists on this machine", ViewAccountName)
+	}
+	t.Cleanup(func() { require.NoError(t, deleteViewAccount()) })
+	require.NoError(t, prepareViewAccount())
+	exists, err = (&WindowsSystem{}).ViewAccountExists()
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	sid, _, _, err := windows.LookupSID("", ViewAccountName)
+	require.NoError(t, err)
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKeyPrefix+sid.String(), registry.QUERY_VALUE)
+	require.NoError(t, err)
+	folder, _, err := k.GetStringValue("ProfileImagePath")
+	require.NoError(t, err)
+	require.NoError(t, k.Close())
+	require.DirExists(t, folder)
+	require.Eventually(t, func() bool {
+		_ = exec.Command("cmd", "/c", "rd", "/s", "/q", folder).Run()
+		_, err := os.Stat(folder)
+		return os.IsNotExist(err)
+	}, 30*time.Second, time.Second, "Windows can keep the profile busy for a moment")
+
+	require.NoError(t, deleteViewAccount())
+	exists, err = (&WindowsSystem{}).ViewAccountExists()
+	require.NoError(t, err)
+	require.False(t, exists)
+	_, err = registry.OpenKey(registry.LOCAL_MACHINE, profileListKeyPrefix+sid.String(), registry.QUERY_VALUE)
+	require.ErrorIs(t, err, registry.ErrNotExist)
 }
 
 func TestSetupAccountHiddenFromSignInScreen(t *testing.T) {
