@@ -490,7 +490,7 @@ For more detailed information about configuring Okta Desktop Password Sync, see 
 
 To see a full list of properites for the Extensible Single Sign-On configuration profile, see the [Apple documentation](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon).
 
-To create and customize configuration profiles with AI, see [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
+To learn more about creating profiles, see [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
 
 For Device Access SCEP certificate configuration details, see [Use Okta as a CA for Device Access](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep-okta-ca.htm) and [Okta's Device Access certificates documentation](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep.htm).
 
