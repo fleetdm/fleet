@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .date-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .date-bar label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
@@ -85,11 +85,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const DAYS = DATA.days;
 const KEYS = DATA.keys.map((k) => { const i = k.lastIndexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; });
 const fleets = [...new Set(KEYS.map(([f]) => f))].sort();

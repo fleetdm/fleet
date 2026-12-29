@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.0.3",
+      "version": "9.0.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskMark %' AND publisher = 'Crystal Dew World';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskMark %' AND publisher = 'Crystal Dew World' AND version_compare(version, '9.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskMark %' AND publisher = 'Crystal Dew World' AND version_compare(version, '9.0.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('diskmark64.exe','diskmark32.exe','diskmarka64.exe'));"
       },
-      "installer_url": "https://sourceforge.net/projects/crystaldiskmark/files/9.0.3/CrystalDiskMark9_0_3.exe/download",
+      "installer_url": "https://sourceforge.net/projects/crystaldiskmark/files/9.0.4/CrystalDiskMark9_0_4.exe/download",
       "install_script_ref": "e902877d",
       "uninstall_script_ref": "021e806e",
-      "sha256": "1a255154e116a533f86535bc362f101e32d6171604cde9b6b554335856917e5e",
+      "sha256": "d20b900f98c1ebc3f252a3587eb8635aaf73db789069bbbdf10f0988e6878f93",
       "default_categories": [
         "Utilities"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.2",
+      "version": "2.0.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.mailspring.mailspring';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mailspring.mailspring' AND version_compare(bundle_short_version, '2.0.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mailspring.mailspring' AND version_compare(bundle_short_version, '2.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.mailspring.mailspring' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Foundry376/Mailspring/releases/download/2.0.2/Mailspring-AppleSilicon.zip",
+      "installer_url": "https://github.com/Foundry376/Mailspring/releases/download/2.0.3/Mailspring-AppleSilicon.zip",
       "install_script_ref": "0245d535",
       "uninstall_script_ref": "f8b8b0ff",
-      "sha256": "a3be125e6ee16fc11d2d6438ee5c8a5f05e1f214d6782a5b9db908a56258aa02",
+      "sha256": "faf15dbab115a46316cb989c40fc6812dfda5718db2518b8513bda043ebead22",
       "default_categories": [
         "Productivity"
       ]

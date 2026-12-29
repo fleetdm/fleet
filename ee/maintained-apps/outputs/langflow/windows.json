@@ -10,7 +10,7 @@
       "installer_url": "https://github.com/langflow-ai/langflow/releases/download/v1.14.0/Langflow_1.14.0_x64_en-US.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "9fa69882",
-      "sha256": "6ac84605cc6dc226fcc291540e5614094b6d34c54469559560df372fcad92f6c",
+      "sha256": "8a8b0ff861c693c38ced86dd673cb9e0b789111b8497cb712709bfa7819df31e",
       "default_categories": [
         "Developer tools"
       ],
