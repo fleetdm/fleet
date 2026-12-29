@@ -5,6 +5,32 @@
   background: transparent;
   margin: 0;
   padding: 0;
+  // Native notifications keep the arrow cursor everywhere, buttons included.
+  cursor: default;
+  user-select: none;
+
+  .button {
+    cursor: default;
+
+    // Show the press at once instead of easing into it.
+    &:active {
+      transition: none;
+    }
+  }
+
+  .button--default:active:not(.button--disabled) {
+    filter: brightness(0.85);
+  }
+
+  .button--subdued:hover:active:not(.button--disabled) {
+    background-color: $ui-fleet-black-10;
+  }
+
+  // The clicked button keeps its color, so only the other one looks disabled.
+  .button--disabled.device-notification-page__working {
+    opacity: 1;
+    filter: none;
+  }
 
   &__card {
     background-color: $core-fleet-white;
@@ -22,11 +48,11 @@
     margin-right: auto;
     flex-shrink: 0;
     width: auto;
-    max-width: 155px;
+    max-width: 133px;
     object-fit: contain;
-    height: 28px;
-    min-height: 28px;
-    max-height: 28px;
+    height: 24px;
+    min-height: 24px;
+    max-height: 24px;
     padding: 0;
 
     &.default-fleet-logo {
