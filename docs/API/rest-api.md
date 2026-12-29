@@ -4897,7 +4897,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
 
 A profile with `"status": null` is a self-service profile the host can install but hasn't yet. Once the end user or an IT admin installs it, `status` follows the same values as any other profile.
 
-> `managed_local_account` is deprecated as of Fleet 5.3.0. It is maintained for backwards compatibility. Please use `users` instead.
+> `managed_local_account` is deprecated as of Fleet 5.3.0. It is maintained for backwards compatibility. Please use `users` instead. On Windows hosts, `managed_local_account` is always `null`.
 
 `scope` is `"user"` for a user-scoped profile (macOS and Windows hosts) and `"device"` for a device-scoped profile. For a user-scoped profile, `users` lists each user the profile applies to and its status for that user: `verified`, `verifying`, `pending`, or `failed`. `detail` contains the error if the profile failed for that user.
 
@@ -9083,6 +9083,7 @@ If one or more assigned labels are deleted the profile is considered broken (`br
   "description": "Configures passcode settings",
   "platform": "darwin",
   "identifier": "com.example.profile",
+  "scope": "System",
   "created_at": "2023-03-31T00:00:00Z",
   "updated_at": "2023-03-31T00:00:00Z",
   "checksum": "dGVzdAo=",
@@ -9102,6 +9103,8 @@ If one or more assigned labels are deleted the profile is considered broken (`br
   "activation": "eyJldmVudCI6..."
 }
 ```
+
+`scope` has the same values as in [List configuration profiles](#list-configuration-profiles).
 
 #### Example (download a profile)
 

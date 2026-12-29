@@ -4414,7 +4414,7 @@
         Keep all of a certificate's `Install` settings and its `Enroll` `<Exec>` under the same `./User/` path. Don't mix scopes for one certificate.
     - question: What are the requirements for user-context SCEP enrollment?
       answer: |
-        Windows 10, version 1511 or later (Pro, Enterprise, Education, or IoT Enterprise), and an MDM enrollment that includes a user. Devices with a device-only MDM enrollment can't process `./User/` commands, and Fleet's guide notes that user-scope profiles need a Microsoft Entra ID user association.
+        Windows 10, version 1511 or later (Pro, Enterprise, Education, or IoT Enterprise), and an MDM enrollment that includes a user. Devices with a device-only MDM enrollment can't process `./User/` commands.
 
         The user must also be signed in when the command runs.
     - question: Can I use Windows Hello for Business to protect a user SCEP certificate?
@@ -4426,7 +4426,7 @@
       answer: |
         Yes, in Fleet Premium. Take a Windows SCEP profile from the [certificate guide](https://fleetdm.com/guides/connect-end-user-to-wifi-with-certificate) and replace `./Device/` with `./User/` in every `<LocURI>`. Fleet delivers user-scoped profiles after an end user signs in and shows them as **Pending** until then.
 
-        Fleet doesn't support user-scoped profiles on Windows devices shared by multiple users. They go to whoever is signed in, so use a device certificate on shared devices. See [device and user scope](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope).
+        When Fleet verifies user-scoped certificates, it assumes each Windows host has one primary user, so use a device certificate on shared devices. See [device and user scope](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope).
     - question: How do I run user-context SCEP Enroll with Fleet?
       answer: |
         Use a user-scoped configuration profile in **Controls > OS settings**. Fleet's custom commands accept a single `<Exec>`, so they can't add the `Install` settings, and Windows deletes the challenge after the first attempt.
