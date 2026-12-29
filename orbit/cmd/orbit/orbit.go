@@ -100,6 +100,7 @@ func main() {
 		shellCommand,
 		entraDeviceTokenCommand,
 		windowsSignInBrokerCommand,
+		windowsMDMEnrollCommand,
 	}
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{
@@ -1089,6 +1090,7 @@ func orbitAction(c *cli.Context) error {
 	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
 	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
 	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
+	orbitHostInfo.WindowsZeroTouchInstallKey = windowsZeroTouchInstallKey(c.String("root-dir"), windowsZeroTouch, serviceStop)
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {
 		log.Debug().Err(err).Msg("read autopilot device id")
@@ -1513,6 +1515,8 @@ func orbitAction(c *cli.Context) error {
 		return nil
 	})
 
+	setLinuxEntraIDTokenFunc(orbitClient, orbitHostInfo.HardwareUUID, bypassEndUserAuth)
+
 	// Set the EUA token from the MSI installer (Windows MDM enrollment).
 	// Must be set before any authenticated request triggers enrollment.
 	if hasEUAToken {
@@ -1616,8 +1620,8 @@ func orbitAction(c *cli.Context) error {
 			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 
 	case "windows":
-		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(
-			windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient)
+		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency,
+			orbitHostInfo.HardwareUUID, orbitClient, zeroTouchMDMEnroll(zeroTouchRunner.Load()))
 		registerConfigReceiver(orbitClient, &gate, "windows mdm enrollment receiver", mdmEnrollment, hostManagement)
 		registerConfigReceiver(orbitClient, &gate, "windows mdm sync receiver",
 			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency), hostManagement)

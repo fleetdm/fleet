@@ -50,7 +50,8 @@ const (
 	rateLimitResetBuffer = 5 * time.Second
 
 	// maxDecompressedBytes caps gunzip output to prevent decompression bombs (gosec G110).
-	maxDecompressedBytes int64 = 400 * 1024 * 1024
+	// It must stay well above the largest yearly feed, which grows daily: 2026 passed 400 MiB.
+	maxDecompressedBytes int64 = 2 * 1024 * 1024 * 1024
 )
 
 func main() {

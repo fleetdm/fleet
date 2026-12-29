@@ -1363,47 +1363,38 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), team, http.StatusOK, &tmResp)
 	assert.Contains(t, tmResp.Team.Description, "Alt ") // nolint:nilaway // DoJSON fails the test unless the response decodes into tmResp
 
-	// modify team's disk encryption, impossible without either Apple or Windows MDM enabled
-	res := s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
-		MDM: &fleet.TeamPayloadMDM{
-			EnableDiskEncryption: optjson.SetBool(true),
-		},
-	}, http.StatusUnprocessableEntity)
-	errMsg := extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, `Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.`)
-
-	// the per-platform macOS setting also needs MDM
-	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
-		MDM: &fleet.TeamPayloadMDM{
-			MacOSSettings: &fleet.TeamPayloadMacOSSettings{EnableDiskEncryption: optjson.SetBool(true)},
-		},
-	}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
-
-	// Linux key escrow goes through fleetd, so it doesn't need MDM (#61722)
-	tmResp.Team = nil
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
-		MDM: &fleet.TeamPayloadMDM{
-			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
-		},
-	}, http.StatusOK, &tmResp)
-	require.NotNil(t, tmResp.Team)
-	assert.True(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
-	// the deprecated flat toggle still needs MDM, even when only Linux would change
-	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
-		MDM: &fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(false)},
-	}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
-	tmResp.Team = nil
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
-		MDM: &fleet.TeamPayloadMDM{
-			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(false)},
-		},
-	}, http.StatusOK, &tmResp)
-	require.NotNil(t, tmResp.Team)
-	assert.False(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+	// disk encryption settings save with MDM off, like POST /disk_encryption,
+	// PATCH /config and GitOps; they take effect once MDM is turned on
+	patchDiskEncryption := func(mdm *fleet.TeamPayloadMDM) fleet.DiskEncryptionConfig {
+		tmResp.Team = nil
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{MDM: mdm}, http.StatusOK, &tmResp)
+		require.NotNil(t, tmResp.Team)
+		return tmResp.Team.Config.MDM.DiskEncryptionConfig()
+	}
+	de := patchDiskEncryption(&fleet.TeamPayloadMDM{
+		MacOSSettings: &fleet.TeamPayloadMacOSSettings{EnableDiskEncryption: optjson.SetBool(true)},
+	})
+	assert.True(t, de.MacOSEnabled)
+	assert.False(t, de.WindowsEnabled)
+	de = patchDiskEncryption(&fleet.TeamPayloadMDM{
+		WindowsSettings: &fleet.TeamPayloadWindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+	})
+	assert.True(t, de.MacOSEnabled)
+	assert.True(t, de.WindowsEnabled)
+	de = patchDiskEncryption(&fleet.TeamPayloadMDM{
+		LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
+	})
+	assert.True(t, de.LinuxEscrowEnabled)
+	// the deprecated flat toggle fans out to every platform
+	de = patchDiskEncryption(&fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(false)})
+	assert.False(t, de.MacOSEnabled)
+	assert.False(t, de.MacOSEscrowEnabled)
+	assert.False(t, de.WindowsEnabled)
+	assert.False(t, de.LinuxEscrowEnabled)
+	de = patchDiskEncryption(&fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(true)})
+	assert.True(t, de.AllEnabled())
+	de = patchDiskEncryption(&fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(false)})
+	assert.False(t, de.MacOSEnabled || de.MacOSEscrowEnabled || de.WindowsEnabled || de.LinuxEscrowEnabled)
 
 	// modify a team with a NULL config
 	defaultFeatures := fleet.Features{}
