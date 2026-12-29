@@ -5,24 +5,21 @@ import VppRenewalMessage from "./VppRenewalMessage";
 
 describe("VppRenewalMessage", () => {
   it("names the organization unit when one token has expired", () => {
-    render(<VppRenewalMessage expired expiredOrgUnits={["Acme Inc."]} />);
+    render(<VppRenewalMessage expired expiredOrgUnits={["Engineering"]} />);
     expect(
       screen.getByText(
-        "The Volume Purchasing Program (VPP) token for Acme Inc. has expired. You can’t add or install App Store apps from this token. Users with admin role can renew it."
+        "The Volume Purchasing Program (VPP) token for Engineering has expired. You can’t add or install App Store apps from this token. Users with admin role can renew it."
       )
     ).toBeInTheDocument();
   });
 
   it("joins two expired organization units with 'and'", () => {
     render(
-      <VppRenewalMessage
-        expired
-        expiredOrgUnits={["Acme Inc.", "Globex Corp."]}
-      />
+      <VppRenewalMessage expired expiredOrgUnits={["Engineering", "Sales"]} />
     );
     expect(
       screen.getByText(
-        "Volume Purchasing Program (VPP) tokens expired for Acme Inc. and Globex Corp. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
+        "Volume Purchasing Program (VPP) tokens expired for Engineering and Sales. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
       )
     ).toBeInTheDocument();
   });
@@ -31,12 +28,12 @@ describe("VppRenewalMessage", () => {
     render(
       <VppRenewalMessage
         expired
-        expiredOrgUnits={["Acme Inc.", "Globex Corp.", "Initech"]}
+        expiredOrgUnits={["Engineering", "Sales", "Marketing"]}
       />
     );
     expect(
       screen.getByText(
-        "Volume Purchasing Program (VPP) tokens expired for Acme Inc., Globex Corp., and Initech. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
+        "Volume Purchasing Program (VPP) tokens expired for Engineering, Sales, and Marketing. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
       )
     ).toBeInTheDocument();
   });
@@ -45,17 +42,17 @@ describe("VppRenewalMessage", () => {
     render(
       <VppRenewalMessage
         expired
-        expiredOrgUnits={["Acme Inc.", "Globex Corp.", "Initech", "Umbrella"]}
+        expiredOrgUnits={["Engineering", "Sales", "Marketing", "Support Dept."]}
       />
     );
     expect(
       screen.getByText(
-        "Volume Purchasing Program (VPP) tokens expired for Acme Inc., Globex Corp., Initech, and Umbrella. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
+        "Volume Purchasing Program (VPP) tokens expired for Engineering, Sales, Marketing, and Support Dept. You can’t add or install App Store apps from these tokens. Users with admin role can renew it."
       )
     ).toBeInTheDocument();
   });
 
-  it.each([[[""]], [["   "]], [["Acme Inc.", ""]]])(
+  it.each([[[""]], [["   "]], [["Engineering", ""]]])(
     "uses the unnamed expired copy when an organization unit is blank (%j)",
     (expiredOrgUnits) => {
       render(<VppRenewalMessage expired expiredOrgUnits={expiredOrgUnits} />);
