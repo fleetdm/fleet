@@ -69,7 +69,7 @@
   frequency: "Weekly"
   description: "Every Monday, log in to Vanta and create GitHub issues for any tests that are due or need remediation in the next 3 weeks."
   moreInfoUrl: "https://fleetdm.com/handbook/people#monitor-compliance-tests"
-  dri: "ireedy"
+  dri: "lppepper2"
   autoIssue:
-    labels: [":help-people"]
+    labels: [":help-it"]
     repo: "confidential"
