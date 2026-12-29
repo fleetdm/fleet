@@ -3,6 +3,7 @@
   "slug": "druva-insync/windows",
   "package_identifier": "Druva.inSync",
   "unique_identifier": "Druva inSync",
+  "open_process_names": ["insync.exe"],
   "fuzzy_match_name": true,
   "installer_arch": "x64",
   "installer_type": "msi",

@@ -10,6 +10,7 @@ export {
   TextCell,
   TooltipTruncatedTextCell,
 } from "./cells";
+export { default as TableFilterDropdown } from "./controls/TableFilterDropdown";
 export { default as withTieBreaker } from "./sortingFns";
 export { fleetTableFeatures } from "./features";
 export type { FleetColumnDef, FleetRow, FleetTableFeatures } from "./features";

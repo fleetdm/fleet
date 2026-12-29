@@ -3,6 +3,7 @@
   "slug": "gpg4win/windows",
   "package_identifier": "GnuPG.Gpg4win",
   "unique_identifier": "Gpg4win",
+  "open_process_names": ["kleopatra.exe", "okular.exe"],
   "fuzzy_match_name": true,
   "program_publisher": "The Gpg4win Project",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/gpg4win_install.ps1",

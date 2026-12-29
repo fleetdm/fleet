@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Lenovo Dock Manager %' AND publisher = 'Lenovo';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Lenovo Dock Manager %' AND publisher = 'Lenovo' AND version_compare(version, '1.6.5.4') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'dockmgr.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'dockmgr.web.exe');"
       },
       "installer_url": "https://download.lenovo.com/consumer/options/dockmanager_1.6.5.4_setup.exe",
       "install_script_ref": "82f10c96",

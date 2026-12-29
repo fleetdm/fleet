@@ -524,14 +524,34 @@ func (ds *Datastore) DeleteHost(ctx context.Context, hid uint) error {
 	})
 }
 
-// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has, compared
-// case-insensitively as the column's collation does. Empty UUIDs are dropped.
+// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has. Blank UUIDs are dropped.
 func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
-	uuids = slices.DeleteFunc(slices.Clone(uuids), func(u string) bool { return u == "" })
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`)
+}
+
+// hostUUIDsWithoutFleetMDMHostDB returns the UUIDs that no Apple or Android host connected to Fleet's MDM has, as
+// connected_to_fleet in GetHostMDM defines it. The MDM solution name isn't checked: Apple check-in doesn't update it.
+// Blank UUIDs are dropped.
+func hostUUIDsWithoutFleetMDMHostDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `
+		SELECT DISTINCT h.uuid FROM hosts h
+		JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
+		WHERE h.uuid IN (?) AND (
+			h.platform = 'android' OR
+			(h.platform IN ('ios', 'ipados', 'tvos', 'darwin') AND EXISTS (
+				SELECT 1 FROM nano_enrollments ne
+				WHERE ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
+			))
+		)`)
+}
+
+// hostUUIDsNotSelectedDB returns the non-blank uuids that query, given them for its one placeholder, doesn't select.
+func hostUUIDsNotSelectedDB(ctx context.Context, tx sqlx.ExtContext, uuids []string, query string) ([]string, error) {
+	uuids = slices.DeleteFunc(slices.Clone(uuids), isBlankHostUUID)
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	stmt, args, err := sqlx.In(`SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, uuids)
+	stmt, args, err := sqlx.In(query, uuids)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building select of remaining host uuids")
 	}
@@ -539,12 +559,14 @@ func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []st
 	if err := sqlx.SelectContext(ctx, tx, &remaining, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "selecting remaining host uuids")
 	}
+	// Match as the UUID columns' case-insensitive PAD SPACE collation does, or a UUID the query matched would still be returned.
+	key := func(u string) string { return strings.ToLower(strings.TrimRight(u, " ")) }
 	kept := make(map[string]struct{}, len(remaining))
 	for _, u := range remaining {
-		kept[strings.ToLower(u)] = struct{}{}
+		kept[key(u)] = struct{}{}
 	}
 	return slices.DeleteFunc(uuids, func(u string) bool {
-		_, ok := kept[strings.ToLower(u)]
+		_, ok := kept[key(u)]
 		return ok
 	}), nil
 }
@@ -589,7 +611,8 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	}
 
 	// A UUID's MDM state stays with its Windows MDM owner when that host isn't being deleted, so deleting a stale Windows host that
-	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state.
+	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state,
+	// unless a host in Fleet's MDM remains.
 	deleting := make(map[uint]struct{}, len(hostIDs))
 	for _, id := range hostIDs {
 		deleting[id] = struct{}{}
@@ -653,23 +676,28 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		return err
 	}
 
-	// no point trying the uuid-based tables if the host's uuid is missing
-	if len(hostUUIDs) != 0 {
-		for table, col := range additionalHostRefsByUUID {
-			uuids := hostUUIDs
-			if strings.HasPrefix(table, "host_mdm_windows_") {
-				uuids = windowsHostUUIDs
-			}
-			if len(uuids) == 0 {
-				continue
-			}
-			stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
-			if err != nil {
-				return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
-			}
+	// Apple and Android record no MDM owner of a UUID as Windows does in host_mdm_uuid_owners, and picking one (say, the first
+	// host to enroll) would hand a squatted UUID to the squatter. So their state stays while an Apple or Android host with the
+	// UUID is still connected to Fleet's MDM.
+	hostUUIDs, err = hostUUIDsWithoutFleetMDMHostDB(ctx, tx, hostUUIDs)
+	if err != nil {
+		return err
+	}
+
+	for table, col := range additionalHostRefsByUUID {
+		uuids := hostUUIDs
+		if strings.HasPrefix(table, "host_mdm_windows_") {
+			uuids = windowsHostUUIDs
+		}
+		if len(uuids) == 0 {
+			continue
+		}
+		stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
 		}
 	}
 
