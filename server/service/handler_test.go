@@ -467,7 +467,9 @@ func TestLoginRateLimitPerClient(t *testing.T) {
 
 	t.Run("forwarded IPs ignored without trusted proxies", func(t *testing.T) {
 		login := newLogin("")
-		burst(func(i int) int { return login("10.0.0.1", fmt.Sprintf("192.0.2.%d", i), fmt.Sprintf("user%d@example.com", i)) })
+		burst(func(i int) int {
+			return login("10.0.0.1", fmt.Sprintf("192.0.2.%d", i), fmt.Sprintf("user%d@example.com", i))
+		})
 		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "192.0.2.100", "other@example.com"))
 		require.Equal(t, http.StatusUnauthorized, login("10.0.0.2", "", "other@example.com"), "another client can still log in")
 	})
