@@ -963,10 +963,9 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 		} else if kept {
 			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first.
 			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment() {
-				// A start before the kept accounts showed up may have put the gate up, writing the sign-in state first:
-				// Ctrl+Shift+X keeps working meanwhile. Without a gate, ending early would move a kept account's enrollment.
-				_, err := os.Stat(filepath.Join(r.dir, SignInStateFile))
-				if err == nil && r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
+				// A start before the kept accounts showed up may have put the gate up: Ctrl+Shift+X keeps working meanwhile.
+				// Without a gate, ending early would move a kept account's enrollment.
+				if r.gateMayBeUp() {
 					return r.keepBroker()
 				}
 				return nil
@@ -1000,16 +999,21 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
 	}
-	// Until the sign-in state says otherwise, the credential provider keeps the password fields hidden.
-	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
-		return err
-	}
 	// Before the gate goes up: if the view account can't be prepared, the sign-in page could never show.
 	if !r.viewAccountReady {
 		if err := r.sys.PrepareViewAccount(); err != nil {
-			return fmt.Errorf("prepare view account: %w", err)
+			err = fmt.Errorf("prepare view account: %w", err)
+			// A gate put up before a restart during the wait stays up: Ctrl+Shift+X keeps working meanwhile, as in signIn.
+			if r.gateMayBeUp() {
+				return errors.Join(err, r.keepBroker())
+			}
+			return err
 		}
 		r.viewAccountReady = true
+	}
+	// Until the sign-in state says otherwise, the credential provider keeps the password fields hidden.
+	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
+		return err
 	}
 	// Once per run, before a view starts: installing resets the view directory's access, which a running view needs.
 	var installErr error
@@ -1874,6 +1878,15 @@ func (r *Runner) mdmEnrollFailed(now time.Time, err error, msg string) {
 
 // keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
 // listens for Ctrl+Shift+X.
+// gateMayBeUp reports whether an earlier start may have left the gate up with nothing listening for Ctrl+Shift+X. The sign-in
+// state is written right before the gate is installed, so without it no gate went up.
+func (r *Runner) gateMayBeUp() bool {
+	if _, err := os.Stat(filepath.Join(r.dir, SignInStateFile)); err != nil {
+		return false
+	}
+	return r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited())
+}
+
 func (r *Runner) keepBroker() error {
 	if !r.sys.SignInScreenUp() && r.sys.ConsoleUser() != "" {
 		return nil
