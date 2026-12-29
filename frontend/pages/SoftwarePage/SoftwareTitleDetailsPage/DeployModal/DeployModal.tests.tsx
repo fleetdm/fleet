@@ -599,4 +599,32 @@ describe("DeployModal", () => {
       "Deploy options create or update policies, which are managed in GitOps even when the software exception is on."
     );
   });
+
+  it("shows the GitOps tooltip on the nested Patch options", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwarePackage: createMockSoftwarePackage({
+        fleet_maintained_app_id: 1,
+        patch_policy: {
+          id: 22,
+          name: "Firefox up to date",
+          patch_when_closed: true,
+          continuous_automations_enabled: false,
+        },
+        automatic_install_policies: [],
+      }),
+    });
+
+    expect(
+      screen.getByRole("radio", { name: "Patch when app is closed" })
+    ).toBeDisabled();
+
+    await user.hover(
+      screen.getByRole("radio", { name: "Patch when app is closed" })
+    );
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "(GitOps mode enabled)"
+    );
+  });
 });
