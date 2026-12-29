@@ -2138,7 +2138,7 @@ The Fleet server exposes API endpoints that handle the configuration of Fleet as
 
 ((Public))
 
-Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its [starter library](https://github.com/fleetdm/fleet/tree/main/cmd/fleetctl/fleetctl/templates/new).
+Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its [starter templates](https://github.com/fleetdm/fleet/tree/main/cmd/fleetctl/fleetctl/templates/new).
 
 This endpoint doesn't require an API token. It's only available until the first user is created.
 
