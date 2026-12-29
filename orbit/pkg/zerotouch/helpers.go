@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
-	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
@@ -35,11 +34,13 @@ var reservedUsernames = map[string]struct{}{
 // ViewAccountName is the hidden low-privilege account that runs the sign-in screen's web view.
 const ViewAccountName = constant.WindowsSignInViewAccountName
 
-// SetupAccountName and SetupAccountDescription identify the local account that the zero-touch unattend.xml creates (see
-// unattend.SetupAccountName).
+// SetupAccountName and SetupAccountDescription identify the local account that the zero-touch unattend.xml creates, because
+// Windows setup skips its account page only when the answer file creates one. fleetd retires it: it changes its password
+// during Windows setup and deletes it once Windows setup ends. An account with the name and another description is IT's own,
+// and fleetd leaves it alone.
 const (
-	SetupAccountName        = unattend.SetupAccountName
-	SetupAccountDescription = unattend.SetupAccountDescription
+	SetupAccountName        = constant.WindowsZeroTouchSetupAccountName
+	SetupAccountDescription = constant.WindowsZeroTouchSetupAccountDescription
 )
 
 // UsernameFromIdPUsername derives a local account name from the IdP username (often an email address): the part before

@@ -2428,6 +2428,12 @@ def exp_code(sig, value):
     return EXP_CODES[max(0, min(sig["cap"], int(value // sig["step"])))]
 
 
+def meets(score, cutoff):
+    """Whether a score reaches a cutoff, by the whole number the pages show. Same as base.js's
+    meets(): halves round up, where Python's round() would take 80.5 to 80."""
+    return int(score + 0.5) >= cutoff
+
+
 def exp_scorer(cfg):
     """score(block, platform) -> (composite or None, {category: score}) for one
     computer-day. Same arithmetic, in the same order, as the page's scorer."""
@@ -2684,7 +2690,7 @@ def build_experience(snap, hist, pages, page_hists, scoring=None, scoring_source
                 continue
             d = (start + dt.timedelta(days=di)).isoformat()
             count_into(day_rows.setdefault(d, {}), fleet, plat, scored=1, score10=round(comp * 10),
-                       good=int(comp >= cfg["target"]),
+                       good=int(meets(comp, cfg["target"])),
                        **{f"c_{c}": round(v * 10) for c, v in cats.items()}, **{f"n_{c}": 1 for c in cats})
     kept = {d: v for d, v in (hist.get("trend") or {}).items() if d < start.isoformat()}
     hist["trend"] = trim_daily({**kept, **day_rows}, TREND_DAYS, today)

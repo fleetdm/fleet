@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 )
 
 // easy-install.cmd's messages that the story doesn't word yet. They're provisional.
@@ -32,7 +32,7 @@ func windowsZeroTouchScript(arch string) ([]byte, error) {
 	s := strings.NewReplacer(
 		"{{ppkg}}", windowsZeroTouchPackageFile,
 		"{{unattend}}", windowsZeroTouchAnswerFile,
-		"{{description}}", unattend.SetupAccountDescription,
+		"{{description}}", constant.WindowsZeroTouchSetupAccountDescription,
 		// WinPE's %PROCESSOR_ARCHITECTURE%: AMD64 or ARM64.
 		"{{arch}}", strings.ToUpper(arch),
 		"{{wrong_arch}}", wrongArch,
