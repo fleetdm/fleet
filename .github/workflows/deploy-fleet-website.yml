@@ -101,7 +101,7 @@ jobs:
     - run: rm -f .gitignore
 
     # Download dependencies (including dev deps)
-    - run: cd website/ && npm install
+    - run: cd website/ && npm ci
 
     # Run sanity checks
     - run: cd website/ && npm test
