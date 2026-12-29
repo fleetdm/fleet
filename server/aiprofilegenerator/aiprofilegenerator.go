@@ -12,11 +12,11 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
-// New returns a fleet.NewAIProfileGeneratorFunc that makes its provider clients with newClient, which is llm.New
+// New returns a fleet.NewAIProfileGeneratorFunc that makes its provider clients with newClient, which is llm.NewWithBaseURL
 // outside tests.
-func New(newClient func(llm.Provider, string) (llm.Client, error), logger *slog.Logger) fleet.NewAIProfileGeneratorFunc {
+func New(newClient llm.ClientFactory, logger *slog.Logger) fleet.NewAIProfileGeneratorFunc {
 	return func(settings fleet.AIProviderSettings, apiKey string) (fleet.AIProfileGenerator, error) {
-		client, err := newClient(llm.Provider(settings.Provider), apiKey)
+		client, err := newClient(llm.Provider(settings.Provider), apiKey, settings.BaseURL)
 		if err != nil {
 			return nil, err
 		}

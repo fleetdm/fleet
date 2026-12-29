@@ -106,8 +106,8 @@ type Service struct {
 	// orgLogoStore stores the bytes of customer-uploaded org logos.
 	orgLogoStore fleet.OrgLogoStore
 
-	// newAIProviderClient makes the client for the customer's AI provider, llm.New unless a test replaces it.
-	newAIProviderClient func(llm.Provider, string) (llm.Client, error)
+	// newAIProviderClient makes the client for the customer's AI provider, llm.NewWithBaseURL unless a test replaces it.
+	newAIProviderClient llm.ClientFactory
 	// newAIProfileGenerator makes the generator for the customer's AI provider.  Set by SetAIProfileGenerator.
 	newAIProfileGenerator fleet.NewAIProfileGeneratorFunc
 

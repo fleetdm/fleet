@@ -189,6 +189,7 @@ export type AIProviderName = "" | "anthropic" | "openai";
 
 export interface IConfigAIProvider {
   provider: AIProviderName;
+  base_url?: string;
   api_key: string;
   low_model: string;
   high_model: string;

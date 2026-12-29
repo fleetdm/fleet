@@ -29,6 +29,7 @@ interface IAiAndMcpFormData {
   disableMCP: boolean;
   useCustomAI: boolean;
   provider: CustomProvider;
+  baseUrl: string;
   apiKey: string;
   lowModel: string;
   highModel: string;
@@ -74,6 +75,7 @@ const formDataFromConfig = (appConfig: IConfig): IAiAndMcpFormData => {
     disableMCP: appConfig.server_settings.mcp_disabled || false,
     useCustomAI: !!aiProvider?.provider,
     provider: aiProvider?.provider || "anthropic",
+    baseUrl: aiProvider?.base_url || "",
     apiKey: aiProvider?.api_key || "",
     lowModel: aiProvider?.low_model || "",
     highModel: aiProvider?.high_model || "",
@@ -89,6 +91,7 @@ const AiAndMcp = ({
 
   const {
     formData,
+    setField,
     commitFields,
     getTextFieldProps,
     handleSubmit: onSubmit,
@@ -113,6 +116,7 @@ const AiAndMcp = ({
       updates.ai_provider = data.useCustomAI
         ? {
             provider: data.provider,
+            base_url: data.baseUrl,
             api_key: data.apiKey,
             low_model: data.lowModel,
             high_model: data.highModel,
@@ -134,7 +138,12 @@ const AiAndMcp = ({
   };
 
   const aiModelsDisabled = formData.disableAIFeatures;
-  const placeholders = MODEL_PLACEHOLDERS[formData.provider];
+  const placeholders = formData.baseUrl
+    ? {
+        low: "Bedrock model or inference profile ID",
+        high: "Bedrock model or inference profile ID",
+      }
+    : MODEL_PLACEHOLDERS[formData.provider];
 
   const renderAiModelOption = (
     useCustomAI: boolean,
@@ -207,11 +216,25 @@ const AiAndMcp = ({
             option.value !== formData.provider &&
             commitFields({
               provider: option.value as CustomProvider,
+              baseUrl: "",
               apiKey: "",
               lowModel: "",
               highModel: "",
             })
           }
+        />
+      ))}
+      {renderGitOpsField((disabled) => (
+        <InputField
+          label="Bedrock base URL (optional)"
+          {...getTextFieldProps("baseUrl")}
+          onChange={(value: string) => {
+            setField("baseUrl", value);
+            setField("apiKey", "");
+          }}
+          placeholder="https://bedrock-runtime.us-east-1.amazonaws.com"
+          disabled={disabled}
+          helpText="Enter a regional Amazon Bedrock Runtime or Mantle URL. Leave blank to use the provider directly. Changing the URL clears the API key."
         />
       ))}
       {renderGitOpsField((disabled) => (
@@ -222,14 +245,18 @@ const AiAndMcp = ({
           blockAutoComplete
           disabled={disabled}
           helpText={
-            <>
-              Enter an API key from your provider.{" "}
-              <CustomLink
-                url="https://fleetdm.com/learn-more-about/ai-provider-api-key"
-                text="Learn how"
-                newTab
-              />
-            </>
+            formData.baseUrl ? (
+              "Enter a Bedrock API key with model lookup and inference permissions."
+            ) : (
+              <>
+                Enter an API key from your provider.{" "}
+                <CustomLink
+                  url="https://fleetdm.com/learn-more-about/ai-provider-api-key"
+                  text="Learn how"
+                  newTab
+                />
+              </>
+            )
           }
         />
       ))}

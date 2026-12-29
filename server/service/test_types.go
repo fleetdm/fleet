@@ -107,7 +107,7 @@ type TestServerOpts struct {
 	AndroidModule                 android.Service
 	ConditionalAccess             *ConditionalAccess
 	// AIProviderClient replaces the customer's AI provider.
-	AIProviderClient func(llm.Provider, string) (llm.Client, error)
+	AIProviderClient llm.ClientFactory
 	// AIProfileGenerator generates with the customer's AI provider.
 	AIProfileGenerator fleet.NewAIProfileGeneratorFunc
 	DBConns            *common_mysql.DBConnections
@@ -338,6 +338,6 @@ func (c immediatePolicyMembershipCleanup) Start() {}
 
 // SetAIProviderClientForTests replaces how a service made by NewService creates the client for the customer's AI
 // provider.
-func SetAIProviderClientForTests(svc fleet.Service, newClient func(llm.Provider, string) (llm.Client, error)) {
+func SetAIProviderClientForTests(svc fleet.Service, newClient llm.ClientFactory) {
 	svc.(validationMiddleware).Service.(*Service).newAIProviderClient = newClient
 }

@@ -267,6 +267,7 @@ github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	State	fle
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ErrorMessage	*string
 github.com/fleetdm/fleet/v4/server/fleet/AppConfig	AIProvider	fleet.AIProviderSettings
 github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	Provider	string
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	BaseURL	string
 github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	APIKey	string
 github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	LowModel	string
 github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	HighModel	string

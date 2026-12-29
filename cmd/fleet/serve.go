@@ -732,7 +732,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner)
 	// Inject the ACME service module into the main service
 	svc.SetACMEService(acmeSvc)
-	svc.SetAIProfileGenerator(aiprofilegenerator.New(llm.New, logger.With("component", "ai-profile-generator")))
+	svc.SetAIProfileGenerator(aiprofilegenerator.New(llm.NewWithBaseURL, logger.With("component", "ai-profile-generator")))
 
 	// Bootstrap chart bounded context
 	chartSvc, chartRoutes := createChartBoundedContext(dbConns, svc, logger)

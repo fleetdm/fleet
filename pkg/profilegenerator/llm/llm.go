@@ -96,7 +96,10 @@ type Client interface {
 	CheckSettings(ctx context.Context, models ...string) (map[string]Category, error)
 }
 
-// New returns a client for the provider. The provider's host is fixed: no setting or environment variable changes
+// ClientFactory constructs the same client for settings checks and generation.
+type ClientFactory func(provider Provider, apiKey, baseURL string) (Client, error)
+
+// New returns a direct client for the provider. The provider's host is fixed: no setting or environment variable changes
 // it, though proxy environment variables still apply. Each client has its own connections, so reuse one for the
 // requests of an operation rather than making one per request.
 func New(provider Provider, apiKey string) (Client, error) {

@@ -2213,6 +2213,7 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	require.NoError(t, err)
 	appConfig.AIProvider = fleet.AIProviderSettings{
 		Provider: fleet.AIProviderOpenAI,
+		BaseURL:  "https://bedrock-runtime.us-east-1.amazonaws.com",
 		APIKey:   fleet.MaskedPassword,
 		LowModel: "gpt-low", HighModel: "gpt-high",
 	}
@@ -2238,6 +2239,7 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	aiProvider, ok := orgSettings["ai_provider"].(map[string]any)
 	require.True(t, ok, "ai_provider must be emitted under org_settings")
 	assert.Equal(t, "openai", aiProvider["provider"])
+	assert.Equal(t, appConfig.AIProvider.BaseURL, aiProvider["base_url"])
 	assert.Equal(t, "gpt-low", aiProvider["low_model"])
 	assert.Equal(t, "gpt-high", aiProvider["high_model"])
 	key, ok := aiProvider["api_key"].(string)

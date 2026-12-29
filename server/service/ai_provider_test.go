@@ -38,6 +38,22 @@ func (c *fakeAIProviderClient) CheckSettings(ctx context.Context, models ...stri
 	return c.problems, c.err
 }
 
+func TestAIProviderKeyForDestination(t *testing.T) {
+	const endpoint = "https://bedrock-runtime.us-east-1.amazonaws.com"
+	const bound = "openai " + endpoint + "\nkey"
+	bedrock := fleet.AIProviderSettings{Provider: "openai", BaseURL: endpoint}
+	direct := fleet.AIProviderSettings{Provider: "openai"}
+	require.Equal(t, "key", aiProviderKeyForDestination(direct, "key"))
+	require.Equal(t, "key", aiProviderKeyForDestination(bedrock, bound))
+	require.Empty(t, aiProviderKeyForDestination(direct, bound))
+	require.Empty(t, aiProviderKeyForDestination(bedrock, "key"))
+	bedrock.Provider = "anthropic"
+	require.Empty(t, aiProviderKeyForDestination(bedrock, bound))
+	bedrock.Provider = "openai"
+	bedrock.BaseURL = "https://bedrock-runtime.us-west-2.amazonaws.com"
+	require.Empty(t, aiProviderKeyForDestination(bedrock, bound))
+}
+
 func TestModifyAppConfigAIProvider(t *testing.T) {
 	const (
 		storedKey = "stored-key" //nolint:gosec // G101: test value, not a real credential
@@ -47,6 +63,9 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		Provider: fleet.AIProviderAnthropic,
 		LowModel: "claude-low", HighModel: "claude-high",
 	}
+	const baseURL = "https://bedrock-runtime.us-east-1.amazonaws.com"
+	bedrock := anthropic
+	bedrock.BaseURL = baseURL
 	errUndecryptable := fmt.Errorf("decrypting: %w", fleet.ErrMDMConfigAssetUndecryptable)
 
 	type storedState struct {
@@ -61,6 +80,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		errContains string
 		// checkedKey is the key the provider check is expected to use.  Empty means no check.
 		checkedKey  string
+		checkedURL  string
 		insertedKey string
 		deleted     bool
 		activity    activity_api.ActivityDetails
@@ -78,6 +98,43 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		aiDisabled bool
 		want       want
 	}{
+		{
+			name: "Bedrock URL is checked and saved with its own key",
+			body: fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","base_url":"%s/","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, baseURL, newKey),
+			want: want{checkedKey: newKey, checkedURL: baseURL, insertedKey: "anthropic " + baseURL + "\n" + newKey, activity: fleet.ActivityTypeChangedAIProvider{Provider: "anthropic"}, saved: &bedrock},
+		},
+		{
+			name:   "switching hosts cannot reuse a masked provider key",
+			stored: storedState{settings: anthropic},
+			body:   fmt.Sprintf(`{"ai_provider":{"base_url":"%s","api_key":%q}}`, baseURL, fleet.MaskedPassword),
+			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
+		},
+		{
+			name:   "removing a Bedrock URL requires a new key",
+			stored: storedState{settings: bedrock},
+			body:   `{"ai_provider":{"base_url":""}}`,
+			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
+		},
+		{
+			name:   "a model change keeps the Bedrock key on its host",
+			stored: storedState{settings: bedrock},
+			body:   `{"ai_provider":{"high_model":"claude-new"}}`,
+			want: want{checkedKey: storedKey, checkedURL: baseURL, activity: fleet.ActivityTypeEditedCustomAIProvider{Provider: "anthropic"},
+				saved: &fleet.AIProviderSettings{Provider: "anthropic", BaseURL: baseURL, LowModel: "claude-low", HighModel: "claude-new"}},
+		},
+		{
+			name:   "rejects another origin before checking the key on a dry run",
+			stored: storedState{settings: anthropic},
+			body:   fmt.Sprintf(`{"ai_provider":{"base_url":"https://bedrock-runtime.us-east-1.amazonaws.com.example.com","api_key":%q}}`, newKey),
+			dryRun: true,
+			want:   want{errs: map[string]string{"ai_provider.base_url": aiProviderReasonInvalidURL}},
+		},
+		{
+			name:   "clearing the provider also drops its base URL",
+			stored: storedState{settings: bedrock},
+			body:   `{"ai_provider":{"provider":""}}`,
+			want:   want{deleted: true, activity: fleet.ActivityTypeChangedAIProvider{Provider: "fleet"}, saved: &fleet.AIProviderSettings{}},
+		},
 		{
 			name: "configure saves the key encrypted and checks it",
 			body: fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
@@ -290,11 +347,11 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			cfg.Server.PrivateKey = "test-private-key-not-used-by-mock"
 			client := &fakeAIProviderClient{err: tc.checkErr, problems: tc.problems}
 			var clientProvider llm.Provider
-			var clientKey string
+			var clientKey, clientURL string
 			opts := &TestServerOpts{
 				License: &fleet.LicenseInfo{Tier: fleet.TierFree},
-				AIProviderClient: func(provider llm.Provider, key string) (llm.Client, error) {
-					clientProvider, clientKey = provider, key
+				AIProviderClient: func(provider llm.Provider, key, baseURL string) (llm.Client, error) {
+					clientProvider, clientKey, clientURL = provider, key, baseURL
 					return client, nil
 				},
 			}
@@ -323,8 +380,12 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 				if !tc.stored.settings.Configured() {
 					return nil, newNotFoundError()
 				}
+				key := storedKey
+				if tc.stored.settings.BaseURL != "" {
+					key = "anthropic " + tc.stored.settings.BaseURL + "\n" + storedKey
+				}
 				return map[fleet.MDMAssetName]fleet.MDMConfigAsset{
-					fleet.MDMAssetAIProviderAPIKey: {Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte(storedKey)},
+					fleet.MDMAssetAIProviderAPIKey: {Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte(key)},
 				}, nil
 			}
 			var insertedKey string
@@ -354,6 +415,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			if tc.want.checkedKey != "" {
 				require.True(t, client.checked, "expected the provider check")
 				require.Equal(t, tc.want.checkedKey, clientKey)
+				require.Equal(t, tc.want.checkedURL, clientURL)
 				require.EqualValues(t, requestedProvider(tc.body, tc.stored.settings), clientProvider)
 				require.Positive(t, client.deadline)
 				require.LessOrEqual(t, client.deadline, aiProviderCheckTimeout)

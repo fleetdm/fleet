@@ -1,0 +1,1 @@
+- Added an optional Amazon Bedrock base URL to custom AI model settings for configuration profile generation and policy autofill.

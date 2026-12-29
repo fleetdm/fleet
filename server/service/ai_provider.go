@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
@@ -18,6 +19,7 @@ const aiProviderCheckTimeout = 10 * time.Second
 // The reasons a settings change fails.
 const (
 	aiProviderReasonInvalidName   = `Choose anthropic, openai, or "" for Fleet's AI.`
+	aiProviderReasonInvalidURL    = "Enter the regional HTTPS URL of Amazon Bedrock Runtime or Mantle without a path."
 	aiProviderReasonKeyRequired   = "API key is required."
 	aiProviderReasonModelRequired = "Model ID is required."
 	aiProviderReasonModelNotFound = "Model not found. Check the model ID."
@@ -43,7 +45,7 @@ func aiProviderInPayload(p []byte) bool {
 
 // aiProviderAPIKey is the stored AI provider API key, or "" when none is stored or it can't be decrypted, after the
 // server's private key changed.
-func (svc *Service) aiProviderAPIKey(ctx context.Context) (string, error) {
+func (svc *Service) aiProviderAPIKey(ctx context.Context, settings fleet.AIProviderSettings) (string, error) {
 	assets, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}, nil)
 	if err != nil {
 		if fleet.IsNotFound(err) || errors.Is(err, fleet.ErrMDMConfigAssetUndecryptable) {
@@ -51,21 +53,37 @@ func (svc *Service) aiProviderAPIKey(ctx context.Context) (string, error) {
 		}
 		return "", ctxerr.Wrap(ctx, err, "get AI provider API key")
 	}
-	return string(assets[fleet.MDMAssetAIProviderAPIKey].Value), nil
+	value := string(assets[fleet.MDMAssetAIProviderAPIKey].Value)
+	return aiProviderKeyForDestination(settings, value), nil
+}
+
+// A cached config and the encrypted asset can change at different times.
+// Bind Bedrock keys to their destination so neither an old config nor a
+// failed save can route a key to another host. Direct keys stay unchanged.
+func aiProviderKeyForDestination(settings fleet.AIProviderSettings, value string) string {
+	destination, key, bound := strings.Cut(value, "\n")
+	if !bound && settings.BaseURL == "" {
+		return value
+	}
+	if bound && settings.BaseURL != "" && destination == settings.Provider+" "+settings.BaseURL {
+		return key
+	}
+	return ""
 }
 
 // aiProviderClient is a client for the customer's AI provider.
-func (svc *Service) aiProviderClient(provider llm.Provider, apiKey string) (llm.Client, error) {
-	if svc.newAIProviderClient != nil {
-		return svc.newAIProviderClient(provider, apiKey)
+func (svc *Service) aiProviderClient(settings fleet.AIProviderSettings, apiKey string) (llm.Client, error) {
+	factory := svc.newAIProviderClient
+	if factory == nil {
+		factory = llm.NewWithBaseURL
 	}
-	return llm.New(provider, apiKey)
+	return factory(llm.Provider(settings.Provider), apiKey, settings.BaseURL)
 }
 
 // aiProfileGenerator is the generator for the customer's AI provider.  A key that's missing, or can't be decrypted
 // after a private key change, fails as an invalid key.
 func (svc *Service) aiProfileGenerator(ctx context.Context, settings fleet.AIProviderSettings, errMessage string) (fleet.AIProfileGenerator, error) {
-	key, err := svc.aiProviderAPIKey(ctx)
+	key, err := svc.aiProviderAPIKey(ctx, settings)
 	if err != nil {
 		return nil, err
 	}

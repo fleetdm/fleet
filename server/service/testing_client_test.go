@@ -117,8 +117,8 @@ type withServer struct {
 }
 
 // aiProviderClientFactory gives the suite's server a fake AI provider, so saving ai_provider never reaches a real one.
-func (ts *withServer) aiProviderClientFactory() func(llm.Provider, string) (llm.Client, error) {
-	return func(_ llm.Provider, key string) (llm.Client, error) {
+func (ts *withServer) aiProviderClientFactory() llm.ClientFactory {
+	return func(_ llm.Provider, key, _ string) (llm.Client, error) {
 		ts.aiProviderCheckedKeys = append(ts.aiProviderCheckedKeys, key)
 		return &ts.aiProvider, nil
 	}

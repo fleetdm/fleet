@@ -17,6 +17,7 @@ const (
 // AIProviderSettings is the customer's own AI provider.  An empty Provider means Fleet's AI.
 type AIProviderSettings struct {
 	Provider string `json:"provider"`
+	BaseURL  string `json:"base_url,omitempty"`
 	// APIKey is only ever written.  It is stored encrypted in mdm_config_assets and never in the AppConfig JSON, and
 	// reads return it masked.
 	APIKey string `json:"api_key"`
