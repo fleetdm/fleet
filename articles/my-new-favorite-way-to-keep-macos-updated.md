@@ -7,7 +7,7 @@
 - **The best update prompt is the one nobody sees.** macOS can download an update, wait until the Mac is locked and idle, install it, and reopen the user's apps by morning.
 - **You don't have to wait for Apple's staged rollout.** One preference tells macOS to treat an update as if the user had picked "Update Tonight", so it can download right away.
 - **Your screen lock policy can do the asking.** Most organizations already require a password after a few idle minutes. Clear one date, and macOS should ask for the password instead of a fingerprint at the next unlock.
-- **Deadlines still have a job.** Declarative device management (DDM) makes a good backstop for the Macs that miss every night. It doesn't have to be the main event.
+- **Deadlines still have a job.** Declarative device management (DDM) makes a good backstop for the Macs that miss every night.
 
 <a purpose="cta-button" href="https://fleetdm.com/guides/policy-automation-run-script">Run scripts with policies</a>
 
