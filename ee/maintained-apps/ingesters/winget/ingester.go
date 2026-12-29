@@ -298,6 +298,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 
 	var out maintained_apps.FMAManifestApp
 	var selectedInstaller *installer
+	var selectedRank int
 	var installScript, uninstallScript string
 	productCode := m.ProductCode
 
@@ -329,7 +330,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 
 		if !isResolvedType(installerType) {
 			// try to get it from the URL
-			installerType = strings.Trim(filepath.Ext(installer.InstallerURL), ".")
+			installerType = installerURLExt(installer.InstallerURL)
 		}
 
 		// Normalize wix (WiX Toolset) to msi since wix installers are MSI files
@@ -375,25 +376,30 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installer.InstallerLocale = ""
 		}
 
+		// Winget submitters add and drop Scope on the same installer between edits, so an
+		// undeclared scope matches whichever one the input asks for.
+		exactScope := scope == input.InstallerScope
+
 		// Check if this installer matches our criteria
 		matches := installer.Architecture == input.InstallerArch &&
-			scope == input.InstallerScope &&
+			(exactScope || scope == "") &&
 			installer.InstallerLocale == input.InstallerLocale &&
 			installerType == input.InstallerType &&
 			(input.NestedInstallerType == "" || nestedType == input.NestedInstallerType)
 
 		if matches {
-			// Prefer installers where the URL extension matches the desired installer type
-			// This ensures we select the actual MSI installer over burn (EXE) installers
-			urlExt := strings.Trim(filepath.Ext(installer.InstallerURL), ".")
-			if urlExt == input.InstallerType {
-				// Perfect match - URL extension matches desired type
-				selectedInstaller = &installer
-				break
+			// Prefer an exact scope, then a URL extension that matches the desired installer
+			// type (this selects the actual MSI installer over burn (EXE) installers).
+			rank := 1
+			if exactScope {
+				rank += 2
 			}
-			// Keep as fallback candidate if we haven't found a perfect match yet
-			if selectedInstaller == nil {
+			if installerURLExt(installer.InstallerURL) == input.InstallerType {
+				rank++
+			}
+			if rank > selectedRank {
 				selectedInstaller = &installer
+				selectedRank = rank
 			}
 		}
 
@@ -542,10 +548,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
 			escapeSQLParam(patchVersion))
 	}
-	// New KiCad majors and Scribus releases install next to older copies instead of replacing
-	// them, so a host is patched once any copy is current.
-	switch input.Slug {
-	case "kicad/windows", "scribus/windows":
+	// New KiCad majors install next to older copies instead of replacing them, so a host is
+	// patched once any copy is current.
+	if input.Slug == "kicad/windows" {
 		installed := strings.TrimSuffix(strings.TrimSpace(out.Queries.Exists), ";")
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (%s) OR EXISTS (%s AND version_compare(version, '%s') >= 0);",
@@ -724,6 +729,12 @@ func isFileType(installerType string) bool {
 	return ok
 }
 
+// installerURLExt returns the file extension of an installer URL, without the dot.
+// SourceForge URLs can end in "/download" after the file name, which would hide it.
+func installerURLExt(installerURL string) string {
+	return strings.Trim(filepath.Ext(strings.TrimSuffix(installerURL, "/download")), ".")
+}
+
 // normalizeSourceForgeURL appends the "/download" segment that SourceForge's
 // project file URLs need in order to serve the file itself.
 //
@@ -733,9 +744,6 @@ func isFileType(installerType string) bool {
 // a mirror and returns the binary. Some winget manifests already carry the
 // suffix (WinSCP) and some don't (CrystalDiskMark), so normalize here rather
 // than depending on the manifest author.
-//
-// Called after installer selection so the type-detection above still sees the
-// original file extension.
 func normalizeSourceForgeURL(installerURL string) string {
 	u, err := url.Parse(installerURL)
 	if err != nil {

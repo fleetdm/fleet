@@ -475,7 +475,8 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
   >   - By vertical/industry
 
 ### PDFs to send
-- [Leave behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
+- [Leave-behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
+- [Leave-behind (PDF, Apple only)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-apple.pdf)
 - [Fleet Fast Track (PDF)](https://fleetdm.com/pdfs/fleet-fast-track.pdf)
 - [Fleet for partners (PDF)](https://drive.google.com/file/d/1Uou10kLcQOyorCGCdqrt5cHtBbSlP69u/view?usp=drive_link)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)

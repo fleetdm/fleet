@@ -1132,6 +1132,7 @@ SELECT 1 FROM osquery_registry WHERE active = true AND registry = 'table' AND na
 SELECT c.*
 		FROM apps a
 		JOIN codesign c ON a.path = c.path
+		WHERE a.path NOT LIKE '/System/%' AND a.path NOT LIKE '/Library/Apple/%'
 ```
 
 ## software_macos_executable_sha256
@@ -1150,6 +1151,7 @@ SELECT 1 FROM osquery_registry WHERE active = true AND registry = 'table' AND na
 SELECT eh.*
 		FROM apps a
 		JOIN executable_hashes eh ON a.path = eh.path
+		WHERE a.path NOT LIKE '/System/%' AND a.path NOT LIKE '/Library/Apple/%'
 ```
 
 ## software_macos_firefox
