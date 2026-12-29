@@ -55,6 +55,9 @@ type Datastore struct {
 	replica fleet.DBReader // so it cannot be used to perform writes
 	primary *sqlx.DB
 
+	// Host lock callbacks need primary connections while their lock transactions stay open.
+	hostLockSlots chan struct{}
+
 	// Pools reserved for HealthCheck, so it doesn't wait behind requests for a connection.
 	healthPrimary *sqlx.DB
 	healthReplica *sqlx.DB
@@ -362,6 +365,7 @@ func NewDatastore(conns *common_mysql.DBConnections, cfg config.MysqlConfig, c c
 		config:            cfg,
 		readReplicaConfig: conns.Options.ReplicaConfig,
 		writeCh:           make(chan itemToWrite),
+		hostLockSlots:     make(chan struct{}, hostLockConcurrency(cfg.MaxOpenConns)),
 		stmtCache:         make(map[string]*sqlx.Stmt),
 		serverPrivateKey:  conns.Options.PrivateKey,
 		Datastore:         NewAndroidDatastore(conns.Options.Logger, conns.Primary, conns.Replica),

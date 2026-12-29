@@ -57,6 +57,10 @@ func (m *mockDatastore) GetEndUserNotificationByUUID(context.Context, string) (*
 	return nil, nil
 }
 
+func (m *mockDatastore) ListHostEndUserNotifications(context.Context, uint, string) ([]*api.EndUserNotification, error) {
+	return nil, nil
+}
+
 func (m *mockDatastore) GetEndUserNotificationByExecutionID(context.Context, string) (*api.EndUserNotification, error) {
 	return nil, nil
 }

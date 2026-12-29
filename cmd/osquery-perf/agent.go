@@ -671,8 +671,9 @@ type agent struct {
 	installedProfilesMu sync.Mutex
 	installedProfiles   map[string]installedMDMProfile
 
-	disableScriptExec   bool
-	disableFleetDesktop bool
+	endUserNotificationFailProb float64
+	disableScriptExec           bool
+	disableFleetDesktop         bool
 	// desktopPingInterval is Fleet Desktop's ping interval while it doesn't
 	// rely on orbit (1m; 10s simulates fleetd before Fleet Desktop relied on
 	// orbit).
@@ -2351,6 +2352,27 @@ func (a *agent) doWindowsMDMCheckIn(onDemand bool) (newPollInterval time.Duratio
 	return newPollInterval
 }
 
+// Mirror end_user_notification.sh after URL expansion. Admin scripts can probe
+// the capability, so the expanded device page URL tells the two apart.
+const (
+	endUserNotificationScriptMarker = "FleetDesktopCapabilities.notify"
+	endUserNotificationURLMarker    = "/notifications/"
+)
+
+// endUserNotificationFailExitCode returns a simulated screen locked (41) or
+// notification already open (50) exit code for a queued notification script.
+func (a *agent) endUserNotificationFailExitCode(scriptContents string) (int, bool) {
+	if a.endUserNotificationFailProb <= 0 || !strings.Contains(scriptContents, endUserNotificationScriptMarker) ||
+		!strings.Contains(scriptContents, endUserNotificationURLMarker) ||
+		rand.Float64() >= a.endUserNotificationFailProb { // nolint:gosec // ignore weak randomizer
+		return 0, false
+	}
+	if rand.Intn(2) == 1 { // nolint:gosec // ignore weak randomizer
+		return 50, true
+	}
+	return 41, true
+}
+
 func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClient) {
 	if a.scriptExecRunning.Swap(true) {
 		// if Swap returns true, the goroutine was already running, exit
@@ -2388,6 +2410,9 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		buf := make([]byte, outputLen)
 		n, _ := io.ReadFull(cryptorand.Reader, buf)
 		exitCode := rand.Intn(2)
+		if code, ok := a.endUserNotificationFailExitCode(script.ScriptContents); ok {
+			exitCode = code
+		}
 		runtime := rand.Intn(5)
 		time.Sleep(time.Duration(runtime) * time.Second)
 
@@ -4875,6 +4900,9 @@ func main() {
 		softwareGoBinariesQueryFailureProb       = flag.Float64("software_go_binaries_query_fail_prob", 0.0, "Probability of the software go_binaries query failing")
 		softwareAIToolsQueryFailureProb          = flag.Float64("software_ai_tools_query_fail_prob", 0.0, "Probability of the software ai_tools query failing (Fleet Premium only sends it)")
 
+		endUserNotificationFailProb = flag.Float64("end_user_notification_fail_prob", 0,
+			"Probability of a notification script failing with screen locked or another notification open, split evenly. Other notification scripts keep the random 0 or 1 exit code")
+
 		softwareInstallerPreInstallFailureProb = flag.Float64("software_installer_pre_install_fail_prob", 0.05,
 			"Probability of the pre-install query failing")
 		softwareInstallerInstallFailureProb = flag.Float64("software_installer_install_fail_prob", 0.05,
@@ -5363,6 +5391,7 @@ func main() {
 			*mdmAPNSURL,
 			*websocketProb,
 		)
+		a.endUserNotificationFailProb = *endUserNotificationFailProb
 		a.stats = stats
 		a.nodeKeyManager = nodeKeyManager
 		go a.runLoop(i, *onlyAlreadyEnrolled)

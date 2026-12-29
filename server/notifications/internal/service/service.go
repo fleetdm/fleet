@@ -63,6 +63,22 @@ func (s *Service) NotificationAwaitingDisplay(ctx context.Context, hostID uint, 
 	return notification, nil
 }
 
+func (s *Service) GetNotification(ctx context.Context, notificationUUID string) (*api.EndUserNotification, error) {
+	notification, err := s.ds.GetEndUserNotificationByUUID(ctx, notificationUUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get end user notification")
+	}
+	return notification, nil
+}
+
+func (s *Service) ListHostNotifications(ctx context.Context, hostID uint, kind string) ([]*api.EndUserNotification, error) {
+	notifications, err := s.ds.ListHostEndUserNotifications(ctx, hostID, kind)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list host end user notifications")
+	}
+	return notifications, nil
+}
+
 func (s *Service) RescheduleNotificationsAwaitingDispatch(ctx context.Context, hostID uint, kind string, nextAttemptAt, expiresAt time.Time) error {
 	if err := s.ds.RescheduleEndUserNotificationsAwaitingDispatch(ctx, hostID, kind, nextAttemptAt, expiresAt); err != nil {
 		return ctxerr.Wrap(ctx, err, "reschedule end user notifications awaiting dispatch")
@@ -104,6 +120,9 @@ func (s *Service) render(ctx context.Context, notification *api.EndUserNotificat
 	view, err := kind.Render(ctx, notification)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "notification kind rendering view")
+	}
+	if view != nil {
+		view.Type = notification.Kind
 	}
 	return view, nil
 }

@@ -47,6 +47,7 @@ func (s *Service) ApplyAction(ctx context.Context, hostID uint, notificationUUID
 	}
 
 	if view != nil {
+		view.Type = notification.Kind
 		return view, nil
 	}
 	return s.render(ctx, notification)

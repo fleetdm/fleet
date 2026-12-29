@@ -26,6 +26,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
@@ -105,6 +106,7 @@ func TestHosts(t *testing.T) {
 		{"AggregatedMDMStatusPersonalByTeamAndPlatform", testAggregatedMDMStatusPersonalByTeamAndPlatform},
 		{"ListMunkiIssueID", testHostsListMunkiIssueID},
 		{"Enroll", testHostsEnroll},
+		{"WithHostLock", testWithHostLock},
 		{"EnrollOsqueryRequireOrbitEnrolledHost", testHostsEnrollOsqueryRequireOrbitEnrolledHost},
 		{"LoadHostByNodeKey", testHostsLoadHostByNodeKey},
 		{"LoadHostByNodeKeyCaseSensitive", testHostsLoadHostByNodeKeyCaseSensitive},
@@ -17416,5 +17418,104 @@ func TestHostSelectListsMatchHostFields(t *testing.T) {
 			require.NotNil(t, m, "%s: %q", name, e.expr)
 			require.Equal(t, e.field, m[1], "%s: the expression for %q loads column %q", name, e.field, m[1])
 		}
+	}
+}
+
+func testWithHostLock(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host, err := ds.NewHost(ctx, &fleet.Host{UUID: "host-lock", Hostname: "host-lock", NodeKey: new("host-lock"), Platform: "darwin"})
+	require.NoError(t, err)
+	callbackErr := errors.New("callback failed")
+	require.ErrorIs(t, ds.WithHostLock(ctx, host.ID, func(ctx context.Context) error {
+		require.True(t, ctxdb.IsPrimaryRequired(ctx))
+		return callbackErr
+	}), callbackErr)
+	// A failed callback must release the lock for the next operation.
+	require.NoError(t, ds.WithHostLock(ctx, host.ID, func(context.Context) error { return nil }))
+	otherHost, err := ds.NewHost(ctx, &fleet.Host{UUID: "host-lock-other", Hostname: "host-lock-other", NodeKey: new("host-lock-other"), Platform: "darwin"})
+	require.NoError(t, err)
+	originalSlots := ds.hostLockSlots
+	ds.hostLockSlots = make(chan struct{}, 1)
+	defer func() { ds.hostLockSlots = originalSlots }()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	firstDone := make(chan error, 1)
+	secondDone := make(chan error, 1)
+	secondEntered := make(chan struct{})
+	go func() {
+		firstDone <- ds.WithHostLock(ctx, host.ID, func(context.Context) error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+	go func() {
+		secondDone <- ds.WithHostLock(ctx, otherHost.ID, func(context.Context) error { close(secondEntered); return nil })
+	}()
+	select {
+	case <-secondEntered:
+		t.Error("second host lock entered while the only slot was held")
+	case <-time.After(50 * time.Millisecond):
+	}
+	waitCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, ds.WithHostLock(waitCtx, otherHost.ID, func(context.Context) error { return nil }), context.Canceled)
+	close(release)
+	require.NoError(t, <-firstDone)
+	require.NoError(t, <-secondDone)
+	<-secondEntered
+	called := false
+	err = ds.WithHostLock(ctx, 0, func(context.Context) error { called = true; return nil })
+	require.True(t, fleet.IsNotFound(err))
+	require.False(t, called)
+}
+
+func TestWithHostLockCanceledWait(t *testing.T) {
+	ds := &Datastore{hostLockSlots: make(chan struct{}, 1)}
+	ds.hostLockSlots <- struct{}{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	called := false
+	err := ds.WithHostLock(ctx, 1, func(context.Context) error { called = true; return nil })
+	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, called)
+}
+
+func TestWithHostLockSingleConnection(t *testing.T) {
+	base := CreateMySQLDS(t)
+	host, err := base.NewHost(t.Context(), &fleet.Host{UUID: "host-lock-conns", Hostname: "host-lock-conns", NodeKey: new("host-lock-conns"), Platform: "darwin"})
+	require.NoError(t, err)
+	for _, maxOpen := range []int{1, 2} {
+		t.Run(strconv.Itoa(maxOpen), func(t *testing.T) {
+			cfg := base.config
+			cfg.MaxOpenConns, cfg.MaxIdleConns = maxOpen, maxOpen
+			ds, err := New(cfg, clock.NewMockClock(), LimitAttempts(1))
+			require.NoError(t, err)
+			t.Cleanup(func() { ds.Close() })
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			called := false
+			err = ds.WithHostLock(ctx, host.ID, func(ctx context.Context) error {
+				called = true
+				_, err := ds.ListLastTitleInstallDataForHosts(ctx, []uint{host.ID}, []uint{1})
+				return err
+			})
+			if maxOpen == 1 {
+				require.ErrorContains(t, err, "max_open_conns")
+				require.False(t, called)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, called)
+		})
+	}
+}
+
+func TestHostLockConcurrency(t *testing.T) {
+	for _, tc := range []struct{ maxOpen, want int }{{0, 12}, {-1, 12}, {50, 12}, {100, 25}, {4, 1}, {2, 1}, {1, 0}} {
+		t.Run(strconv.Itoa(tc.maxOpen), func(t *testing.T) {
+			require.Equal(t, tc.want, hostLockConcurrency(tc.maxOpen))
+		})
 	}
 }

@@ -58,6 +58,19 @@ func shouldNotificationBeReminder(patchNotification *fleet.PatchNotification, no
 // show. nothingToShow means every app was already updated: the caller records failureMessage as the
 // script's result, so the script never runs, then calls failPatchNotificationWithNothingToShow.
 func (svc *Service) setPatchNotificationPayloadForDisplay(ctx context.Context, hostID uint, notificationUUID string) (failureMessage string, nothingToShow bool) {
+	reader, err := svc.patchNotificationReader(ctx)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "failed to get the notification reader", "notification_uuid", notificationUUID, "err", err)
+		return "Fleet couldn't load the notification this script belongs to.", false
+	}
+	notification, err := reader.GetNotification(ctx, notificationUUID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "failed to get the notification a script belongs to", "notification_uuid", notificationUUID, "err", err)
+		return "Fleet couldn't load the notification this script belongs to.", false
+	}
+	if notification.Kind == fleet.PatchDeadlineEarlyNotificationKind {
+		return svc.setEarlyPatchNotificationPayloadForDisplay(ctx, notification)
+	}
 	patchNotification, err := svc.ds.GetPatchNotification(ctx, notificationUUID)
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "failed to get the patch notification a script belongs to", "notification_uuid", notificationUUID, "err", err)
@@ -148,6 +161,7 @@ type patchNotificationActivityWriter interface {
 // a notification go through the notifications context's service.
 type patchNotificationService interface {
 	notifications_api.DelayNotificationService
+	notifications_api.NotificationReadService
 	notifications_api.ActOnNotificationService
 	notifications_api.SetNotificationStatusService
 }
@@ -189,9 +203,10 @@ func (k *patchNotificationKind) Name() string {
 // It returns false when days is empty.
 func nextPatchDeadline(now time.Time, loc *time.Location, days []string, hour, minute int) (time.Time, bool) {
 	local := now.In(loc)
-	// 0 through 7 so today's weekday a week out is a candidate when today's deadline is too close.
+	// 0 through 8 so a deadline a week out is a candidate when the nearest is too close. That can be
+	// tomorrow's when the 1 hour notice falls before midnight.
 	// Noon keeps a midnight DST gap from moving the day back.
-	for i := 0; i <= 7; i++ {
+	for i := 0; i <= 8; i++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+i, 12, 0, 0, 0, loc)
 		if !slices.Contains(days, strings.ToLower(day.Weekday().String())) {
 			continue
@@ -249,14 +264,26 @@ func (svc *Service) createPatchNotificationForEndUser(ctx context.Context, host 
 		}
 		firstNotice := deadline.Add(-patchNotificationFirstNoticeBefore)
 		nextAttemptAt = &firstNotice
-
-		// Re-skips arrive every policy run, so a timezone or settings change reaches undispatched rows before the notice.
-		if err := svc.notificationsSvc.RescheduleNotificationsAwaitingDispatch(ctx, host.ID, kind,
-			firstNotice, firstNotice.Add(notifications_api.EndUserNotificationMaxLifetime)); err != nil {
-			return ctxerr.Wrap(ctx, err, "reschedule patch deadline notifications")
-		}
 	}
 
+	if nextAttemptAt != nil {
+		return svc.ds.WithHostLock(ctx, host.ID, func(ctx context.Context) error {
+			// Re-skips move undispatched rows after a timezone or settings change.
+			if err := svc.notificationsSvc.RescheduleNotificationsAwaitingDispatch(ctx, host.ID, kind,
+				*nextAttemptAt, nextAttemptAt.Add(notifications_api.EndUserNotificationMaxLifetime)); err != nil {
+				return ctxerr.Wrap(ctx, err, "reschedule patch deadline notifications")
+			}
+
+			if err := svc.createOrJoinPatchNotification(ctx, host, install, kind, nextAttemptAt); err != nil {
+				return err
+			}
+			return svc.ensureEarlyNotice(ctx, host.ID, nextAttemptAt.Add(patchNotificationFirstNoticeBefore), time.Now().UTC())
+		})
+	}
+	return svc.createOrJoinPatchNotification(ctx, host, install, kind, nextAttemptAt)
+}
+
+func (svc *Service) createOrJoinPatchNotification(ctx context.Context, host *fleet.Host, install *fleet.HostSoftwareInstallerResult, kind string, nextAttemptAt *time.Time) error {
 	exists, err := svc.ds.PatchNotificationExistsForApp(ctx, host.ID, *install.SoftwareTitleID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "check whether a patch notification exists for this app")
@@ -352,6 +379,9 @@ func (k *patchNotificationKind) Render(ctx context.Context, notification *notifi
 // installsQueued is passed in rather than read, so an action that just queued
 // the installs can build the view it returns without reading its own write back.
 func (k *patchNotificationKind) renderView(ctx context.Context, notification *notifications_api.EndUserNotification, installsQueued bool) (*notifications_api.NotificationView, error) {
+	if k.name == fleet.PatchDeadlineEarlyNotificationKind {
+		return k.renderEarlyView(ctx, notification, installsQueued)
+	}
 	apps, err := k.ds.ListPatchNotificationApps(ctx, notification.UUID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "list patch notification apps")
@@ -395,46 +425,7 @@ func (k *patchNotificationKind) renderView(ctx context.Context, notification *no
 		}
 	}
 
-	items := make([]notifications_api.NotificationItem, 0, len(apps))
-	for _, app := range apps {
-		item := notifications_api.NotificationItem{
-			SoftwareTitleID: app.SoftwareTitleID,
-			Name:            app.Name,
-			DisplayName:     app.DisplayName,
-		}
-		if app.HasIcon {
-			icon := fleet.SoftwareTitleIcon{SoftwareTitleID: app.SoftwareTitleID}
-			iconURL := icon.IconUrlWithDeviceToken(deviceToken)
-			item.IconURL = &iconURL
-		}
-		// an app whose policy changed patch option is never installed, so it shows no progress
-		if installsQueued && !app.PolicyOptionChanged {
-			installStatus := installStatusesByTitle[app.SoftwareTitleID]
-			// Fail an app whose installer was deleted, because no install was ever queued for it.
-			if app.SoftwareInstallerID == nil {
-				installStatus = fleet.SoftwareInstallFailed
-			}
-			if app.UpdatedInInventory {
-				installStatus = fleet.SoftwareInstalled
-			}
-
-			switch installStatus {
-			case fleet.SoftwareInstalled:
-				item.InstallStatus = string(fleet.SoftwareInstalled)
-				item.Status = "Updated"
-			case fleet.SoftwareInstallFailed:
-				item.InstallStatus = string(fleet.SoftwareInstallFailed)
-				item.Status = "Failed"
-			case "canceled_install":
-				item.InstallStatus = ""
-				item.Status = ""
-			default:
-				item.InstallStatus = string(fleet.SoftwareInstallPending)
-				item.Status = "Updating..."
-			}
-		}
-		items = append(items, item)
-	}
+	items := patchNotificationItems(apps, installStatusesByTitle, deviceToken, installsQueued)
 
 	description := "These apps will close and update in **1 hour**."
 	switch {
@@ -482,11 +473,60 @@ func (k *patchNotificationKind) renderView(ctx context.Context, notification *no
 	}, nil
 }
 
+func patchNotificationItems(apps []fleet.PatchNotificationAppDetail, installStatusesByTitle map[uint]fleet.SoftwareInstallerStatus, deviceToken string, installsQueued bool) []notifications_api.NotificationItem {
+	items := make([]notifications_api.NotificationItem, 0, len(apps))
+	for _, app := range apps {
+		item := notifications_api.NotificationItem{
+			SoftwareTitleID: app.SoftwareTitleID,
+			Name:            app.Name,
+			DisplayName:     app.DisplayName,
+		}
+		if app.HasIcon {
+			icon := fleet.SoftwareTitleIcon{SoftwareTitleID: app.SoftwareTitleID}
+			iconURL := icon.IconUrlWithDeviceToken(deviceToken)
+			item.IconURL = &iconURL
+		}
+		// an app whose policy changed patch option is never installed, so it shows no progress
+		if installsQueued && !app.PolicyOptionChanged {
+			installStatus := installStatusesByTitle[app.SoftwareTitleID]
+			// Fail an app whose installer was deleted, because no install was ever queued for it.
+			if app.SoftwareInstallerID == nil {
+				installStatus = fleet.SoftwareInstallFailed
+			}
+			if app.UpdatedInInventory {
+				installStatus = fleet.SoftwareInstalled
+			}
+
+			switch installStatus {
+			case fleet.SoftwareInstalled:
+				item.InstallStatus = string(fleet.SoftwareInstalled)
+				item.Status = "Updated"
+			case fleet.SoftwareInstallFailed:
+				item.InstallStatus = string(fleet.SoftwareInstallFailed)
+				item.Status = "Failed"
+			case "canceled_install":
+				item.InstallStatus = ""
+				item.Status = ""
+			default:
+				item.InstallStatus = string(fleet.SoftwareInstallPending)
+				item.Status = "Updating..."
+			}
+		}
+		items = append(items, item)
+	}
+
+	return items
+}
+
 func (k *patchNotificationKind) OnVerify(ctx context.Context, notification *notifications_api.EndUserNotification, displayedAt time.Time) error {
 	return nil
 }
 
 func (k *patchNotificationKind) OnDelay(ctx context.Context, notification *notifications_api.EndUserNotification) (*notifications_api.NotificationView, error) {
+	if k.name == fleet.PatchDeadlineEarlyNotificationKind {
+		// Returning a view lets the page close without rendering a target that may have expired.
+		return &notifications_api.NotificationView{UUID: notification.UUID}, nil
+	}
 	// RemindAndInstallDuePatches sends the reminder whatever the end user pressed, so the button only
 	// has to close the toast, which the page does over the bridge. Leaving the row alone is also what
 	// stops the button buying more time.
@@ -642,7 +682,7 @@ func (k *patchNotificationKind) remindOrInstallDuePatch(
 		}
 		appsToQueue = append(appsToQueue, app)
 	}
-	_, err = k.queuePatchNotificationInstalls(ctx, duePatch.NotificationUUID, duePatch.HostID, appsToQueue, installsByTitle)
+	_, err = k.queuePatchNotificationInstalls(ctx, duePatch.NotificationUUID, duePatch.HostID, appsToQueue, installsByTitle, true)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "queue patch notification installs at the deadline")
 	}
@@ -713,12 +753,18 @@ func splitUpdatedPatchNotificationApps(
 func (k *patchNotificationKind) OnAction(ctx context.Context, notification *notifications_api.EndUserNotification, actionID string) (*notifications_api.NotificationView, error) {
 	switch actionID {
 	case patchNotificationActionUpdateNow:
+		if k.name == fleet.PatchDeadlineEarlyNotificationKind {
+			return k.updateEarlyNow(ctx, notification)
+		}
 		return k.updateNow(ctx, notification)
 
 	case patchNotificationActionRemind:
 		return k.OnDelay(ctx, notification)
 
 	case patchNotificationActionDismiss:
+		if k.name == fleet.PatchDeadlineEarlyNotificationKind {
+			return &notifications_api.NotificationView{UUID: notification.UUID}, nil
+		}
 		return nil, nil
 
 	default:
@@ -762,7 +808,7 @@ func (k *patchNotificationKind) updateNow(ctx context.Context, notification *not
 		return nil, ctxerr.Wrapf(ctx, err, "list host last title install data: host_id=%d", notification.HostID)
 	}
 
-	installsRecorded, queueErr := k.queuePatchNotificationInstalls(ctx, notification.UUID, notification.HostID, apps, installsByTitle)
+	installsRecorded, queueErr := k.queuePatchNotificationInstalls(ctx, notification.UUID, notification.HostID, apps, installsByTitle, true)
 	if queueErr != nil {
 		// hand the notification back only when what went out was recorded, so the next press finishes the rest
 		if installsRecorded {
@@ -788,6 +834,7 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 	hostID uint,
 	apps []fleet.PatchNotificationAppDetail,
 	installsByTitle map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData,
+	markQueued bool,
 ) (installsRecorded bool, err error) {
 	// install_queued records that an app has been dealt with, whether that meant queueing an install
 	// or deciding not to. An app left unmarked is one this pass could not queue, which is what tells
@@ -847,6 +894,9 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 	}
 
 	// the installs are already out, so a failure here leaves them unrecorded and a second attempt would repeat them
+	if !markQueued {
+		return true, errors.Join(queueErrs...)
+	}
 	err = k.ds.SetPatchNotificationAppsQueued(ctx, notificationUUID, queuedTitleIDs)
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "set patch notification apps queued")
@@ -855,6 +905,9 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 }
 
 func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *notifications_api.EndUserNotification, outcome notifications_api.NotificationOutcome) error {
+	if k.name == fleet.PatchDeadlineEarlyNotificationKind {
+		return k.onEarlyOutcome(ctx, notification, outcome)
+	}
 	reminder, err := patchNotificationIsReminder(notification.Payload)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "read patch notification payload")
@@ -946,7 +999,7 @@ func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *not
 		SoftwareTitles:        softwareTitles,
 		Software:              software,
 		PolicyIDs:             policyIDs,
-		TimeBefore:            int(timeBefore.Seconds()),
+		TimeBefore:            new(int(timeBefore.Seconds())),
 		InstallAt:             installAt,
 		Status:                status,
 		ScriptExecutionID:     outcome.ExecutionID,

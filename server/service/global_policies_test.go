@@ -531,6 +531,33 @@ func TestApplyPolicySpecsPatchWhenClosedRequiresPremium(t *testing.T) {
 	})
 }
 
+func TestApplyPolicySpecsPatchDeadlineRequiresPremium(t *testing.T) {
+	for _, tier := range []string{fleet.TierFree, fleet.TierPremium} {
+		t.Run(tier, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{}, nil
+			}
+			ds.TeamByNameFunc = func(_ context.Context, name string) (*fleet.Team, error) {
+				return &fleet.Team{ID: 1, Name: name}, nil
+			}
+			ds.ApplyPolicySpecsFunc = func(context.Context, uint, []*fleet.PolicySpec) error { return nil }
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: tier}})
+			ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+			err := svc.ApplyPolicySpecs(ctx, []*fleet.PolicySpec{{
+				Name: "deadline policy", Team: "fleet1", Type: fleet.PolicyTypePatch, PatchDeadline: true,
+			}})
+			if tier == fleet.TierFree {
+				require.ErrorIs(t, err, fleet.ErrMissingLicense)
+				require.False(t, ds.ApplyPolicySpecsFuncInvoked)
+			} else {
+				require.NoError(t, err)
+				require.True(t, ds.ApplyPolicySpecsFuncInvoked)
+			}
+		})
+	}
+}
+
 func TestApplyPolicySpecsDefaultType(t *testing.T) {
 	ds := new(mock.Store)
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
