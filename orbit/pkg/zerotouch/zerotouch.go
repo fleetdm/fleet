@@ -926,8 +926,10 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch) error {
 		} else if kept {
 			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first.
 			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment() {
-				// The gate may be up from a start before the kept accounts showed up: Ctrl+Shift+X keeps working meanwhile.
-				if r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
+				// A start before the kept accounts showed up may have put the gate up, writing the sign-in state first:
+				// Ctrl+Shift+X keeps working meanwhile. Without a gate, ending early would move a kept account's enrollment.
+				_, err := os.Stat(filepath.Join(r.dir, SignInStateFile))
+				if err == nil && r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
 					return r.keepBroker()
 				}
 				return nil

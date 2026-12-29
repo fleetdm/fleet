@@ -1431,6 +1431,24 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Len(t, h.sys.brokers, brokers+1)
 		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
 	})
+
+	t.Run("seen at the first start with the sign-in screen up starts no broker while the move fails", func(t *testing.T) {
+		h := newHarness(t)
+		st := h.runner.state
+		st.AfterReset = true
+		require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+		h.runner = h.mustNewRunner()
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.sys.keptUser = true
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.sys.bindErr = errors.New("access denied")
+		h.held()
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.False(t, h.sys.installed, "no gate")
+		require.Empty(t, h.sys.brokers, "no Ctrl+Shift+X without a gate")
+	})
 }
 
 func TestRunnerRequiredInstallFailed(t *testing.T) {
