@@ -1999,6 +1999,10 @@ func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 		var onSystem bool
 		if onSystem, err = r.sys.MDMEnrollmentOnSystem(); err == nil && !onSystem {
 			log.Info().Msg("windows zero-touch: the moved mdm enrollment is gone, not reporting it")
+			r.state.MovedEnrollmentID = ""
+			if err := r.writeState(r.state); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: save state")
+			}
 			return true
 		}
 	}
