@@ -7,7 +7,7 @@ import AutomationsButton from "components/buttons/AutomationsButton";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import TeamsHeader from "components/TeamsHeader";
@@ -540,7 +540,7 @@ const SoftwarePage = ({ children, router, location }: ISoftwarePageProps) => {
           {/* Until the tier is known, softwareFilters can't tell a Premium-only
           filter in the URL from one to drop on Free. */}
           {isPremiumTier === undefined ? (
-            <Spinner />
+            <PageLoadingSpinner />
           ) : (
             React.cloneElement(children, {
               router,

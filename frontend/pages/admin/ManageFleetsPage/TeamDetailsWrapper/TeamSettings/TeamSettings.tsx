@@ -10,8 +10,8 @@ import Dropdown from "components/forms/fields/Dropdown";
 import InputField from "components/forms/fields/InputField";
 import { isValidURL } from "components/forms/validators";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import useTeamIdParam from "hooks/useTeamIdParam";
 import { HistoricalDataConfigKey } from "interfaces/charts";
@@ -76,7 +76,7 @@ const validateTeamSettingsFormData = (
   if (curFormData.teamHostStatusWebhookEnabled) {
     if (!isValidURL({ url: curFormData.teamHostStatusWebhookDestinationUrl })) {
       const errorPrefix = curFormData.teamHostStatusWebhookDestinationUrl
-        ? `${curFormData.teamHostStatusWebhookDestinationUrl} is not`
+        ? "Enter"
         : "Please enter";
       errors.host_status_webhook_destination_url = `${errorPrefix} a valid webhook destination URL`;
     }
@@ -362,7 +362,7 @@ const TeamSettings = ({ location, router }: ITeamSubnavProps) => {
       return <DataError verticalPaddingSize="pad-xxxlarge" />;
     }
     if (isLoadingTeamConfig || isLoadingAppConfig) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     return (
       <form onSubmit={updateTeamSettings}>

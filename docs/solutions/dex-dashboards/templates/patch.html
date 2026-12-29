@@ -1,9 +1,10 @@
 <title>Patch velocity</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .chart { width: 100%; height: auto; display: block; }
@@ -18,7 +19,7 @@
 .lever .x { grid-column: 2; grid-row: 1 / span 2; text-align: right; align-self: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .lever .x span { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; }
 .ver { font-family: var(--font-mono); font-size: 12px; }
-.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 6px 24px; }
 .split h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink); }
 .app-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); }
@@ -139,11 +140,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const fleets = [...new Set(Object.values(DATA.hosts).map((x) => x.f))].sort();
 const platformCounts = {};
 for (const x of Object.values(DATA.hosts)) platformCounts[x.p] = (platformCounts[x.p] || 0) + 1;
@@ -271,8 +272,9 @@ function render() {
     ? (p90 > SLA ? `The first half lands in ${fmt.days(p50)}. The slowest tenth takes ${fmt.n(Math.round(p90 - p50))} more days, past the ${SLA}-day target.`
       : `Nine in ten updates land within ${fmt.days(p90)}, inside the ${SLA}-day target.`)
     : `${fmt.pct(pCur)} of app installs run the newest version. ${noun(laggards.filter((l) => l.ts.length >= 3).length)} ${laggards.filter((l) => l.ts.length >= 3).length === 1 ? "is" : "are"} behind on three or more apps.`;
+  const timedDays = DATA.timed_days || 90;
   const support = timed
-    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last 90 days.`
+    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last ${timedDays} days.`
     : `Timing starts with the next release. Since ${fmt.date(DATA.history_since)}, every new version Fleet sees is timed until each computer reports it. ${timing.n ? `${fmt.plural(timing.n, "update")} timed so far.` : `No new versions timed yet (${fmt.plural(daysSince, "day")} of history).`}`;
   const osTs = titles.filter((t) => t.type === "os").sort((a, b) => b.installs - a.installs);
   if (!titles.length) {
@@ -282,7 +284,7 @@ function render() {
         h("p", { class: "support" }, `Patch velocity compares versions across computers, so a title needs ${DATA.min_installs} installs in the selected fleet and platform to count.${PLATFORM === "linux" ? " On Linux, that's the OS point release and apps whose vendors ship their own packages." : ""}`)));
   } else mount("hero", left,
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support)),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "App installs on newest"), h("b", {}, fmt.pct(pCur))),
       osTs.slice(0, 2).map((t) => [h("div", { class: "rail-row" }, h("span", {}, t.per_release ? `${t.name} patched` : `On ${t.p === "linux" ? `newest ${t.name}` : `${t.name} ${verLabel(t, t.newest)}`}+`), h("b", {}, fmt.pct(t.pct))),
         // Each Mac against the latest update for its major version, like 26.7.3 on macOS 26.
@@ -292,9 +294,8 @@ function render() {
 
   const byHost = timing.byHost;
   const hostMeans = Object.values(byHost).map(([cnt, total]) => total / cnt);
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
-    stat("Updates timed", fmt.n(timing.n), "last 90 days"),
+    stat("Updates timed", fmt.n(timing.n), `last ${timedDays} days`),
     stat(`${Noun(true)} patched`, fmt.n(Object.keys(byHost).length), "at least one timed update"),
     stat("Apps updated", fmt.n(Object.keys(timing.byApp).length), "with a timed update"),
     stat("Within target", timing.n ? fmt.pct(share) : "---", mixed ? "each update's own target" : `${SLA} days or less`),

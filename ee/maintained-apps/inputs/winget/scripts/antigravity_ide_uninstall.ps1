@@ -147,6 +147,21 @@ function Invoke-AsUser {
     }
 }
 
+# Says which processes have a DLL or program from the folder loaded, the usual
+# reason it can't be deleted.
+function Write-LoadedModules {
+    param([string]$Path)
+
+    foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+        try { $modules = @($proc.Modules) } catch { continue }
+        foreach ($module in $modules) {
+            if ($module.FileName -and $module.FileName.StartsWith("$Path\", [System.StringComparison]::OrdinalIgnoreCase)) {
+                Write-Host "  $($proc.ProcessName) (PID $($proc.Id)) has $($module.FileName) loaded."
+            }
+        }
+    }
+}
+
 # A user can write to their own profile, including swapping a folder for a link
 # elsewhere, so their folder is removed as them rather than as SYSTEM. cmd
 # expands %VAR% even inside quotes, so a path containing % is never passed to it.
@@ -160,6 +175,26 @@ function Remove-AppDir {
     if ($Sid) {
         try {
             $null = Invoke-AsUser -Sid $Sid -ExePath "$env:SystemRoot\System32\cmd.exe" -Arguments "/d /c rd /s /q `"$Path`""
+            if (Test-Path -LiteralPath $Path) {
+                Write-LoadedModules $Path
+                # A DLL another process has loaded, such as the Windows 11 context-menu
+                # extension, can't be deleted but can be renamed. Move what's left into the
+                # user's temp folder so the install folder itself can go.
+                Write-Host "  Moving the files still in $Path to the user's temp folder."
+                $quoted = $Path -replace "'", "''"
+                $command = @"
+`$dir = '$quoted'
+`$dest = Join-Path ([IO.Path]::GetTempPath()) ('fleet-antigravity-ide-' + [guid]::NewGuid().ToString('N'))
+`$null = New-Item -ItemType Directory -Path `$dest -Force
+Get-ChildItem -LiteralPath `$dir -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Move-Item -LiteralPath `$_.FullName -Destination (Join-Path `$dest ([guid]::NewGuid().ToString('N') + '_' + `$_.Name)) -Force -ErrorAction SilentlyContinue
+}
+Remove-Item -LiteralPath `$dir -Recurse -Force -ErrorAction SilentlyContinue
+"@
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                $null = Invoke-AsUser -Sid $Sid -ExePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+                    -Arguments "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+            }
         } catch {
             Write-Host "  $_"
         }

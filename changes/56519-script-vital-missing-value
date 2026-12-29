@@ -1,0 +1,1 @@
+- Fixed scripts and software install scripts that use a custom host vital with no value for the host staying pending forever and blocking the host's queue; they now fail with a message naming the vital.

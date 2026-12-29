@@ -1,0 +1,8 @@
+{
+  "name": "Rex",
+  "unique_identifier": "com.superlogical.rex",
+  "token": "rex-app",
+  "installer_format": "dmg",
+  "slug": "rex/darwin",
+  "default_categories": ["Developer tools"]
+}

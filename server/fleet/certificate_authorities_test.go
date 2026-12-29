@@ -170,6 +170,29 @@ func TestGroupedCertificateAuthorities(t *testing.T) {
 	require.Equal(t, "another-custom-scep-proxy-challenge", mapped["another-custom-scep-proxy-name"].Challenge)
 }
 
+func TestGroupedCertificateAuthoritiesSummaries(t *testing.T) {
+	grouped := GroupedCertificateAuthorities{
+		NDESSCEP:        &NDESSCEPProxyCA{ID: 1},
+		DigiCert:        []DigiCertCA{{ID: 2, Name: "digicert"}},
+		CustomScepProxy: []CustomSCEPProxyCA{{ID: 3, Name: "scep"}},
+		Hydrant:         []HydrantCA{{ID: 4, Name: "hydrant"}},
+		EST:             []ESTProxyCA{{ID: 5, Name: "est"}},
+		Smallstep:       []SmallstepSCEPProxyCA{{ID: 6, Name: "smallstep"}},
+		EJBCA:           []EJBCA{{ID: 7, Name: "ejbca"}},
+		GoogleCAS:       []GoogleCASCA{{ID: 8, Name: "google"}},
+	}
+	require.Equal(t, []*CertificateAuthoritySummary{
+		{ID: 1, Name: "NDES", Type: string(CATypeNDESSCEPProxy)},
+		{ID: 2, Name: "digicert", Type: string(CATypeDigiCert)},
+		{ID: 3, Name: "scep", Type: string(CATypeCustomSCEPProxy)},
+		{ID: 4, Name: "hydrant", Type: string(CATypeHydrant)},
+		{ID: 5, Name: "est", Type: string(CATypeCustomESTProxy)},
+		{ID: 6, Name: "smallstep", Type: string(CATypeSmallstep)},
+		{ID: 7, Name: "ejbca", Type: string(CATypeEJBCA)},
+		{ID: 8, Name: "google", Type: string(CATypeGoogleCAS)},
+	}, grouped.Summaries())
+}
+
 func TestGroupCertificateAuthoritiesByTypeEJBCA(t *testing.T) {
 	grouped, err := GroupCertificateAuthoritiesByType([]*CertificateAuthority{
 		{
@@ -549,4 +572,24 @@ func TestCertificateAuthorityGoogleCASCA(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestCertificateAuthoritiesBatchOperationsChanges(t *testing.T) {
+	empty := []CertificateAuthorityRef{}
+	require.Equal(t, CertificateAuthorityChanges{Added: empty, Updated: empty, Deleted: empty}, (&CertificateAuthoritiesBatchOperations{}).Changes())
+
+	ca := func(caType CAType, name string) *CertificateAuthority {
+		return &CertificateAuthority{Type: string(caType), Name: new(name)}
+	}
+	ops := &CertificateAuthoritiesBatchOperations{
+		Add:    []*CertificateAuthority{ca(CATypeSmallstep, "B"), ca(CATypeDigiCert, "Z"), ca(CATypeSmallstep, "A")},
+		Delete: []*CertificateAuthority{ca(CATypeHydrant, "WIFI"), {Type: string(CATypeEJBCA)}},
+	}
+	require.Equal(t, CertificateAuthorityChanges{
+		Added: []CertificateAuthorityRef{
+			{Type: string(CATypeDigiCert), Name: "Z"}, {Type: string(CATypeSmallstep), Name: "A"}, {Type: string(CATypeSmallstep), Name: "B"},
+		},
+		Updated: empty,
+		Deleted: []CertificateAuthorityRef{{Type: string(CATypeEJBCA)}, {Type: string(CATypeHydrant), Name: "WIFI"}},
+	}, ops.Changes())
 }

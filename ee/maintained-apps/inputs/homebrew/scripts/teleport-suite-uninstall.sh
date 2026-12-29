@@ -4,21 +4,16 @@
 LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')
 # functions
 
+# PKGID is a regular expression that must match the whole receipt ID.
 expand_pkgid_and_map() {
   local PKGID="$1"
   local FUNC="$2"
-  if [[ "$PKGID" == *"*" ]]; then
-    local prefix="${PKGID%\*}"
-    # Convert (.*) to .* for regex matching to handle patterns like (.*).com.example.app
-    local regex_pattern=$(echo "$prefix" | sed 's/(\.\*)/.*/g')
-    echo "Expanding wildcard for PKGID: $PKGID (pattern: ^${regex_pattern})"
-    for receipt in $(pkgutil --pkgs | grep -E "^${regex_pattern}"); do
-      echo "Processing $receipt"
-      "$FUNC" "$receipt"
-    done
-  else
-    "$FUNC" "$PKGID"
-  fi
+  local receipt
+  echo "Finding package receipts that match $PKGID"
+  for receipt in $(pkgutil --pkgs="$PKGID"); do
+    echo "Processing $receipt"
+    "$FUNC" "$receipt"
+  done
 }
 
 forget_pkg() {
@@ -28,7 +23,7 @@ forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }
 
 remove_pkg_files() {
@@ -52,14 +47,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -68,8 +63,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }
 
@@ -173,24 +168,24 @@ remove_tsh_bin() { # remove_tsh_bin <home directory>
   )
 }
 
-# Remove teleport-suite packages (handles wildcard patterns with (.*))
-remove_pkg_files '(.*).com.gravitational.teleport.tctl'
-forget_pkg '(.*).com.gravitational.teleport.tctl'
-remove_pkg_files '(.*).com.gravitational.teleport.tsh'
-forget_pkg '(.*).com.gravitational.teleport.tsh'
-remove_pkg_files 'com.gravitational.teleport'
-forget_pkg 'com.gravitational.teleport'
+# Remove teleport-suite packages. The tctl and tsh receipt IDs start with Teleport's team ID.
+# Their files are all in the app bundles, which are removed whole below: deleting file by
+# file as root would follow a symlink inside the bundle.
+forget_pkg '(.*)\.com\.gravitational\.teleport\.tctl'
+forget_pkg '(.*)\.com\.gravitational\.teleport\.tsh'
+remove_pkg_files 'com\.gravitational\.teleport'
+forget_pkg 'com\.gravitational\.teleport'
 
-# Explicitly remove apps from /Applications (in case pkgutil removal didn't catch them)
-sudo rm -rf '/Applications/tctl.app'
-sudo rm -rf '/Applications/tsh.app'
+# Remove apps
+rm -rf '/Applications/tctl.app'
+rm -rf '/Applications/tsh.app'
 
 # Remove binaries
-sudo rm -rf '/usr/local/bin/fdpass-teleport'
-sudo rm -rf '/usr/local/bin/tbot'
-sudo rm -rf '/usr/local/bin/tctl'
-sudo rm -rf '/usr/local/bin/teleport'
-sudo rm -rf '/usr/local/bin/tsh'
+rm -rf '/usr/local/bin/fdpass-teleport'
+rm -rf '/usr/local/bin/tbot'
+rm -rf '/usr/local/bin/tctl'
+rm -rf '/usr/local/bin/teleport'
+rm -rf '/usr/local/bin/tsh'
 
 # Remove auto-updater client-tools caches for all users, then the console user's data.
 cache_failed=false

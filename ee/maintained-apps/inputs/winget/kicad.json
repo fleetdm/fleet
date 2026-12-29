@@ -1,0 +1,14 @@
+{
+  "name": "KiCad",
+  "slug": "kicad/windows",
+  "package_identifier": "KiCad.KiCad",
+  "unique_identifier": "KiCad",
+  "fuzzy_match_name": true,
+  "open_process_names": ["kicad.exe", "eeschema.exe", "pcbnew.exe", "gerbview.exe", "pl_editor.exe", "pcb_calculator.exe", "bitmap2component.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/kicad_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/kicad_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

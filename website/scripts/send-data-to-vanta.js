@@ -22,6 +22,9 @@ module.exports = {
     // Create a second empty object to store errors from the hosts/:id endpoint. If a there is an error getting detailed information about a host, then the script will continue and the host will not be included in the hosts sent to Vanta.
     let hostApiErrorReportById = {};
 
+    // For validating that device `owner` values are email addresses before sending them to Vanta.
+    let emailValidationRegex = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+
     // use sails.helpers.flow.simutaniouslyForEach to send data for each connection record.
     await sails.helpers.flow.simultaneouslyForEach(allActiveVantaConnections, async (vantaConnection)=>{
       let connectionIdAsString = String(vantaConnection.id);
@@ -209,6 +212,7 @@ module.exports = {
             systemScreenlockPolicies: [],// Sending an empty array of screenlock policies.
             isManaged: false, // Defaulting to false
             autoUpdatesEnabled: false, // Always sending this value as false
+            owner: null, // Defaults to null. If the Fleet instance knows the email of this host's end user, we'll set this value to that email.
           };
 
           // If the host has an mdm property, set the `isManaged` parameter to true if the hosts's mdm enrollment_status is either "On (automatic)" or "On (manual)")
@@ -239,6 +243,26 @@ module.exports = {
           // If an error occured when sending a request to get detailed information about a host, skip this host for this run.
           if(!detailedInformationAboutThisHost) {
             return;
+          }
+
+          // Set the owner of this host to the email address of the host's end user.
+          // We'll use the first email address we find in this order of preference: the IdP username, then an email set via the API or a custom installer.
+          let endUsersOfThisMacOsHost = detailedInformationAboutThisHost.host.end_users || [];
+          let idpEndUserOfThisMacOsHost = _.find(endUsersOfThisMacOsHost, (endUser)=>{
+            return _.isString(endUser.idp_username) && emailValidationRegex.test(endUser.idp_username);
+          });
+          if(idpEndUserOfThisMacOsHost) {
+            macOsHostToSyncWithVanta.owner = idpEndUserOfThisMacOsHost.idp_username;
+          } else {
+            let otherEmailsOfThisMacOsHost = _.flatten(_.map(endUsersOfThisMacOsHost, (endUser)=>{
+              return endUser.other_emails || [];
+            }));
+            let customEmailForThisMacOsHost = _.find(otherEmailsOfThisMacOsHost, (otherEmail)=>{
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && emailValidationRegex.test(otherEmail.email);
+            });
+            if(customEmailForThisMacOsHost) {
+              macOsHostToSyncWithVanta.owner = customEmailForThisMacOsHost.email;
+            }
           }
 
           if (detailedInformationAboutThisHost.host.disk_encryption_enabled !== undefined && detailedInformationAboutThisHost.host.disk_encryption_enabled !== null) {
@@ -319,6 +343,7 @@ module.exports = {
             isManaged: false, // Defaulting to false, if the host is enrolled in an MDM, we'll set this value to true.
             autoUpdatesEnabled: false, // Defaulting this value to false.
             lastEnrolledTimestamp: host.last_enrolled_at,
+            owner: null, // Defaults to null. If the Fleet instance knows the email of this host's end user, we'll set this value to that email.
           };
 
           // If the host has an mdm property, set the `isManaged` parameter to true if the hosts's mdm enrollment_status is either "On (automatic)" or "On (manual)")
@@ -345,6 +370,25 @@ module.exports = {
             return;
           }
 
+          // Set the owner of this host to the email address of the host's end user.
+          // We'll use the first email address we find in this order of preference: the IdP username (which includes the Entra join user), then an email set via the API or a custom installer.
+          let endUsersOfThisWindowsHost = detailedInformationAboutThisHost.host.end_users || [];
+          let idpEndUserOfThisWindowsHost = _.find(endUsersOfThisWindowsHost, (endUser)=>{
+            return _.isString(endUser.idp_username) && emailValidationRegex.test(endUser.idp_username);
+          });
+          if(idpEndUserOfThisWindowsHost) {
+            windowsHostToSyncWithVanta.owner = idpEndUserOfThisWindowsHost.idp_username;
+          } else {
+            let otherEmailsOfThisWindowsHost = _.flatten(_.map(endUsersOfThisWindowsHost, (endUser)=>{
+              return endUser.other_emails || [];
+            }));
+            let customEmailForThisWindowsHost = _.find(otherEmailsOfThisWindowsHost, (otherEmail)=>{
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && emailValidationRegex.test(otherEmail.email);
+            });
+            if(customEmailForThisWindowsHost) {
+              windowsHostToSyncWithVanta.owner = customEmailForThisWindowsHost.email;
+            }
+          }
 
           if (detailedInformationAboutThisHost.host.disk_encryption_enabled !== undefined && detailedInformationAboutThisHost.host.disk_encryption_enabled !== null) {
             // Build a drive object for this host, using the host's disk_encryption_enabled value to set the boolean values for `encrytped` and `filevaultEnabled`

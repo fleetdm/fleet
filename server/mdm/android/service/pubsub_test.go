@@ -47,7 +47,7 @@ func createAndroidServiceWithActivity(t *testing.T, newActivity fleet.NewActivit
 	mockDS.Store.GetEnterpriseFunc = func(ctx context.Context) (*android.Enterprise, error) {
 		return &android.Enterprise{EnterpriseID: "mock-enterprise-id"}, nil
 	}
-	svc, err := NewServiceWithClient(logger, mockDS, &androidAPIClient, "test-private-key", &mockDS.DataStore, newActivity, config.AndroidAgentConfig{}, opts...)
+	svc, err := NewServiceWithClient(logger, mockDS, &androidAPIClient, &mockDS.DataStore, newActivity, config.AndroidAgentConfig{}, opts...)
 	require.NoError(t, err)
 
 	return svc, mockDS
@@ -421,7 +421,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -546,13 +546,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return &fleet.EnrollSecret{Secret: secret, TeamID: &enrollSecretTeamID}, nil
 		}
 
-		// "Last known team" from android_devices is team 19 (admin transferred).
-		// This should NOT be used — the enroll secret's team should win.
-		priorTeamID := uint(19)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 			capturedTeamID = host.TeamID
@@ -578,7 +571,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err = svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the enroll secret's team (1), not the "last known team" (19).
+		// Should use the enroll secret's team (1), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, enrollSecretTeamID, *capturedTeamID)
 	})
@@ -602,12 +595,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return id == tokenTeamID, nil
 		}
 
-		// "Last known team" is team 42 — should NOT be used.
-		priorTeamID := uint(42)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.NewAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, companyOwned bool) (*fleet.AndroidHost, error) {
 			capturedTeamID = host.TeamID
@@ -622,7 +609,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err := svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the token's fleet_id (7), not the "last known team" (42).
+		// Should use the token's fleet_id (7), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, tokenTeamID, *capturedTeamID)
 	})
@@ -658,12 +645,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return id == tokenTeamID, nil
 		}
 
-		// "Last known team" is team 42 — should NOT be used.
-		priorTeamID := uint(42)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 			capturedTeamID = host.TeamID
@@ -675,7 +656,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -693,7 +674,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err := svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the token's fleet_id (7), not the "last known team" (42).
+		// Should use the token's fleet_id (7), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, tokenTeamID, *capturedTeamID)
 	})
@@ -724,7 +705,7 @@ func TestStatusReportPolicyValidation(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1238,7 +1219,7 @@ func TestUpdateHostEmptyUUIDGetsPopulated(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1326,7 +1307,7 @@ func TestStatusReportPopulatesOperatingSystem(t *testing.T) {
 		capturedOSVersion = host.Host.OSVersion
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1482,7 +1463,7 @@ func TestHostPayloadUUIDForFrontend(t *testing.T) {
 				return nil, common_mysql.NotFound("android host")
 			}
 
-			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 				return nil, common_mysql.NotFound("scim user")
 			}
 			mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1576,7 +1557,7 @@ func TestUpdateHost(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1812,7 +1793,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1883,14 +1864,13 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 		}
 
 		// SCIM user linked — SCIM full name (given_name + family_name) takes priority over mdm_idp_accounts fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			givenName := "Alice"
 			familyName := "Smith"
-			return &fleet.ScimUser{
+			return &fleet.HostScimUser{
 				UserName:   "alice.smith",
 				GivenName:  &givenName,
-				FamilyName: &familyName,
-			}, nil
+				FamilyName: &familyName}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -1959,8 +1939,8 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 
 		// SCIM user linked but no given_name/family_name — IdpFullName will be empty,
 		// so we fall back to mdm_idp_accounts.Fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "maria.garcia", GivenName: nil}, nil
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "maria.garcia", GivenName: nil}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -2028,7 +2008,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2215,7 +2195,7 @@ func TestAndroidStorageExtraction(t *testing.T) {
 	}
 
 	// Mocks the re-enrollment (update) path needs on top of the create path.
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2813,7 +2793,7 @@ func TestStatusReportAppInstallVerification(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -3397,7 +3377,7 @@ func TestPubSubStatusReportHostDeletedFromFleet(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -4084,7 +4064,7 @@ func TestPubSubEnrollment_ClearsHostMDMActionsOnReEnroll(t *testing.T) {
 		require.Nil(t, host.Device.LastPolicySyncTime, "re-enroll must reset stale last_policy_sync_time")
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -4161,7 +4141,7 @@ func TestClearReusedHostPolicyApps(t *testing.T) {
 				replacedHostIDs = append(replacedHostIDs, hostID)
 				return nil
 			}
-			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), mockDS, &client, "test-private-key", &mockDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), mockDS, &client, &mockDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 
 			svc.(*Service).clearReusedHostPolicyApps(t.Context(), enterpriseName, 7, hostUUID, c.appliedPolicyID)

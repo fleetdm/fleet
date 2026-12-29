@@ -1,0 +1,1 @@
+- Required osquery to present a per-start client certificate to orbit's local HTTP signing proxy when `--fleet-managed-host-identity-certificate` is enabled.

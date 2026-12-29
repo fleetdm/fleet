@@ -7,7 +7,7 @@
 
 ## External contributors
 
-Fleet does not require a CLA for external contributions. External contributors can submit pull requests (PRs) following the [pull requests instructions](#pull-requests). After you submit a PR, it goes through [Fleet's community PR process](https://fleetdm.com/handbook/engineering#review-a-community-pull-request).
+Fleet does not require a CLA for external contributions. External contributors can submit pull requests (PRs) following the [pull requests instructions](#pull-requests). After you submit a PR, it goes through [Fleet's community PR process](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 ## Fleet Device Management team members
 Fleet Device Management team members may not copy queries from external sources except when that content has an explicit license allowing such use or permission has been granted by the creator.

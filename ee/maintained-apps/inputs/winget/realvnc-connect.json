@@ -1,0 +1,13 @@
+{
+  "name": "RealVNC Connect",
+  "slug": "realvnc-connect/windows",
+  "package_identifier": "RealVNC.RealVNCConnct",
+  "unique_identifier": "RealVNC Connect",
+  "fuzzy_match_name": true,
+  "open_process_names": ["rvncconnect.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "exists_query": "SELECT 1 FROM programs WHERE name LIKE 'RealVNC Connect %' AND name NOT LIKE 'RealVNC Connect Viewer %' AND publisher = 'RealVNC';",
+  "default_categories": ["Support"]
+}

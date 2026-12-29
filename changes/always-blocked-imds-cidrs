@@ -1,0 +1,1 @@
+- Integration URLs pointing at the AWS and Google Cloud IPv6 instance metadata addresses are now blocked even when private network integrations are allowed.

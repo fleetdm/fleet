@@ -35,8 +35,6 @@ func main() {
 	}}, &fleet.Features{
 		EnableSoftwareInventory: true,
 		EnableHostUsers:         true,
-	}, osquery_utils.Integrations{
-		ConditionalAccessMicrosoft: true,
 	}, nil)
 	var b strings.Builder
 

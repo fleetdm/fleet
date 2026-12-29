@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -270,14 +269,6 @@ const (
 	LabelKind = "label"
 )
 
-type LabelQueryExecution struct {
-	ID        uint
-	UpdatedAt time.Time
-	Matches   bool
-	LabelID   uint
-	HostID    uint
-}
-
 type HostsSlice []string
 
 // Custom unmarshaler to handle both string and integer host identifiers.
@@ -335,6 +326,7 @@ const (
 	BuiltinLabelMacOS14Plus     = "macOS 14+ (Sonoma+)"
 	BuiltinLabelIOS             = "iOS"
 	BuiltinLabelIPadOS          = "iPadOS"
+	BuiltinLabelTvOS            = "tvOS"
 	BuiltinLabelFedoraLinux     = "Fedora Linux"
 	BuiltinLabelNameAndroid     = "Android"
 )
@@ -354,6 +346,7 @@ func ReservedLabelNames() map[string]struct{} {
 		BuiltinLabelMacOS14Plus:     {},
 		BuiltinLabelIOS:             {},
 		BuiltinLabelIPadOS:          {},
+		BuiltinLabelTvOS:            {},
 		BuiltinLabelFedoraLinux:     {},
 		BuiltinLabelNameAndroid:     {},
 	}

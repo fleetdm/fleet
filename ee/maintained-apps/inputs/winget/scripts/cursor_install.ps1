@@ -14,7 +14,7 @@ $entry = Get-ItemProperty -Path @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 ) -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -eq "Cursor" -and $_.Publisher -eq "Anysphere" -and $_.InstallLocation } |
+    Where-Object { $_.DisplayName -in @("Grok Build", "Cursor") -and $_.Publisher -eq "Anysphere" -and $_.InstallLocation } |
     Select-Object -First 1
 if ($entry) { $installDir = "$($entry.InstallLocation)".TrimEnd('\') }
 

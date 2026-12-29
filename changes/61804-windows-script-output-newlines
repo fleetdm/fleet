@@ -1,0 +1,1 @@
+- Fixed Windows script output in the install, uninstall, and run script details showing a blank line between each line.

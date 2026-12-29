@@ -45,7 +45,7 @@ Fleet's agent reports installed software hourly by default. Search the **Softwar
 - **Desktop apps:** macOS and Windows apps, and Linux deb and rpm packages.
 - **Mobile apps:** iOS, iPadOS, and Android apps on devices enrolled in Fleet's MDM. Fully managed devices report every app. [BYOD iPhones and iPads](https://fleetdm.com/guides/enroll-byod-ios-ipados-hosts) report only apps Fleet installed, and Android BYOD reports the work profile only.
 - **Browser extensions:** Chrome, Edge, Brave, Firefox, Safari, and more on macOS, Windows, and Linux.
-- **IDE extensions:** VS Code, Cursor, Windsurf, and JetBrains plugins, where AI coding assistants tend to live.
+- **IDE extensions:** VS Code, Grok Build, Windsurf, and JetBrains plugins, where AI coding assistants tend to live.
 - **Python packages:** system, per-user, pipx, uv, and conda installs.
 
 Two things inventory can't show you. Model weights are files, not software: a DeepSeek model pulled into [Ollama](https://docs.ollama.com/faq) appears as Ollama, not as DeepSeek. And the web chatbot at chat.deepseek.com installs nothing. That belongs to DNS and proxy logs, which is the monitoring the order already asks for.

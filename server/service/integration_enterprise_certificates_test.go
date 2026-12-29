@@ -101,7 +101,7 @@ func (s *integrationEnterpriseTestSuite) TestDeleteTeamCertificateTemplates() {
 
 	// Insert host_certificate_templates with various statuses for both templates
 	insertSQL := `
-		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name)
+		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -110,12 +110,12 @@ func (s *integrationEnterpriseTestSuite) TestDeleteTeamCertificateTemplates() {
 		_, err := q.ExecContext(ctx, insertSQL, hostPending.UUID, certificateTemplateID1, "pending", "install", nil, certTemplateName1)
 		require.NoError(t, err)
 		// Delivered status - should be updated to pending/remove
-		_, err = q.ExecContext(ctx, insertSQL, hostDelivered.UUID, certificateTemplateID1, "delivered", "install", "challenge1", certTemplateName1)
+		_, err = q.ExecContext(ctx, insertSQL, hostDelivered.UUID, certificateTemplateID1, "delivered", "install", mustEncryptFleetChallenge(t, s.ds, "challenge1"), certTemplateName1)
 		require.NoError(t, err)
 
 		// Template 2 - Various statuses
 		// Verified status - should be updated to pending/remove
-		_, err = q.ExecContext(ctx, insertSQL, hostVerified.UUID, certificateTemplateID2, "verified", "install", "challenge2", certTemplateName2)
+		_, err = q.ExecContext(ctx, insertSQL, hostVerified.UUID, certificateTemplateID2, "verified", "install", mustEncryptFleetChallenge(t, s.ds, "challenge2"), certTemplateName2)
 		require.NoError(t, err)
 		// Failed status - should be deleted (never successfully installed)
 		_, err = q.ExecContext(ctx, insertSQL, hostFailed.UUID, certificateTemplateID2, "failed", "install", nil, certTemplateName2)

@@ -1,0 +1,1 @@
+- Fixed Host details starting a new refetch and showing the "taking longer than expected" message again after leaving and returning to the page, or reloading it, once a refetch had timed out.

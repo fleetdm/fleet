@@ -199,7 +199,7 @@ remove_tsh_bin() { # remove_tsh_bin <home directory>
 
 # install pkg files
 quit_and_track_application 'com.gravitational.teleport.tsh' || exit 1
-sudo installer -pkg "$INSTALLER_PATH" -target / || exit $?
+installer -pkg "$INSTALLER_PATH" -target / || exit $?
 
 # Teleport's client-tools auto-updater keeps several older tsh/tctl versions
 # under ~/.tsh/bin/<uuid>-update-pkg-v2/*.pkg/Payload/*.app. osquery inventories

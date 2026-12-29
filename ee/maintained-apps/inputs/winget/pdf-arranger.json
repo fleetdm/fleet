@@ -1,0 +1,12 @@
+{
+  "name": "PDF Arranger",
+  "slug": "pdf-arranger/windows",
+  "package_identifier": "PDFArranger.PDFArranger",
+  "unique_identifier": "PDF Arranger",
+  "open_process_names": ["pdfarranger.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/pdf-arranger_install.ps1",
+  "default_categories": ["Productivity"]
+}

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
-	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -91,18 +91,11 @@ func TestCreateSecretVariables(t *testing.T) {
 	})
 
 	t.Run("failure test", func(t *testing.T) {
-		cfg := config.TestConfig()
-		cfg.Server.PrivateKey = ""
-		svcNoKey, ctxNoKey := newTestServiceWithConfig(t, ds, cfg, nil, nil)
-		ctxNoKey = viewer.NewContext(ctxNoKey, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleGitOps)}})
-		err := svcNoKey.CreateSecretVariables(ctxNoKey, []fleet.SecretVariable{{Name: "foo", Value: "bar"}}, true)
-		require.ErrorContains(t, err, "Couldn't save secret variables. Missing required private key")
-
 		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleGitOps)}})
 		ds.UpsertSecretVariablesFunc = func(ctx context.Context, secrets []fleet.SecretVariable) (created []string, updated []string, err error) {
 			return nil, nil, errors.New("test error")
 		}
-		err = svc.CreateSecretVariables(ctx, []fleet.SecretVariable{{Name: "FOO", Value: "bar"}}, false)
+		err := svc.CreateSecretVariables(ctx, []fleet.SecretVariable{{Name: "FOO", Value: "bar"}}, false)
 		require.ErrorContains(t, err, "test error")
 	})
 }
@@ -117,6 +110,9 @@ func TestCreateSecretVariablesEmitsActivities(t *testing.T) {
 	t.Run("emits a created activity per created variable and an updated activity per updated variable", func(t *testing.T) {
 		ds.UpsertSecretVariablesFunc = func(ctx context.Context, secrets []fleet.SecretVariable) (created []string, updated []string, err error) {
 			return []string{"CREATED"}, []string{"UPDATED"}, nil
+		}
+		ds.GetSecretVariablesFunc = func(ctx context.Context, names []string) ([]fleet.SecretVariable, error) {
+			return []fleet.SecretVariable{{ID: 7, Name: "CREATED"}}, nil
 		}
 		var activities []activity_api.ActivityDetails
 		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
@@ -133,10 +129,29 @@ func TestCreateSecretVariablesEmitsActivities(t *testing.T) {
 		createdActivity, ok := activities[0].(fleet.ActivityCreatedCustomVariable)
 		require.True(t, ok)
 		require.Equal(t, "CREATED", createdActivity.CustomVariableName)
+		require.Equal(t, uint(7), createdActivity.CustomVariableID)
 
 		updatedActivity, ok := activities[1].(fleet.ActivityUpdatedCustomVariable)
 		require.True(t, ok)
 		require.Equal(t, "UPDATED", updatedActivity.CustomVariableName)
+	})
+
+	t.Run("reads created variables from the primary", func(t *testing.T) {
+		ds.UpsertSecretVariablesFunc = func(ctx context.Context, secrets []fleet.SecretVariable) (created []string, updated []string, err error) {
+			return []string{"CREATED"}, nil, nil
+		}
+		var primaryRequired bool
+		ds.GetSecretVariablesFunc = func(ctx context.Context, names []string) ([]fleet.SecretVariable, error) {
+			primaryRequired = ctxdb.IsPrimaryRequired(ctx)
+			return []fleet.SecretVariable{{ID: 7, Name: "CREATED"}}, nil
+		}
+		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, _ activity_api.ActivityDetails) error {
+			return nil
+		}
+		err := svc.CreateSecretVariables(ctx, []fleet.SecretVariable{{Name: "FLEET_SECRET_CREATED", Value: "a"}}, false)
+		require.NoError(t, err)
+		require.True(t, ds.GetSecretVariablesFuncInvoked)
+		require.True(t, primaryRequired)
 	})
 
 	t.Run("emits no activity when nothing changed", func(t *testing.T) {

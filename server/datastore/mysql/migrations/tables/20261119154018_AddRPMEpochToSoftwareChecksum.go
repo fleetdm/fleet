@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261119154018, Down_20261119154018)
+	MigrationClient.AddMigration("Add the RPM epoch to software checksums", Up_20261119154018)
 }
 
 var rpmEpochChecksumBatchSize = 1000
@@ -88,8 +88,4 @@ func selectSoftwareWithEpoch20261119154018(tx *sql.Tx, afterID uint64) ([]softwa
 func softwareChecksumWithEpoch20261119154018(checksum []byte, epoch uint32) []byte {
 	sum := md5.Sum([]byte(hex.EncodeToString(checksum) + "epoch:" + strconv.FormatUint(uint64(epoch), 10))) //nolint:gosec // see import
 	return sum[:]
-}
-
-func Down_20261119154018(tx *sql.Tx) error {
-	return nil
 }

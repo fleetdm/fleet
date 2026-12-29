@@ -86,6 +86,7 @@ export interface IMdmConfig {
   macos_updates: IAppleDeviceUpdates;
   ios_updates: IAppleDeviceUpdates;
   ipados_updates: IAppleDeviceUpdates;
+  tvos_updates: IAppleDeviceUpdates;
   apple_settings: {
     configuration_profiles: null | ICustomSetting[];
     enable_disk_encryption: boolean;
@@ -124,6 +125,7 @@ export interface IMdmConfig {
   windows_automatic_enrollment?: IWindowsAutomaticEnrollment | null;
   apple_account_provisioning?: IAppleAccountProvisioning;
   only_allow_apple_business_enrollment: boolean;
+  only_allow_android_zero_touch_enrollment: boolean;
   enable_profile_validation: boolean;
 }
 
@@ -140,6 +142,7 @@ export interface IDeviceGlobalConfig {
   mdm: {
     enabled_and_configured: boolean;
     macos_require_all_software: boolean | null;
+    windows_require_all_software: boolean | null;
     only_allow_apple_business_enrollment: boolean;
   };
   features: Pick<
@@ -181,6 +184,16 @@ export interface IConfigServerSettings {
   ai_sessions_disabled: boolean;
 }
 
+/** An empty provider means Fleet's native AI. A saved api_key reads back masked. */
+export type AIProviderName = "" | "anthropic" | "openai";
+
+export interface IConfigAIProvider {
+  provider: AIProviderName;
+  api_key: string;
+  low_model: string;
+  high_model: string;
+}
+
 export interface IConfig {
   org_info: {
     org_name: string;
@@ -190,6 +203,7 @@ export interface IConfig {
   };
   sandbox_enabled: boolean;
   server_settings: IConfigServerSettings;
+  ai_provider?: IConfigAIProvider;
   smtp_settings?: {
     enable_smtp: boolean;
     configured?: boolean;

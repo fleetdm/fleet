@@ -11,6 +11,7 @@ module.exports = {
     entraTenantId: {
       type: 'string',
       required: true,
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
     fleetServerSecret: {
       type: 'string',
@@ -28,14 +29,22 @@ module.exports = {
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
+    setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
   },
 
 
   fn: async function ({entraTenantId, fleetServerSecret, messageId}) {
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
+
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: entraTenantId, fleetServerSecret: fleetServerSecret});
     if(!informationAboutThisTenant) {
       throw 'unauthorized';
+    }
+
+    if(!informationAboutThisTenant.setupCompleted){
+      throw 'setupNotCompleted';
     }
 
     let tokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({

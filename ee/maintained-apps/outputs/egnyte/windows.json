@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.8.2.212",
+      "version": "4.9.0.213",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Egnyte Desktop App' AND publisher = 'Egnyte, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Egnyte Desktop App' AND publisher = 'Egnyte, Inc.' AND version_compare(version, '4.8.2.212') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Egnyte Desktop App' AND publisher = 'Egnyte, Inc.' AND version_compare(version, '4.9.0.213') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'egnyte.exe');"
       },
-      "installer_url": "https://egnyte-cdn.egnyte.com/egnytedrive/win/en-us/4.8.2/EgnyteDesktopApp_4.8.2_212.msi",
+      "installer_url": "https://egnyte-cdn.egnyte.com/egnytedrive/win/en-us/4.9.0/EgnyteDesktopApp_4.9.0_213.msi",
       "install_script_ref": "07209af6",
       "uninstall_script_ref": "25d5802a",
-      "sha256": "9669855884789905a4bf149fe978945f023156049fc81a68b4a066ce2c022e87",
+      "sha256": "851680fbf65653dee427ae5795c0521977d1789cf4a870564ab7eb4c770abb98",
       "default_categories": [
         "Productivity"
       ],

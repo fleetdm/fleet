@@ -1,8 +1,13 @@
+import createMockHost from "__mocks__/hostMock";
 import { SeverityValue } from "components/SeverityFilter";
 import { ALL_CVE_SOFTWARE_CATEGORY_VALUES } from "interfaces/charts";
 
 import {
   buildInitialChartFilters,
+  chartFilterParams,
+  chartFiltersEdited,
+  fillMissingDays,
+  formatChartPoints,
   hostFilterLines,
   severityDefaultSentence,
   softwareFilterLines,
@@ -117,6 +122,164 @@ describe("severityDefaultSentence", () => {
   });
 });
 
+describe("chartFilterParams", () => {
+  it("builds the filter part of the request from the selection", () => {
+    expect(
+      chartFilterParams(
+        {
+          ...buildInitialChartFilters(),
+          labelIDs: [3],
+          platforms: ["darwin"],
+          hostFilterMode: "include",
+          selectedHosts: [createMockHost({ id: 4 })],
+          softwareFilters: ["os"],
+          knownExploit: true,
+          epssMin: "5",
+          epssMax: "90",
+          severity: "high",
+          cvssMin: "7",
+          cvssMax: "8.9",
+          excludeCVEs: ["CVE-2025-0001"],
+        },
+        true
+      )
+    ).toEqual({
+      label_ids: "3",
+      platforms: "darwin",
+      include_host_ids: "4",
+      software_filters: "os",
+      has_known_exploit: true,
+      // Entered as a percentage, sent as a probability.
+      epss_min: 0.05,
+      epss_max: 0.9,
+      severity_min: 7,
+      severity_max: 8.9,
+      exclude_vulnerabilities: "CVE-2025-0001",
+    });
+  });
+
+  it("sends only the host filters for a dataset without software filters", () => {
+    expect(
+      chartFilterParams(
+        {
+          ...buildInitialChartFilters(),
+          hostFilterMode: "exclude",
+          selectedHosts: [createMockHost({ id: 4 })],
+          knownExploit: true,
+          excludeCVEs: ["CVE-2025-0001"],
+        },
+        false
+      )
+    ).toEqual({ exclude_host_ids: "4" });
+  });
+});
+
+describe("chartFiltersEdited", () => {
+  type Filters = ReturnType<typeof buildInitialChartFilters>;
+  const baseline = buildInitialChartFilters();
+  const hosts = [createMockHost({ id: 9 }), createMockHost({ id: 4 })];
+
+  const sameRequestCases: { label: string; filters: Partial<Filters> }[] = [
+    {
+      label: "Specific hosts is opened with no host picked",
+      filters: { hostFilterMode: "include" },
+    },
+    {
+      label: "Exclude hosts is opened with no host picked",
+      filters: { hostFilterMode: "exclude" },
+    },
+    {
+      label: "the same severity bounds go by another name",
+      filters: { severity: "custom" },
+    },
+    {
+      label: "an EPSS range narrows nothing",
+      filters: { epssMin: "0", epssMax: "100" },
+    },
+  ];
+
+  it.each(sameRequestCases)("is false when $label", ({ filters }) => {
+    expect(
+      chartFiltersEdited({ ...baseline, ...filters }, baseline, true)
+    ).toBe(false);
+  });
+
+  const reorderedCases: {
+    label: string;
+    picked: Partial<Filters>;
+    reordered: Partial<Filters>;
+  }[] = [
+    {
+      label: "labels",
+      picked: { labelIDs: [12, 3] },
+      reordered: { labelIDs: [3, 12] },
+    },
+    {
+      label: "platforms",
+      picked: { platforms: ["windows", "darwin"] },
+      reordered: { platforms: ["darwin", "windows"] },
+    },
+    {
+      label: "hosts",
+      picked: { hostFilterMode: "exclude", selectedHosts: hosts },
+      reordered: {
+        hostFilterMode: "exclude",
+        selectedHosts: [...hosts].reverse(),
+      },
+    },
+    {
+      label: "categories",
+      picked: { softwareFilters: ["os", "browsers"] },
+      reordered: { softwareFilters: ["browsers", "os"] },
+    },
+    {
+      label: "excluded CVEs",
+      picked: { excludeCVEs: ["CVE-2025-0002", "CVE-2025-0001"] },
+      reordered: { excludeCVEs: ["CVE-2025-0001", "CVE-2025-0002"] },
+    },
+  ];
+
+  it.each(reorderedCases)(
+    "is false for the same $label picked in another order",
+    ({ picked, reordered }) => {
+      expect(
+        chartFiltersEdited(
+          { ...baseline, ...reordered },
+          { ...baseline, ...picked },
+          true
+        )
+      ).toBe(false);
+    }
+  );
+
+  const editedCases: { label: string; filters: Partial<Filters> }[] = [
+    {
+      label: "a host is picked",
+      filters: { hostFilterMode: "exclude", selectedHosts: [hosts[0]] },
+    },
+    {
+      label: "a category is unchecked",
+      filters: { softwareFilters: ["os", "browsers", "office"] },
+    },
+    {
+      label: "the severity bounds change",
+      filters: { severity: "high", cvssMin: "7", cvssMax: "8.9" },
+    },
+  ];
+
+  it.each(editedCases)("is true when $label", ({ filters }) => {
+    expect(
+      chartFiltersEdited({ ...baseline, ...filters }, baseline, true)
+    ).toBe(true);
+  });
+
+  it("ignores the software filters for a dataset without them", () => {
+    expect(
+      chartFiltersEdited({ ...baseline, knownExploit: true }, baseline, false)
+    ).toBe(false);
+  });
+});
+
 describe("softwareFilterLines", () => {
   // The bounds always mirror the selection, so a preset here is given its own —
   // the same state the app can actually produce.
@@ -208,5 +371,117 @@ describe("hostFilterLines", () => {
     expect(line).toBe(
       "macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android"
     );
+  });
+});
+
+describe("formatChartPoints", () => {
+  const response = (resolution: string, timestamps: string[]) => ({
+    metric: "cve",
+    visualization: "line",
+    total_hosts: 200,
+    resolution,
+    days: timestamps.length,
+    filters: {},
+    data: timestamps.map((timestamp) => ({ timestamp, value: 50 })),
+  });
+
+  it("returns no points before the chart has loaded", () => {
+    expect(formatChartPoints(undefined)).toEqual([]);
+  });
+
+  it("labels sub-daily points with their time of day", () => {
+    const timestamp = new Date(2026, 2, 8, 15).toISOString();
+    expect(formatChartPoints(response("3-hour", [timestamp]))).toEqual([
+      {
+        timestamp,
+        label: "Mar 8, 3:00 PM",
+        value: 50,
+        percentage: 25,
+        total: 200,
+      },
+    ]);
+  });
+
+  it("labels daily points with their day only", () => {
+    const points = formatChartPoints(
+      response("daily", [
+        new Date(2026, 2, 7).toISOString(),
+        new Date(2026, 2, 8).toISOString(),
+      ])
+    );
+    expect(points.map((p) => p.label)).toEqual(["Mar 7", "Mar 8"]);
+  });
+
+  it("keeps a daily point on its day when a DST change puts its start an hour early", () => {
+    // The server aligns days with the viewer's current UTC offset, so the days
+    // before a spring DST change start at 11 PM local time the evening before.
+    const [point] = formatChartPoints(
+      response("daily", [new Date(2026, 2, 7, 23).toISOString()])
+    );
+    expect(point.label).toBe("Mar 8");
+    expect(new Date(point.timestamp).getDate()).toBe(8);
+  });
+});
+
+describe("fillMissingDays", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const today = new Date(2026, 2, 10);
+  // Daily points `daysBack` days before Mar 10, 24 hours apart as the server
+  // returns them.
+  const points = (daysBack: number[]) =>
+    formatChartPoints({
+      metric: "cve",
+      visualization: "line",
+      total_hosts: 200,
+      resolution: "daily",
+      days: 10,
+      filters: {},
+      data: daysBack.map((back) => ({
+        timestamp: new Date(today.getTime() - back * DAY_MS).toISOString(),
+        value: 100 - back,
+      })),
+    });
+
+  it("returns nothing when there are no points", () => {
+    expect(fillMissingDays([], 10)).toEqual([]);
+  });
+
+  it("returns the points as they are when every day is there", () => {
+    const all = points([2, 1, 0]);
+    expect(fillMissingDays(all, 3)).toBe(all);
+  });
+
+  it("gives every day of the range a slot, with gaps for the missing days", () => {
+    const filled = fillMissingDays(points([9, 5, 0]), 10);
+
+    expect(filled.map((p) => p.value)).toEqual([
+      91,
+      null,
+      null,
+      null,
+      95,
+      null,
+      null,
+      null,
+      null,
+      100,
+    ]);
+    // Each slot is a day later than the one before it.
+    filled.slice(1).forEach((slot, i) => {
+      expect(
+        new Date(slot.timestamp).getTime() -
+          new Date(filled[i].timestamp).getTime()
+      ).toBe(DAY_MS);
+    });
+    expect(filled[9].label).toBe("Mar 10");
+    expect(filled[8].label).toBe("Mar 9");
+  });
+
+  it("puts a lone point on the last day of the range", () => {
+    const filled = fillMissingDays(points([0]), 10);
+
+    expect(filled).toHaveLength(10);
+    expect(filled.filter((p) => p.value !== null)).toEqual(points([0]));
+    expect(filled[9].value).toBe(100);
   });
 });

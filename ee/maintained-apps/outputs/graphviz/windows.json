@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "16.1.2",
+      "version": "16.1.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Graphviz' AND publisher = 'Graphviz';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Graphviz' AND publisher = 'Graphviz' AND version_compare(version, '16.1.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Graphviz' AND publisher = 'Graphviz' AND version_compare(version, '16.1.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'graphviz.exe');"
       },
-      "installer_url": "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.2/windows_10_cmake_Release_graphviz-install-16.1.2-win64.exe",
+      "installer_url": "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_graphviz-install-16.1.3-win64.exe",
       "install_script_ref": "8456d4ce",
       "uninstall_script_ref": "f6831952",
-      "sha256": "8dd5ca54c68bf6e4326382947683b04d7ad7b30928cefac710134b38af393929",
+      "sha256": "4689c87b9e48e99cb1758d1f81a918c68e9139c549662994e737d5f19b242e51",
       "default_categories": [
         "Developer tools"
       ]

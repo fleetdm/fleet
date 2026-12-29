@@ -1,0 +1,1 @@
+- Fixed a bug where canceling a batch script run didn't cancel the activity for a host if it wasn't at the front of its upcoming activities.

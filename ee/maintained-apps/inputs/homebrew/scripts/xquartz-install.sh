@@ -188,7 +188,7 @@ if ! quit_and_track_application 'org.macosforge.xquartz.X11'; then
   relaunch_application 'org.xquartz.X11'
   exit 1
 fi
-sudo installer -pkg "$INSTALLER_PATH" -target / || exit $?
+installer -pkg "$INSTALLER_PATH" -target / || exit $?
 if [[ "$APP_WAS_RUNNING_org_macosforge_xquartz_X11" == "1" ]]; then
   # Register the new bundle ID with the user's Launch Services so it can be reopened.
   console_user=$(stat -f "%Su" /dev/console)

@@ -4,7 +4,7 @@
 
 ## Key takeaways
 
-- **Two of five flaws are still open.** Forever Security's EMBRACE research broke the embedded browsers in Cursor, GitHub Copilot, OpenAI Codex, Microsoft VS Code, and Anthropic Claude Desktop. As of October 29, Codex and VS Code have no fix.
+- **Two of five flaws are still open.** Forever Security's EMBRACE research broke the embedded browsers in Cursor (now Grok Build), GitHub Copilot, OpenAI Codex, Microsoft VS Code, and Anthropic Claude Desktop. As of October 29, Codex and VS Code have no fix.
 - **The risk is a file on disk, not a website.** One click on an HTML file in a rigged project can read files far outside it. On Forever's test machine, that meant SSH keys, `.env` files, and npm tokens.
 - **There's no patch to wait for.** Microsoft declined the VS Code report, and OpenAI hasn't replied about Codex.
 - **Inventory comes first.** Know which hosts run these tools, and at what version. Cursor patched on October 1, and the GitHub Copilot desktop app fixed its flaw in 1.1.29.
@@ -55,7 +55,7 @@ In order: Codex, VS Code, Claude Desktop, Cursor, and the GitHub Copilot app. Ch
 
 Codex and VS Code need a presence check, because no fixed build exists yet. Decide host by host whether each install is approved, and remove the ones that aren't.
 
-Cursor and the GitHub Copilot app need a version check: 1.1.29 or later for Copilot. The sources give no version for Cursor, only the October 1 patch date, so set that bar from Cursor's changelog. All five tools are [Fleet-maintained apps](https://fleetdm.com/guides/fleet-maintained-apps) on macOS, so you can push current builds from Fleet.
+Cursor and the GitHub Copilot app need a version check: 1.1.29 or later for Copilot. The sources give no version for Cursor, only the October 1 patch date, so set that bar from the Grok Build changelog. All five tools are [Fleet-maintained apps](https://fleetdm.com/guides/fleet-maintained-apps) on macOS, so you can push current builds from Fleet.
 
 For Codex and VS Code, Weizman also suggested reading each machine's trusted-project list from its config file and scanning the HTML files in those projects. [Fleet scripts](https://fleetdm.com/guides/scripts) can run that kind of check. For help building it, contact [Fleet support](https://fleetdm.com/support) or your customer success team.
 

@@ -211,6 +211,7 @@ const LabelFilterSelect = ({
         classNamePrefix={baseClass}
         defaultMenuIsOpen={false}
         placeholder="Filter by platform or label"
+        aria-label="Filter by platform or label"
         value={selectedLabel}
         isSearchable={false}
         isDisabled={isDisabled}

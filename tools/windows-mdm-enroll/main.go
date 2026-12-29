@@ -4,7 +4,7 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 )
 
 func main() {
@@ -16,12 +16,12 @@ func main() {
 	flag.Parse()
 
 	if *unenroll {
-		err := update.RunWindowsMDMUnenrollment(update.WindowsMDMEnrollmentArgs{})
+		err := windowsmdm.Unenroll(windowsmdm.EnrollmentArgs{})
 		fmt.Println("unenrollment: ", err)
 		return
 	}
 
-	err := update.RunWindowsMDMEnrollment(update.WindowsMDMEnrollmentArgs{
+	err := windowsmdm.Enroll(windowsmdm.EnrollmentArgs{
 		DiscoveryURL: *discoveryURL,
 		HostUUID:     *hostUUID,
 	})

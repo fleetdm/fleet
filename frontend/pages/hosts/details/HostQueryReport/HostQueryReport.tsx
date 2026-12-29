@@ -6,7 +6,7 @@ import { Params } from "react-router/lib/Router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import {
   IGetQueryResponse,
@@ -130,7 +130,7 @@ const HostQueryReport = ({
   return (
     <MainContent className={baseClass}>
       {isLoading ? (
-        <Spinner />
+        <PageLoadingSpinner />
       ) : (
         <>
           <HQRHeader />

@@ -6,5 +6,6 @@
   "slug": "securesafe/darwin",
   "default_categories": [
     "Security"
-  ]
+  ],
+  "frozen": true
 }

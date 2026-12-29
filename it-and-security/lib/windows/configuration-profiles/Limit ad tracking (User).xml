@@ -1,0 +1,25 @@
+<!-- Disables or limits telemetry used for personalized ads (user-scoped settings) -->
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <!-- Disables diagnostic data being used for tips, ads, or recommendations -->
+    <Target>
+      <LocURI>./User/Vendor/MSFT/Policy/Config/Experience/AllowTailoredExperiencesWithDiagnosticData</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <!-- Disables third-party app and content suggestions in Spotlight -->
+    <Target>
+      <LocURI>./User/Vendor/MSFT/Policy/Config/Experience/AllowThirdPartySuggestionsInWindowsSpotlight</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>

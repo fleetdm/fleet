@@ -58,44 +58,57 @@ func TestDetectApplicationChange(t *testing.T) {
 		name              string
 		preList           map[string]struct{}
 		postList          map[string]struct{}
-		expectedPath      string
+		expectedPaths     []string
 		expectedDirection bool
 	}{
 		{
 			name:              "Item added, returns new item",
 			preList:           map[string]struct{}{"App1": {}, "App2": {}},
 			postList:          map[string]struct{}{"App1": {}, "App2": {}, "App3": {}},
-			expectedPath:      "__MadeupOS__App3",
+			expectedPaths:     []string{"__MadeupOS__App3"},
+			expectedDirection: true,
+		},
+		{
+			name:              "Items added, returns all of them sorted",
+			preList:           map[string]struct{}{"App1": {}},
+			postList:          map[string]struct{}{"App1": {}, "YACReaderLibrary.app": {}, "YACReader.app": {}, "YACReaderLibraryServer": {}},
+			expectedPaths:     []string{"__MadeupOS__YACReader.app", "__MadeupOS__YACReaderLibrary.app", "__MadeupOS__YACReaderLibraryServer"},
+			expectedDirection: true,
+		},
+		{
+			name:              "Items added and removed, returns added items",
+			preList:           map[string]struct{}{"App1": {}, "App2": {}},
+			postList:          map[string]struct{}{"App1": {}, "App3": {}},
+			expectedPaths:     []string{"__MadeupOS__App3"},
 			expectedDirection: true,
 		},
 		{
 			name:              "Item removed, returns removed item",
 			preList:           map[string]struct{}{"App1": {}, "App2": {}},
 			postList:          map[string]struct{}{"App1": {}},
-			expectedPath:      "__MadeupOS__App2",
+			expectedPaths:     []string{"__MadeupOS__App2"},
 			expectedDirection: false,
 		},
 		{
 			name:              "No changes, returns empty",
 			preList:           map[string]struct{}{"App1": {}, "App2": {}},
 			postList:          map[string]struct{}{"App1": {}, "App2": {}},
-			expectedPath:      "",
+			expectedPaths:     nil,
 			expectedDirection: false,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			path, direction := detectApplicationChange(
-				directory,
-				tc.preList,
-				tc.postList,
-			)
-			if path != tc.expectedPath {
-				t.Errorf("expected path `%s`, got `%s`", tc.expectedPath, path)
-			}
-			if direction != tc.expectedDirection {
-				t.Errorf("expected direction `%t`, got `%t`", tc.expectedDirection, direction)
+			// Map iteration order is random, so repeat to catch order-dependent results.
+			for range 20 {
+				paths, direction := detectApplicationChange(
+					directory,
+					tc.preList,
+					tc.postList,
+				)
+				require.Equal(t, tc.expectedPaths, paths)
+				require.Equal(t, tc.expectedDirection, direction)
 			}
 		})
 	}
@@ -111,6 +124,13 @@ func TestValidateSqlInput(t *testing.T) {
 		{"/Applications/DCV Viewer.app", true},
 		{"C:\\Program Files\\TeamViewer", true},
 		{"com.google.Chrome", true},
+		{"Qalculate!", true},
+		{"Kensington Konnect™ (Keyboards)", true},
+		{"Cédric Trévisan", true},
+		{"Microsoft® Office", true},
+		{"Konnect™'; DROP TABLE x;--", false},
+		{"Konnect’", false},
+		{"Konnect`", false},
 		{"' OR '1'='1", false},
 		{"' OR 1=1--", false},
 		{"'; DROP TABLE users; --", false},
@@ -199,6 +219,14 @@ func TestPatchedQueryVersion(t *testing.T) {
 		{
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Microsoft .NET SDK 9.%' AND name LIKE '%(x64)' AND publisher = 'Microsoft Corporation' AND version_compare(version, '9.3.2026.52328') < 0);",
 			"9.3.2026.52328",
+		},
+		{
+			"SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'TortoiseSVN %' AND publisher = 'TortoiseSVN' AND upgrade_code = '{E1CD09D4-0DB3-4247-8BBC-16129FCB50C7}' AND version_compare(version, '1.15.29830') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+			"1.15.29830",
+		},
+		{
+			"SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE version_compare(version, '1.2.3') < 0) OR NOT EXISTS (SELECT 1 FROM os_version);",
+			"",
 		},
 		{
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM file WHERE path = 'C:\\foo.exe' AND version_compare(file_version, '1.2.3') < 0);",

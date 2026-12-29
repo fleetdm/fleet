@@ -4,28 +4,33 @@
       <div purpose="landing-page-hero">
         <div purpose="page-hero-content">
           <div purpose="page-hero-headings">
-            <h4>In-person Workshops</h4>
-            <h1>Earn a Fleet level 1 certificate</h1>
+            <h4>Free in-person workshops</h4>
+            <h1>Learn AI-native device management</h1>
           </div>
           <div purpose="page-hero-text">
-            <p>Device management is evolving. Learn how to use Fleet to manage devices at scale with the latest tools and techniques.</p>
+            <p>Spend an afternoon with a Fleet instructor and a small group of peers. Leave with a certification you can add to your LinkedIn profile.</p>
           </div>
-          <div purpose="workshop-details">
-            <div purpose="details-box">
-              <img alt="A stopwatch" src="/images/icon-timer-21x24@2x.png">
-              <p>Session</p>
-              <h4>4hrs</h4>
-            </div>
-            <div purpose="details-box">
-              <img alt="An icon representing a person" src="/images/icon-person-19x24@2x.png">
-              <p>Persons</p>
-              <h4>~7</h4>
-            </div>
-            <div purpose="details-box">
-              <img alt="$" src="/images/icon-dollar-sign-19x32@2x.png">
-              <p>Price</p>
-              <h4>Free</h4>
-            </div>
+          <div purpose="page-hero-buttons">
+            <a class="btn btn-primary" href="#upcoming-workshops">Find a workshop</a>
+            <animated-arrow-button href="#certification-path">See the certification path</animated-arrow-button>
+          </div>
+        </div>
+        <div purpose="workshop-details">
+          <div purpose="workshop-details-glow"><span></span><span></span><span></span></div>
+          <div purpose="details-box">
+            <img alt="A stopwatch" src="/images/icon-timer-21x24@2x.png">
+            <p>Sessions</p>
+            <h4>4hrs</h4>
+          </div>
+          <div purpose="details-box">
+            <img alt="An icon representing a person" src="/images/icon-person-19x24@2x.png">
+            <p>Persons</p>
+            <h4>~8</h4>
+          </div>
+          <div purpose="details-box">
+            <img alt="$" src="/images/icon-dollar-sign-19x32@2x.png">
+            <p>Price</p>
+            <h4>Free</h4>
           </div>
         </div>
       </div>
@@ -70,83 +75,178 @@
         </div>
       </div>
 
-      <div purpose="landing-page-section">
-        <div purpose="three-column-list">
-          <div purpose="feature">
+      <div purpose="three-column-list">
+        <div purpose="feature">
+          <h4 purpose="feature-headline">What to expect</h4>
+          <ul>
+            <li>4-hour sessions for client platform engineers and system administrators.</li>
+            <li>Small groups with an experienced device management instructor.</li>
+            <li>Optional dinner with the group afterwards.</li>
+          </ul>
+        </div>
+        <div purpose="feature">
+          <h4 purpose="feature-headline">What you’ll gain</h4>
+          <ul>
+            <li>Practice skills used by top IT teams at leading tech companies.</li>
+            <li>Earn a certificate you can add to your LinkedIn profile.</li>
+            <li>Learn declarative device management, <a href="/infrastructure-as-code">configuration as code</a>, and AI tools like Claude.</li>
+          </ul>
+        </div>
+        <div purpose="feature">
+          <h4 purpose="feature-headline">What you’ll need</h4>
+          <ul>
+            <li>A laptop and web browser.</li>
+            <li>A free <a href="https://github.com" target="_blank" no-icon>GitHub</a> account.</li>
+            <li>A free trial account with Claude or a comparable AI tool.</li>
+          </ul>
+        </div>
+      </div>
 
-
-
-
-            <p purpose="feature-headline">What to expect</p>
-            <ul>
-              <li>Fleet level 1 workshops are 4-hour sessions intended for client platform engineers and system administrators.</li>
-              <li>Sessions are small, with an experienced device management instructor.</li>
-              <li>Afterwards, we head out for optional dinner with the group.</li>
-            </ul>
+      <div purpose="certification-path" id="certification-path">
+        <div purpose="section-heading" class="centered">
+          <h4>Fleet certification</h4>
+          <h2>Your path to becoming a Fleet expert</h2>
+        </div>
+        <div purpose="path-steps">
+          <img purpose="path-connector" alt="" src="/images/workshops-path-connector-1-48x74@2x.png">
+          <div purpose="path-step-heading">
+            <h3>Platform admin</h3>
+            <p>Enroll devices, enforce configuration and policies, deploy software, and answer questions with live queries.</p>
           </div>
-          <div purpose="feature">
-            <p purpose="feature-headline">What you’ll gain</p>
-            <ul>
-              <li>Practice skills used by top IT teams at leading tech companies</li>
-              <li>Earn a certificate you can add to your LinkedIn profile</li>
-              <li>Master the latest device management techniques, including declarative device management, <a href="/infrastructure-as-code">configuration as code</a>, and AI tools like Claude</li>
-            </ul>
+          <div purpose="certification-cards">
+            <% for(let certification of [
+              { track: 'apple', name: 'Apple administrator', illustration: 'apple', illustrationAlt: 'A floating island shaped like the Apple logo' },
+              { track: 'windows', name: 'Windows administrator', illustration: 'windows', illustrationAlt: 'A floating island shaped like the Windows logo' },
+              { track: 'linux', name: 'Linux administrator', illustration: 'gitops', illustrationAlt: 'A floating island shaped like the Git logo' },
+            ]) { %>
+            <div purpose="certification-card">
+              <div purpose="certification-illustration">
+                <img alt="<%= certification.illustrationAlt %>" src="/images/workshops-certification-<%= certification.illustration %>-512x256@2x.png">
+              </div>
+              <div purpose="certification-details">
+                <h5><%= certification.name %></h5>
+                <% if(futureWorkshops.some((workshop)=>{ return workshop.track === certification.track; })) { %>
+                <a purpose="certification-link" href="#upcoming-workshops" @click="clickViewDates('<%= certification.track %>')">View dates</a>
+                <% } else { %>
+                <a purpose="certification-link" href="/contact#gitops">Request a date</a>
+                <% } %>
+              </div>
+            </div>
+            <% } %>
           </div>
-          <div purpose="feature">
-            <p purpose="feature-headline">What you’ll need</p>
-            <ul>
-              <li>A laptop and web browser</li>
-              <li>A free <a href="https://github.com" target="_blank" no-icon>GitHub</a> account</li>
-              <li>A free trial account with Claude or comparable AI tool (optional)</li>
-            </ul>
+          <img purpose="path-connector" alt="" src="/images/workshops-path-connector-2-48x74@2x.png">
+          <div purpose="path-step-heading">
+            <h3>GitOps</h3>
+            <p>Define policies, configuration, and software in YAML, review them in a pull request, and deploy through CI.</p>
+          </div>
+          <div purpose="gitops-card">
+            <div purpose="certification-illustration">
+              <img alt="A floating island shaped like the Git logo" src="/images/workshops-certification-gitops-512x256@2x.png">
+            </div>
+            <div purpose="certification-levels">
+              <div purpose="certification-level">
+                <div purpose="title-row">
+                  <h5>GitOps</h5>
+                  <span purpose="level-badge" class="level-1">Level 1</span>
+                </div>
+                <p>The fundamentals of AI-native device management.</p>
+                <% if(futureWorkshops.some((workshop)=>{ return workshop.track === 'gitops' && workshop.level !== 2; })) { %>
+                <a purpose="certification-link" href="#upcoming-workshops" @click="clickViewDates('gitops')">View dates</a>
+                <% } else { %>
+                <a purpose="certification-link" href="/contact#gitops">Request a date</a>
+                <% } %>
+              </div>
+              <div purpose="certification-level">
+                <div purpose="title-row">
+                  <h5>GitOps</h5>
+                  <span purpose="level-badge" class="level-2">Level 2</span>
+                </div>
+                <p>A deeper dive for the people who own the pipeline.</p>
+                <% if(futureWorkshops.some((workshop)=>{ return workshop.track === 'gitops' && workshop.level === 2; })) { %>
+                <a purpose="certification-link" href="#upcoming-workshops" @click="clickViewDates('gitops')">View dates</a>
+                <% } else { %>
+                <a purpose="certification-link" href="/contact#gitops">Request a date</a>
+                <% } %>
+              </div>
+            </div>
+          </div>
+          <img purpose="path-connector" alt="" src="/images/workshops-path-connector-3-48x74@2x.png">
+          <div purpose="path-step-heading">
+            <img purpose="fleet-expert-badge" alt="A medal with two ribbons" src="/images/workshops-fleet-expert-badge-52x70@2x.png">
+            <h3>Fleet expert</h3>
+            <p>Capstone exam that proves you can run an entire cross-platform fleet, <br purpose="desktop-break">from enrollment to GitOps pipeline.</p>
           </div>
         </div>
       </div>
 
-
-      <div purpose="landing-page-section">
+      <div purpose="upcoming-workshops" id="upcoming-workshops">
         <div purpose="section-heading">
-          <h2>Upcoming workshops</h2>
-          <p>Join our free, hands-on workshop and earn your Fleet Level 1 Certificate.</p>
+          <h4>Upcoming workshops</h4>
+          <h2>Save your seat</h2>
+          <p>Every workshop is free and hands-on. Seats are limited, so register early.</p>
         </div>
-        <div purpose="event-cards">
-          <%if(futureWorkshops.length > 0){%>
-            <% for(let event of futureWorkshops) { %>
-              <div purpose="event-card">
-                  <p purpose="event-city">
-                    <%= event.type %>
-                  </p>
-                <div purpose="event-details">
-                  <div purpose="event-time">
-                  <img alt="Calendar icon" src="/images/icon-calendar-16x16@2x.png">
-                  <p>
-                    <%= event.eventTime %>
-                  </p>
-                  </div>
-                  <div purpose="event-location">
-                  <img alt="Location icon" src="/images/icon-location-16x16@2x.png">
-                  <p>
-                    <%= event.workshopCity %>
-                  </p>
-                  </div>
-                </div>
-                <div purpose="event-link">
-                  <a href="<%= event.eventbriteLink %>" target="_blank">
-                    Join workshop
-                  </a>
-                </div>
-              </div>
+        <div purpose="workshop-filters">
+          <div purpose="track-filters">
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'all' }" :aria-pressed="selectedTrack === 'all'" @click="clickSelectTrack('all')">All tracks</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'apple' }" :aria-pressed="selectedTrack === 'apple'" @click="clickSelectTrack('apple')">Apple</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'windows' }" :aria-pressed="selectedTrack === 'windows'" @click="clickSelectTrack('windows')">Windows</button>
+            <% if(futureWorkshops.some((workshop)=>{ return workshop.track === 'linux'; })) { %>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'linux' }" :aria-pressed="selectedTrack === 'linux'" @click="clickSelectTrack('linux')">Linux</button>
             <% } %>
-          <% } %>
-          <div purpose="event-cta">
-            <div>
-              <h3>Nothing nearby?</h3>
-              <p>Request a workshop in your area.</p>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'gitops' }" :aria-pressed="selectedTrack === 'gitops'" @click="clickSelectTrack('gitops')">GitOps</button>
+          </div>
+          <div purpose="region-dropdown" class="dropdown" v-if="regionOptions.length > 0">
+            <button type="button" purpose="region-dropdown-toggle" id="region-dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+              <span>{{selectedRegion === 'all' ? 'All regions' : selectedRegion}}</span>
+              <img alt="" src="/images/icon-select-arrows-16x16@2x.png">
+            </button>
+            <div purpose="region-dropdown-menu" class="dropdown-menu dropdown-menu-right" aria-labelledby="region-dropdown-toggle">
+              <button type="button" class="dropdown-item" :class="{ selected: selectedRegion === 'all' }" @click="clickSelectRegion('all')">
+                <span>All regions</span>
+                <span purpose="region-count">{{futureWorkshops.length}}</span>
+              </button>
+              <button type="button" class="dropdown-item" v-for="region in regionOptions" :key="region.name" :class="{ selected: selectedRegion === region.name }" @click="clickSelectRegion(region.name)">
+                <span>{{region.name}}</span>
+                <span purpose="region-count">{{region.numberOfWorkshops}}</span>
+              </button>
             </div>
-            <a class="btn btn-primary" href="/contact#gitops">Request a workshop</a>
           </div>
         </div>
+        <div purpose="workshop-list" v-if="filteredWorkshops.length > 0">
+          <div purpose="workshop-row" v-for="workshop in filteredWorkshops" :key="workshop.eventbriteLink">
+            <div purpose="workshop-date">
+              <p purpose="workshop-month">{{workshop.month}}</p>
+              <p purpose="workshop-day">{{workshop.day}}</p>
+            </div>
+            <img purpose="workshop-thumbnail" alt="" :src="'/images/workshops-certification-' + (workshop.track === 'linux' ? 'gitops' : workshop.track) + '-512x256@2x.png'">
+            <div purpose="workshop-info">
+              <div purpose="title-row">
+                <h5>{{workshop.topic}} workshop</h5>
+                <span purpose="level-badge" :class="workshop.level === 1 ? 'level-1' : 'level-2'" v-if="workshop.level">Level {{workshop.level}}</span>
+              </div>
+              <p>{{workshop.timeRange}}<span purpose="details-separator">·</span>{{workshop.workshopCity}}</p>
+            </div>
+            <animated-arrow-button :href="workshop.eventbriteLink" target="_blank">Join workshop</animated-arrow-button>
+          </div>
+        </div>
+        <div purpose="workshop-cta">
+          <div purpose="workshop-cta-text">
+            <h4>Nothing nearby?</h4>
+            <p>Request a workshop in your area, or bring one to your team.</p>
+          </div>
+          <a class="btn btn-primary btn-sm" href="/contact#gitops">Request a workshop</a>
+        </div>
+      </div>
 
+      <div purpose="quote-section">
+        <div purpose="quote">
+          <img purpose="quote-author-image" alt="Akansha Mehta" src="/images/testimonial-author-akansha-mehta-100x100@2x.jpeg">
+          <p purpose="quote-text">“It was such a great experience <br purpose="desktop-break">I used to think this is tough but it’s actual fun”</p>
+        </div>
+        <div purpose="name-and-title">
+          <p purpose="author-name">Akansha Mehta</p>
+          <p purpose="author-title">Senior IT Client Platform Engineer</p>
+        </div>
       </div>
     </div>
   </div>

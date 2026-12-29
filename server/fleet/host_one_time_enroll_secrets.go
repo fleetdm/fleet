@@ -124,6 +124,9 @@ const (
 	// EnrollmentRejectedUUIDOfAnotherMDMHost: an enrollment presented the
 	// hardware UUID of another host that is enrolled in Apple or Windows MDM.
 	EnrollmentRejectedUUIDOfAnotherMDMHost = "uuid_of_another_mdm_host"
+	// EnrollmentRejectedWindowsZeroTouchHostEnrolled: a shared enroll secret was used for a Windows host that's waiting for its end
+	// user's IdP sign-in after its fleetd already enrolled.
+	EnrollmentRejectedWindowsZeroTouchHostEnrolled = "windows_zero_touch_host_enrolled"
 )
 
 // EnrollmentRejectedError is returned by the datastore enroll methods when an

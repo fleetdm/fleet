@@ -25,7 +25,7 @@ func setupZeroTouchService(t *testing.T) (*Service, *AndroidMockDS, *android_moc
 	androidAPIClient.InitCommonMocks()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 
 	return svc.(*Service), fleetDS, &androidAPIClient

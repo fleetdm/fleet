@@ -132,9 +132,9 @@ module.exports = {
     } else if(currentStep === 'have-you-ever-used-fleet') {
       if(valueFromFormData === 'yes-deployed') {
         // If the user has Fleet deployed, set their stage to 6.
-        psychologicalStage = '6 - Has team buy-in';
+        psychologicalStage = '6 - Proud';
       } else if(valueFromFormData === 'yes-recently-deployed') {
-        psychologicalStage = '5 - Personally confident';
+        psychologicalStage = '5 - Serious';
       } else {
         psychologicalStage = '2 - Aware';
       }
@@ -153,10 +153,10 @@ module.exports = {
               primaryBuyingSituation,
             });
             this.req.session.primaryBuyingSituation = primaryBuyingSituation;
-            psychologicalStage = '4 - Has use case';
+            psychologicalStage = '4 - Enthusiastic';
           } else {
             // If they select any other answer, set their primaryBuyingSituation to 'it-major-mdm'.
-            psychologicalStage = '4 - Has use case';
+            psychologicalStage = '4 - Enthusiastic';
             primaryBuyingSituation = 'it-major-mdm';
             await User.updateOne({id: this.req.me.id}).set({
               primaryBuyingSituation,
@@ -166,7 +166,7 @@ module.exports = {
           if(valueFromFormData === 'no-use-case-yet') {
             psychologicalStage = '2 - Aware';
           } else {// Otherwise, they have a use case and will be set to stage 4.
-            psychologicalStage = '4 - Has use case';
+            psychologicalStage = '4 - Enthusiastic';
           }
         }
         // When the user submits the step before the "Is it any good?" step, we will generate them a 30 day Trial key for Fleet Premium that they can use with fleetctl preview
@@ -192,10 +192,10 @@ module.exports = {
             // Check the user's answer to the have-you-ever-used-fleet question.
             psychologicalStage = '2 - Aware';
           } else {
-            psychologicalStage = '4 - Has use case';
+            psychologicalStage = '4 - Enthusiastic';
           }
         } else {// For any other selected primary buying situation, since a use case will have been selected, set their psyStage to 4
-          psychologicalStage = '4 - Has use case';
+          psychologicalStage = '4 - Enthusiastic';
           // FUTURE: check previous answers for other selected buying situations.
         }
       } else if(currentStep === 'what-did-you-think') {// (what did you think about [presumably after you actually did...] trying it locally)
@@ -203,27 +203,27 @@ module.exports = {
         if(valueFromFormData === 'let-me-think-about-it') {
           psychologicalStage = '2 - Aware';
         } else if (['host-fleet-for-me', 'deploy-fleet-in-environment'].includes(valueFromFormData)) {
-          psychologicalStage = '5 - Personally confident';
+          psychologicalStage = '5 - Serious';
         } else { require('assert')(false,'This should never happen.'); }
       } else if(currentStep === 'how-was-your-deployment') {
         if(valueFromFormData === 'decided-to-not-use-fleet') {
           psychologicalStage = '2 - Aware';
         } else if(['up-and-running', 'changed-mind-want-managed-deployment', 'kinda-stuck', 'havent-gotten-to-it'].includes(valueFromFormData)){
-          psychologicalStage = '5 - Personally confident';
+          psychologicalStage = '5 - Serious';
         } else { require('assert')(false,'This should never happen.'); }
       } else if (currentStep === 'whats-left-to-get-you-set-up') {
         // FUTURE: do more stuff (for now this always acts like 'no change')
       } else if(currentStep === 'how-many-hosts') {
         if(['yes-deployed'].includes(hasUsedFleetAnswer)) {
-          psychologicalStage = '6 - Has team buy-in';
+          psychologicalStage = '6 - Proud';
         } else {
-          psychologicalStage = '5 - Personally confident';
+          psychologicalStage = '5 - Serious';
         }
       } else if(currentStep === 'will-you-be-self-hosting') {
         if(['yes-deployed'].includes(hasUsedFleetAnswer)) {
-          psychologicalStage = '6 - Has team buy-in';
+          psychologicalStage = '6 - Proud';
         } else if(['yes-recently-deployed'].includes(hasUsedFleetAnswer)){
-          psychologicalStage = '5 - Personally confident';
+          psychologicalStage = '5 - Serious';
         } else { require('assert')(false, 'This should never happen.'); }
       } else if(currentStep === 'thanks-for-checking-out-fleet') {
         psychologicalStage = '2 - Aware';

@@ -44,7 +44,7 @@ func createUserCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:  passwordFlagName,
-				Usage: "Password for new user. This can be omitted if using --api-only (otherwise required)",
+				Usage: "Password for new user. Not allowed with --api-only (otherwise required)",
 			},
 			&cli.BoolFlag{
 				Name:  ssoFlagName,
@@ -123,7 +123,10 @@ func createUserCommand() *cli.Command {
 				if mfa {
 					return errors.New("--mfa cannot be used with --api-only")
 				}
-				sessionKey, err := client.CreateAPIOnlyUser(name, globalRole, teams)
+				if password != "" {
+					return errors.New("--password cannot be used with --api-only")
+				}
+				sessionKey, err := client.CreateAPIOnlyUser(name, email, globalRole, teams)
 				if err != nil {
 					return fmt.Errorf("Failed to create user: %w", err)
 				}

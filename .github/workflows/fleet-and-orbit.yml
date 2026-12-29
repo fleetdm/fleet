@@ -87,6 +87,69 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
+
+      - name: Start Infra Dependencies
+        run: FLEET_MYSQL_IMAGE=${{ matrix.mysql }} docker compose up -d mysql redis
+
+      - name: Generate go code
+        # Skip the frontend bundle (generate-js/webpack) and Node setup: this workflow
+        # only tests orbit/osquery enrollment against the API and never serves the web
+        # UI, so building the React bundle is wasted work on the critical path.
+        # generate-go still produces server/bindata so the `full`-tagged build compiles.
+        run: make generate-go
+
+      - name: Build fleet and fleetctl
+        # fleet-dev builds fleet with "race" enabled.
+        run: make fleet-dev fleetctl
+
+      - name: Run Fleet server
+        env:
+          FLEET_SERVER_ADDRESS: 0.0.0.0:1337
+          FLEET_SERVER_TLS: false
+          FLEET_LOGGING_DEBUG: true
+          FLEET_SERVER_PRIVATE_KEY: insecure-ci-only-dummy-key-00000
+          # Re-run host detail queries frequently (default is 1h). orbit_version comes
+          # from the discovery-gated orbit_info detail query, whose discovery misses on
+          # the first cycle because orbit's osquery extension registers a moment after
+          # osquery's first distributed read. A short interval lets a later cycle pick
+          # it up (extension registered by then), so orbit_version populates within the
+          # run. Required by the orbit_version wait gate below.
+          FLEET_OSQUERY_DETAIL_UPDATE_INTERVAL: 30s
+        run: |
+          mkdir ./fleet_log
+          make db-reset
+          ./build/fleet serve --dev --dev_license 1>./fleet_log/stdout.log 2>./fleet_log/stderr.log &
+          ./build/fleetctl config set --address http://localhost:1337 --tls-skip-verify
+          ADMIN_PASSWORD="$(openssl rand -hex 16)1#"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          until ./build/fleetctl setup --email admin@example.com --name Admin --password "$ADMIN_PASSWORD" --org-name Example
+          do
+            echo "Retrying setup in 5s..."
+            sleep 5
+          done
+          # Register the enroll secret the packages were built with, so agents can enroll.
+          echo '---
+          apiVersion: v1
+          kind: enroll_secret
+          spec:
+            secrets:
+            - secret: ${{ needs.gen.outputs.enroll_secret }}
+          ' > secrets.yml
+          ./build/fleetctl apply -f secrets.yml
+          # Disable software inventory so the heavy software_* detail queries don't run
+          # — notably software_macos_executable_sha256, which walks macOS app bundles and
+          # makes each macOS detail cycle take minutes (delaying orbit_version). This test
+          # only checks enrollment + versions; osquery_info and orbit_info are NOT part of
+          # software inventory, so osquery_version and orbit_version still populate.
+          echo '---
+          apiVersion: v1
+          kind: config
+          spec:
+            features:
+              enable_software_inventory: false
+          ' > config.yml
+          ./build/fleetctl apply -f config.yml
 
       - name: Start tunnel
         env:
@@ -116,64 +179,8 @@ jobs:
             sleep 5
           done
 
-      - name: Start Infra Dependencies
-        run: FLEET_MYSQL_IMAGE=${{ matrix.mysql }} docker compose up -d mysql redis
-
-      - name: Generate go code
-        # Skip the frontend bundle (generate-js/webpack) and Node setup: this workflow
-        # only tests orbit/osquery enrollment against the API and never serves the web
-        # UI, so building the React bundle is wasted work on the critical path.
-        # generate-go still produces server/bindata so the `full`-tagged build compiles.
-        run: make generate-go
-
-      - name: Build fleet and fleetctl
-        # fleet-dev builds fleet with "race" enabled.
-        run: make fleet-dev fleetctl
-
-      - name: Run Fleet server
-        env:
-          FLEET_SERVER_ADDRESS: 0.0.0.0:1337
-          FLEET_SERVER_TLS: false
-          FLEET_LOGGING_DEBUG: true
-          # Re-run host detail queries frequently (default is 1h). orbit_version comes
-          # from the discovery-gated orbit_info detail query, whose discovery misses on
-          # the first cycle because orbit's osquery extension registers a moment after
-          # osquery's first distributed read. A short interval lets a later cycle pick
-          # it up (extension registered by then), so orbit_version populates within the
-          # run. Required by the orbit_version wait gate below.
-          FLEET_OSQUERY_DETAIL_UPDATE_INTERVAL: 30s
+      - name: Wait for hosts to enroll
         run: |
-          mkdir ./fleet_log
-          make db-reset
-          ./build/fleet serve --dev --dev_license 1>./fleet_log/stdout.log 2>./fleet_log/stderr.log &
-          ./build/fleetctl config set --address http://localhost:1337 --tls-skip-verify
-          until ./build/fleetctl setup --email admin@example.com --name Admin --password preview1337# --org-name Example
-          do
-            echo "Retrying setup in 5s..."
-            sleep 5
-          done
-          # Register the enroll secret the packages were built with, so agents can enroll.
-          echo '---
-          apiVersion: v1
-          kind: enroll_secret
-          spec:
-            secrets:
-            - secret: ${{ needs.gen.outputs.enroll_secret }}
-          ' > secrets.yml
-          ./build/fleetctl apply -f secrets.yml
-          # Disable software inventory so the heavy software_* detail queries don't run
-          # — notably software_macos_executable_sha256, which walks macOS app bundles and
-          # makes each macOS detail cycle take minutes (delaying orbit_version). This test
-          # only checks enrollment + versions; osquery_info and orbit_info are NOT part of
-          # software inventory, so osquery_version and orbit_version still populate.
-          echo '---
-          apiVersion: v1
-          kind: config
-          spec:
-            features:
-              enable_software_inventory: false
-          ' > config.yml
-          ./build/fleetctl apply -f config.yml
           # Wait until all three platforms (darwin, ubuntu, windows) are enrolled as
           # distinct hosts AND have reported both osquery_version and orbit_version.
           #
@@ -255,6 +262,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Build desktop.app.tar.gz and osqueryd.app.tar.gz
         run: |
@@ -302,6 +310,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Download macos pre-built apps
         id: download
@@ -325,6 +334,7 @@ jobs:
           GENERATE_MSI: 1
           FLEET_DESKTOP: 1
           DEBUG: 1
+          DISABLE_SCRIPTS: 1
         run: |
           ./tools/tuf/test/main.sh
 

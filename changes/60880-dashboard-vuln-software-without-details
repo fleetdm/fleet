@@ -1,0 +1,1 @@
+- Fixed the dashboard's Vulnerable software card downloading full CVE details for every row, which made pages with heavily vulnerable software (e.g. old Linux kernels or Chrome versions) take many seconds to load or fail.

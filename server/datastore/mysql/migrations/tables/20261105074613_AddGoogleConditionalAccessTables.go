@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261105074613, Down_20261105074613)
+	MigrationClient.AddMigration("Add Google conditional access tables", Up_20261105074613)
 }
 
 func Up_20261105074613(tx *sql.Tx) error {
@@ -74,9 +74,5 @@ func Up_20261105074613(tx *sql.Tx) error {
 		return fmt.Errorf("create google_conditional_access_device_users: %w", err)
 	}
 
-	return nil
-}
-
-func Down_20261105074613(tx *sql.Tx) error {
 	return nil
 }

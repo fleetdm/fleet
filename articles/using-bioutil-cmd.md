@@ -65,13 +65,13 @@ In this example, we just want to check a 'snapshot' of our fleet's configuration
 
 From the Fleet UI, select **Controls** > **Scripts** and upload the script from the previous step.
 
-Now, navigate to **Policies** > **Add policy**. In this example, we want to use [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to look for the existance of the config file - `biometric_config.json` and if this doesn't exist on the host, run the aformentioned script to generate the output. 
+Now, navigate to **Policies** > **Add policy**. In this example, we want to use [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to look for the existence of the config file - `biometric_config.json` and if this doesn't exist on the host, run the aforementioned script to generate the output. 
 
 Use the following query to build your policy:
 
 `SELECT 1 FROM file WHERE path = '/opt/orbit/biometric_config.json`
 
-Save this policy and select **Manage automations** > **Run script** to bring up the modal where we will tie a failure of this policy (i.e. file does not exist) to script execution.
+Save this policy. Then, on the **Policies** page, select the pencil icon in the policy's **Automation** column, choose **Run script** from the **Automation** dropdown, and select the script. Now a failure of this policy (the file doesn't exist) runs the script.
 
 ## Reading the config data
 

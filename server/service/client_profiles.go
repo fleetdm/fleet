@@ -88,7 +88,7 @@ func (c *Client) windowsProfileDeletionWarning(
 
 // Get the contents of a saved profile.
 func (c *Client) GetProfileContents(profileID string) ([]byte, error) {
-	verb, path := "GET", "/api/latest/fleet/configuration_profiles/"+profileID
+	verb, path := "GET", "/api/latest/fleet/configuration_profiles/"+url.PathEscape(profileID)
 	response, err := c.AuthenticatedDo(verb, path, "alt=media", nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", verb, path, err)
@@ -112,7 +112,7 @@ func (c *Client) GetProfileContents(profileID string) ([]byte, error) {
 // or nil if it has none. GetProfileContents can't serve this because alt=media
 // returns the declaration file itself, not the payload the activation rides on.
 func (c *Client) GetProfileActivation(profileID string) ([]byte, error) {
-	verb, path := "GET", "/api/latest/fleet/configuration_profiles/"+profileID
+	verb, path := "GET", "/api/latest/fleet/configuration_profiles/"+url.PathEscape(profileID)
 	var responseBody getMDMConfigProfileResponse
 	if err := c.authenticatedRequest(nil, verb, path, &responseBody); err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (c *Client) ListDDMAssets(teamID *uint) ([]*fleet.DDMAsset, error) {
 
 // DownloadDDMAsset returns the raw JSON contents of the DDM asset with the given UUID.
 func (c *Client) DownloadDDMAsset(assetUUID string) ([]byte, error) {
-	verb, path := "GET", "/api/latest/fleet/assets/"+assetUUID
+	verb, path := "GET", "/api/latest/fleet/assets/"+url.PathEscape(assetUUID)
 	response, err := c.AuthenticatedDo(verb, path, "alt=media", nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", verb, path, err)
@@ -167,6 +167,52 @@ func (c *Client) GetAppleMDMEnrollmentProfile(teamID uint) (*fleet.MDMAppleSetup
 		return nil, err
 	}
 	return &responseBody.MDMAppleSetupAssistant, nil
+}
+
+// checkDryRunProfileCANames fails when a profile's Fleet variable names a CA that won't exist after this run. The server
+// can't check this on a dry run, which doesn't save the CAs the run adds, so it accepts every CA name; this runs after the
+// server's other checks pass, so their errors come first, as on a real run.
+func (c *Client) checkDryRunProfileCANames(profiles []fleet.MDMProfileBatchPayload, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
+	var cas map[namedCA]struct{}
+	for _, p := range profiles {
+		// The server checks CA names in .mobileconfig and Windows profiles only. Its dry run leaves profiles with secrets out, but
+		// these are checked too: delivery reads CA names before it expands secrets, so a secret can't supply one.
+		if !isMobileconfigContents(p.Contents) && mdm.GetRawProfilePlatform(p.Contents) != "windows" {
+			continue
+		}
+		for _, v := range findCANameVariables(string(p.Contents)) {
+			if cas == nil {
+				var err error
+				if cas, err = c.dryRunCANames(assumptions); err != nil {
+					return err
+				}
+			}
+			if _, ok := cas[v.ca]; !ok {
+				return fmt.Errorf("Fleet variable $FLEET_VAR_%s does not exist.", v.variable)
+			}
+		}
+	}
+	return nil
+}
+
+// dryRunCANames returns the CAs that GitOps leaves, or the saved CAs when the run doesn't set them.
+func (c *Client) dryRunCANames(assumptions *fleet.TeamSpecsDryRunAssumptions) (map[namedCA]struct{}, error) {
+	names := make(map[namedCA]struct{})
+	if assumptions != nil && assumptions.CertificateAuthorities != nil {
+		// Trimmed and normalized the way the server stores CA names.
+		for _, ca := range assumptions.CertificateAuthorities.Summaries() {
+			names[namedCA{caType: fleet.CAType(ca.Type), name: fleet.Preprocess(ca.Name)}] = struct{}{}
+		}
+		return names, nil
+	}
+	saved, err := c.GetCertificateAuthorities()
+	if err != nil {
+		return nil, fmt.Errorf("getting certificate authorities: %w", err)
+	}
+	for _, ca := range saved {
+		names[namedCA{caType: fleet.CAType(ca.Type), name: ca.Name}] = struct{}{}
+	}
+	return names, nil
 }
 
 // rewrapProfileBatchNameErr surfaces the offending profile's name when the

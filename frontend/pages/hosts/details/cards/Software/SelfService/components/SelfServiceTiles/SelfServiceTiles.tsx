@@ -7,6 +7,7 @@ import Spinner from "components/Spinner";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import {
   IDeviceSoftwareWithUiStatus,
+  isMsStoreApp,
   SCRIPT_PACKAGE_SOURCES,
 } from "interfaces/software";
 import SoftwareIcon from "pages/SoftwarePage/components/icons/SoftwareIcon";
@@ -86,7 +87,10 @@ const SelfServiceTiles = ({
                 />
               </div>
               <div className={`${tileBaseClass}__item-version`}>
-                {software.package?.version || software.app_store_app?.version}
+                {isMsStoreApp(software.app_store_app)
+                  ? "Latest"
+                  : software.package?.version ||
+                    software.app_store_app?.version}
               </div>
             </div>
           </div>

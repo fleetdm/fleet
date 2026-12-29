@@ -37,7 +37,7 @@ type PasswordResetRequest struct {
 	ID        uint
 	ExpiresAt time.Time `db:"expires_at"`
 	UserID    uint      `db:"user_id"`
-	Token     string
+	Token     string    `db:"-"` // set only on creation; only its hash is stored
 }
 
 // very loosely checks that a string looks like an email:

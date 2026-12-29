@@ -2,9 +2,16 @@ import { render, screen } from "@testing-library/react";
 import { noop } from "lodash";
 import React from "react";
 
+import { renderWithSetup } from "test/test-utils";
+
 import { ICertAuthorityListData } from "../CertificateAuthorityList/CertificateAuthorityList";
 
 import CertAuthorityListItem from "./CertAuthorityListItem";
+
+// jsdom has no layout, so the real hook never reports truncation.
+jest.mock("hooks/useCheckTruncatedElement", () => ({
+  useCheckTruncatedElement: () => true,
+}));
 
 const createListData = (
   overrides?: Partial<ICertAuthorityListData>
@@ -44,5 +51,20 @@ describe("CertAuthorityListItem", () => {
     );
 
     expect(screen.queryByText(/Client certificate expires/)).toBeNull();
+  });
+
+  it("shows the full name in a tooltip when the name is truncated", async () => {
+    const longName = "A".repeat(255);
+    const { user } = renderWithSetup(
+      <CertAuthorityListItem
+        cert={createListData({ name: longName })}
+        onClickEdit={noop}
+        onClickDelete={noop}
+      />
+    );
+
+    await user.hover(screen.getByText(longName));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(longName);
   });
 });

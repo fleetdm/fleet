@@ -136,6 +136,8 @@ interface IProfileFormProps {
   /** Shows the AI's title and summary in place of the name and description
    * fields. Only when adding. */
   generated?: IGeneratedProfile;
+  /** Rendered directly above the editor. */
+  aboveEditor?: React.ReactNode;
   /** Rendered under the editor, given whether the profile is being saved. */
   renderBelowEditor?: (state: { isSubmitting: boolean }) => React.ReactNode;
   onTargetsChange?: (targets: IProfileTargets) => void;
@@ -150,6 +152,7 @@ const ProfileForm = ({
   listPath,
   editing,
   generated,
+  aboveEditor,
   renderBelowEditor,
   onTargetsChange,
 }: IProfileFormProps) => {
@@ -560,6 +563,7 @@ const ProfileForm = ({
                   </div>
                 </>
               )}
+              {aboveEditor}
               <Editor
                 {...getTextFieldProps("contents")}
                 name="profile-contents"

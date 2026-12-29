@@ -88,6 +88,24 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
         // Sized off the current published set, with headroom for Apple adding or retiring payloads.
         minimumPlausibleCount: 100,
         mustInclude: ['com.apple.loginwindow/SHOWFULLNAME', 'com.apple.mobiledevice.passwordpolicy/forcePIN', 'com.apple.applicationaccess/allowCamera'],
+        // A profile is installed on one channel, so a payload Apple only accepts on the user channel cannot share a
+        // profile with one it only accepts on the device channel.
+        recordPlatformsOnlyOnChannels: ['user', 'device'],
+        // Real keys Apple's manifests leave out, so without them the generator offers only a lookalike.
+        // Each is one Fleet's own profiles already use.  Dropped for a payload once Apple documents the key.
+        // FUTURE: read these from usnistgov/macos_security instead (see the commented-out CIS test cases).
+        addedKeys: {
+          'com.apple.loginwindow': [
+            {
+              key: 'com.apple.login.mcx.DisableAutoLoginClient',
+              type: 'boolean',
+              default: false,
+              // DisableFDEAutoLogin, the lookalike, only covers Macs with FileVault on.
+              description: 'If true, the system turns off automatic login, so users must log in at startup. Unlike DisableFDEAutoLogin, applies whether or not FileVault is on.',
+              gloss: 'If true, automatic login is turned off whether or not FileVault is on. DisableFDEAutoLogin only covers FileVault.',
+            },
+          ],
+        },
       },
       {
         label: 'ddm declarations',
@@ -100,8 +118,9 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
         minimumPlausibleCount: 40,
         mustInclude: ['com.apple.configuration.migration-assistant.settings/ExcludedPaths', 'com.apple.configuration.passcode.settings/MinimumLength'],
         // MDMs deliver declarations to the device channel unless told otherwise, so a declaration Apple only
-        // accepts on the user channel does nothing until it is scoped to the user.
-        recordUserChannelOnlyPlatforms: true,
+        // accepts on the user channel does nothing until it is scoped to the user.  Device-only is not recorded:
+        // it is nearly every declaration, and a declaration has no other payload to conflict with.
+        recordPlatformsOnlyOnChannels: ['user'],
       },
     ];
 
@@ -175,9 +194,10 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
             title: doc.title,
             description: doc.description ? squash(doc.description, 200) : undefined,
             platforms: supportedPlatforms(doc),
-            supportedOS: lifecycleBySupportedOS(doc.payload && doc.payload.supportedOS),
-            userChannelOnly: schemaToBuild.recordUserChannelOnlyPlatforms ? userChannelOnlyPlatforms(doc) : undefined,
-            keys: extractKeys(doc.payloadkeys, 0, [], lifecycleBySupportedOS(doc.payload && doc.payload.supportedOS)),
+            supportedOS: availabilityBySupportedOS(doc.payload && doc.payload.supportedOS),
+            userChannelOnly: _.contains(schemaToBuild.recordPlatformsOnlyOnChannels, 'user') ? platformsOnlyOnChannel(doc, 'user') : undefined,
+            deviceChannelOnly: _.contains(schemaToBuild.recordPlatformsOnlyOnChannels, 'device') ? platformsOnlyOnChannel(doc, 'device') : undefined,
+            keys: extractKeys(doc.payloadkeys, 0, [], availabilityBySupportedOS(doc.payload && doc.payload.supportedOS)),
           }, _.isUndefined));
         });
       }
@@ -194,6 +214,18 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
           `the ${schemaToBuild.minimumPlausibleCount} floor.  Apple has most likely changed the shape of these ` +
           `files, so the parser needs updating rather than the data.`
         );
+      }
+
+      for (let [entryName, addedKeys] of _.pairs(schemaToBuild.addedKeys || {})) {
+        let entry = _.find(entries, { name: entryName });
+        if(!entry) {
+          throw new Error(`Refusing to overwrite ${schemaToBuild.outputFilename}: ${entryName}, which keys are added to, did not parse.`);
+        }
+        for (let addedKey of addedKeys) {
+          if(!_.find(entry.keys, { key: addedKey.key })) {
+            entry.keys.push(addedKey);
+          }
+        }
       }
 
       let missing = [];
@@ -252,25 +284,30 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
 /**
  * Pull the keys worth keeping out of one payload's `payloadkeys`.
  *
- * Apple's manifests carry far more than a generator needs -- supervision and enrollment modes, titles,
- * update behaviour -- so this keeps the name, the type, whether it is required, whatever constrains the
- * value, and the OS versions the key was introduced, deprecated, and removed in, and drops the rest.
+ * Apple's manifests carry far more than a generator needs -- enrollment modes, titles, update behaviour --
+ * so this keeps the name, the type, whether it is required, whatever constrains the value, the OS versions
+ * the key was introduced, deprecated, and removed in, and whether it needs a supervised device, and drops
+ * the rest.
  *
  * A key's supportedOS in Apple's YAML lists only what differs from the payload or key it sits in, so it is
  * merged over the lifecycle it inherits, and kept only where that changes something: a key with no
  * supportedOS of its own has its nearest ancestor's.
  *
- * Depth is capped and visited keys are tracked because a few manifests are self-referential: YAML anchors
- * resolve to shared objects, and walking them naively never terminates.
+ * A key's own ancestors are skipped because a few manifests are recursive (home screen folders hold pages
+ * that hold folders).  Only ancestors, not every key seen: YAML anchors resolve to shared objects, so a key
+ * list reused by sibling arrays, like the Dock's four item arrays, is walked each time.
+ *
+ * The depth cap is only a backstop, well past Apple's deepest manifest.  The generator's prompt stops nesting
+ * on its own, but the asset reference filter and the plist builder need the keys at every depth.
  *
  * @param  {Array} payloadKeys
  * @param  {Number} depth
- * @param  {Array} alreadyVisited
+ * @param  {Array} ancestors  The keys these keys sit in, outermost first.
  * @param  {Dictionary} inheritedSupportedOS  The lifecycle of the payload or key these keys sit in.
  * @returns {Array}
  */
-function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
-  const MAX_DEPTH = 3;
+function extractKeys(payloadKeys, depth, ancestors, inheritedSupportedOS) {
+  const MAX_DEPTH = 10;
   if(depth > MAX_DEPTH) {
     return [];
   }
@@ -278,10 +315,9 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
   for (let payloadKey of payloadKeys || []) {
     // Keys named with a leading underscore are Apple's placeholders for "an element of the array above"
     // rather than keys an admin writes.
-    if(!payloadKey.key || _.startsWith(payloadKey.key, '_') || _.contains(alreadyVisited, payloadKey)) {
+    if(!payloadKey.key || _.startsWith(payloadKey.key, '_') || _.contains(ancestors, payloadKey)) {
       continue;
     }
-    alreadyVisited.push(payloadKey);
 
     let range = payloadKey.range || {};
     let extracted = {
@@ -293,12 +329,10 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
       max: range.max,
       default: payloadKey.default,
       gloss: gloss(payloadKey),
-      // Capped well short of a gloss: com.apple.applicationaccess alone has ~250 keys, and at this length
-      // it still renders to ~25KB.
-      description: payloadKey.content ? wholeSentences(payloadKey.content, 150, _.without(_.pluck(payloadKeys, 'key'), payloadKey.key)) : undefined,
+      description: describe(payloadKey, _.without(_.pluck(payloadKeys, 'key'), payloadKey.key)),
     };
     let supportedOS = inheritedSupportedOS;
-    let ownSupportedOS = lifecycleBySupportedOS(payloadKey.supportedOS);
+    let ownSupportedOS = availabilityBySupportedOS(payloadKey.supportedOS);
     if(ownSupportedOS) {
       supportedOS = {};
       for (let platformName of _.union(Object.keys(inheritedSupportedOS || {}), Object.keys(ownSupportedOS))) {
@@ -308,7 +342,7 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
         extracted.supportedOS = supportedOS;
       }
     }
-    let nested = extractKeys(payloadKey.subkeys, depth + 1, alreadyVisited, supportedOS);
+    let nested = extractKeys(payloadKey.subkeys, depth + 1, ancestors.concat([payloadKey]), supportedOS);
     if(nested.length > 0) {
       extracted.subkeys = nested;
     }
@@ -319,27 +353,42 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
 
 
 /**
- * The OS versions something was introduced, deprecated, and removed in, by platform.
+ * The OS versions something was introduced, deprecated, and removed in, by platform, and whether it only
+ * applies to supervised devices there.
  *
  * `introduced: n/a` is kept rather than dropped: on a key, it is how Apple says the key does not exist on a
  * platform its payload does.  Versions are kept as strings, which cannot repair one YAML read as a number: an
  * unquoted 26.0 has already become 26 by the time it gets here.
  *
- * @param  {Dictionary} supportedOS  Apple's supportedOS, e.g. {macOS: {introduced: '11.3', deprecated: '26.0', removed: '27.0', userenrollment: {...}}}
- * @returns {Dictionary|undefined}  e.g. {macOS: {introduced: '11.3', deprecated: '26.0', removed: '27.0'}}
+ * .mobileconfig manifests say `supervised: true`.  Declarations list the enrollment types they work in instead,
+ * and one that lists neither device nor user enrollment needs a supervised device.  Their macOS and watchOS
+ * entries never list device enrollment, though, even for declarations that work on any enrolled Mac, so
+ * those two platforms are not read that way.
+ *
+ * @param  {Dictionary} supportedOS  Apple's supportedOS, e.g. {iOS: {introduced: '7.0', supervised: true, userenrollment: {...}}}
+ * @returns {Dictionary|undefined}  e.g. {iOS: {introduced: '7.0', supervised: true}}
  */
-function lifecycleBySupportedOS(supportedOS) {
+function availabilityBySupportedOS(supportedOS) {
   if(!_.isObject(supportedOS)) {
     return undefined;
   }
-  let lifecycle = {};
+  const PLATFORMS_WHOSE_DECLARATIONS_NEVER_LIST_DEVICE_ENROLLMENT = ['macOS', 'watchOS'];
+  let availability = {};
   for (let platformName of Object.keys(supportedOS)) {
-    let versions = _.pick(supportedOS[platformName] || {}, ['introduced', 'deprecated', 'removed']);
-    if(!_.isEmpty(versions)) {
-      lifecycle[platformName] = _.mapValues(versions, String);
+    let support = supportedOS[platformName] || {};
+    let platformAvailability = _.mapValues(_.pick(support, ['introduced', 'deprecated', 'removed']), String);
+    let enrollments = support['allowed-enrollments'];
+    let declarationNeedsSupervision = _.isArray(enrollments) &&
+      !_.contains(PLATFORMS_WHOSE_DECLARATIONS_NEVER_LIST_DEVICE_ENROLLMENT, platformName) &&
+      _.intersection(enrollments, ['device', 'user']).length === 0;
+    if(support.supervised === true || declarationNeedsSupervision) {
+      platformAvailability.supervised = true;
+    }
+    if(!_.isEmpty(platformAvailability)) {
+      availability[platformName] = platformAvailability;
     }
   }
-  return _.isEmpty(lifecycle) ? undefined : lifecycle;
+  return _.isEmpty(availability) ? undefined : availability;
 }
 
 
@@ -370,16 +419,26 @@ function supportedPlatforms(doc) {
 
 
 /**
- * List the platforms where Apple only accepts a payload on the user channel.
+ * List the platforms where Apple only accepts a payload on one MDM channel.
+ *
+ * .mobileconfig manifests say which channels a payload installs on.  Declarations list the scopes they apply in
+ * instead, where "system" is the device channel.
  *
  * @param  {Dictionary} doc
+ * @param  {String} channel  'user' or 'device'
  * @returns {Array|undefined}  e.g. ['macOS']
  */
-function userChannelOnlyPlatforms(doc) {
+function platformsOnlyOnChannel(doc, channel) {
   let supportedOS = (doc.payload && doc.payload.supportedOS) || {};
   let platforms = _.filter(Object.keys(supportedOS), (platformName)=>{
     let support = supportedOS[platformName] || {};
-    return support.introduced && support.introduced !== 'n/a' && _.isEqual(support['allowed-scopes'], ['user']);
+    if(!support.introduced || support.introduced === 'n/a') {
+      return false;
+    }
+    let channels = _.isArray(support['allowed-scopes']) ?
+      _.map(support['allowed-scopes'], (scope)=>{ return scope === 'system' ? 'device' : scope; }) :
+      _.filter(['device', 'user'], (channelName)=>{ return support[`${channelName}channel`] === true; });
+    return _.isEqual(channels, [channel]);
   });
   return platforms.length > 0 ? platforms : undefined;
 }
@@ -420,6 +479,59 @@ function gloss(payloadKey) {
     return squash(content, 150);
   }
   return undefined;
+}
+
+
+/**
+ * Describe a key in Apple's words, short enough to give every key of a payload one.
+ *
+ * The cap leaves room for a third sentence, because that is where Apple says a key reaches further than
+ * its name: allowExplicitContent's first is about music and video from the iTunes Store, and its third
+ * says explicit podcasts are hidden too.  Cut before it, the only key left that mentions podcasts is the
+ * one that turns the Podcasts app off.
+ *
+ * A list of what each value means is kept whole however long the prose around it runs.  ratingMovies is
+ * an integer from 0 to 1000, and the list saying 300 is PG-13 comes after two sentences of prose -- cut
+ * to length along with them, it is the part that goes, and nothing else says which number is which.
+ *
+ * @param  {Dictionary} payloadKey
+ * @param  {Array} siblingKeyNames
+ * @returns {String|undefined}
+ */
+function describe(payloadKey, siblingKeyNames) {
+  let content = String(payloadKey.content || '');
+  if(!content) {
+    return undefined;
+  }
+
+  // com.apple.applicationaccess has ~210 keys, and at this length it renders to ~42KB.
+  const MAX_LENGTH = 300;
+  const MAX_VALUE_MEANING_LENGTH = 150;
+  // "- `300`: PG-13", "* `random`: Choose a parent at random.", "- `1` or `1.5`: Enables...",
+  // "- `AlwaysOn` - automatic downloads are always enabled."
+  const VALUE_BULLET = /^\s*[-*]\s+(\S+(?:\s+or\s+\S+)*)(?::|\s+[-–—])\s+(\S.*)$/;
+
+  let lines = content.split('\n');
+  let firstBulletIdx = _.findIndex(lines, (line)=>{ return VALUE_BULLET.test(line); });
+  let lastBulletIdx = _.findLastIndex(lines, (line)=>{ return VALUE_BULLET.test(line); });
+  let listLines = firstBulletIdx === -1 ? [] : _.filter(lines.slice(firstBulletIdx, lastBulletIdx + 1), (line)=>{ return line.trim() !== ''; });
+  // Anything else between the first bullet and the last makes this prose with bullets in it, not a list of values.
+  if(listLines.length < 2 || !_.every(listLines, (line)=>{ return VALUE_BULLET.test(line); })) {
+    return wholeSentences(content, MAX_LENGTH, siblingKeyNames);
+  }
+
+  let proseBeforeList = lines.slice(0, firstBulletIdx).join('\n').trim();
+  let proseAfterList = lines.slice(lastBulletIdx + 1).join('\n').trim();
+  // Not Apple's dashes: flattened onto one line, "300: PG-13 - 200: PG" can be read as pairing PG-13 with 200.
+  let valueMeanings = _.map(listLines, (line)=>{
+    let [, value, meaning] = line.match(VALUE_BULLET);
+    return `${value}=${wholeSentences(meaning, MAX_VALUE_MEANING_LENGTH, siblingKeyNames).replace(/\.$/, '')}`;
+  });
+  return squash(_.compact([
+    proseBeforeList ? wholeSentences(proseBeforeList, MAX_LENGTH, siblingKeyNames) : undefined,
+    `${valueMeanings.join('; ')}.`,
+    proseAfterList ? wholeSentences(proseAfterList, MAX_LENGTH, siblingKeyNames) : undefined,
+  ]).join(' '), Number.MAX_SAFE_INTEGER);
 }
 
 

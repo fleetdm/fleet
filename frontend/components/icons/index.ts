@@ -20,6 +20,7 @@ import Copy from "./Copy";
 import Disable from "./Disable";
 import Download from "./Download";
 import Error from "./Error";
+import ErrorOutline from "./ErrorOutline";
 import ExternalLink from "./ExternalLink";
 import Eye from "./Eye";
 import EyeSlash from "./EyeSlash";
@@ -58,6 +59,7 @@ import Text from "./Text";
 import TotalHosts from "./TotalHosts";
 import Transfer from "./Transfer";
 import TrashCan from "./TrashCan";
+import tvOS from "./tvOS";
 import Update from "./Update";
 import Upload from "./Upload";
 import User from "./User";
@@ -105,6 +107,7 @@ export const ICON_MAP = {
   "success-filled": SuccessFilled,
   pending: Pending,
   error: Error,
+  "error-outline": ErrorOutline,
   warning: Warning,
   clock: Clock,
   darwin: Apple,
@@ -119,6 +122,8 @@ export const ICON_MAP = {
   iPadOS,
   ios: iOS,
   iOS,
+  tvos: tvOS,
+  tvOS,
   android: Android,
   "premium-feature": PremiumFeature,
   profile: Profile,

@@ -1560,6 +1560,79 @@ func (s *integrationTestSuite) TestAddingRemovingManualLabels() {
 	require.Len(t, hostLabels1, 1)
 	require.Equal(t, "All Hosts", hostLabels1[0])
 
+	// added_label_to_host and removed_label_from_host are only created for
+	// memberships that actually change, while edited_label is created for every
+	// requested label.
+	hostLabelActivities := func(afterID uint) (edited, added, removed []string) {
+		var resp listActivitiesResponse
+		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &resp, "order_key", "id", "order_direction", "desc", "per_page", "20")
+		for _, a := range resp.Activities {
+			if a.ID <= afterID || a.Details == nil {
+				continue
+			}
+			var details struct {
+				HostID    uint   `json:"host_id"`
+				LabelName string `json:"label_name"`
+			}
+			require.NoError(t, json.Unmarshal(*a.Details, &details))
+			switch a.Type {
+			case fleet.ActivityTypeEditedLabel{}.ActivityName():
+				edited = append(edited, details.LabelName)
+			case fleet.ActivityTypeAddedLabelToHost{}.ActivityName():
+				require.Equal(t, host1.ID, details.HostID)
+				added = append(added, details.LabelName)
+			case fleet.ActivityTypeRemovedLabelFromHost{}.ActivityName():
+				require.Equal(t, host1.ID, details.HostID)
+				removed = append(removed, details.LabelName)
+			}
+		}
+		return edited, added, removed
+	}
+	bothLabels := []string{manualLabel1.Name, manualLabel2.Name}
+
+	lastID := s.lastActivityMatches("", "", 0)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), addLabelsToHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &addLabelsToHostResp)
+	edited, added, removed := hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.ElementsMatch(t, bothLabels, added)
+	require.Empty(t, removed)
+
+	// Adding the same labels again changes nothing.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), addLabelsToHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &addLabelsToHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.Empty(t, added)
+	require.Empty(t, removed)
+
+	// Removing one label the host is in.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), fleet.RemoveLabelsFromHostRequest{
+		Labels: []string{manualLabel1.Name},
+	}, http.StatusOK, &removeLabelsFromHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, []string{manualLabel1.Name}, edited)
+	require.Empty(t, added)
+	require.ElementsMatch(t, []string{manualLabel1.Name}, removed)
+
+	// Removing both labels only changes the one the host is still in.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), fleet.RemoveLabelsFromHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &removeLabelsFromHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.Empty(t, added)
+	require.ElementsMatch(t, []string{manualLabel2.Name}, removed)
+
+	hostLabels1 = getHostLabels(host1)
+	require.Len(t, hostLabels1, 1)
+	require.Equal(t, "All Hosts", hostLabels1[0])
+
 	// Add to non-existent host
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", 999), addLabelsToHostRequest{
 		Labels: []string{manualLabel1.Name, manualLabel2.Name},

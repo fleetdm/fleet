@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/osquery/osquery-go/plugin/table"
@@ -385,23 +386,46 @@ func TestPanicIsRecoveredAndCached(t *testing.T) {
 	assert.EqualValues(t, 1, reads.Load())
 }
 
-// A load that exceeds the deadline says something about this host, so it is cached rather
-// than retried (and a raw volume read attempted) on every query.
+// A load that exceeds its own deadline says something about this host, so it is cached rather
+// than retried (and a raw volume read attempted) on every query. The fake clock keeps the deadlines
+// in order however slow the machine is.
 func TestSlowLoadIsCached(t *testing.T) {
-	var reads atomic.Int32
-	tt := newTables(zerolog.Nop(), func(ctx context.Context) (hiveResult, error) {
-		reads.Add(1)
-		<-ctx.Done()
-		return hiveResult{}, ctx.Err()
-	}, fixedStat)
-	tt.timeout = 10 * time.Millisecond
-	gen := tt.generator(specFor(t, "amcache_application_files"))
+	for name, tc := range map[string]struct {
+		callerTimeout time.Duration
+		lateRead      bool
+	}{
+		"own deadline": {},
+		// The caller's deadline fires first, but the read only returns after the load's own.
+		"caller deadline first and a late read": {callerTimeout: 5 * time.Millisecond, lateRead: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var reads atomic.Int32
+				tt := newTables(zerolog.Nop(), func(ctx context.Context) (hiveResult, error) {
+					reads.Add(1)
+					<-ctx.Done()
+					if tc.lateRead {
+						time.Sleep(10 * time.Millisecond)
+					}
+					return hiveResult{}, ctx.Err()
+				}, fixedStat)
+				tt.timeout = 10 * time.Millisecond
+				gen := tt.generator(specFor(t, "amcache_application_files"))
 
-	_, err := gen(t.Context(), table.QueryContext{})
-	require.ErrorIs(t, err, errLoadTooSlow)
-	_, err = gen(t.Context(), table.QueryContext{})
-	require.ErrorIs(t, err, errLoadTooSlow)
-	assert.EqualValues(t, 1, reads.Load())
+				ctx := t.Context()
+				if tc.callerTimeout > 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tc.callerTimeout)
+					defer cancel()
+				}
+				_, err := gen(ctx, table.QueryContext{})
+				require.ErrorIs(t, err, errLoadTooSlow)
+				_, err = gen(t.Context(), table.QueryContext{})
+				require.ErrorIs(t, err, errLoadTooSlow)
+				assert.EqualValues(t, 1, reads.Load())
+			})
+		})
+	}
 }
 
 func TestMalformedIntegerValuesAreDropped(t *testing.T) {

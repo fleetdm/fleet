@@ -159,7 +159,45 @@ describe('Apple lifecycle notes', function() {
 
   it('names every platform that deprecates a key in the same version in one sentence', function() {
     let notes = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.applicationaccess', ['allowWritingTools']) });
+    assert.deepStrictEqual(notes, [
+      'Apple deprecated allowWritingTools in iOS, macOS, and visionOS 26.4; it still works for now.',
+      'allowWritingTools only works on supervised iOS and visionOS devices.',
+    ]);
+  });
+
+  it('says what only works on supervised devices, on the platforms the instructions name', function() {
+    let payloads = [{ payloadType: 'com.apple.applicationaccess', settings: { allowAirDrop: false, allowCamera: false } }];
+    let profile = mobileconfigWith('com.apple.applicationaccess', ['allowAirDrop', 'allowCamera']);
+    assert.deepStrictEqual(notesFor({ profileType: 'mobileconfig', profile, payloads, platformsNamed: ['iOS'] }), ['allowAirDrop only works on supervised iOS devices.']);
+    assert.deepStrictEqual(notesFor({ profileType: 'mobileconfig', profile, payloads, platformsNamed: ['macOS'] }), []);
+  });
+
+  it('does not say again what the notes already say about supervision', function() {
+    let notes = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.applicationaccess', ['allowWritingTools']), deliveryNotes: 'Writing Tools can only be turned off on supervised iPhones.' });
     assert.deepStrictEqual(notes, ['Apple deprecated allowWritingTools in iOS, macOS, and visionOS 26.4; it still works for now.']);
+  });
+
+  it('still says what needs supervision when the notes only say it of something else', function() {
+    let payloads = [{ payloadType: 'com.apple.applicationaccess', settings: { allowAirDrop: false, allowAccountModification: false } }];
+    let profile = mobileconfigWith('com.apple.applicationaccess', ['allowAirDrop', 'allowAccountModification']);
+    let notes = notesFor({ profileType: 'mobileconfig', profile, payloads, platformsNamed: ['iOS'], deliveryNotes: 'AirDrop can only be turned off on supervised iPhones.' });
+    assert.deepStrictEqual(notes, ['allowAccountModification only works on supervised iOS devices.']);
+    let saidOfBoth = notesFor({ profileType: 'mobileconfig', profile, payloads, platformsNamed: ['iOS'], deliveryNotes: 'Both restrictions require supervised iPhones.' });
+    assert.deepStrictEqual(saidOfBoth, []);
+  });
+
+  it('does not take a note about unsupervised devices for one about supervision', function() {
+    let payloads = [{ payloadType: 'com.apple.applicationaccess', settings: { allowAirDrop: false } }];
+    let notes = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.applicationaccess', ['allowAirDrop']), payloads, platformsNamed: ['iOS'], deliveryNotes: 'Unsupervised iPhones keep AirDrop.' });
+    assert.deepStrictEqual(notes, ['allowAirDrop only works on supervised iOS devices.']);
+  });
+
+  it('says a payload type or declaration only works on supervised devices without repeating it for each of its keys', function() {
+    let homeScreen = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.homescreenlayout', ['Dock']), payloads: [{ payloadType: 'com.apple.homescreenlayout', settings: { Dock: [] } }], platformsNamed: ['iOS'] });
+    assert.deepStrictEqual(homeScreen, ['com.apple.homescreenlayout only works on supervised iOS devices.']);
+    let declaration = JSON.stringify({ Type: 'com.apple.configuration.intelligence.settings', Identifier: 'com.example.intelligence', Payload: { AllowGenmoji: false } });
+    assert.deepStrictEqual(notesFor({ profileType: 'ddm', profile: declaration, platformsNamed: ['iOS'] }), ['com.apple.configuration.intelligence.settings only works on supervised iOS devices.']);
+    assert.deepStrictEqual(notesFor({ profileType: 'ddm', profile: declaration, platformsNamed: ['macOS'] }), []);
   });
 
   it('reports only the platforms the instructions name', function() {

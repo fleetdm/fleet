@@ -1,5 +1,5 @@
 import classnames from "classnames";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useLayoutEffect } from "react";
 
 import { COLORS } from "styles/var/colors";
 
@@ -118,9 +118,9 @@ const DefaultAvatar = ({ className }: IAPIOnlyAvatar) => {
       <circle
         cx="16"
         cy="16"
-        r="15"
-        stroke={COLORS["ui-fleet-black-25"]}
-        strokeWidth="2"
+        r="15.25"
+        stroke={COLORS["ui-fleet-black-50"]}
+        strokeWidth="1.5"
       />
       <circle
         cx="16"
@@ -176,19 +176,24 @@ const Avatar = ({
     setIsError(true);
   }, []);
 
+  const { gravatar_url } = user;
+  // A layout effect, so the reset can't land after the new image's load or error event.
+  useLayoutEffect(() => {
+    setIsLoading(true);
+    setIsError(false);
+  }, [gravatar_url]);
+
   const avatarClasses = classnames(baseClass, className, {
     [`${baseClass}--${size?.toLowerCase()}`]: !!size,
     "has-white-background": !!hasWhiteBackground && !useApiOnlyAvatar,
   });
-  const { gravatar_url } = user;
-
   let avatar;
 
   if (useFleetAvatar) {
     avatar = <FleetAvatar className={avatarClasses} />;
   } else if (useApiOnlyAvatar) {
     avatar = <APIOnlyAvatar className={avatarClasses} />;
-  } else if (gravatar_url) {
+  } else if (gravatar_url && !isError) {
     avatar = (
       <img
         alt="User avatar"

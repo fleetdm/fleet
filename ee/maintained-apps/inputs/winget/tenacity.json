@@ -1,0 +1,13 @@
+{
+  "name": "Tenacity",
+  "slug": "tenacity/windows",
+  "package_identifier": "TenacityTeam.Tenacity",
+  "unique_identifier": "Tenacity",
+  "fuzzy_match_name": true,
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/tenacity_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/tenacity_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

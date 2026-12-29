@@ -56,6 +56,14 @@ func checkDeviceChannelID(r *mdm.ResolvedEnrollment) error {
 	return nil
 }
 
+// checkAuthenticateChannel refuses an Authenticate for a user channel: devices only send it on the device channel.
+func checkAuthenticateChannel(r *mdm.ResolvedEnrollment) error {
+	if r != nil && r.IsUserChannel {
+		return NewHTTPStatusError(http.StatusBadRequest, errors.New("authenticate check-in for a user channel"))
+	}
+	return nil
+}
+
 // CheckinRequest is a simple adapter that takes the raw check-in bodyBytes
 // and dispatches to the respective check-in method on svc.
 func CheckinRequest(svc Checkin, r *mdm.Request, bodyBytes []byte) ([]byte, error) {
@@ -71,6 +79,9 @@ func CheckinRequest(svc Checkin, r *mdm.Request, bodyBytes []byte) ([]byte, erro
 	var respBytes []byte
 	switch m := msg.(type) {
 	case *mdm.Authenticate:
+		if err := checkAuthenticateChannel(m.Resolved()); err != nil {
+			return nil, err
+		}
 		err = svc.Authenticate(r, m)
 		if err != nil {
 			err = fmt.Errorf("authenticate service: %w", err)

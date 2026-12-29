@@ -10,6 +10,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -115,7 +116,7 @@ func (ds *Datastore) FindOrCreateWindowsConditionalAccessSCEPChallenge(ctx conte
 			return ctxerr.Errorf(ctx, "windows enrollment %d has no host to bind a conditional access scep challenge to", enrollmentID)
 		}
 		var err error
-		challenge, err = findOrCreateSCEPChallengeDB(ctx, tx, hostUUID, fleet.ConditionalAccessSCEPChallengePurpose,
+		challenge, err = findOrCreateSCEPChallengeDB(ctx, tx, ds.serverPrivateKey, hostUUID, fleet.ConditionalAccessSCEPChallengePurpose,
 			fleet.ConditionalAccessSCEPChallengeTTL, newConditionalAccessSCEPChallengeToken)
 		return err
 	})
@@ -129,8 +130,8 @@ func (ds *Datastore) ConsumeConditionalAccessSCEPChallenge(ctx context.Context, 
 	// The host is part of the match so another host's attempt fails without using the challenge up.
 	res, err := ds.writer(ctx).ExecContext(ctx, `UPDATE mdm_apple_scep_challenges
 		SET consumed_at = NOW(6)
-		WHERE challenge = ? AND purpose = ? AND host_uuid = ? AND consumed_at IS NULL AND expires_at > NOW(6)`,
-		challenge, fleet.ConditionalAccessSCEPChallengePurpose, hostUUID)
+		WHERE challenge_hash = ? AND purpose = ? AND host_uuid = ? AND consumed_at IS NULL AND expires_at > NOW(6)`,
+		fleetcrypto.HashToken(challenge), fleet.ConditionalAccessSCEPChallengePurpose, hostUUID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "consume conditional access scep challenge")
 	}

@@ -1,0 +1,6 @@
+{
+  "id": "gpt-5.4-nano",
+  "object": "model",
+  "owned_by": "system",
+  "shutdown_date": "2027-04-01"
+}

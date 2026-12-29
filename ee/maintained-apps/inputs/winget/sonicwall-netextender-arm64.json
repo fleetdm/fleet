@@ -1,0 +1,12 @@
+{
+  "name": "SonicWall NetExtender (ARM64)",
+  "slug": "sonicwall-netextender-arm64/windows",
+  "package_identifier": "SonicWall.NetExtender",
+  "unique_identifier": "SonicWall NetExtender",
+  "open_process_names": ["NetExtender.exe"],
+  "program_publisher": "SonicWall Inc.",
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Security"]
+}

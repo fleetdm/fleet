@@ -26,10 +26,11 @@
   --ui-warning: #ebbc43;
   --ui-error: #d66c7b;
   --ui-info: #6a67fe;
-  /* Fixed dark text for yellow backgrounds. The yellow (--ui-warning) is
+  /* Fixed dark text for solid --ui-warning fills. The yellow (--ui-warning) is
      yellow in BOTH themes, so its text must stay dark in both — deliberately
      NOT overridden in the dark-mode block below (unlike --core-fleet-black,
-     which flips to a light color and produced unreadable white-on-yellow). */
+     which flips to a light color and produced unreadable white-on-yellow).
+     Text on --tint-warning-soft takes --app-text: that tint is dark in dark mode. */
   --ui-on-warning: #192147;
   --ui-offline: #8b8fa2;
 

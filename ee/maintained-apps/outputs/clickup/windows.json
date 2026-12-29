@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.5.402",
+      "version": "3.5.484",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'ClickUp' AND publisher = 'ClickUp';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ClickUp' AND publisher = 'ClickUp' AND version_compare(version, '3.5.402') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ClickUp' AND publisher = 'ClickUp' AND version_compare(version, '3.5.484') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'clickup.exe');"
       },
-      "installer_url": "https://download.todesktop.com/221003ra4tebclw/ClickUp-3.5.402-build-261028rnqdrclpe-x64.msi",
+      "installer_url": "https://download.todesktop.com/221003ra4tebclw/ClickUp-3.5.484-build-261209ais40n9kx-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "442056e2",
-      "sha256": "895c87aafdc8106f89b8f4d3f7fb705cc295608afb79363014579c573bfcf52b",
+      "sha256": "a3b3e1b9b13c0e02b520b320381cc40b6675596cbefa1f8f7cb65e67cd9c9709",
       "default_categories": [
         "Productivity"
       ],

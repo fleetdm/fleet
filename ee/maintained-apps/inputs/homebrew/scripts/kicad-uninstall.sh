@@ -201,8 +201,8 @@ for app in "$APPDIR/KiCad"/*.app; do
   [[ "$bundle_id" =~ ^[A-Za-z0-9._-]+$ ]] || continue
   quit_application "$bundle_id" || exit 1
 done
-sudo rm -rf "$APPDIR/KiCad" || exit $?
-sudo rm -rf '/Library/Application Support/kicad' || exit $?
+rm -rf "$APPDIR/KiCad" || exit $?
+rm -rf '/Library/Application Support/kicad' || exit $?
 # ~/Documents/KiCad is left in place: it's KiCad's default projects folder.
 trash "$LOGGED_IN_USER" '~/Library/Application Support/kicad'
 trash "$LOGGED_IN_USER" '~/Library/Caches/kicad'

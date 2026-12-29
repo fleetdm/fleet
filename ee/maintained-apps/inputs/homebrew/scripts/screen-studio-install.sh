@@ -187,19 +187,26 @@ relaunch_application() {
 # extract contents
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
-quit_and_track_application 'com.timpler.screenstudio' || exit 1
-if [ -d "$APPDIR/Screen Studio.app" ]; then
-	sudo mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp" || exit $?
-fi
+rm -rf "$APPDIR/.Screen Studio.app.fleet-new" || exit 1
 # The vendor zip stores one of the app's model files with owner-only
 # permissions, so make the app readable by non-root users after copying it.
-if ! sudo cp -R "$TMPDIR/Screen Studio.app" "$APPDIR" || ! sudo chmod -R go+rX "$APPDIR/Screen Studio.app"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Screen Studio.app"
-	if [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
-		sudo mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
+if ! mkdir "$APPDIR/.Screen Studio.app.fleet-new" || ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR/.Screen Studio.app.fleet-new/Screen Studio.app" || ! chmod -R go+rX "$APPDIR/.Screen Studio.app.fleet-new"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.timpler.screenstudio' || { rm -rf "$APPDIR/.Screen Studio.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Screen Studio.app" ] && ! mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Screen Studio.app.fleet-new/Screen Studio.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+	if [ -e "$APPDIR/Screen Studio.app" ]; then
+		echo "Screen Studio.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
+		mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Screen Studio.app.fleet-new"
 relaunch_application 'com.timpler.screenstudio' "$APPDIR/Screen Studio.app"

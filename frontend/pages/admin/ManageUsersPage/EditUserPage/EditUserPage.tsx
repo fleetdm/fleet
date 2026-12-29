@@ -5,7 +5,7 @@ import { InjectedRouter } from "react-router";
 import BackButton from "components/BackButton";
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { IFormErrors } from "hooks/useFormValidation";
@@ -189,7 +189,7 @@ const EditUserPage = ({ router, params, location }: IEditUserPageProps) => {
   if (isLoading) {
     return (
       <MainContent className={baseClass}>
-        <Spinner />
+        <PageLoadingSpinner />
       </MainContent>
     );
   }

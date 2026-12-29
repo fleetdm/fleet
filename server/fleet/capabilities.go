@@ -125,6 +125,9 @@ const (
 	// the Linux process name. Gated on the server because fleetd updates on its own schedule, and policies and scripts
 	// that match the old names should only stop matching with the Fleet 5 upgrade.
 	CapabilityFleetAgentNames Capability = "fleet_agent_names"
+	// CapabilityWindowsZeroTouch denotes a server that can hold a Windows host for zero-touch. fleetd gives up the sign-in screen
+	// on a server without it, rather than waiting for a hold that can't come.
+	CapabilityWindowsZeroTouch Capability = "windows_zero_touch"
 )
 
 func GetServerOrbitCapabilities() CapabilityMap {
@@ -141,6 +144,7 @@ func GetServerOrbitCapabilities() CapabilityMap {
 		CapabilityMacOSWebSetupExperience:            {},
 		CapabilityWindowsDiskEncryptionErrorKeepsKey: {},
 		CapabilityFleetAgentNames:                    {},
+		CapabilityWindowsZeroTouch:                   {},
 	}
 }
 

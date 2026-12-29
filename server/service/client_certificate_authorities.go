@@ -14,8 +14,8 @@ func (c *Client) GetCertificateAuthoritiesSpec(includeSecrets bool) (*fleet.Grou
 	return responseBody.CertificateAuthorities, err
 }
 
-// ApplyCertificateAuthoritiesSpec applies the certificate authorities.
-func (c *Client) ApplyCertificateAuthoritiesSpec(groupedCAs fleet.GroupedCertificateAuthorities, specOpts fleet.ApplySpecOptions, opts fleet.BatchApplyCertificateAuthoritiesOpts) error {
+// ApplyCertificateAuthoritiesSpec applies the certificate authorities, and logs each CA that it changed, or would change in a dry run.
+func (c *Client) ApplyCertificateAuthoritiesSpec(groupedCAs fleet.GroupedCertificateAuthorities, specOpts fleet.ApplySpecOptions, opts fleet.BatchApplyCertificateAuthoritiesOpts, logFn func(format string, args ...any)) error {
 	req := batchApplyCertificateAuthoritiesRequest{
 		CertificateAuthorities: groupedCAs,
 		DryRun:                 specOpts.DryRun,
@@ -23,7 +23,28 @@ func (c *Client) ApplyCertificateAuthoritiesSpec(groupedCAs fleet.GroupedCertifi
 	}
 	verb, path := "POST", "/api/latest/fleet/spec/certificate_authorities"
 	var responseBody batchApplyCertificateAuthoritiesResponse
-	return c.authenticatedRequestWithQuery(req, verb, path, &responseBody, specOpts.RawQuery())
+	if err := c.authenticatedRequestWithQuery(req, verb, path, &responseBody, specOpts.RawQuery()); err != nil {
+		return err
+	}
+	logCertificateAuthorityChanges(logFn, responseBody.CertificateAuthorityChanges, specOpts.DryRun)
+	return nil
+}
+
+// logCertificateAuthorityChanges prints one message per CA, like logSoftwareDeletions does for software.
+func logCertificateAuthorityChanges(logFn func(format string, args ...any), changes fleet.CertificateAuthorityChanges, dryRun bool) {
+	wouldve := ""
+	if dryRun {
+		wouldve = "would've "
+	}
+	for _, ca := range changes.Deleted {
+		logFn("[-] %sdeleted certificate authority %q (%s)\n", wouldve, ca.Name, ca.Type)
+	}
+	for _, ca := range changes.Added {
+		logFn("[+] %sadded certificate authority %q (%s)\n", wouldve, ca.Name, ca.Type)
+	}
+	for _, ca := range changes.Updated {
+		logFn("[+] %supdated certificate authority %q (%s)\n", wouldve, ca.Name, ca.Type)
+	}
 }
 
 // GetCertificateAuthorities fetches the list of certificate authorities

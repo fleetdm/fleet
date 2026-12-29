@@ -1,0 +1,1 @@
+- Fixed the host details Live report modal showing a "create a report" link to Technicians, which led to a 403 page. The link is now hidden for Technicians.

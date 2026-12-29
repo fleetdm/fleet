@@ -45,7 +45,7 @@ func TestVPPAuth(t *testing.T) {
 	}
 	noopNewActivity := func(_ context.Context, _ *fleet.User, _ fleet.ActivityDetails) error { return nil }
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	androidSvc, err := android_service.NewServiceWithClient(logger, ds, androidMockClient, "test-private-key", ds, noopNewActivity, config.AndroidAgentConfig{})
+	androidSvc, err := android_service.NewServiceWithClient(logger, ds, androidMockClient, ds, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: license, AndroidModule: androidSvc})

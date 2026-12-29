@@ -1,5 +1,6 @@
 import React, { useContext } from "react";
 
+import { renderAndroidManualEnrollmentDisabled } from "components/AddHostsModal/helpers";
 import CustomLink from "components/CustomLink";
 import InputField from "components/forms/fields/InputField";
 import Radio from "components/forms/fields/Radio";
@@ -30,10 +31,18 @@ const baseClass = "android-panel";
 
 interface IAndroidPanelProps {
   enrollSecret: string;
+  isZeroTouchOnly: boolean;
 }
 
-const AndroidPanel = ({ enrollSecret }: IAndroidPanelProps) => {
-  const { config, isAndroidMdmEnabledAndConfigured } = useContext(AppContext);
+const AndroidPanel = ({
+  enrollSecret,
+  isZeroTouchOnly,
+}: IAndroidPanelProps) => {
+  const {
+    config,
+    isAndroidMdmEnabledAndConfigured,
+    isGlobalAdmin,
+  } = useContext(AppContext);
 
   const [enrollmentType, setEnrollmentType] = React.useState<EnrollmentType>(
     "workProfile"
@@ -52,6 +61,10 @@ const AndroidPanel = ({ enrollSecret }: IAndroidPanelProps) => {
         to enroll Android hosts.
       </p>
     );
+  }
+
+  if (isZeroTouchOnly) {
+    return renderAndroidManualEnrollmentDisabled(isGlobalAdmin);
   }
 
   const url = generateUrl(
