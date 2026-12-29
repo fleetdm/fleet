@@ -1876,8 +1876,6 @@ func (r *Runner) mdmEnrollFailed(now time.Time, err error, msg string) {
 	log.Error().Err(err).Dur("retry_in", r.mdmEnrollDelay).Msg(msg)
 }
 
-// keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
-// listens for Ctrl+Shift+X.
 // gateMayBeUp reports whether an earlier start may have left the gate up with nothing listening for Ctrl+Shift+X. The sign-in
 // state is written right before the gate is installed, so without it no gate went up.
 func (r *Runner) gateMayBeUp() bool {
@@ -1887,6 +1885,8 @@ func (r *Runner) gateMayBeUp() bool {
 	return r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited())
 }
 
+// keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
+// listens for Ctrl+Shift+X.
 func (r *Runner) keepBroker() error {
 	if !r.sys.SignInScreenUp() && r.sys.ConsoleUser() != "" {
 		return nil
