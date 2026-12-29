@@ -94,6 +94,7 @@
   &__count {
     display: flex;
     align-items: center;
+    gap: $pad-small;
     font-size: $x-small;
     font-weight: $bold;
     color: $core-fleet-black;
