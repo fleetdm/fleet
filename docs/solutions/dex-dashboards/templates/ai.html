@@ -336,7 +336,7 @@ function render() {
       h("div", { class: "rail-row" }, h("span", {}, "New in the last 30 days"), h("b", {}, fmt.n(newProducts.length + newMcp.length)))));
 
   mount("stats",
-    stat("Computers with AI tools", fmt.n(c.withAI.size), `${fmt.pct(pct(c.withAI.size, c.hostsInView.length))} of ${noun(c.hostsInView.length)}`),
+    stat("With AI tools", fmt.n(c.withAI.size), `${fmt.pct(pct(c.withAI.size, c.hostsInView.length))} of ${noun(c.hostsInView.length)}`),
     stat(`Active, last ${WINDOW} days`, fmt.n(c.activeAny.size), avgActive == null ? "daily average after day 2" : `${fmt.n(Math.round(avgActive))} a day on average`),
     stat("Top product", top ? top.name : "---", top && c.activeAny.size ? `${fmt.pct(pct(top.active, c.activeAny.size))} of active ${nounWord(true)}` : "by computers"),
     stat("Risk findings", fmt.n(c.findings.length), `${fmt.n(nHigh)} high, on ${noun(highHosts.size)}`),
