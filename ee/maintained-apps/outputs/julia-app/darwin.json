@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.5",
+      "version": "1.13.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.julialang.launcherapp';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.julialang.launcherapp' AND version_compare(bundle_short_version, '1.13.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.julialang.launcherapp' AND version_compare(bundle_short_version, '1.13.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.julialang.launcherapp' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://julialang-s3.julialang.org/bin/mac/aarch64/1.13/julia-1.13.5-macaarch64.dmg",
+      "installer_url": "https://julialang-s3.julialang.org/bin/mac/aarch64/1.13/julia-1.13.6-macaarch64.dmg",
       "install_script_ref": "8e202aa9",
       "uninstall_script_ref": "ac52d276",
-      "sha256": "c810f9ee3d6db27c4945805090f20a394280341c12a443de9bc3e8e0366a78ed",
+      "sha256": "3da3505edf882d37ff509ad156fb093521df7b4be0fea13490ff37ac010abb9a",
       "default_categories": [
         "Productivity"
       ]

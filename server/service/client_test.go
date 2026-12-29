@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/spec"
+	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -873,6 +876,15 @@ func TestGetProfilesContents(t *testing.T) {
 			},
 			expectError: true,
 			wantErr:     "Couldn't edit windows_settings.configuration_profiles (bar.xml): Windows configuration profiles can only have <Replace> or <Add> top level elements",
+		},
+		{
+			name:    "with a profile that has no XML declaration",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"bar.mobileconfig", strings.TrimPrefix(string(darwinProfile), `<?xml version="1.0" encoding="UTF-8"?>`+"\n")},
+			},
+			expectError: true,
+			wantErr:     "Couldn't edit apple_settings.configuration_profiles (bar.mobileconfig): " + mobileconfig.NoXMLDeclarationErrMsg,
 		},
 		{
 			name:    "with unsupported extension",
@@ -1930,6 +1942,31 @@ func TestApplyGroupRejectsWindowsAppStoreAppConfiguration(t *testing.T) {
 	]}}`)}}
 	_, _, _, _, err = c.ApplyGroup(t.Context(), false, specs, "", nil, nil, fleet.ApplyClientSpecOptions{}, nil, nil, nil, nil, nil)
 	require.EqualError(t, err, "Couldn't edit app store app (9NBLGGH4NNS1). Reading configuration config.json: Microsoft Store apps don't support configurations.")
+}
+
+func TestClientDebugOutputRedactsJSONEncodedSecrets(t *testing.T) {
+	const secret = "p&ss<x>"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer srv.Close()
+
+	var buf strings.Builder
+	c, err := NewClient(srv.URL, true, "", "",
+		SetClientErrorWriter(redact.Writer(&buf, []string{secret})),
+		EnableClientDebug(),
+	)
+	require.NoError(t, err)
+	c.SetToken("token")
+
+	_ = c.SaveSecretVariables([]fleet.SecretVariable{{Name: "PASSWORD", Value: secret}}, true)
+
+	out := buf.String()
+	require.Contains(t, out, redact.Placeholder)
+	for _, leaked := range []string{"p&ss", `p\u0026ss`, `\u003cx\u003e`, "<x>"} {
+		require.NotContains(t, out, leaked)
+	}
 }
 
 func TestAndroidCertificateCAs(t *testing.T) {
