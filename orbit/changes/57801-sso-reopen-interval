@@ -1,1 +1,2 @@
 - Updated fleetd to reopen the end user authentication page less often on Windows and Linux if the end user doesn't sign in: once an hour up to 3 times, then once a day, instead of every 5 minutes.
+- Updated fleetd to open the end user authentication page right away when a different user logs in on Windows and Linux, so the end user doesn't wait if an IT admin logged in first.

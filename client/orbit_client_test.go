@@ -260,7 +260,10 @@ func TestSSOWindowReopenSchedule(t *testing.T) {
 	oc.SetOpenSSOWindowFunc(func() error { opened++; return nil })
 	openAfter := func(elapsed time.Duration) bool {
 		before := opened
-		oc.lastSSOWindowOpen = time.Now().Round(0).Add(-elapsed)
+		if schedule, ok := oc.ssoWindowSchedules[""]; ok {
+			schedule.lastOpen = time.Now().Round(0).Add(-elapsed)
+			oc.ssoWindowSchedules[""] = schedule
+		}
 		require.True(t, oc.openSSOWindowIfDue())
 		return opened > before
 	}
@@ -278,6 +281,35 @@ func TestSSOWindowReopenSchedule(t *testing.T) {
 	require.True(t, openAfter(-time.Hour), "clock set back")
 }
 
+func TestSSOWindowOpensForEachUser(t *testing.T) {
+	var opened int
+	var user string
+	var userErr error
+	oc := &OrbitClient{}
+	oc.SetOpenSSOWindowFunc(func() error { opened++; return nil })
+	oc.SetLoginUserFunc(func() (string, error) { return user, userErr })
+	opensFor := func(name string, err error) bool {
+		before := opened
+		user, userErr = name, err
+		require.True(t, oc.openSSOWindowIfDue())
+		return opened > before
+	}
+
+	require.True(t, opensFor("admin", nil))
+	require.False(t, opensFor("admin", nil))
+	require.False(t, opensFor("", nil), "admin logged out")
+	require.False(t, opensFor("", errors.New("lookup failed")))
+	require.True(t, opensFor("enduser", nil), "end user logged in")
+	require.False(t, opensFor("enduser", nil))
+	require.False(t, opensFor("admin", nil), "switching back doesn't add another tab")
+
+	schedule := oc.ssoWindowSchedules["enduser"]
+	schedule.lastOpen = schedule.lastOpen.Add(-time.Hour)
+	oc.ssoWindowSchedules["enduser"] = schedule
+	require.False(t, opensFor("admin", nil), "only the end user's window is due")
+	require.True(t, opensFor("enduser", nil))
+}
+
 func TestSSOWindowScheduleResetsOnEnroll(t *testing.T) {
 	_, nodeKeyPath := newNodeKeyFile(t, "")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -286,11 +318,10 @@ func TestSSOWindowScheduleResetsOnEnroll(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
-	oc.lastSSOWindowOpen = time.Now()
-	oc.ssoWindowOpens = 4
-	require.False(t, oc.ssoWindowDue())
+	oc.ssoWindowSchedules = map[string]ssoWindowSchedule{"": {lastOpen: time.Now(), opens: 4}}
+	require.False(t, oc.ssoWindowSchedules[""].due())
 
 	_, err := oc.getNodeKeyOrEnroll()
 	require.NoError(t, err)
-	require.True(t, oc.ssoWindowDue())
+	require.True(t, oc.ssoWindowSchedules[""].due())
 }

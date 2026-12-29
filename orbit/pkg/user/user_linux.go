@@ -25,7 +25,8 @@ type User struct {
 func getDisplaySessionFor(user User) *UserDisplaySession {
 	// Skip system/display manager users since they aren't GUI users.
 	// User gdm-greeter is active during the GUI log-in prompt (GNOME 49).
-	if user.Name == "gdm" || user.Name == "root" || user.Name == "gdm-greeter" || user.Name == "sddm" {
+	if user.Name == "gdm" || user.Name == "root" || user.Name == "gdm-greeter" || user.Name == "sddm" ||
+		user.Name == "lightdm" {
 		return nil
 	}
 	// Check if the user has an active GUI session.

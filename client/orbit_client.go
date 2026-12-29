@@ -91,12 +91,13 @@ type OrbitClient struct {
 	// authenticatedRequest), which also causes ExecuteConfigReceivers to terminate and trigger a restart.
 	hostIdentityCertPath string
 
-	// lastSSOWindowOpen tracks when the SSO browser window was last opened.
-	// If zero, no window has been opened yet. Used to periodically re-open
-	// the SSO window if the user closes it before completing authentication.
-	lastSSOWindowOpen time.Time
-	// ssoWindowOpens counts how many times the SSO window was opened since orbit started or last enrolled.
-	ssoWindowOpens int
+	// ssoWindowSchedules tracks, for each user that logged in, when to re-open the SSO browser window in case they closed it
+	// before completing authentication. It starts over when orbit starts or enrolls.
+	ssoWindowSchedules map[string]ssoWindowSchedule
+	// ssoWindowUser is the last user seen logged in, see SetLoginUserFunc.
+	ssoWindowUser string
+	// getLoginUser, when set, returns the user the SSO window opens for, or "" if nobody is logged in.
+	getLoginUser func() (string, error)
 
 	// openSSOWindow is a function that opens a browser window to the SSO URL.
 	openSSOWindow func() error
@@ -173,6 +174,12 @@ func (oc *OrbitClient) SetOpenSSOWindowFunc(f func() error) {
 	oc.openSSOWindow = f
 }
 
+// SetLoginUserFunc sets a function that returns the logged-in user, so that the SSO window opens right away for each new user,
+// such as the end user logging in after an IT admin who prepared the computer.
+func (oc *OrbitClient) SetLoginUserFunc(f func() (string, error)) {
+	oc.getLoginUser = f
+}
+
 var (
 	// ErrEntraTokenUnavailable is what the function set with SetEntraIDTokenFunc returns when the host can't get Entra
 	// tokens, so the end user signs in with the browser. It's the only case that opens the browser once Fleet asks for a token.
@@ -245,23 +252,39 @@ func (oc *OrbitClient) tryEntraIDToken(enrollErr error) bool {
 	return true
 }
 
-// ssoWindowDue reports whether it's time to open the SSO window.
-func (oc *OrbitClient) ssoWindowDue() bool {
-	if oc.ssoWindowOpens == 0 {
+type ssoWindowSchedule struct {
+	lastOpen time.Time
+	opens    int
+}
+
+// due reports whether it's time to open the SSO window.
+func (s ssoWindowSchedule) due() bool {
+	if s.opens == 0 {
 		return true
 	}
 	interval := ssoWindowHourlyInterval
-	if oc.ssoWindowOpens > ssoWindowHourlyReopens {
+	if s.opens > ssoWindowHourlyReopens {
 		interval = ssoWindowDailyInterval
 	}
-	elapsed := time.Since(oc.lastSSOWindowOpen)
+	elapsed := time.Since(s.lastOpen)
 	// A negative time means the clock was set back, so there's no telling how long ago the window was opened.
 	return elapsed < 0 || elapsed >= interval
 }
 
-// openSSOWindowIfDue opens the SSO window if it's due. It returns false if that failed.
+// openSSOWindowIfDue opens the SSO window if it's due for the logged-in user. It returns false if that failed.
 func (oc *OrbitClient) openSSOWindowIfDue() bool {
-	if !oc.ssoWindowDue() {
+	if oc.getLoginUser != nil {
+		user, err := oc.getLoginUser()
+		if err != nil {
+			log.Debug().Err(err).Msg("get logged-in user for SSO window")
+		}
+		// With nobody logged in, the last user's schedule goes on.
+		if user != "" {
+			oc.ssoWindowUser = user
+		}
+	}
+	schedule := oc.ssoWindowSchedules[oc.ssoWindowUser]
+	if !schedule.due() {
 		return true
 	}
 	if oc.openSSOWindow == nil {
@@ -276,8 +299,12 @@ func (oc *OrbitClient) openSSOWindowIfDue() bool {
 		return false
 	default:
 		// Round strips the monotonic clock, which stops while a Linux host sleeps.
-		oc.lastSSOWindowOpen = time.Now().Round(0)
-		oc.ssoWindowOpens++
+		schedule.lastOpen = time.Now().Round(0)
+		schedule.opens++
+		if oc.ssoWindowSchedules == nil {
+			oc.ssoWindowSchedules = make(map[string]ssoWindowSchedule)
+		}
+		oc.ssoWindowSchedules[oc.ssoWindowUser] = schedule
 	}
 	return true
 }
@@ -1062,7 +1089,7 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 	}
 	// Enrollment succeeded and the new key has been written, so clear any armed re-enroll / 401 streak.
 	oc.clearReenrollState()
-	oc.ssoWindowOpens = 0
+	oc.ssoWindowSchedules = nil
 	// osquery was started with the enroll secret orbit held then, so it would keep re-enrolling with the old one. Restarting hands
 	// it the new secret, and only now is that safe: the node key on disk is valid, so the restarted orbit does not need to enroll.
 	if oc.enrollSecretRefreshed {

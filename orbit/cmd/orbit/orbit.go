@@ -1514,6 +1514,8 @@ func orbitAction(c *cli.Context) error {
 		return nil
 	})
 
+	orbitClient.SetLoginUserFunc(execuser.LoginUser)
+
 	setLinuxEntraIDTokenFunc(orbitClient, orbitHostInfo.HardwareUUID, bypassEndUserAuth)
 
 	// Set the EUA token from the MSI installer (Windows MDM enrollment).
