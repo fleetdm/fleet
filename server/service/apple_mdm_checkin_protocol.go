@@ -215,9 +215,23 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 		pinnedType = certPurposeEnrollType(data.Purpose)
 	}
 
-	// A device's serial doesn't change, so a known host must keep claiming its own. Bindings only pin the serial for a
-	// new certificate, and scep_renewal doesn't pin it at all.
+	storedType, storedSerial, err := s.ds.GetAppleStoredAuthenticate(r.Context, resolved.DeviceChannelID)
+	if err != nil {
+		return ctxerr.Wrap(r.Context, err, "getting stored authenticate")
+	}
+
+	// A device's serial doesn't change, so a known device must keep claiming its own. Bindings only pin the serial for
+	// a new certificate, and scep_renewal doesn't pin it at all. The stored Authenticate is checked as well as the
+	// host, as the host's serial comes from the agent and the host can be deleted.
 	if resolved.Type == mdm.Device {
+		// The certificate is associated before its Authenticate is stored, so a concurrent request can find it
+		// associated with no stored serial yet.
+		if data != nil && data.Serial != nil && !boundMatches(data.Serial, m.SerialNumber) {
+			return s.reject(r, m, data, "serial does not match certificate binding")
+		}
+		if storedSerial != "" && storedSerial != m.SerialNumber {
+			return s.reject(r, m, nil, "serial does not match the enrolled device")
+		}
 		info, err := s.ds.GetHostMDMCheckinInfo(r.Context, resolved.DeviceChannelID)
 		switch {
 		case err == nil:
@@ -231,10 +245,6 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 
 	// An ID keeps the enrollment type it first authenticated with. Not every certificate pins the type, so this is
 	// checked against the stored Authenticate.
-	storedType, err := s.ds.GetAppleAuthenticateEnrollType(r.Context, resolved.DeviceChannelID)
-	if err != nil {
-		return ctxerr.Wrap(r.Context, err, "getting stored enrollment type")
-	}
 	if storedType != 0 && storedType != resolved.Type {
 		return s.reject(r, m, nil, "enrollment ID authenticated as another enrollment type")
 	}
@@ -335,7 +345,7 @@ func (s *certVerifierEnrollmentCheckinService) TokenUpdate(r *mdm.Request, m *md
 	// Authenticate only associates a type-pinned certificate with an ID stored as that type, and the stored type
 	// doesn't change, so only the other certificates need the lookup.
 	if pinnedType == 0 {
-		storedType, err := s.ds.GetAppleAuthenticateEnrollType(r.Context, resolved.DeviceChannelID)
+		storedType, _, err := s.ds.GetAppleStoredAuthenticate(r.Context, resolved.DeviceChannelID)
 		if err != nil {
 			return ctxerr.Wrap(r.Context, err, "getting stored enrollment type")
 		}

@@ -252,9 +252,10 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 		enrolled      bool
 		// hostSerial is the serial of the device's existing host, empty if it has none
 		hostSerial string
-		// storedType is the enrollment type the ID last authenticated with, zero if none
-		storedType mdm.EnrollType
-		allowed    bool
+		// storedType and storedSerial are what the ID last authenticated with, zero if none
+		storedType   mdm.EnrollType
+		storedSerial string
+		allowed      bool
 	}{
 		{name: "ade matching", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), allowed: true},
 		{name: "ade other udid", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device("other", serial)},
@@ -348,6 +349,19 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 			b.IDPAccountUUID = new(idpAccount)
 		})), msg: userEnrollment(enrollmentID), authorization: "Bearer " + adueToken, storedType: mdm.Device},
 
+		{name: "associated with its stored serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, storedType: mdm.Device, storedSerial: serial, allowed: true},
+		{name: "associated claiming another serial than stored, with no host serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, "other"), associated: true, storedType: mdm.Device, storedSerial: serial},
+		{name: "renewal claiming another serial than stored", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeSCEPRenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(udid)
+		})), msg: device(udid, "other"), storedType: mdm.Device, storedSerial: serial},
+		{name: "unbound associated claiming another serial than stored", cert: newBindingCert(t, nil), msg: device(udid, "other"), associated: true, storedType: mdm.Device, storedSerial: serial},
+		{name: "associated with a bound serial before its authenticate is stored, claiming another", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, "other"), associated: true},
+		{name: "associated with a bound serial before its authenticate is stored", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, allowed: true},
+		{name: "associated acme certificate claiming another serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACME, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.Serial = new(serial)
+		})), msg: device(udid, "other"), associated: true},
+		{name: "stored authenticate without a serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, storedType: mdm.Device, allowed: true},
+
 		{name: "unknown purpose", cert: newBindingCert(t, bind("future", deviceIdentity)), msg: device(udid, serial)},
 
 		// a binding that doesn't parse is rejected even when the identity it claims would match, and static on doesn't
@@ -384,8 +398,8 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 				}
 				return &fleet.HostMDMCheckinInfo{HardwareSerial: c.hostSerial}, nil
 			}
-			ds.GetAppleAuthenticateEnrollTypeFunc = func(ctx context.Context, id string) (mdm.EnrollType, error) {
-				return c.storedType, nil
+			ds.GetAppleStoredAuthenticateFunc = func(ctx context.Context, id string) (mdm.EnrollType, string, error) {
+				return c.storedType, c.storedSerial, nil
 			}
 			ds.GetADUEEnrollmentChallengeFunc = func(ctx context.Context, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
 				if challenge != adueToken {
@@ -418,8 +432,8 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 		ds.GetHostMDMCheckinInfoFunc = func(ctx context.Context, hostUUID string) (*fleet.HostMDMCheckinInfo, error) {
 			return nil, newNotFoundError()
 		}
-		ds.GetAppleAuthenticateEnrollTypeFunc = func(ctx context.Context, id string) (mdm.EnrollType, error) {
-			return 0, errors.New("lookup failed")
+		ds.GetAppleStoredAuthenticateFunc = func(ctx context.Context, id string) (mdm.EnrollType, string, error) {
+			return 0, "", errors.New("lookup failed")
 		}
 		next := &recordingCheckinService{}
 		svc := newCertVerifierEnrollmentCheckinService(next, ds, &fakeCertAssocStore{associated: true}, config.MDMConfig{}, slog.New(slog.DiscardHandler))
@@ -497,8 +511,8 @@ func TestCertVerifierEnrollmentCheckinServiceTokenUpdate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
-			ds.GetAppleAuthenticateEnrollTypeFunc = func(ctx context.Context, id string) (mdm.EnrollType, error) {
-				return c.storedType, c.lookupErr
+			ds.GetAppleStoredAuthenticateFunc = func(ctx context.Context, id string) (mdm.EnrollType, string, error) {
+				return c.storedType, "", c.lookupErr
 			}
 			next := &recordingCheckinService{}
 			svc := newCertVerifierEnrollmentCheckinService(next, ds, &fakeCertAssocStore{}, config.MDMConfig{}, slog.New(slog.DiscardHandler))

@@ -1156,6 +1156,44 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 	}
 }
 
+func TestDetailQueriesSystemInfoSerial(t *testing.T) {
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
+
+	const storedSerial = "C02XK1ZZJG5H"
+	cases := []struct {
+		name        string
+		stored      string
+		reported    string
+		wantSerial  string
+		wantWarnLog bool
+	}{
+		{"first report sets the serial", "", storedSerial, storedSerial, false},
+		{"same serial", storedSerial, storedSerial, storedSerial, false},
+		{"case-only difference keeps the stored serial", storedSerial, strings.ToLower(storedSerial), storedSerial, false},
+		{"different serial is ignored", storedSerial, "C02OTHERJG5H", storedSerial, true},
+		{"empty serial is ignored", storedSerial, "", storedSerial, false},
+		{"placeholder serial is ignored", storedSerial, "Default string", storedSerial, false},
+		{"placeholder serial on a host without one", "", "Default string", "", false},
+		{"-1 is ignored", storedSerial, "-1", storedSerial, false},
+		{"recorded placeholder is replaced", "Default string", storedSerial, storedSerial, false},
+		{"recorded placeholder is cleared by a placeholder", "System Serial Number", "Default string", "", false},
+		{"recorded -1 is replaced", "-1", storedSerial, storedSerial, false},
+		{"recorded repeated character is replaced", "0", storedSerial, storedSerial, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			host := fleet.Host{UUID: "host-uuid", HardwareSerial: c.stored}
+
+			err := ingest(t.Context(), logger, &host, []map[string]string{{"uuid": "host-uuid", "hardware_serial": c.reported}})
+			require.NoError(t, err)
+			require.Equal(t, c.wantSerial, host.HardwareSerial)
+			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
+		})
+	}
+}
+
 func TestDetailQueriesUptimeChrome(t *testing.T) {
 	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["uptime"]
 	assert.Contains(t, query.Platforms, "chrome")

@@ -2334,7 +2334,8 @@ func (s *integrationMDMTestSuite) TestAppleCheckinWithSerialOfHostEnrolledUnderA
 		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostB.ID), nil, http.StatusOK, &deleteHostResponse{})
 
 		deviceB.SerialNumber = hostA.HardwareSerial
-		require.ErrorContains(t, deviceB.Authenticate(), "409")
+		// its stored Authenticate keeps its own serial
+		require.ErrorContains(t, deviceB.Authenticate(), "403")
 		// the check-in that follows doesn't change the host either
 		_ = deviceB.TokenUpdate(false)
 
@@ -2504,13 +2505,74 @@ func (s *integrationMDMTestSuite) TestDeviceCertificateCheckinAsUserEnrollment()
 			require.ErrorContains(t, device.AuthenticateAsUserEnrollment(host.UUID), "403")
 			require.ErrorContains(t, device.TokenUpdateAs("", host.UUID, ""), "403")
 
-			storedType, err := s.ds.GetAppleAuthenticateEnrollType(ctx, host.UUID)
+			storedType, _, err := s.ds.GetAppleStoredAuthenticate(ctx, host.UUID)
 			require.NoError(t, err)
 			assert.Equal(t, mdm.EnrollType(mdm.Device), storedType)
 			enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, host.UUID)
 			require.NoError(t, err)
 			require.NotNil(t, enrollment)
 			assert.Equal(t, mdm.EnrollType(mdm.Device).String(), enrollment.Type)
+		})
+	}
+}
+
+// An enrolled Mac keeps claiming its own serial, whatever its agent reports.
+func (s *integrationMDMTestSuite) TestAppleCheckinSerialNotTakenFromAgent() {
+	t := s.T()
+	ctx := t.Context()
+	abmToken := s.enableABM(t.Name())
+
+	type hostIdentity struct {
+		UUID           string `db:"uuid"`
+		HardwareSerial string `db:"hardware_serial"`
+	}
+	hostsWithSerial := func(serial string) []hostIdentity {
+		var hosts []hostIdentity
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT uuid, hardware_serial FROM hosts WHERE hardware_serial = ?`, serial)
+		})
+		return hosts
+	}
+
+	cases := []struct {
+		name string
+		// blankHostSerial clears the host's serial directly
+		blankHostSerial bool
+	}{
+		{name: "agent reports a placeholder serial"},
+		{name: "host serial is blank", blankHostSerial: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pendingSerial := mdmtest.RandSerialNumber()
+			_, err := s.ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
+				{SerialNumber: pendingSerial, Model: "MacBook Pro", OS: "OSX", DeviceFamily: "Mac", OpType: "added"},
+			}, abmToken.ID, fleet.ABDefaultTeams{})
+			require.NoError(t, err)
+			pending := hostsWithSerial(pendingSerial)
+			require.Len(t, pending, 1)
+
+			host, device := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+			s.postNoAuth(t, "/api/osquery/distributed/write", SubmitDistributedQueryResultsRequest{
+				NodeKey: *host.NodeKey,
+				Results: map[string][]map[string]string{
+					"fleet_detail_query_system_info": {{"uuid": host.UUID, "hardware_serial": "Default string"}},
+				},
+				Statuses: map[string]fleet.OsqueryStatus{"fleet_detail_query_system_info": 0},
+			}, http.StatusOK)
+			stored, err := s.ds.Host(ctx, host.ID)
+			require.NoError(t, err)
+			assert.Equal(t, host.HardwareSerial, stored.HardwareSerial)
+			if c.blankHostSerial {
+				mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `UPDATE hosts SET hardware_serial = '' WHERE id = ?`, host.ID)
+					return err
+				})
+			}
+
+			device.SerialNumber = pendingSerial
+			require.ErrorContains(t, device.Authenticate(), "403")
+			assert.Equal(t, pending, hostsWithSerial(pendingSerial))
 		})
 	}
 }
