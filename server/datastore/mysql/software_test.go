@@ -22,6 +22,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
+	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd"
@@ -88,6 +89,7 @@ func TestSoftware(t *testing.T) {
 		{"DeleteSoftwareCPEs", testDeleteSoftwareCPEs},
 		{"SoftwareByIDNoDuplicatedVulns", testSoftwareByIDNoDuplicatedVulns},
 		{"SoftwareByIDIncludesCVEPublishedDate", testSoftwareByIDIncludesCVEPublishedDate},
+		{"SoftwareByIDDisplayNameQueries", testSoftwareByIDDisplayNameQueries},
 		{"GetHostSoftwareInstalledPaths", testGetHostSoftwareInstalledPaths},
 		{"HostSoftwareInstalledPathsDelta", testHostSoftwareInstalledPathsDelta},
 		{"DeleteHostSoftwareInstalledPaths", testDeleteHostSoftwareInstalledPaths},
@@ -3528,6 +3530,62 @@ func testSoftwareByIDNoDuplicatedVulns(t *testing.T, ds *Datastore) {
 			require.Len(t, result.Vulnerabilities, 1)
 		}
 	})
+}
+
+// The number of queries must not grow with the number of vulnerabilities, see #62954.
+func testSoftwareByIDDisplayNameQueries(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "host", "", "hostkey", "hostuuid", time.Now())
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "one-cve", Version: "1.0", Source: "programs"},
+		{Name: "many-cves", Version: "1.0", Source: "programs"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	require.Len(t, host.Software, 2)
+
+	numCVEs := map[string]int{"one-cve": 1, "many-cves": 25}
+	for _, s := range host.Software {
+		for i := range numCVEs[s.Name] {
+			_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{
+				SoftwareID: s.ID,
+				CVE:        fmt.Sprintf("CVE-2024-%d", i),
+			}, fleet.NVDSource)
+			require.NoError(t, err)
+		}
+		sw, err := ds.SoftwareByID(ctx, s.ID, nil, false, nil)
+		require.NoError(t, err)
+		require.NotNil(t, sw.TitleID)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return updateSoftwareTitleDisplayName(ctx, q, nil, *sw.TitleID, s.Name+" custom")
+		})
+	}
+
+	// Pin the reads to one connection so the session counter below covers them.
+	replica, ok := ds.replica.(*sqlx.DB)
+	require.True(t, ok)
+	replica.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		pool := testing_utils.MysqlTestConfig("")
+		replica.SetMaxOpenConns(pool.MaxOpenConns)
+		replica.SetMaxIdleConns(pool.MaxIdleConns)
+	})
+	selects := func() int {
+		var name string
+		var value int
+		require.NoError(t, replica.QueryRowContext(ctx, `SHOW SESSION STATUS LIKE 'Com_select'`).Scan(&name, &value))
+		return value
+	}
+
+	for _, s := range host.Software {
+		before := selects()
+		sw, err := ds.SoftwareByID(ctx, s.ID, nil, false, nil)
+		require.NoError(t, err)
+		// one for the software and its vulnerabilities, one for the display name
+		require.Equal(t, 2, selects()-before, s.Name)
+		require.Len(t, sw.Vulnerabilities, numCVEs[s.Name])
+		require.Equal(t, s.Name+" custom", sw.DisplayName)
+	}
 }
 
 func testSoftwareByIDIncludesCVEPublishedDate(t *testing.T, ds *Datastore) {
