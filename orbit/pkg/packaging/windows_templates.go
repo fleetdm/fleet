@@ -6,12 +6,6 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 )
 
-// The same as the zerotouch package's SetupAccountName and SetupAccountDescription, which fleetctl doesn't import.
-const (
-	zeroTouchSetupAccountName        = "_fleetsetup"
-	zeroTouchSetupAccountDescription = "Temporary account for Fleet zero-touch setup"
-)
-
 // Adapted from
 // https://github.com/josephspurrier/goversioninfo/blob/master/testdata/resource/goversioninfo.exe.manifest
 var ManifestXMLTemplate = template.Must(template.New("").Option("missingkey=error").Parse(
@@ -647,24 +641,24 @@ function Force-Remove-Orbit {
     }
     Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
 
-    #Remove the hidden account that shows the zero-touch sign-in page, if fleetd created it. Best effort: Get-LocalUser isn't
-    #on every supported Windows version, and the uninstall mustn't fail over it. If that account stays, it also stays hidden.
+    #Remove the hidden accounts zero-touch uses, if they're fleetd's own. Best effort: Get-LocalUser isn't on every supported
+    #Windows version, and the uninstall mustn't fail over them. An account that stays also stays hidden.
     if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
-      try {
-        #The setup account's hiding entry, if the account is fleetd's own.
-        $setupAccount = Get-LocalUser -Name '` + zeroTouchSetupAccountName + `' -ErrorAction "SilentlyContinue"
-        if ($setupAccount -and $setupAccount.Description -ceq '` + zeroTouchSetupAccountDescription + `') {
-          Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + zeroTouchSetupAccountName + `' -ErrorAction "SilentlyContinue"
+      foreach ($zeroTouchAccount in @(
+        @{ Name = '` + constant.WindowsZeroTouchSetupAccountName + `'; Description = '` + constant.WindowsZeroTouchSetupAccountDescription + `' },
+        @{ Name = '` + constant.WindowsSignInViewAccountName + `'; Description = '` + constant.WindowsSignInViewAccountComment + `' }
+      )) {
+        try {
+          $account = Get-LocalUser -Name $zeroTouchAccount.Name -ErrorAction "SilentlyContinue"
+          if ($account -and $account.Description -ceq $zeroTouchAccount.Description) {
+            Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($account.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
+            Remove-LocalUser -SID $account.SID -ErrorAction "Stop"
+            Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name $account.Name -ErrorAction "SilentlyContinue"
+          }
         }
-        $viewAccount = Get-LocalUser -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
-        if ($viewAccount -and $viewAccount.Description -ceq '` + constant.WindowsSignInViewAccountComment + `') {
-          Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
-          Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"
-          Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
+        catch {
+          Write-Host "Couldn't remove the zero-touch account $($zeroTouchAccount.Name): $_"
         }
-      }
-      catch {
-        Write-Host "Couldn't remove the zero-touch sign-in account: $_"
       }
     }
 

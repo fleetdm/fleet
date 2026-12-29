@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
-	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -245,18 +244,26 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 	require.NotEqual(t, -1, guard, "Get-LocalUser isn't on every supported Windows version")
 	assert.Less(t, unregister, guard, "the sign-in screen is unlocked first")
 	assert.Less(t, guard, removeFiles)
-	block := fn[guard:removeFiles]
+	block, _, found := strings.Cut(fn[guard:removeFiles], "#Remove the files fleetd keeps")
+	require.True(t, found)
 	assert.Contains(t, block, "try {")
 	assert.Contains(t, block, "catch {")
 	assert.NotContains(t, block, "return", "a failure here mustn't fail the uninstall")
-	name, comment := constant.WindowsSignInViewAccountName, constant.WindowsSignInViewAccountComment
-	assert.NotContains(t, name+comment, "'", "single-quoted in the script")
-	assert.Contains(t, block, `Get-LocalUser -Name '`+name+`'`)
+	for name, description := range map[string]string{
+		constant.WindowsZeroTouchSetupAccountName: constant.WindowsZeroTouchSetupAccountDescription,
+		constant.WindowsSignInViewAccountName:     constant.WindowsSignInViewAccountComment,
+	} {
+		assert.NotContains(t, name+description, "'", "single-quoted in the script")
+		assert.Contains(t, block, `@{ Name = '`+name+`'; Description = '`+description+`' }`)
+	}
+	loop, try := strings.Index(block, "foreach ($zeroTouchAccount in @("), strings.Index(block, "try {")
+	require.NotEqual(t, -1, loop)
+	assert.Less(t, loop, try, "an account that can't be removed doesn't keep the other one")
 
 	// Everything it removes is inside the branch for fleetd's own account.
-	ownAccount := `if ($viewAccount -and $viewAccount.Description -ceq '` + comment + `') {`
+	ownAccount := `if ($account -and $account.Description -ceq $zeroTouchAccount.Description) {`
 	i := strings.Index(block, ownAccount)
-	require.NotEqual(t, -1, i, "only fleetd's own account")
+	require.NotEqual(t, -1, i, "only fleetd's own accounts")
 	branch, depth := "", 0
 	for j := i + len(ownAccount) - 1; j < len(block); j++ {
 		switch block[j] {
@@ -271,25 +278,20 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		}
 	}
 	require.NotEmpty(t, branch, "the branch is closed")
-	for _, removal := range []string{
-		`Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"`,
-		"Remove-CimInstance",
-		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + name + `'`,
-	} {
-		assert.Contains(t, branch, removal)
-		assert.Equal(t, 1, strings.Count(fn, removal), removal)
+	last := -1
+	for _, removal := range []string{"Remove-LocalUser", `SpecialAccounts\UserList`} {
+		assert.Equal(t, 1, strings.Count(fn, removal), "%s: nothing is removed outside the branch", removal)
 	}
-
-	// Only the hiding entry of fleetd's own setup account goes. Before the view account, whose failed removal
-	// skips the rest.
-	assert.Equal(t, zerotouch.SetupAccountName, zeroTouchSetupAccountName)
-	assert.Equal(t, zerotouch.SetupAccountDescription, zeroTouchSetupAccountDescription)
-	unhide := `Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` +
-		zerotouch.SetupAccountName + `'`
-	assert.Contains(t, block, `if ($setupAccount -and $setupAccount.Description -ceq '`+zerotouch.SetupAccountDescription+"') {\n          "+unhide)
-	assert.Equal(t, 1, strings.Count(fn, unhide))
-	assert.Equal(t, 1, strings.Count(fn, "Remove-LocalUser"))
-	assert.Less(t, strings.Index(block, "$setupAccount = "), strings.Index(block, "$viewAccount = "))
+	for _, removal := range []string{
+		"Remove-CimInstance",
+		`Remove-LocalUser -SID $account.SID -ErrorAction "Stop"`,
+		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name $account.Name`,
+	} {
+		assert.Equal(t, 1, strings.Count(fn, removal), removal)
+		at := strings.Index(branch, removal)
+		assert.Greater(t, at, last, "%s: an account that stays also stays hidden", removal)
+		last = at
+	}
 
 	// The reset files: the answer file only if it's fleetd's, and it goes before the MSI it installs.
 	assert.NotContains(t, constant.WindowsZeroTouchResetMarker, "'", "single-quoted in the script")
