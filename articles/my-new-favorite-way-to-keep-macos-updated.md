@@ -168,6 +168,6 @@ We got here because Samuel Keeley took macOS apart and wrote down what he found.
 <meta name="articleTitle" value="My new favorite way to keep macOS updated">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
-<meta name="publishedOn" value="2026-12-24">
+<meta name="publishedOn" value="2026-12-29">
 <meta name="category" value="articles">
 <meta name="description" value="Use built-in macOS features to install updates overnight, without Nudge or DDM reminders. The key is one typed password.">
