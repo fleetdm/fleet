@@ -59,7 +59,7 @@ Create an authentication policy that only applies to the Fleet app, so your othe
    - **User must authenticate with:** **Possession factor**.
    - **Possession factor constraints:** check **Phishing resistant**. Optionally, also check **Require user interaction** and select **Any interaction**, so the end user has to touch the security key.
    - **Prompt for authentication:** **Every time user signs in to resource**.
-   - Optional: to allow only security keys and passkeys, set **Authentication methods** to **Allow specific authentication methods** and select **Passkey (FIDO2 WebAuthn)**. This excludes Okta FastPass.
+   - **Authentication methods:** if you use [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) during setup experience, select **Allow specific authentication methods** and **Passkey (FIDO2 WebAuthn)**. This turns off Okta FastPass, which [doesn't work reliably during enrollment](https://fleetdm.com/guides/setup-experience#okta-fastpass-during-end-user-authentication).
 
    ![Okta rule that requires a phishing-resistant possession factor](../website/assets/images/articles/okta-rule-phishing-resistant-possession-factor-934x976@2x.png)
 
