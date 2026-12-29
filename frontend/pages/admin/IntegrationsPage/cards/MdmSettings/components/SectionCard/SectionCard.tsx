@@ -26,7 +26,11 @@ const SectionCard = ({
 
   return (
     <Card className={cardClasses} color="grey">
-      <div className={`${baseClass}__content-wrapper`}>
+      <div
+        className={classnames(`${baseClass}__content-wrapper`, {
+          [`${baseClass}__content-wrapper--with-header`]: !!header,
+        })}
+      >
         {iconName && <Icon name={iconName} />}
         <div className={`${baseClass}__content`}>
           {header && <h3>{header}</h3>}

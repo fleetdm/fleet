@@ -9,6 +9,21 @@
     align-items: flex-start;
     gap: $pad-small;
     margin: 0;
+
+    // Override .icon's `align-self: center` so the icon lines up with the
+    // first line of text instead of the middle of the block. The one-line-tall
+    // band + `align-items: center` centers the 16px svg on that line.
+    > .icon {
+      flex-shrink: 0;
+      align-self: flex-start;
+      align-items: center;
+      height: calc(#{$x-small} * #{$line-height});
+    }
+
+    // The first line is the h3, whose global line-height is 1.2.
+    &--with-header > .icon {
+      height: calc(#{$x-small} * 1.2);
+    }
   }
 
   .button {
