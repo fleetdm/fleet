@@ -21,9 +21,10 @@ import (
 // one macOS profile in a few fleets, agent options in a few fleets), then runs the repo's apply command. The repo
 // and the command are the operator's (env vars in the spec), because a real repo holds private config.
 //
-// The edits are marker lines the next run replaces, so the repo never drifts: scripts get a trailing
-// "# fleet-driver edit <time>" line, profiles a "<!-- fleet-driver edit <time> -->" comment (it changes the
-// profile's checksum, so Fleet re-delivers it), and agent options alternate one option between two values.
+// The edits are marker lines: scripts get a trailing "# fleet-driver edit <time>" line, profiles a
+// "<!-- fleet-driver edit <time> -->" comment (it changes the profile's checksum, so Fleet re-delivers it), and agent
+// options alternate one option between two values. Later runs put scripts and profiles back, so at most max_drift of
+// each differ from the original repo (see gitopsMutations).
 //
 // With labels, the driver also owns a labels file the repo's default.yml includes (labels: - path: ...): manual
 // labels whose host lists (UUIDs) it changes a little every run, the GitOps route to edited_label. The other manual
@@ -106,6 +107,7 @@ func newGitopsApply(p *params) (verb, error) {
 		policyPool: num("policy_pool", 0), reportPool: num("report_pool", 0), scriptPool: num("script_pool", 0),
 		profilePool: num("profile_pool", 0), poolChurn: num("pool_churn", 1),
 		dynLabels: num("dynamic_labels", 0), dynChurn: num("dynamic_label_churn", 1),
+		maxDrift: num("max_drift", 20),
 	}
 	if err != nil {
 		return nil, err
@@ -125,6 +127,10 @@ func newGitopsApply(p *params) (verb, error) {
 		if n < 0 {
 			return nil, errors.New("with: edit counts and pool sizes must be >= 0")
 		}
+	}
+	if most := max(v.scripts, v.profiles, mc.policySQL, mc.policyScope, mc.policyAutomation, mc.reportEdit, mc.reportScope,
+		mc.softwareScope); mc.maxDrift < most {
+		return nil, fmt.Errorf("with.max_drift %d: must be at least the largest edit count (%d)", mc.maxDrift, most)
 	}
 	if v.labelHosts < 1 || v.labelChange < 1 {
 		return nil, errors.New("with: label_hosts and label_change must be >= 1")
@@ -189,17 +195,69 @@ func (v *gitopsApply) run(ctx context.Context, e *env) result {
 	if runErr == nil {
 		return result{status: 200, detail: detail}
 	}
-	tail := strings.TrimSpace(string(out))
-	if len(tail) > 400 {
-		tail = "…" + tail[len(tail)-400:]
-	}
 	// A gateway error is the server's; anything else (validation, a refused apply) is the repo's or the setup's,
 	// and mustn't count toward the broken-actions trip.
+	msg := applyErrors(string(out))
 	status := 400
-	if strings.Contains(tail, "502") || strings.Contains(tail, "504") || strings.Contains(tail, "Bad Gateway") {
+	if gatewayError.MatchString(msg) {
 		status = 502
 	}
-	return result{status: status, err: fmt.Errorf("apply: %w: %s", runErr, tail), detail: detail}
+	return result{status: status, err: fmt.Errorf("apply: %w: %s", runErr, msg), detail: detail}
+}
+
+const (
+	applyErrorMax  = 600
+	applyErrorsMax = 4
+)
+
+var (
+	gatewayError = regexp.MustCompile(`(?i)bad gateway|gateway time-?out|service (temporarily )?unavailable|received status 50[234]`)
+	htmlTag      = regexp.MustCompile(`<[^>]*>`)
+	spaces       = regexp.MustCompile(`\s+`)
+)
+
+// applyErrors returns the errors in an apply's output, each with the last "--- <name>" header before it: a command that
+// applies several fleets one by one goes on after a failure, so the output's end can be another fleet's success. An
+// error ends at the next line that starts a step ("[+] ...", "--- ...", "FAILED: ..."). With no error line, it returns
+// the output's end.
+func applyErrors(out string) string {
+	var errs []string
+	header, in := "", false
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "--- "):
+			header, in = strings.TrimPrefix(line, "--- "), false
+		case strings.HasPrefix(line, "Error: "):
+			if header != "" {
+				line = "[" + header + "] " + line
+			}
+			errs, in = append(errs, line), true
+		case strings.HasPrefix(line, "[") || strings.HasPrefix(line, "FAILED:"):
+			in = false
+		case in && len(errs) > 0:
+			errs[len(errs)-1] += " " + line
+		}
+	}
+	if len(errs) == 0 {
+		tail := strings.TrimSpace(out)
+		if len(tail) > 400 {
+			tail = "…" + tail[len(tail)-400:]
+		}
+		return tail
+	}
+	more := ""
+	if n := len(errs) - applyErrorsMax; n > 0 {
+		errs, more = errs[:applyErrorsMax], fmt.Sprintf("; and %d more", n)
+	}
+	for i, e := range errs {
+		e = strings.TrimSpace(spaces.ReplaceAllString(htmlTag.ReplaceAllString(e, " "), " "))
+		if share := applyErrorMax / len(errs); len(e) > share {
+			e = e[:share] + "…"
+		}
+		errs[i] = e
+	}
+	return strings.Join(errs, "; ") + more
 }
 
 var (
@@ -212,45 +270,34 @@ var (
 func (v *gitopsApply) edit(stamp string, hosts *hostCache) (map[string]int, error) {
 	edits := map[string]int{}
 
-	scripts, err := v.pick(v.scriptsGlob, v.scripts, false)
+	st, err := v.loadState()
 	if err != nil {
 		return edits, err
 	}
-	for _, f := range scripts {
-		if err := rewrite(f, func(s string) string {
-			s = scriptMarker.ReplaceAllString(s, "")
-			if !strings.HasSuffix(s, "\n") {
-				s += "\n"
-			}
-			return s + "# fleet-driver edit " + stamp + "\n"
-		}); err != nil {
-			return edits, err
+	if err := v.editFiles("scripts", v.scriptsGlob, v.scripts, nil, st, edits, func(s string) string {
+		s = scriptMarker.ReplaceAllString(s, "")
+		if !strings.HasSuffix(s, "\n") {
+			s += "\n"
 		}
-		edits["scripts"]++
+		return s + "# fleet-driver edit " + stamp + "\n"
+	}); err != nil {
+		return edits, err
 	}
-
 	// One profile in each of `profiles` different directories: one fleet's profile set each.
-	profiles, err := v.pick(v.profilesGlob, v.profiles, true)
-	if err != nil {
-		return edits, err
-	}
-	for _, f := range profiles {
-		if err := rewrite(f, func(s string) string {
-			s = profileMarker.ReplaceAllString(s, "")
-			loc := plistOpen.FindStringIndex(s)
-			if loc == nil {
-				return s
-			}
-			return s[:loc[1]] + "<!-- fleet-driver edit " + stamp + " -->\n" + s[loc[1]:]
-		}); err != nil {
-			return edits, err
+	if err := v.editFiles("profiles", v.profilesGlob, v.profiles, filepath.Dir, st, edits, func(s string) string {
+		s = profileMarker.ReplaceAllString(s, "")
+		loc := plistOpen.FindStringIndex(s)
+		if loc == nil {
+			return s
 		}
-		edits["profiles"]++
+		return s[:loc[1]] + "<!-- fleet-driver edit " + stamp + " -->\n" + s[loc[1]:]
+	}); err != nil {
+		return edits, err
 	}
 
 	// Fleet files' agent options change config without an activity (only the fleet agent options API writes
 	// edited_agent_options); the global file's change writes one.
-	fleets, err := v.pick(v.fleetsGlob, v.agentOptions, false)
+	fleets, err := v.pick(v.fleetsGlob, v.agentOptions)
 	if err != nil {
 		return edits, err
 	}
@@ -289,7 +336,7 @@ func (v *gitopsApply) edit(stamp string, hosts *hostCache) (map[string]int, erro
 			edits["dynamic_labels"] = dyn
 		}
 	}
-	return edits, v.mutate(stamp, edits)
+	return edits, v.mutate(stamp, st, edits)
 }
 
 // editLabels keeps labels_file at `labels` manual labels of about label_hosts hosts each, and swaps label_change
@@ -418,8 +465,8 @@ func (v *gitopsApply) editLabels(stamp string, hosts *hostCache) (int, int, erro
 	return manual, changes, os.WriteFile(path, b, 0o644) //nolint:gosec // repo content, no secrets
 }
 
-// pick returns n random files matching glob under the repo; with perDir, at most one per directory.
-func (v *gitopsApply) pick(glob string, n int, perDir bool) ([]string, error) {
+// pick returns n random files matching glob under the repo.
+func (v *gitopsApply) pick(glob string, n int) ([]string, error) {
 	if n == 0 {
 		return nil, nil
 	}
@@ -427,22 +474,42 @@ func (v *gitopsApply) pick(glob string, n int, perDir bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	seen := map[string]struct{}{}
-	for _, i := range randPerm(len(files)) {
-		f := files[i]
-		if perDir {
-			if _, ok := seen[filepath.Dir(f)]; ok {
-				continue
-			}
-			seen[filepath.Dir(f)] = struct{}{}
-		}
-		out = append(out, f)
-		if len(out) == n {
-			break
-		}
+	out := make([]string, 0, n)
+	for _, i := range randPerm(len(files))[:min(n, len(files))] {
+		out = append(out, files[i])
 	}
 	return out, nil
+}
+
+// editFiles changes n random files matching glob with mark, or puts back files it changed before (see pickDrift). It
+// saves the state at once, because the files are already written if a later edit of the run fails.
+func (v *gitopsApply) editFiles(edit, glob string, n int, key func(string) string, st *mutateState, edits map[string]int, mark func(string) string) error {
+	if n == 0 {
+		return nil
+	}
+	files, err := filepath.Glob(filepath.Join(v.repo, glob))
+	if err != nil {
+		return err
+	}
+	files = filter(files, func(f string) bool { return !strings.HasPrefix(filepath.Base(f), poolFile) })
+	picked, undo := pickDrift(files, n, v.mut.maxDrift, func(f string) bool { return st.changed(edit, rel(v.repo, f)) }, key)
+	for _, f := range picked {
+		id := rel(v.repo, f)
+		if err := rewrite(f, func(s string) string {
+			if undo {
+				return st.take(edit, id)
+			}
+			st.keep(edit, id, s)
+			return mark(s)
+		}); err != nil {
+			return err
+		}
+		edits[edit]++
+		if undo {
+			edits["undone"]++
+		}
+	}
+	return v.saveState(st)
 }
 
 func rewrite(path string, fn func(string) string) error {

@@ -347,8 +347,8 @@ func TestGitopsEdits(t *testing.T) {
 
 	_, err = g.edit("2026-01-02T00:00:00Z", nil)
 	require.NoError(t, err)
-	assert.Equal(t, "#!/bin/sh\necho hi\n# fleet-driver edit 2026-01-02T00:00:00Z\n", read("lib/a/scripts/one.sh"), "the marker is replaced, not added")
-	assert.Equal(t, 1, strings.Count(read("lib/a/apple/p.mobileconfig"), "fleet-driver edit"))
+	assert.Equal(t, "#!/bin/sh\necho hi", read("lib/a/scripts/one.sh"), "with nothing left to change, the edit is undone")
+	assert.NotContains(t, read("lib/a/apple/p.mobileconfig"), "fleet-driver edit")
 	assert.Contains(t, read("fleets/a.yml"), "distributed_tls_max_attempts: 3\n", "the option alternates")
 
 	require.NoError(t, v.setup(t.Context(), &env{}))
@@ -1060,6 +1060,191 @@ software:
 	for _, it := range listItems([]*fleetDoc{d}, "policies") {
 		assert.False(t, strings.HasPrefix(it.name(), poolPolicy), it.name())
 	}
+}
+
+// The repo must stay near the original however many runs it gets, or the load drifts away from what it describes.
+func TestGitopsDriftLimit(t *testing.T) {
+	const n, limit = 60, 6
+	repo := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(repo, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+	}
+	var f strings.Builder
+	f.WriteString("name: A\npolicies:\n")
+	for i := range n {
+		fmt.Fprintf(&f, "  - name: scoped %d\n    query: SELECT 1;\n    labels_%s_any: [Some label]\n", i, []string{"include", "exclude"}[i%2])
+		fmt.Fprintf(&f, "  - name: automated %d\n    query: SELECT 1;\n    run_script:\n      path: fix.sh\n", i)
+	}
+	f.WriteString("reports:\n")
+	for i := range n {
+		fmt.Fprintf(&f, "  - name: report %d\n    query: SELECT 1;\n    interval: %d\n    discard_data: %t\n", i, 3600+i%2, i%3 == 0)
+	}
+	f.WriteString("software:\n  packages:\n")
+	for i := range n {
+		fmt.Fprintf(&f, "    - hash_sha256: h%d\n", i)
+		// Half of the files come with a marker from an earlier driver: that's how they are in the original repo.
+		script, profile := "", ""
+		if i%2 == 0 {
+			script, profile = "# fleet-driver edit 2026-11-01T00:00:00Z\n", "<!-- fleet-driver edit 2026-11-01T00:00:00Z -->\n"
+		}
+		write(fmt.Sprintf("lib/s%d/scripts/%d.sh", i%4, i), "#!/bin/sh\n"+script)
+		write(fmt.Sprintf("lib/s%d/apple/%d.mobileconfig", i%4, i), "<plist version=\"1.0\">\n"+profile+"</plist>\n")
+	}
+	write("fleets/a.yml", f.String())
+	v, err := newGitopsApply(newParams(map[string]any{
+		"repo": repo, "command": "true", "scripts": 2, "profiles": 2, "labels": 2, "label_hosts": 1, "label_change": 1, "max_drift": limit,
+		"policy_sql": 3, "policy_scope": 2, "policy_automation": 2, "report_edit": 3, "report_scope": 2, "software_scope": 2,
+		"policy_pool": 3, "report_pool": 2,
+	}))
+	require.NoError(t, err)
+	g := v.(*gitopsApply)
+	hosts := &hostCache{hosts: []hostInfo{{ID: 1, UUID: "u1"}, {ID: 2, UUID: "u2"}}}
+
+	// read returns every object's fields, so drift is measured on the files and not on the driver's own bookkeeping.
+	read := func() map[string]map[string]string {
+		out := map[string]map[string]string{}
+		d, err := loadFleetDoc(filepath.Join(repo, "fleets/a.yml"))
+		require.NoError(t, err)
+		lists := append(listItems([]*fleetDoc{d}, "policies"), listItems([]*fleetDoc{d}, "reports")...)
+		for _, it := range append(lists, listItems([]*fleetDoc{d}, "software", "packages")...) {
+			name := it.name() + scalarValue(mapValue(it.node, "hash_sha256"))
+			if strings.HasPrefix(name, poolPolicy) || strings.HasPrefix(name, poolReport) {
+				assert.NotContains(t, scalarValue(mapValue(it.node, "query")), sqlMarkerText, "the pools' own objects aren't edited")
+				continue
+			}
+			out[name] = map[string]string{}
+			for i := 0; i+1 < len(it.node.Content); i += 2 {
+				b, err := yaml.Marshal(it.node.Content[i+1])
+				require.NoError(t, err)
+				out[name][it.node.Content[i].Value] = string(b)
+			}
+		}
+		files, err := filepath.Glob(filepath.Join(repo, "lib/*/*/*"))
+		require.NoError(t, err)
+		for _, p := range files {
+			b, err := os.ReadFile(p)
+			require.NoError(t, err)
+			out[filepath.Base(p)] = map[string]string{filepath.Ext(p): string(b)}
+		}
+		return out
+	}
+	orig := read()
+	total, undone := map[string]int{}, 0
+	for run := range 150 {
+		edits, err := g.edit(fmt.Sprintf("2026-12-07T%02d:%02d:00Z", run/60, run%60), hosts)
+		require.NoError(t, err)
+		undone += edits["undone"]
+		now, changed := read(), map[string]map[string]bool{}
+		require.Len(t, now, len(orig))
+		for name, was := range orig {
+			kind, _, _ := strings.Cut(name, " ")
+			for _, fields := range []map[string]string{was, now[name]} {
+				for k := range fields {
+					if was[k] != now[name][k] {
+						what := kind + " " + strings.NewReplacer("include", "x", "exclude", "x").Replace(k)
+						if strings.HasPrefix(k, ".") {
+							what = k
+						} else if strings.HasPrefix(kind, "h") {
+							what = "software labels_x_any"
+							require.Equal(t, "labels_exclude_any", k)
+						}
+						if changed[what] == nil {
+							changed[what] = map[string]bool{}
+						}
+						changed[what][name] = true
+					}
+				}
+			}
+		}
+		for what, names := range changed {
+			require.LessOrEqual(t, len(names), limit, "%s after run %d", what, run)
+			total[what] = max(total[what], len(names))
+		}
+	}
+	assert.Positive(t, undone)
+	for _, what := range []string{
+		"scoped query", "scoped labels_x_any", "automated query", "automated run_script", "report query", "report interval",
+		"report discard_data", "report labels_x_any", "software labels_x_any", ".sh", ".mobileconfig",
+	} {
+		assert.GreaterOrEqual(t, total[what], 2, "%s is still edited", what)
+	}
+
+	_, err = newGitopsApply(newParams(map[string]any{"repo": repo, "command": "true", "scripts": 7, "max_drift": 6}))
+	require.ErrorContains(t, err, "max_drift 6: must be at least the largest edit count (7)")
+}
+
+func TestGitopsApplyErrors(t *testing.T) {
+	const bad = `--- Ducks
+[+] applied 200 policies
+Error: error applying policies: server returned HTML instead of JSON response, body: <html>
+<head><title>502 Bad Gateway</title></head>
+<body>
+<center><h1>502 Bad Gateway</h1></center>
+</body>
+</html>
+ (API time: 1m43.544s)
+`
+	ok := "--- Pigeons\n[+] applying 502 policies\n" + strings.Repeat("[+] applied 100 policies\n", 50) + "[!] gitops succeeded\n"
+	run := func(out string) result {
+		repo := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(repo, "out"), []byte(out), 0o600))
+		v, err := newGitopsApply(newParams(map[string]any{"repo": repo, "command": "cat out; exit 1", "scripts": 0}))
+		require.NoError(t, err)
+		return v.run(t.Context(), &env{})
+	}
+
+	r := run(bad + ok + "FAILED: [Ducks]\n")
+	assert.Equal(t, 502, r.status, "the failure is found though another fleet's success ends the output")
+	require.EqualError(t, r.err, "apply: exit status 1: [Ducks] Error: error applying policies: server returned HTML instead of JSON "+
+		"response, body: 502 Bad Gateway 502 Bad Gateway (API time: 1m43.544s)")
+
+	r = run("--- Geese\n[+] applied 1 fleet\nError: Couldn't edit \"x\": name is required\n" + ok + "FAILED: [Geese]\n")
+	assert.Equal(t, 400, r.status, "502 in a count is not a gateway error")
+	require.EqualError(t, r.err, "apply: exit status 1: [Geese] Error: Couldn't edit \"x\": name is required")
+
+	r = run(bad + strings.ReplaceAll(bad, "Ducks", "Geese") + ok)
+	assert.Contains(t, r.err.Error(), "[Ducks] Error: ")
+	assert.Contains(t, r.err.Error(), "; [Geese] Error: ")
+
+	r = run("--- Ducks\n" + strings.Repeat("Error: a long one\nmore of it\n", 200))
+	assert.Less(t, len(r.err.Error()), 2*applyErrorMax)
+	assert.Contains(t, r.err.Error(), "and 196 more")
+
+	r = run("refusing to apply: secrets\n")
+	assert.Equal(t, 400, r.status)
+	require.EqualError(t, r.err, "apply: exit status 1: refusing to apply: secrets")
+}
+
+func TestBatchHostStaysUnderTheLimit(t *testing.T) {
+	big, small := uint(1), uint(2)
+	hosts := &hostCache{}
+	add := func(n int, fleet *uint, platform, status string) {
+		for range n {
+			hosts.hosts = append(hosts.hosts, hostInfo{ID: uint(len(hosts.hosts) + 1), FleetID: fleet, Platform: platform, Status: status}) //nolint:gosec // small test numbers
+		}
+	}
+	add(11, &big, "darwin", "online")
+	add(10, &big, "windows", "online")
+	add(3, &small, "darwin", "offline")
+	add(1, &small, "darwin", "online")
+	e := &env{hosts: hosts}
+
+	h, ok := batchHost(e, hosts.hosts[0], 10)
+	require.True(t, ok)
+	assert.Equal(t, small, fleetOf(h), "another fleet's Mac")
+	assert.Equal(t, "darwin", h.Platform)
+	assert.Equal(t, "online", h.Status)
+
+	win := hosts.hosts[11]
+	h, ok = batchHost(e, win, 10)
+	require.True(t, ok)
+	assert.Equal(t, win.ID, h.ID, "at the limit, the host is kept")
+
+	hosts.hosts = hosts.hosts[:21]
+	_, ok = batchHost(e, hosts.hosts[0], 10)
+	assert.False(t, ok)
 }
 
 func TestAPIReadPagesAndWholeList(t *testing.T) {

@@ -58,7 +58,7 @@ terraform apply -var git_ref=<same> -var fleetctl_ref=<same> -var gitops_bundle_
 ```
 
 The task unpacks it at start and configures fleetctl with the driver's token. Edits the driver makes to the repo
-live until the task restarts. Without a bundle, W-GITOPS-01 is dropped at start and everything else runs.
+live until the task restarts, whose first apply undoes them (at most `max_drift` objects of each kind). Without a bundle, W-GITOPS-01 is dropped at start and everything else runs.
 
 ## Operate
 

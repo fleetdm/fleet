@@ -19,10 +19,11 @@ import (
 )
 
 // The wider GitOps diff: each run also changes a few policies, reports and software in the fleet files, and keeps
-// small pools of the driver's own policies, reports, scripts and profiles turning over. Every change is a toggle the
-// next pick of the same object undoes, or an object a later run deletes, so the repo stays near where it started.
-// Toggles that need the old value (a detached automation) keep it in stateFile in the repo, which a restarted task
-// loses along with the edits themselves: its first apply puts the original repo back.
+// small pools of the driver's own policies, reports, scripts and profiles turning over. Every change can be undone, and
+// pickDrift undoes some once maxDrift objects of a kind differ from the original repo: left alone, random toggles settle
+// at half of everything changed (reports that keep no results, automations detached), a lighter load than the repo
+// describes. It also bounds what a restarted task undoes at once, when its first apply puts the original repo back.
+// The original values are in stateFile in the repo: the repo can come with markers of its own, from an earlier driver.
 type gitopsMutations struct {
 	policySQL        int // policies whose query gets a new leading comment: Fleet clears their results
 	policyScope      int // label-scoped policies without automations whose include list becomes an exclude list, or back
@@ -37,6 +38,7 @@ type gitopsMutations struct {
 	poolChurn        int // objects each pool adds (and deletes past its size) per run
 	dynLabels        int // the driver's own dynamic labels kept in the labels file
 	dynChurn         int // dynamic labels created (and the oldest deleted) per run
+	maxDrift         int // objects of each kind that may differ from the original repo
 }
 
 const (
@@ -52,6 +54,27 @@ var sqlMarker = regexp.MustCompile(`^/\* fleet-driver edit [^*]*\*/\s*`)
 type mutateState struct {
 	// Detached automations: fleet file → policy name → key → the key's YAML.
 	Detached map[string]map[string]map[string]string `json:"detached"`
+	// Original values of the other changed objects: edit → "<file>: <object>" → value.
+	Originals map[string]map[string]string `json:"originals"`
+}
+
+func (st *mutateState) changed(edit, key string) bool { _, ok := st.Originals[edit][key]; return ok }
+
+func (st *mutateState) keep(edit, key, original string) {
+	if st.Originals == nil {
+		st.Originals = map[string]map[string]string{}
+	}
+	if st.Originals[edit] == nil {
+		st.Originals[edit] = map[string]string{}
+	}
+	st.Originals[edit][key] = original
+}
+
+// take returns the original value kept for key and forgets it: the caller puts it back.
+func (st *mutateState) take(edit, key string) string {
+	original := st.Originals[edit][key]
+	delete(st.Originals[edit], key)
+	return original
 }
 
 type fleetDoc struct {
@@ -70,7 +93,17 @@ type item struct {
 
 func (it item) name() string { return scalarValue(mapValue(it.node, "name")) }
 
-func (v *gitopsApply) mutate(stamp string, edits map[string]int) error {
+// id names the item across runs. Software has no name.
+func (it item) id() string {
+	for _, k := range []string{"name", "hash_sha256", "slug", "path", "url"} {
+		if s := scalarValue(mapValue(it.node, k)); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func (v *gitopsApply) mutate(stamp string, st *mutateState, edits map[string]int) error {
 	m := v.mut
 	files, err := filepath.Glob(filepath.Join(v.repo, v.fleetsGlob))
 	if err != nil {
@@ -84,43 +117,73 @@ func (v *gitopsApply) mutate(stamp string, edits map[string]int) error {
 		}
 		docs = append(docs, d)
 	}
-	st, err := v.loadState()
-	if err != nil {
-		return err
-	}
 	scope := v.scopeLabels()
 	marker := sqlMarkerText + stamp + " */ "
 
 	policies := listItems(docs, "policies")
-	notPatch := func(it item) bool { return mapValue(it.node, "type") == nil && mapValue(it.node, "query") != nil }
+	reports := listItems(docs, "reports")
+	key := func(it item) string { return rel(v.repo, it.doc.path) + ": " + it.id() }
+	changed := func(edit string) func(item) bool {
+		return func(it item) bool { return st.changed(edit, key(it)) }
+	}
+	// The pools' own objects come and go by themselves.
+	editable := func(it item) bool {
+		return mapValue(it.node, "query") != nil && !strings.HasPrefix(it.name(), poolPolicy) && !strings.HasPrefix(it.name(), poolReport)
+	}
+	notPatch := func(it item) bool { return mapValue(it.node, "type") == nil && editable(it) }
 	hasAuto := func(it item) bool {
 		return mapValue(it.node, "install_software") != nil || mapValue(it.node, "run_script") != nil
 	}
 	detached := func(it item) bool { _, ok := st.Detached[rel(v.repo, it.doc.path)][it.name()]; return ok }
-
-	// Policy queries: a new leading comment each time.
-	for _, it := range pickItems(policies, m.policySQL, notPatch) {
-		q := mapValue(it.node, "query")
-		if q == nil {
-			continue
+	// choose picks this run's objects for one edit and counts them.
+	choose := func(edit string, items []item, n int, ok, changed func(item) bool) ([]item, bool) {
+		picked, undo := pickDrift(filter(items, ok), n, m.maxDrift, changed, nil)
+		for _, it := range picked {
+			it.doc.changed = true
 		}
-		q.Value = marker + sqlMarker.ReplaceAllString(q.Value, "")
-		it.doc.changed = true
-		edits["policy_sql"]++
+		if len(picked) > 0 && edit != "" {
+			edits[edit] += len(picked)
+		}
+		if undo && len(picked) > 0 {
+			edits["undone"] += len(picked)
+		}
+		return picked, undo
 	}
+	editQueries := func(edit string, items []item, n int, ok func(item) bool) {
+		picked, undo := choose(edit, items, n, ok, changed(edit))
+		for _, it := range picked {
+			q := mapValue(it.node, "query")
+			if undo {
+				q.Value = st.take(edit, key(it))
+				continue
+			}
+			st.keep(edit, key(it), q.Value)
+			q.Value = marker + sqlMarker.ReplaceAllString(q.Value, "")
+		}
+	}
+
+	// Policy queries: a new leading comment, or the original query again.
+	editQueries("policy_sql", policies, m.policySQL, notPatch)
 	// Policy scope: include ↔ exclude, only where no automation can fire on the new hosts.
-	for _, it := range pickItems(policies, m.policyScope, func(it item) bool {
+	scoped, undo := choose("policy_scope", policies, m.policyScope, func(it item) bool {
 		return notPatch(it) && !hasAuto(it) && !detached(it) &&
 			(mapValue(it.node, "labels_include_any") != nil || mapValue(it.node, "labels_exclude_any") != nil)
-	}) {
-		if !renameKey(it.node, "labels_include_any", "labels_exclude_any") {
-			renameKey(it.node, "labels_exclude_any", "labels_include_any")
+	}, changed("policy_scope"))
+	for _, it := range scoped {
+		from, to := "labels_include_any", "labels_exclude_any"
+		if mapValue(it.node, from) == nil {
+			from, to = to, from
 		}
-		it.doc.changed = true
-		edits["policy_scope"]++
+		renameKey(it.node, from, to)
+		if undo {
+			st.take("policy_scope", key(it))
+		} else {
+			st.keep("policy_scope", key(it), from)
+		}
 	}
 	// Policy automations: detach and keep, or attach what was kept.
-	for _, it := range pickItems(policies, m.policyAutomation, func(it item) bool { return notPatch(it) && (hasAuto(it) || detached(it)) }) {
+	autos, _ := choose("", policies, m.policyAutomation, func(it item) bool { return notPatch(it) && (hasAuto(it) || detached(it)) }, detached)
+	for _, it := range autos {
 		file, name := rel(v.repo, it.doc.path), it.name()
 		if kept, ok := st.Detached[file][name]; ok {
 			for _, k := range slices.Sorted(maps.Keys(kept)) {
@@ -152,66 +215,65 @@ func (v *gitopsApply) mutate(stamp string, edits map[string]int) error {
 			st.Detached[file][name] = kept
 			edits["policy_automation_detached"]++
 		}
-		it.doc.changed = true
 	}
 
-	reports := listItems(docs, "reports")
-	isPool := func(prefix string) func(item) bool {
-		return func(it item) bool { return strings.HasPrefix(it.name(), prefix) }
-	}
-	for _, it := range pickItems(reports, m.reportEdit, func(it item) bool { return mapValue(it.node, "query") != nil }) {
+	for range m.reportEdit {
 		switch randIntN(3) {
 		case 0:
-			q := mapValue(it.node, "query")
-			if q == nil {
-				continue
-			}
-			q.Value = marker + sqlMarker.ReplaceAllString(q.Value, "")
-			edits["report_query"]++
+			editQueries("report_query", reports, 1, editable)
 		case 1:
-			n := mapValue(it.node, "interval")
-			i, err := strconv.Atoi(scalarValue(n))
-			if err != nil || n == nil {
-				continue
+			const edit = "report_interval"
+			picked, undo := choose(edit, reports, 1, func(it item) bool {
+				_, err := strconv.Atoi(scalarValue(mapValue(it.node, "interval")))
+				return err == nil && editable(it)
+			}, changed(edit))
+			for _, it := range picked {
+				n := mapValue(it.node, "interval")
+				if n == nil {
+					continue
+				}
+				if undo {
+					n.Value = st.take(edit, key(it))
+					continue
+				}
+				i, err := strconv.Atoi(n.Value)
+				if err != nil {
+					return err
+				}
+				st.keep(edit, key(it), n.Value)
+				n.Value, n.Tag = strconv.Itoa(i+1), "!!int"
 			}
-			if i%2 == 1 {
-				i--
-			} else {
-				i++
-			}
-			n.Value, n.Tag = strconv.Itoa(i), "!!int"
-			edits["report_interval"]++
 		default:
-			n := mapValue(it.node, "discard_data")
-			if n == nil {
-				mapSet(it.node, "discard_data", boolNode(true))
-			} else {
-				n.Value, n.Tag = strconv.FormatBool(scalarValue(n) != "true"), "!!bool"
+			const edit = "report_discard_data"
+			picked, undo := choose(edit, reports, 1, editable, changed(edit))
+			for _, it := range picked {
+				was := scalarValue(mapValue(it.node, "discard_data")) // empty: false by default
+				if undo {
+					was = st.take(edit, key(it))
+					mapSet(it.node, "discard_data", boolNode(was == "true"))
+					continue
+				}
+				st.keep(edit, key(it), was)
+				mapSet(it.node, "discard_data", boolNode(was != "true"))
 			}
-			edits["report_discard_data"]++
 		}
-		it.doc.changed = true
 	}
 	if len(scope) > 0 {
-		toggleScope := func(items []item, n int, key, edit string, skip func(item) bool) {
-			for _, it := range pickItems(items, n, func(it item) bool {
-				if skip != nil && skip(it) {
-					return false
-				}
-				return ownScope(it.node, key, scope) || !hasLabels(it.node)
-			}) {
-				if ownScope(it.node, key, scope) {
-					mapDelete(it.node, key)
+		toggleScope := func(items []item, n int, labelKey, edit string) {
+			picked, undo := choose(edit, items, n, func(it item) bool { return st.changed(edit, key(it)) || !hasLabels(it.node) }, changed(edit))
+			for _, it := range picked {
+				if undo {
+					st.take(edit, key(it))
+					mapDelete(it.node, labelKey)
 				} else {
-					mapSet(it.node, key, strSeq(scope[randIntN(len(scope))]))
+					st.keep(edit, key(it), "")
+					mapSet(it.node, labelKey, strSeq(scope[randIntN(len(scope))]))
 				}
-				it.doc.changed = true
-				edits[edit]++
 			}
 		}
-		toggleScope(reports, m.reportScope, "labels_include_any", "report_scope", isPool(poolReport))
+		toggleScope(filter(reports, editable), m.reportScope, "labels_include_any", "report_scope")
 		sw := append(listItems(docs, "software", "packages"), listItems(docs, "software", "fleet_maintained_apps")...)
-		toggleScope(sw, m.softwareScope, "labels_exclude_any", "software_scope", nil)
+		toggleScope(sw, m.softwareScope, "labels_exclude_any", "software_scope")
 	}
 
 	// Pools run even with no churn, so a pool turned off deletes what it made.
@@ -455,18 +517,43 @@ func listItems(docs []*fleetDoc, keys ...string) []item {
 	return out
 }
 
-// pickItems returns up to n random items that ok accepts.
-func pickItems(items []item, n int, ok func(item) bool) []item {
-	if n <= 0 || len(items) == 0 {
-		return nil
+// pickDrift picks this run's n random objects of one kind from all: ones that are as in the original repo, for the
+// caller to change, or, when that would put more than limit of them away from it, ones changed before, for the caller to
+// undo. With key, it picks at most one object per key.
+func pickDrift[T any](all []T, n, limit int, changed func(T) bool, key func(T) string) (picked []T, undo bool) {
+	var fresh, old []T
+	for _, i := range randPerm(len(all)) {
+		if changed(all[i]) {
+			old = append(old, all[i])
+		} else {
+			fresh = append(fresh, all[i])
+		}
 	}
-	var out []item
-	for _, i := range randPerm(len(items)) {
-		if ok(items[i]) {
-			out = append(out, items[i])
-			if len(out) == n {
-				break
+	from := fresh
+	if undo = len(old)+n > limit || len(fresh) == 0; undo {
+		from = old
+	}
+	seen := map[string]struct{}{}
+	for _, x := range from {
+		if len(picked) == n {
+			break
+		}
+		if key != nil {
+			if _, ok := seen[key(x)]; ok {
+				continue
 			}
+			seen[key(x)] = struct{}{}
+		}
+		picked = append(picked, x)
+	}
+	return picked, undo
+}
+
+func filter[T any](all []T, ok func(T) bool) []T {
+	out := make([]T, 0, len(all))
+	for _, x := range all {
+		if ok(x) {
+			out = append(out, x)
 		}
 	}
 	return out
@@ -479,12 +566,6 @@ func hasLabels(m *yaml.Node) bool {
 		}
 	}
 	return false
-}
-
-// ownScope reports whether m's key holds exactly one of the driver's labels: a scope edit the driver made.
-func ownScope(m *yaml.Node, key string, labels []string) bool {
-	n := mapValue(m, key)
-	return n != nil && n.Kind == yaml.SequenceNode && len(n.Content) == 1 && slices.Contains(labels, n.Content[0].Value)
 }
 
 func mapValue(m *yaml.Node, key string) *yaml.Node {

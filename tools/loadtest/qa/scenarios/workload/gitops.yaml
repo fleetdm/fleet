@@ -20,7 +20,8 @@ with:
   labels: 60                          # GitOps-route manual labels in labels/driver.yml, all edited every run
   label_hosts: 200
   label_change: 2
-  # The wider diff (gitops_mutate.go): each is a toggle a later pick undoes, or a pool a later run deletes from.
+  max_drift: 20                       # past this many changed objects of a kind, a run undoes old changes instead
+  # The wider diff (gitops_mutate.go): each is a change a later run undoes, or a pool a later run deletes from.
   policy_sql: 3                       # new leading SQL comment: Fleet clears the policy's results
   policy_scope: 2                     # labels_include_any <-> labels_exclude_any, on policies without automations
   policy_automation: 2                # detach an install or script automation, or attach it again

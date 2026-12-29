@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -120,7 +121,7 @@ func (v *softwareInstall) run(ctx context.Context, e *env) result {
 
 // scriptsRun is an admin running one of a fleet's saved scripts in a batch (POST /scripts/run/batch): on a few
 // selected hosts, or on every host of the fleet in the platform's built-in label (macOS for .sh, MS Windows for
-// .ps1), as the hosts page's "run script" does.
+// .ps1), as the hosts page's "run script" does. A label batch stays off fleets with more such hosts than Fleet takes.
 type scriptsRun struct {
 	target   string // hosts or label
 	min, max int
@@ -143,6 +144,30 @@ func newScriptsRun(p *params) (verb, error) {
 
 func (v *scriptsRun) setup(context.Context, *env) error { return nil }
 
+// maxBatchHosts is Fleet's limit for one script batch: more hosts get a 422 too_many_hosts.
+const maxBatchHosts = 5000
+
+// batchHost returns h, or an online host of the same platform in another fleet when h's fleet has more than limit
+// hosts of that platform.
+func batchHost(e *env, h hostInfo, limit int) (hostInfo, bool) {
+	all := e.hosts.pick(math.MaxInt, false)
+	count := map[uint]int{}
+	for _, x := range all {
+		if x.Platform == h.Platform {
+			count[fleetOf(x)]++
+		}
+	}
+	if count[fleetOf(h)] <= limit {
+		return h, true
+	}
+	for _, x := range all {
+		if x.Platform == h.Platform && x.Status == "online" && count[fleetOf(x)] <= limit {
+			return x, true
+		}
+	}
+	return h, false
+}
+
 // scriptPlatform says which hosts can run a script, from its extension.
 func scriptPlatform(name string) (ok func(hostInfo) bool, label string) {
 	if path.Ext(name) == ".ps1" {
@@ -158,6 +183,12 @@ func (v *scriptsRun) run(ctx context.Context, e *env) result {
 		return look.skipped("no online hosts")
 	}
 	h := hs[0]
+	if v.target == "label" {
+		var ok bool
+		if h, ok = batchHost(e, h, maxBatchHosts); !ok {
+			return look.skipped(fmt.Sprintf("no fleet with online %s hosts has at most %d of them", h.Platform, maxBatchHosts))
+		}
+	}
 	var scripts struct {
 		Scripts []struct {
 			ID   uint   `json:"id"`
