@@ -2282,6 +2282,24 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, []string{"password", "password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})
 
+	t.Run("enrolls in mdm while the sign-in page waits for the WebView2 runtime", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		h.sys.mdmEnrollErr = noUser
+		require.ErrorIs(t, h.runner.EnrollInMDM(enrollArgs), windowsmdm.ErrNoSignedInUser)
+		h.step()
+		require.Len(t, h.sys.mdmEnrollments, 1)
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.sys.mdmEnrollments[0].exited = true
+		h.step()
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports, "moved to system during the wait")
+		require.Equal(t, PhasePreparing, h.phase())
+	})
+
 	for _, tc := range []struct {
 		name      string
 		enrollErr error

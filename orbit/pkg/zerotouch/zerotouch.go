@@ -905,7 +905,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
-	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
+	if r.state.Phase != PhaseInactive && (r.state.Phase != PhasePreparing || r.sys.SignInScreenUp()) {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
@@ -1731,10 +1731,16 @@ func (r *Runner) keepsSetupAccount() bool {
 // moves that enrollment to SYSTEM.
 func (r *Runner) canEnrollAsSetupAccount() bool {
 	switch r.state.Phase {
+	case PhasePreparing:
+		// Also while the sign-in page waits for the WebView2 runtime: the enrollment doesn't need it.
+		if !r.sys.SignInScreenUp() {
+			return false
+		}
 	case PhaseSignIn, PhaseSetup, PhaseSetupFailed, PhaseReady:
-		return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
+	default:
+		return false
 	}
-	return false
+	return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
 }
 
 // enrollAsSetupAccount makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
