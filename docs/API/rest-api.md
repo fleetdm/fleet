@@ -2131,7 +2131,7 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 - [Update fleet-level enroll secrets](#update-fleet-level-enroll-secrets)
 - [Get version](#get-version)
 
-The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations. Except for [Set up Fleet](#set-up-fleet), these endpoints require authentication, so you'll need to log in before calling them.
+The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations.
 
 
 ### Set up Fleet
