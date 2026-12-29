@@ -1809,7 +1809,6 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 				return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 			}
 			ds.GetMDMWindowsHostConfigStateFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsHostConfigState, error) {
-				require.True(t, ctxdb.IsPrimaryRequired(ctx))
 				if c.enrollmentAge == 0 {
 					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 				}

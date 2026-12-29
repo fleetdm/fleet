@@ -3529,8 +3529,7 @@ func windowsEnrollmentIsRecent(ctx context.Context, ds fleet.Datastore, hostUUID
 	if !appConfig.MDM.WindowsEnabledAndConfigured {
 		return false, nil
 	}
-	// From the primary: a replica may not have an enrollment from seconds ago.
-	state, err := ds.GetMDMWindowsHostConfigState(ctxdb.RequirePrimary(ctx, true), hostUUID)
+	state, err := ds.GetMDMWindowsHostConfigState(ctx, hostUUID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return false, ctxerr.Wrap(ctx, err, "get windows host config state to check for a recent enrollment")
 	}
