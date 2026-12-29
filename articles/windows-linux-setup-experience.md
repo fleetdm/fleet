@@ -32,7 +32,7 @@ Fleet records every link between a host and an IdP account in the [audit log](ht
 
 After the login page first opens, Fleet opens it again in a new browser tab once an hour, up to 3 times, then once a day until the end user logs in. Fleet also opens the page when a different user logs in to the host or when the host restarts. If logging in times out or fails, the end user can select **Sign in again** to start over.
 
-If your IdP settings in **Settings > Integrations > Authentication (SSO) > End users** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
+If your IdP settings in **Settings > Integrations > Authentication (SSO) > End users** are wrong, the end user can't log in, and the error they see may not say why. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
 
 If the end user enrolls through **Settings > Access work or school**, Fleet's authentication window will be skipped because the user already authenticated.
 
