@@ -1379,6 +1379,9 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 			}, phase: PhaseSetup},
 			{name: "completed", cfg: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCompleted}, phase: PhaseDone},
 			{name: "failed", cfg: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchFailed}, phase: PhaseDone},
+			// The sign-in page is still to come, and needs the runtime.
+			{name: "setting up without an end user", cfg: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp},
+				phase: PhasePreparing},
 		} {
 			h := newHarness(t)
 			h.toSignIn()
@@ -1588,12 +1591,16 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 			name        string
 			then        func(h *harness)
 			wantReports int
+			// A replaced enrollment isn't pending anymore, so it isn't reported later either.
+			wantPending string
 		}{
-			{"Fleet refuses it", func(h *harness) { h.client.accountReportErr = statusError(http.StatusBadRequest) }, 2},
+			{"Fleet refuses it", func(h *harness) {
+				h.client.accountReportErr = statusError(http.StatusBadRequest)
+			}, 2, "ENROLLMENT-1"},
 			{"a kept account's enrollment replaced it", func(h *harness) {
 				h.client.accountReportErr = nil
 				h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
-			}, 1},
+			}, 1, ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				h := newHarness(t)
@@ -1613,6 +1620,9 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				require.Equal(t, PhaseInactive, h.phase())
 				require.Len(t, h.client.accountReports, tc.wantReports)
 				require.NotContains(t, h.sys.setupAccountEvents, "kept account's enrollment moved")
+				st, err := readState(filepath.Join(h.root, dirName))
+				require.NoError(t, err)
+				require.Equal(t, tc.wantPending, st.MovedEnrollmentID)
 			})
 		}
 	})
