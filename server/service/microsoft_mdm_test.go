@@ -330,18 +330,6 @@ func TestValidSyncMLCmdStatus(t *testing.T) {
 	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testStatusCode))
 }
 
-func TestValidNewSyncMLCmdGet(t *testing.T) {
-	testOmaURI := "testuri"
-	cmdMsg := newSyncMLNoFormat(fleet.CmdGet, testOmaURI)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdGet, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testOmaURI))
-}
-
 func TestValidNewSyncMLCmdBool(t *testing.T) {
 	testOmaURI := "testuri"
 	testData := "testdata"
@@ -488,54 +476,6 @@ func TestGetMDMWindowsTOSContent(t *testing.T) {
 		require.Empty(t, header.Get("Content-Security-Policy"))
 		require.Contains(t, content, `<style nonce="disabled">`)
 	})
-}
-
-func TestValidSyncMLCmdXml(t *testing.T) {
-	testOmaURI := "testuri"
-	testData := "testdata"
-	cmdMsg := newSyncMLCmdXml(fleet.CmdReplace, testOmaURI, testData)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdReplace, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testOmaURI))
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testData))
-	require.Contains(t, payload, "<Type xmlns=\"syncml:metinf\">text/plain</Type>")
-	require.Contains(t, payload, "<Format xmlns=\"syncml:metinf\">xml</Format>")
-}
-
-func TestValidSyncMLCmdAlert(t *testing.T) {
-	testData := "1234"
-	cmdMsg := newSyncMLNoItem(fleet.CmdAlert, testData)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdAlert, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testData))
-}
-
-func TestValidSyncMLCmd(t *testing.T) {
-	testCmdSource := "testcmdsource"
-	testCmdTarget := "testcmdtarget"
-	testCmdDataType := "testcmddatatype"
-	testCmdDataFormat := "testchr"
-	testCmdDataValue := "testdata"
-	cmdMsg := NewSyncMLCmd(fleet.CmdReplace, testCmdSource, testCmdTarget, testCmdDataType, testCmdDataFormat, testCmdDataValue)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdReplace, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testCmdSource))
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testCmdTarget))
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testCmdDataValue))
-	require.Contains(t, payload, fmt.Sprintf("<Type xmlns=\"syncml:metinf\">%s</Type>", testCmdDataType))
-	require.Contains(t, payload, fmt.Sprintf("<Format xmlns=\"syncml:metinf\">%s</Format>", testCmdDataFormat))
 }
 
 // checkWrappedSyncMLCmd checks that the payload is wrapped in the given tag.

@@ -1,0 +1,29 @@
+{
+  "response": {
+    "schemas": [
+      "urn:ietf:params:scim:schemas:core:2.0:User"
+    ],
+    "id": "23a35c27-23d3-4c03-b4c5-6443c09e7173",
+    "userName": "test.user@okta.local",
+    "name": {
+      "givenName": "Test",
+      "familyName": "User"
+    },
+    "active": true,
+    "emails": [
+      {
+        "primary": true,
+        "value": "test.user@okta.local",
+        "type": "work",
+        "display": "test.user@okta.local"
+      }
+    ],
+    "meta": {
+      "resourceType": "User",
+      "location": "Users/23a35c27-23d3-4c03-b4c5-6443c09e7173"
+    }
+  },
+  "method": "GET",
+  "path": "/Users/23a35c27-23d3-4c03-b4c5-6443c09e7173",
+  "statusCode": 200
+}
