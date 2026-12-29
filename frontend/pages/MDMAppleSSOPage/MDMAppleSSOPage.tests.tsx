@@ -10,7 +10,7 @@ import {
   createMockRouter,
 } from "test/test-utils";
 
-import { getSignInScreenStart, rememberSignInScreenStart } from "./helpers";
+import { getSignInStart, rememberSignInStart } from "./helpers";
 import DEPSSOLoginPage, { IMDMSSOPageQuery } from "./MDMAppleSSOPage";
 
 const mdmSSOUrl = baseUrl("/mdm/sso");
@@ -37,9 +37,7 @@ describe("MDMAppleSSOPage", () => {
 
   it("calls the SSO API with initiator from the query string when auto-triggered", async () => {
     // An earlier Windows sign-in screen in this tab.
-    rememberSignInScreenStart(
-      "https://fleet.example.com/mdm/sso?sign_in_token=old"
-    );
+    rememberSignInStart("https://fleet.example.com/mdm/sso?sign_in_token=old");
     let requestBody: Record<string, unknown> = {};
 
     mockServer.use(
@@ -65,7 +63,7 @@ describe("MDMAppleSSOPage", () => {
       expect(requestBody.initiator).toBe("mdm_sso");
     });
     expect(requestBody.deviceinfo).toBe("testdeviceinfo");
-    expect(getSignInScreenStart()).toBeNull();
+    expect(getSignInStart()).toBeNull();
   });
 
   it("does not call the SSO API automatically for the setup_experience initiator", async () => {
@@ -99,7 +97,8 @@ describe("MDMAppleSSOPage", () => {
     });
 
     expect(postSpy).not.toHaveBeenCalled();
-    expect(getSignInScreenStart()).toBeNull();
+    // The callback page offers to start over from here.
+    expect(getSignInStart()).toBe(window.location.href);
     expect(
       screen.getByRole("link", { name: /Why am I seeing this\?/ })
     ).toBeInTheDocument();
@@ -124,7 +123,7 @@ describe("MDMAppleSSOPage", () => {
     );
 
     expect(await screen.findByText("Sign in")).toBeInTheDocument();
-    expect(getSignInScreenStart()).toBe(window.location.href);
+    expect(getSignInStart()).toBe(window.location.href);
     // Links can't open from the sign-in screen's view.
     expect(
       screen.queryByRole("link", { name: /Why am I seeing this\?/ })

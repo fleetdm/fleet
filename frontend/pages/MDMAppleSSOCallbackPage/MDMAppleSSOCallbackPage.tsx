@@ -7,7 +7,10 @@ import SSOError from "components/MDM/SSOError";
 import Spinner from "components/Spinner/Spinner";
 import LogoOnlyNav from "components/top_nav/LogoOnlyNav";
 import SettingUpYourDevice from "pages/hosts/details/DeviceUserPage/components/SettingUpYourDevice";
-import { getSignInScreenStart } from "pages/MDMAppleSSOPage/helpers";
+import {
+  getSignInStart,
+  isSignInScreenStart,
+} from "pages/MDMAppleSSOPage/helpers";
 import endpoints from "utilities/endpoints";
 
 const baseClass = "mdm-apple-sso-callback-page";
@@ -17,16 +20,12 @@ const RedirectTo = ({ url }: { url: string }) => {
   return <Spinner />;
 };
 
-interface ISignInScreenRetryProps {
+interface ISignInRetryProps {
   startUrl: string;
   sessionExpired: boolean;
 }
 
-/** The Windows sign-in screen's view has no other way back to the start. */
-const SignInScreenRetry = ({
-  startUrl,
-  sessionExpired,
-}: ISignInScreenRetryProps) => {
+const SignInRetry = ({ startUrl, sessionExpired }: ISignInRetryProps) => {
   const onSignInAgain = () => {
     window.location.href = startUrl;
   };
@@ -89,13 +88,13 @@ const EnrollmentGate = ({
 
   const deviceinfo = localStorage.getItem("deviceinfo") || "";
 
-  const signInScreenStart = getSignInScreenStart();
+  const signInStart = getSignInStart();
 
   if ((!profileToken && initiator !== "setup_experience") || error) {
-    if (signInScreenStart) {
+    if (signInStart) {
       return (
-        <SignInScreenRetry
-          startUrl={signInScreenStart}
+        <SignInRetry
+          startUrl={signInStart}
           sessionExpired={reason === "session_expired"}
         />
       );
@@ -104,7 +103,7 @@ const EnrollmentGate = ({
   }
 
   if (initiator === "setup_experience") {
-    if (signInScreenStart) {
+    if (signInStart && isSignInScreenStart(signInStart)) {
       return <SignInScreenSetupStarting />;
     }
     return (

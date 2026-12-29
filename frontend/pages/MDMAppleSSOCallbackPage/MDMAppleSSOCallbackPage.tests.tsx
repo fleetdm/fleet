@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import type { Location as HistoryLocation } from "history";
 import React from "react";
 
-import { rememberSignInScreenStart } from "pages/MDMAppleSSOPage/helpers";
+import { rememberSignInStart } from "pages/MDMAppleSSOPage/helpers";
 import { createCustomRenderer, createMockRouter } from "test/test-utils";
 
 import MDMAppleSSOCallbackPage from "./MDMAppleSSOCallbackPage";
@@ -63,9 +63,15 @@ describe("MDMAppleSSOCallbackPage", () => {
     expect(screen.getByText(/You.{0,3}re done/)).toBeInTheDocument();
   });
 
-  describe("from the Windows sign-in screen", () => {
-    const start = "https://fleet.example.com/mdm/sso?sign_in_token=t";
-    beforeEach(() => rememberSignInScreenStart(start));
+  const browserStart =
+    "https://fleet.example.com/mdm/sso?initiator=setup_experience&host_uuid=h";
+  const signInScreenStart = `${browserStart}&sign_in_token=t`;
+
+  describe.each([
+    ["the browser page fleetd opens", browserStart],
+    ["the Windows sign-in screen", signInScreenStart],
+  ])("from %s", (_, start) => {
+    beforeEach(() => rememberSignInStart(start));
 
     it.each([
       [{ error: true, reason: "session_expired" }, "Authentication timed out"],
@@ -79,6 +85,18 @@ describe("MDMAppleSSOCallbackPage", () => {
       ).toBeInTheDocument();
       expect(screen.queryByText(/exit and try again/)).not.toBeInTheDocument();
     });
+  });
+
+  it("still asks to close the window after a successful browser sign-in", () => {
+    rememberSignInStart(browserStart);
+    renderWithQuery({ initiator: "setup_experience" });
+
+    expect(screen.getByText("Authentication complete")).toBeInTheDocument();
+    expect(screen.getByText(/close this window/)).toBeInTheDocument();
+  });
+
+  describe("from the Windows sign-in screen", () => {
+    beforeEach(() => rememberSignInStart(signInScreenStart));
 
     it("goes straight to the setup screen instead of asking to close the window", () => {
       renderWithQuery({ initiator: "setup_experience" });
