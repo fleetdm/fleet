@@ -284,7 +284,7 @@ go run ./tools/run-scripts -scripts-disabled -content 'echo "Test"'
 | `tuf/status/` | Query TUF repository status | `go run tools/tuf/status/tuf-status.go channel-version -channel stable` |
 | `tuf/test/` | TUF testing scripts | `./tools/tuf/test/main.sh` - See [tuf/test/README.md](tuf/test/README.md) |
 | **Security & Auth** | | |
-| `app-sso-platform/` | Test app_sso_platform table (macOS) | `go run ./tools/app-sso-platform <extensionID> <realm>` |
+| `app-sso-platform/` | Test app_sso_platform table (macOS) | `go run ./tools/app-sso-platform <extensionID> [realm]` |
 | `inspect-cert/` | Certificate inspection | Certificate inspection utilities |
 | `msal/` | Microsoft Entra Device ID sample app | Obj-C reference app for MSAL |
 | `saml/` | SAML SSO testing config | Edit `users.php` for test users |

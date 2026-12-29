@@ -19,6 +19,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+var errMissingExtensionIdentifier = errors.New("app_sso_platform requires an extension_identifier, e.g. WHERE extension_identifier = 'com.okta.mobile.auth-service-extension'")
+
 // Columns is the schema of the table.
 func Columns() []table.ColumnDefinition {
 	return []table.ColumnDefinition{
@@ -26,7 +28,8 @@ func Columns() []table.ColumnDefinition {
 		// Required column, currently supports setting this once per query.
 		table.TextColumn("extension_identifier"),
 		// Realm of the user that logged via Platform SSO (e.g. "KERBEROS.MICROSOFTONLINE.COM").
-		// Required column, currently supports setting this once per query.
+		// Empty if the identity provider doesn't use Kerberos (e.g. Okta).
+		// Optional constraint, currently supports setting this once per query.
 		table.TextColumn("realm"),
 		// Device ID extracted from "Device Configuration" -> "deviceSigningCertificate" -> Subject -> CommonName.
 		table.TextColumn("device_id"),
@@ -45,7 +48,7 @@ func Columns() []table.ColumnDefinition {
 func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
 	extensionIdentifierConstraints, ok := queryContext.Constraints["extension_identifier"]
 	if !ok || len(extensionIdentifierConstraints.Constraints) == 0 {
-		return nil, errors.New("missing extension_identifier")
+		return nil, errMissingExtensionIdentifier
 	}
 
 	var expectedExtensionIdentifiers []string
@@ -59,18 +62,14 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		expectedExtensionIdentifiers = append(expectedExtensionIdentifiers, constraint.Expression)
 	}
 	if len(expectedExtensionIdentifiers) == 0 {
-		return nil, errors.New("missing extension_identifier")
+		return nil, errMissingExtensionIdentifier
 	} else if len(expectedExtensionIdentifiers) > 1 {
 		return nil, errors.New("only one extension_identifier can be set")
 	}
 
-	realmConstraints, ok := queryContext.Constraints["realm"]
-	if !ok || len(realmConstraints.Constraints) == 0 {
-		return nil, errors.New("missing realm")
-	}
-
+	// realm is optional because only Kerberos-based setups have one.
 	var expectedRealms []string
-	for _, constraint := range realmConstraints.Constraints {
+	for _, constraint := range queryContext.Constraints["realm"].Constraints {
 		if constraint.Operator != table.OperatorEquals {
 			return nil, errors.New("only supported operator for 'realm' is '='")
 		}
@@ -79,10 +78,11 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		}
 		expectedRealms = append(expectedRealms, constraint.Expression)
 	}
-	if len(expectedRealms) == 0 {
-		return nil, errors.New("missing realm")
-	} else if len(expectedRealms) > 1 {
+	var expectedRealm string
+	if len(expectedRealms) > 1 {
 		return nil, errors.New("only one realm can be set")
+	} else if len(expectedRealms) == 1 {
+		expectedRealm = expectedRealms[0]
 	}
 
 	loggedInUser, err := user.UserLoggedInViaGui()
@@ -99,7 +99,7 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		return nil, fmt.Errorf("failed to execute app-sso platform: %w", err)
 	}
 
-	appSSOPlatform, err := parseAppSSOPlatformCommandOutput(output, expectedExtensionIdentifiers[0], expectedRealms[0])
+	appSSOPlatform, err := parseAppSSOPlatformCommandOutput(output, expectedExtensionIdentifiers[0], expectedRealm)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse \"app-sso platform --state\" output: %w", err)
 	}
@@ -169,6 +169,8 @@ type appSSOPlatformData struct {
 	userPrincipalName     string
 }
 
+// parseAppSSOPlatformCommandOutput parses the output of "app-sso platform --state".
+// An empty expectedRealm matches any realm, including none.
 func parseAppSSOPlatformCommandOutput(output []byte, expectedExtensionIdentifier string, expectedRealm string) (*appSSOPlatformData, error) {
 	deviceConfigJSON, userConfigJSON, err := extractJSONSections(output)
 	if err != nil {
@@ -224,7 +226,15 @@ func parseAppSSOPlatformCommandOutput(output []byte, expectedExtensionIdentifier
 		return nil, fmt.Errorf("could not unmarshal \"User Configuration\" JSON: %w", err)
 	}
 	if len(userConfig.KerberosStatus) == 0 {
-		return nil, nil
+		if expectedRealm != "" {
+			return nil, nil
+		}
+		return &appSSOPlatformData{
+			extensionIdentifier:   deviceConfig.ExtensionIdentifier,
+			deviceID:              deviceID,
+			registrationCompleted: deviceConfig.RegistrationCompleted,
+			loginType:             deviceConfig.LoginType,
+		}, nil
 	}
 	realm_, ok := userConfig.KerberosStatus[0]["realm"]
 	if !ok {
@@ -245,7 +255,7 @@ func parseAppSSOPlatformCommandOutput(output []byte, expectedExtensionIdentifier
 	if upn == "" {
 		return nil, errors.New("empty \"upn\" key in \"kerberosStatus\"")
 	}
-	if expectedRealm != realm {
+	if expectedRealm != "" && expectedRealm != realm {
 		log.Debug().Str("realm", realm).Msg("user registered, but found unmatched realm")
 		return &appSSOPlatformData{
 			extensionIdentifier:   deviceConfig.ExtensionIdentifier,

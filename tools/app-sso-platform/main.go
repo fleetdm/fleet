@@ -6,6 +6,8 @@
 // Package main is a macOS application to test the app_sso_platform table in the command line.
 // Usage for SSO Platform extension for Microsoft Company Portal:
 // "go run ./tools/app-sso-platform com.microsoft.CompanyPortalMac.ssoextension KERBEROS.MICROSOFTONLINE.COM"
+// Usage for extensions without a Kerberos realm, such as Okta Verify:
+// "go run ./tools/app-sso-platform com.okta.mobile.auth-service-extension"
 package main
 
 import (
@@ -18,12 +20,15 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 3 {
-		fmt.Printf("usage: %s <extensionIdentifier> <realm>\n", os.Args[0])
+	if len(os.Args) < 2 {
+		fmt.Printf("usage: %s <extensionIdentifier> [realm]\n", os.Args[0])
 		os.Exit(1)
 	}
 	extensionIdentifier := os.Args[1]
-	realm := os.Args[2]
+	var realm string
+	if len(os.Args) > 2 {
+		realm = os.Args[2]
+	}
 
 	rows, err := app_sso_platform.Generate(context.Background(), table.QueryContext{
 		Constraints: map[string]table.ConstraintList{

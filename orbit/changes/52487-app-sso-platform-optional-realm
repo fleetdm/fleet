@@ -1,0 +1,1 @@
+- Made `realm` optional in the `app_sso_platform` table, so it returns results for Platform SSO identity providers that don't use a Kerberos realm (e.g. Okta).
