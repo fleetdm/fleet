@@ -1938,7 +1938,9 @@ func (r *Runner) moveSetupAccountEnrollment() bool {
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
 	id := r.reportingEnrollmentID
 	if err == nil && asSetupAccount {
-		id, err = r.sys.BindMDMEnrollmentToSystem()
+		if id, err = r.sys.BindMDMEnrollmentToSystem(); err == nil && id == "" {
+			err = errors.New("the enrollment belongs to the setup account, but nothing was moved")
+		}
 	}
 	if err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
