@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.26.4",
+      "version": "2.26.5",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'foobar2000 v% (x64)' AND publisher = 'Peter Pawlowski';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'foobar2000 v% (x64)' AND publisher = 'Peter Pawlowski' AND version_compare(version, '2.26.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'foobar2000 v% (x64)' AND publisher = 'Peter Pawlowski' AND version_compare(version, '2.26.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'foobar2000.exe');"
       },
-      "installer_url": "https://www.foobar2000.org/files/foobar2000-x64_v2.26.4.exe",
+      "installer_url": "https://www.foobar2000.org/files/foobar2000-x64_v2.26.5.exe",
       "install_script_ref": "a73384b2",
       "uninstall_script_ref": "ad64ac57",
-      "sha256": "457347f6124a759208e3a24425351c864072be8394b0c8ea55b1efa7b8730d12",
+      "sha256": "96a88d75997dc5649e5396d14c314c2462d9df518c00334ba8b39aaaf2bd7d7d",
       "default_categories": [
         "Productivity"
       ]

@@ -451,6 +451,74 @@ type caVarValidators struct {
 	conditionalAccess func(contents string, conditionalAccessVars *ConditionalAccessVarsFound) error
 }
 
+// caNameVariablePrefixes are the prefixes of the Fleet variables that end in a CA's name, with the type of that CA.
+var caNameVariablePrefixes = []struct {
+	prefix fleet.FleetVarName
+	caType fleet.CAType
+}{
+	{fleet.FleetVarDigiCertDataPrefix, fleet.CATypeDigiCert},
+	{fleet.FleetVarDigiCertPasswordPrefix, fleet.CATypeDigiCert},
+	{fleet.FleetVarEJBCADataPrefix, fleet.CATypeEJBCA},
+	{fleet.FleetVarEJBCAPasswordPrefix, fleet.CATypeEJBCA},
+	{fleet.FleetVarCustomSCEPChallengePrefix, fleet.CATypeCustomSCEPProxy},
+	{fleet.FleetVarCustomSCEPProxyURLPrefix, fleet.CATypeCustomSCEPProxy},
+	{fleet.FleetVarSmallstepSCEPChallengePrefix, fleet.CATypeSmallstep},
+	{fleet.FleetVarSmallstepSCEPProxyURLPrefix, fleet.CATypeSmallstep},
+}
+
+type namedCA struct {
+	caType fleet.CAType
+	name   string
+}
+
+// caNameVariable is a Fleet variable, without the FLEET_VAR_ prefix, that names a CA.
+type caNameVariable struct {
+	variable string
+	ca       namedCA
+}
+
+func findCANameVariables(contents string) []caNameVariable {
+	var found []caNameVariable
+	for _, v := range variables.FindKeepDuplicates(contents) {
+		for _, p := range caNameVariablePrefixes {
+			if name, ok := strings.CutPrefix(v, string(p.prefix)); ok {
+				found = append(found, caNameVariable{variable: v, ca: namedCA{caType: p.caType, name: name}})
+				break
+			}
+		}
+	}
+	return found
+}
+
+// caNameSet indexes CAs by type and name, so checking a profile costs one lookup per variable however many CAs there are.
+func caNameSet(cas *fleet.GroupedCertificateAuthorities) map[namedCA]struct{} {
+	if cas == nil {
+		return nil
+	}
+	summaries := cas.Summaries()
+	set := make(map[namedCA]struct{}, len(summaries))
+	for _, ca := range summaries {
+		set[namedCA{caType: fleet.CAType(ca.Type), name: ca.Name}] = struct{}{}
+	}
+	return set
+}
+
+// addCAsNamedIn adds the CAs that the Fleet variables in contents name to groupedCAs, by name only.
+func addCAsNamedIn(groupedCAs *fleet.GroupedCertificateAuthorities, contents string) {
+	for _, v := range findCANameVariables(contents) {
+		switch v.ca.caType {
+		case fleet.CATypeDigiCert:
+			groupedCAs.DigiCert = append(groupedCAs.DigiCert, fleet.DigiCertCA{Name: v.ca.name})
+		case fleet.CATypeEJBCA:
+			groupedCAs.EJBCA = append(groupedCAs.EJBCA, fleet.EJBCA{Name: v.ca.name})
+		case fleet.CATypeCustomSCEPProxy:
+			groupedCAs.CustomScepProxy = append(groupedCAs.CustomScepProxy, fleet.CustomSCEPProxyCA{Name: v.ca.name})
+		case fleet.CATypeSmallstep:
+			groupedCAs.Smallstep = append(groupedCAs.Smallstep, fleet.SmallstepSCEPProxyCA{Name: v.ca.name})
+		}
+	}
+}
+
 // validateProfileCertificateAuthorityVariables checks that all Fleet variables
 // used in the given profile contents correspond to existing Certificate Authorities,
 // and that is mapped to a set of CA vars, that can later be used for validation.
@@ -467,6 +535,7 @@ func validateProfileCertificateAuthorityVariables(profileContents string, lic *f
 		return fleet.ErrMissingLicense
 	}
 
+	knownCAs := caNameSet(groupedCAs)
 	var (
 		digiCertVars          *DigiCertVarsFound
 		ejbcaVars             *EJBCAVarsFound
@@ -481,98 +550,58 @@ func validateProfileCertificateAuthorityVariables(profileContents string, lic *f
 		switch {
 		case strings.HasPrefix(k, string(fleet.FleetVarDigiCertDataPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarDigiCertDataPrefix))
-			for _, ca := range groupedCAs.DigiCert {
-				if ca.Name == caName {
-					caFound = true
-					digiCertVars, ok = digiCertVars.SetData(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeDigiCert, name: caName}]; caFound {
+				digiCertVars, ok = digiCertVars.SetData(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarDigiCertPasswordPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarDigiCertPasswordPrefix))
-			for _, ca := range groupedCAs.DigiCert {
-				if ca.Name == caName {
-					caFound = true
-					digiCertVars, ok = digiCertVars.SetPassword(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeDigiCert, name: caName}]; caFound {
+				digiCertVars, ok = digiCertVars.SetPassword(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarEJBCADataPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarEJBCADataPrefix))
-			for _, ca := range groupedCAs.EJBCA {
-				if ca.Name == caName {
-					caFound = true
-					ejbcaVars, ok = ejbcaVars.SetData(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeEJBCA, name: caName}]; caFound {
+				ejbcaVars, ok = ejbcaVars.SetData(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarEJBCAPasswordPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarEJBCAPasswordPrefix))
-			for _, ca := range groupedCAs.EJBCA {
-				if ca.Name == caName {
-					caFound = true
-					ejbcaVars, ok = ejbcaVars.SetPassword(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeEJBCA, name: caName}]; caFound {
+				ejbcaVars, ok = ejbcaVars.SetPassword(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarCustomSCEPProxyURLPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarCustomSCEPProxyURLPrefix))
-			for _, ca := range groupedCAs.CustomScepProxy {
-				if ca.Name == caName {
-					caFound = true
-					customSCEPVars, ok = customSCEPVars.SetURL(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: caName}]; caFound {
+				customSCEPVars, ok = customSCEPVars.SetURL(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarCustomSCEPChallengePrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarCustomSCEPChallengePrefix))
-			for _, ca := range groupedCAs.CustomScepProxy {
-				if ca.Name == caName {
-					caFound = true
-					customSCEPVars, ok = customSCEPVars.SetChallenge(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: caName}]; caFound {
+				customSCEPVars, ok = customSCEPVars.SetChallenge(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarSmallstepSCEPProxyURLPrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarSmallstepSCEPProxyURLPrefix))
-			for _, ca := range groupedCAs.Smallstep {
-				if ca.Name == caName {
-					caFound = true
-					smallstepVars, ok = smallstepVars.SetURL(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeSmallstep, name: caName}]; caFound {
+				smallstepVars, ok = smallstepVars.SetURL(caName)
+			} else {
 				ok = false
 			}
 		case strings.HasPrefix(k, string(fleet.FleetVarSmallstepSCEPChallengePrefix)):
 			caName := strings.TrimPrefix(k, string(fleet.FleetVarSmallstepSCEPChallengePrefix))
-			for _, ca := range groupedCAs.Smallstep {
-				if ca.Name == caName {
-					caFound = true
-					smallstepVars, ok = smallstepVars.SetChallenge(caName)
-					break
-				}
-			}
-			if !caFound {
+			if _, caFound = knownCAs[namedCA{caType: fleet.CATypeSmallstep, name: caName}]; caFound {
+				smallstepVars, ok = smallstepVars.SetChallenge(caName)
+			} else {
 				ok = false
 			}
 		case k == string(fleet.FleetVarNDESSCEPProxyURL):

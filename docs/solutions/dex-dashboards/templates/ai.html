@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .title-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .notice { border-radius: var(--radius-inner); padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); display: flex; gap: 12px; align-items: baseline; }
@@ -150,11 +150,11 @@ pre.yaml { font-family: var(--font-mono); font-size: 12px; background: var(--pan
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const SEV = { high: { label: "High", tone: "bad" }, medium: { label: "Medium", tone: "warn" }, low: { label: "Low", tone: "neutral" } };
 const STATUS = { sanctioned: { label: "Sanctioned", tone: "good" }, unreviewed: { label: "Unreviewed", tone: "neutral" }, restricted: { label: "Restricted", tone: "bad" } };
 const POSTURES = [
@@ -281,6 +281,7 @@ function windowRows(fields) {
 const avgOf = (rows, f) => (rows.length ? rows.reduce((s, r) => s + r[f], 0) / rows.length : null);
 
 function render() {
+  if (leave.aborted) return;
   const c = compute();
   const oop = outOfPolicy(c);
   const byActive = [...c.products].sort((a, b) => b.active - a.active || b.installs - a.installs);
@@ -756,11 +757,13 @@ function changeText(e, label, posture) {
 }
 
 async function renderLog() {
+  if (leave.aborted) return;
   if (!DB) { mount("log", empty("No change log here", "The change log works in the published dashboard.")); return; }
   if (LOG === null) { mount("log", h("p", { class: "cell-sub" }, "Loading...")); return; }
   if (!LOG.length) { mount("log", empty("No changes yet", "Set a posture or a decision and it's logged here with who changed it and when.")); return; }
   const ids = [...new Set(LOG.map((e) => e.by).filter(Boolean))];
   const ps = USER && ids.length ? await USER.profiles(ids) : {};
+  if (leave.aborted) return;
   const who = (id) => (id && ps[id] && ps[id].name) || "Someone";
   const label = (s) => (STATUS[s] ? STATUS[s].label.toLowerCase() : s);
   const posture = (k) => (POSTURES.find(([p]) => p === k) || [k, k])[1].toLowerCase();
@@ -826,15 +829,15 @@ async function initPolicy() {
   DB = db; USER = user; DOWNLOADS = downloads;
   EDIT = user ? await user.canEdit() : false;
   if (db) {
-    db.doc("governance/policy").onSnapshot((s) => {
+    onLeave(leave, db.doc("governance/policy").onSnapshot((s) => {
       const d = s.exists ? s.data() : null;
       POLICY = { posture: (d && d.posture) || "sanctioned", tools: (d && d.tools) || {}, models: (d && d.models) || {}, signin: (d && d.signin) || "any" };
       render();
-    }, () => {});
-    db.collection("governance-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
+    }, () => {}));
+    onLeave(leave, db.collection("governance-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
       LOG = s.docs.map((d) => d.data());
       renderLog();
-    }, () => { LOG = []; renderLog(); });
+    }, () => { LOG = []; renderLog(); }));
   }
   render();
 }

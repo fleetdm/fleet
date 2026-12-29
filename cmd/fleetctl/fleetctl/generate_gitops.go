@@ -753,7 +753,7 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		return ErrGeneric
 	}
 
-	emptyVal := regexp.MustCompile(`(?m):\s*(null|""|\[\]|\{\})\s*$`)
+	emptyVal := regexp.MustCompile(`(?m): +(null|""|\[\]|\{\})\s*$`)
 	softwareVersion := regexp.MustCompile(`(?m)^([ \t]+version: )([^"\n].*)$`)
 	// Add comments to the result.
 	for path, fileToWrite := range cmd.FilesToWrite {
@@ -3264,13 +3264,18 @@ func (cmd *GenerateGitopsCommand) generateCustomHostVitals() ([]map[string]any, 
 	return result, nil
 }
 
-var uniEscape = regexp.MustCompile(`\\U([0-9A-Fa-f]{8})`)
+// Matches an escaped backslash too, so that the second half of `\\U0001F44D` isn't taken for an escape.
+var uniEscape = regexp.MustCompile(`\\(?:\\|U([0-9A-F]{8}))`)
 
-// Utility function to unescape Unicode U+XXXX sequences added by the YAML marshaler.
+// unescapeUnicodeU8 restores characters, such as emoji, that the YAML marshaler wrote as \UXXXXXXXX.
+// The marshaler only does that above U+FFFF, so anything lower is the user's own text.
 func unescapeUnicodeU8(b []byte) []byte {
 	return uniEscape.ReplaceAllFunc(b, func(m []byte) []byte {
+		if len(m) == 2 { // escaped backslash
+			return m
+		}
 		v, err := strconv.ParseUint(string(m[2:]), 16, 32)
-		if err != nil || v > math.MaxInt32 {
+		if err != nil || v <= math.MaxUint16 || v > unicode.MaxRune {
 			return m
 		}
 		return []byte(string(rune(v)))

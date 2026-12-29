@@ -90,6 +90,7 @@ That's the point. A dashboard that only shows good news isn't telling you much.
 
 Each article opens one dashboard.
 
+- **Day 1, Dec 7:** One page that shows how every computer is doing (this article)
 - **Day 2, Dec 8:** [Find the software seats nobody opens before your next renewal](/articles/find-software-seats-nobody-opens)
 - **Day 3, Dec 9:** [Replace, repair, or leave it alone: refresh laptops by evidence, not age](/articles/replace-repair-or-leave-it-alone)
 - **Day 4, Dec 10:** [How many days does an update take to reach every computer?](/articles/how-long-patches-take-to-land)

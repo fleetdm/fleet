@@ -77,6 +77,7 @@ module.exports = {
     numAppleAiGeneratedProfiles: {type: 'number', defaultsTo: 0 },
     numWindowsAiGeneratedProfiles: {type: 'number', defaultsTo: 0 },
     numAndroidAiGeneratedProfiles: {type: 'number', defaultsTo: 0 },
+    aiProviderName: {type: 'string', defaultsTo: 'unknown'},
   },
 
 
@@ -87,7 +88,7 @@ module.exports = {
 
   fn: async function (inputs) {
     // Empty strings would fail the model's `required` validation, so fall back to the default value.
-    for(let stringInput of ['organization', 'resultLogDestination', 'statusLogDestination', 'auditLogDestination']) {
+    for(let stringInput of ['organization', 'resultLogDestination', 'statusLogDestination', 'auditLogDestination', 'aiProviderName']) {
       if(inputs[stringInput] === '') {
         inputs[stringInput] = 'unknown';
       }

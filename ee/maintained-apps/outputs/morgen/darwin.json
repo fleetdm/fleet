@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.7.0",
+      "version": "4.7.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.210203cqcj00tw1';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.210203cqcj00tw1' AND version_compare(bundle_short_version, '4.7.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.210203cqcj00tw1' AND version_compare(bundle_short_version, '4.7.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.todesktop.210203cqcj00tw1' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.todesktop.com/210203cqcj00tw1/Morgen%204.7.0%20-%20Build%202612210pu2ugzxv-arm64.dmg",
+      "installer_url": "https://download.todesktop.com/210203cqcj00tw1/Morgen%204.7.1%20-%20Build%20261224e672ppsl7-arm64.dmg",
       "install_script_ref": "8c49e493",
       "uninstall_script_ref": "e6008520",
-      "sha256": "819def16465221ea46a0b6c55e40e7f6a8c178c33ab94ce64389ce0bedf19dc4",
+      "sha256": "a0e8841df4861e2250cac5fd602850339420a302d852906840af3a2efd6d8299",
       "default_categories": [
         "Productivity"
       ]

@@ -488,7 +488,6 @@ func (v *SoftwareWorker) updateAndroidHostsAfterFleetTransfer(ctx context.Contex
 
 const (
 	androidSoftwareInstallStaggerInterval = 60 * time.Second
-	defaultAndroidBatchSize               = 100
 )
 
 func QueueBulkSetAndroidAppsAvailableForHosts(

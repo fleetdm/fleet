@@ -590,7 +590,7 @@ _Available in Fleet Premium._
 
 ### apple_settings
 
-- `configuration_profiles` is a list of macOS, iOS, and iPadOS configuration profiles (.mobileconfig/.json) or declaration profiles (.json). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
+- `configuration_profiles` is a list of macOS, iOS, and iPadOS configuration profiles (.mobileconfig/.json) or declaration profiles (.json). See notes on [referencing and targeting configuration profiles](#referencing-and-targeting-configuration-profiles).
   - In addition to configuration profiles, you can upload **assets** which are `.json` files containing an Apple asset declaration (`com.apple.asset`). Assets follow the same `path:` / `paths:` syntax as profiles but should be stored in a separate `assets/` folder (e.g. `../lib/macos/assets/my-asset.json`).
   - `name` specifies the display name for the profile. If not specified, the name is derived from the profile file.
   - `description` specifies an optional description for the profile.
@@ -599,7 +599,7 @@ _Available in Fleet Premium._
 
 ### windows_settings
 
-- `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
+- `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting configuration profiles](#referencing-and-targeting-configuration-profiles).
   - `name` specifies the display name for the profile. If not specified, the name is derived from the profile file.
   - `description` specifies an optional description for the profile.
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on Windows hosts (default: `false`). _Available in Fleet Premium._
@@ -1201,7 +1201,7 @@ The `gitops` section allows configuring [GitOps mode](https://fleetdm.com/learn-
 
 Can only be configured for "All fleets" (`org_settings`).
 
-> GitOps mode exceptions for labels, software, and enroll secrets can't be set in YAML. Configure them in the Fleet UI under **Settings** > **Integrations** > **Change management**. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode).
+> GitOps mode exceptions for labels, software, and enroll secrets can't be set in YAML. This prevents GitOps from turning off an exception and deleting what you manage in the UI. Configure them in the Fleet UI under **Settings** > **Integrations** > **Change management**. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode).
 
 #### Example
 
@@ -1839,7 +1839,7 @@ org_settings:
 
 #### end_user_authentication
 
-The `end_user_authentication` section lets you define the identity provider (IdP) settings used for [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) during Automated Device Enrollment (ADE).
+The `end_user_authentication` section lets you define the identity provider (IdP) settings used for [IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) during Automated Device Enrollment (ADE).
 
 Once the IdP settings are configured, you can use the [`controls.setup_experience.enable_end_user_authentication`](#setup-experience) key to control the end user experience during ADE.
 

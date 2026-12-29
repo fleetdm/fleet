@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.2",
+      "version": "3.8.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.sourceforge.grandperspectiv';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.sourceforge.grandperspectiv' AND version_compare(bundle_short_version, '3.8.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.sourceforge.grandperspectiv' AND version_compare(bundle_short_version, '3.8.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.sourceforge.grandperspectiv' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.sourceforge.net/grandperspectiv/grandperspective/3.8.2/GrandPerspective-3_8_2.dmg",
+      "installer_url": "https://downloads.sourceforge.net/grandperspectiv/grandperspective/3.8.3/GrandPerspective-3_8_3.dmg",
       "install_script_ref": "b1bdab4f",
       "uninstall_script_ref": "d1999924",
-      "sha256": "e941bb109266cd91864259cdd0d746bb3a68c713160040b960e6e66f3ea71585",
+      "sha256": "a61d6006e780392a251a3b548321a0b76e07c6e2bee504f22bef183a4df1cc92",
       "default_categories": [
         "Productivity"
       ]

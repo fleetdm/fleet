@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.42.1",
+      "version": "12.42.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.postmanlabs.mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.postmanlabs.mac' AND version_compare(bundle_short_version, '12.42.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.postmanlabs.mac' AND version_compare(bundle_short_version, '12.42.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.postmanlabs.mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.pstmn.io/download/version/12.42.1/osx_arm64",
+      "installer_url": "https://dl.pstmn.io/download/version/12.42.3/osx_arm64",
       "install_script_ref": "c5802528",
       "uninstall_script_ref": "924ecf8d",
-      "sha256": "8bb53a44ea73ea956cf5fcfc399109038a5299ff1466f3dee8eb58531f97adf6",
+      "sha256": "70160c32594dceb420b9350bbdaaabe83d09026dd967cc6f9dea656cbbeacb83",
       "default_categories": [
         "Developer tools"
       ]
