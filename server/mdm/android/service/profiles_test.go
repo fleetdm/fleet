@@ -84,6 +84,7 @@ func TestReconcileProfiles(t *testing.T) {
 		{"HostsWithConflictProfile", testHostsWithConflictProfile},
 		{"HostsWithMultiOverrideProfile", testHostsWithMultiOverrideProfile},
 		{"StoredProfileWithRemovedSystemUpdateField", testStoredProfileWithRemovedSystemUpdateField},
+		{"NestedPolicyFieldsAreDelivered", testNestedPolicyFieldsAreDelivered},
 		{"HostsWithAPIFailures", testHostsWithAPIFailures},
 		{"PolicyPatchQuotaErrorsAreRetried", testPolicyPatchQuotaErrorsAreRetried},
 		{"DevicePatchQuotaErrorsAreRetried", testDevicePatchQuotaErrorsAreRetried},
@@ -346,6 +347,46 @@ func testStoredProfileWithRemovedSystemUpdateField(t *testing.T, ds fleet.Datast
 	assert.Contains(t, logs.String(), "systemUpdate.allowedDaysWithoutUpdate")
 	assert.Contains(t, logs.String(), "profile_uuid="+p1.ProfileUUID)
 	assert.Contains(t, logs.String(), "host_uuid="+h1.UUID)
+}
+
+func testNestedPolicyFieldsAreDelivered(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+
+	var sent androidmanagement.Policy
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, enterpriseID string, policy *androidmanagement.Policy, opts androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		sent = *policy
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, name string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	createAndroidHost(t, ds, 1)
+	payload := `{
+		"unifiedUpdatePolicy": {"rules": [{
+			"id": "defer-os",
+			"targets": [{"targetType": "OS_UPDATE_WITHOUT_API_LEVEL_CHANGE"}],
+			"stages": ["STAGE_APPLY"],
+			"predicate": {"updateAgeUpperBound": "86400s"},
+			"outcome": {"outcomeType": "BLOCK"}
+		}]},
+		"deviceWidePolicies": {"deviceRadioState": {"nfc": "NFC_DISABLED"}},
+		"deviceRadioState": {"nfc": "NFC_DISABLED"},
+		"deviceConnectivityManagement": {"privateDnsSettings": {"privateDnsMode": "PRIVATE_DNS_SPECIFIED_HOST", "privateDnsHost": "dns.example.com"}}
+	}`
+	_, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileWithPayloadForTest("p1", payload), nil)
+	require.NoError(t, err)
+
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.True(t, client.EnterprisesPoliciesPatchFuncInvoked)
+
+	// Ignore the settings Fleet adds to every policy.
+	sent.StatusReportingSettings = nil
+	got, err := json.Marshal(&sent)
+	require.NoError(t, err)
+	assert.JSONEq(t, payload, string(got))
 }
 
 func testHostsWithMultiOverrideProfile(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
