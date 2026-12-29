@@ -22,12 +22,11 @@ const (
 		"in for troubleshooting during enrollment. Learn how: https://fleetdm.com/learn-more-about/windows-managed-local-account"
 )
 
-// checkZeroTouchServer checks the Fleet server at fleetURL through the first fleetctl config context logged in to it that
+// checkZeroTouchServer checks the Fleet server at fleetURL through the fleetctl config contexts logged in to it, until one
 // can read its settings. It fails on Fleet Free, Windows MDM off or no end user SSO, and warns when the managed local
-// account is off for the enroll secret's fleet. Without such a context, or on any error, it checks nothing: only what the
-// server says fails the build.
-func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, errWriter io.Writer) error {
-	deadline := time.Now().Add(fleetNameLookupTimeout)
+// account is off for the enroll secret's fleet, asking the next contexts when this one's user can't see that fleet.
+// Without such a context, on any error or at deadline, it checks nothing: only what the server says fails the build.
+func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, deadline time.Time, errWriter io.Writer) error {
 	for _, cc := range packageContexts(configPath, fleetURL) {
 		timeout := time.Until(deadline)
 		if timeout <= 0 {
@@ -56,7 +55,12 @@ func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, errWriter i
 		case appConfig.MDM.EndUserAuthentication.IsEmpty():
 			return errors.New(zeroTouchSSOMessage)
 		}
-		if enabled, ok := managedLocalAccountWindows(client, deadline, appConfig, enrollSecret); ok && !enabled {
+		enabled, ok := managedLocalAccountWindows(client, deadline, appConfig, enrollSecret)
+		if !ok {
+			// Another context's user may be able to see the enroll secret's fleet.
+			continue
+		}
+		if !enabled {
 			fmt.Fprintln(errWriter, zeroTouchLocalAccountWarning)
 		}
 		return nil

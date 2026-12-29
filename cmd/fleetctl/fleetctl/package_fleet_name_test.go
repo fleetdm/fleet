@@ -138,7 +138,7 @@ func TestFleetNameForPackage(t *testing.T) {
 
 			var errOut bytes.Buffer
 			start := time.Now()
-			require.Equal(t, tc.want, fleetForPackage(configPath, tc.fleetURL, tc.secret, &errOut))
+			require.Equal(t, tc.want, fleetForPackage(configPath, tc.fleetURL, tc.secret, time.Now().Add(fleetNameLookupTimeout), &errOut))
 			assert.Less(t, time.Since(start), 5*time.Second)
 			if tc.wantNote {
 				assert.Equal(t, "Note: the fleet's name was left out of the package's filename because the API token for "+tc.fleetURL+
@@ -151,7 +151,7 @@ func TestFleetNameForPackage(t *testing.T) {
 
 	t.Run("missing config file", func(t *testing.T) {
 		configPath := filepath.Join(t.TempDir(), "config")
-		require.Zero(t, fleetForPackage(configPath, premium.URL, "servers-secret", &bytes.Buffer{}))
+		require.Zero(t, fleetForPackage(configPath, premium.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &bytes.Buffer{}))
 		require.NoFileExists(t, configPath)
 	})
 }

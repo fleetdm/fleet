@@ -102,9 +102,13 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			name: "role that can't read enroll secrets", server: premium.URL, tokens: []string{"observer-token"}, secret: "servers-secret",
 			mdm: ready,
 		},
+		{
+			name: "role that can't read enroll secrets in one context and admin in another", server: premium.URL,
+			tokens: []string{"observer-token", "admin-token"}, secret: "servers-secret", mdm: ready, wantWarning: true,
+		},
 		{name: "expired token", server: premium.URL, tokens: []string{"expired-token"}, secret: "servers-secret", mdm: withoutMDM},
 		{
-			name: "expired token in one context, valid in another", server: premium.URL, tokens: []string{"expired-token", "admin-token"},
+			name: "expired token in one context and valid in another", server: premium.URL, tokens: []string{"expired-token", "admin-token"},
 			secret: "servers-secret", mdm: withoutMDM, err: zeroTouchMDMMessage,
 		},
 		{name: "settings without a license", server: notFleet.URL, secret: "servers-secret", mdm: withoutMDM},
@@ -142,7 +146,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 
 			var errOut bytes.Buffer
 			start := time.Now()
-			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, &errOut)
+			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, time.Now().Add(fleetNameLookupTimeout), &errOut)
 			assert.Less(t, time.Since(start), fleetNameLookupTimeout+time.Second/2, "all the requests share the time")
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
@@ -167,5 +171,23 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			"package", "--type=msi", "--zero-touch", "--fleet-url=" + premium.URL, "--enroll-secret=servers-secret",
 			"--config=" + configPath, "--outfile=kit",
 		}, zeroTouchMDMMessage)
+	})
+
+	t.Run("fleetctl package gives a stuck server one time limit", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		// A file where the folder would go fails the build right after the requests, before anything is built.
+		require.NoError(t, os.WriteFile("fleet-windows-amd64", nil, 0o600))
+		config := fmt.Sprintf("contexts:\n  default:\n    address: %s\n    token: admin-token\n    tls-skip-verify: true\n", hung.URL)
+		configPath := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))
+		oldTimeout := fleetNameLookupTimeout
+		fleetNameLookupTimeout = 500 * time.Millisecond
+		t.Cleanup(func() { fleetNameLookupTimeout = oldTimeout })
+
+		start := time.Now()
+		runAppCheckErr(t, []string{
+			"package", "--type=msi", "--zero-touch", "--fleet-url=" + hung.URL, "--enroll-secret=servers-secret", "--config=" + configPath,
+		}, "fleet-windows-amd64 already exists and isn't a folder")
+		assert.Less(t, time.Since(start), fleetNameLookupTimeout*3/2, "the checks and the fleet name lookup share the time")
 	})
 }

@@ -510,15 +510,17 @@ func packageCommand() *cli.Command {
 			}
 
 			fmt.Println("Generating your fleetd agent...")
+			// The zero-touch checks and the fleet name lookup share one time limit, so a stuck server holds up the build once.
+			deadline := time.Now().Add(fleetNameLookupTimeout)
 			if opt.WindowsZeroTouch {
-				if err := checkZeroTouchServer(c.String("config"), opt.FleetURL, opt.EnrollSecret, c.App.ErrWriter); err != nil {
+				if err := checkZeroTouchServer(c.String("config"), opt.FleetURL, opt.EnrollSecret, deadline, c.App.ErrWriter); err != nil {
 					return err
 				}
 			}
 			// opt is package-level, so reset what no flag sets.
 			opt.FleetName, opt.FleetID, opt.OtherFleets = "", 0, nil
 			if opt.CustomOutfile == "" {
-				f := fleetForPackage(c.String("config"), opt.FleetURL, opt.EnrollSecret, c.App.ErrWriter)
+				f := fleetForPackage(c.String("config"), opt.FleetURL, opt.EnrollSecret, deadline, c.App.ErrWriter)
 				opt.FleetName, opt.FleetID, opt.OtherFleets = f.Name, f.ID, f.Others
 			}
 			path, err := buildFunc(opt)

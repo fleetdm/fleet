@@ -19,8 +19,8 @@ import (
 	zlog "github.com/rs/zerolog/log"
 )
 
-// fleetNameLookupTimeout bounds the whole lookup: fleetctl's API client opts out of the default HTTP timeout, and a
-// wrong --fleet-url must not stall the package build.
+// fleetNameLookupTimeout bounds the requests fleetctl package sends before building: fleetctl's API client opts out of the
+// default HTTP timeout, and a wrong --fleet-url must not stall the package build.
 var fleetNameLookupTimeout = 10 * time.Second
 
 // packageFleet is what the package file name needs about the fleet an enroll secret belongs to: its name, and its ID
@@ -34,12 +34,11 @@ type packageFleet struct {
 // fleetForPackage finds the fleet that enrollSecret belongs to, asking the server through the fleetctl config contexts
 // logged in to fleetURL. It returns the zero value whenever the fleet can't be found, which never fails the build: Fleet
 // Free, a global (Unassigned) secret, a role that can't read enroll secrets (Fleet masks them), no matching context, or
-// any error. Only an invalid or expired token prints a note, to errWriter.
-func fleetForPackage(configPath, fleetURL, enrollSecret string, errWriter io.Writer) packageFleet {
+// any error. Only an invalid or expired token prints a note, to errWriter. It gives up at deadline.
+func fleetForPackage(configPath, fleetURL, enrollSecret string, deadline time.Time, errWriter io.Writer) packageFleet {
 	if enrollSecret == "" {
 		return packageFleet{}
 	}
-	deadline := time.Now().Add(fleetNameLookupTimeout)
 	listed, unauthenticated := false, false
 	for _, cc := range packageContexts(configPath, fleetURL) {
 		timeout := time.Until(deadline)
