@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/spec"
+	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -875,6 +878,15 @@ func TestGetProfilesContents(t *testing.T) {
 			wantErr:     "Couldn't edit windows_settings.configuration_profiles (bar.xml): Windows configuration profiles can only have <Replace> or <Add> top level elements",
 		},
 		{
+			name:    "with a profile that has no XML declaration",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"bar.mobileconfig", strings.TrimPrefix(string(darwinProfile), `<?xml version="1.0" encoding="UTF-8"?>`+"\n")},
+			},
+			expectError: true,
+			wantErr:     "Couldn't edit apple_settings.configuration_profiles (bar.mobileconfig): " + mobileconfig.NoXMLDeclarationErrMsg,
+		},
+		{
 			name:    "with unsupported extension",
 			baseDir: tempDir,
 			macSetupFiles: [][2]string{
@@ -1214,6 +1226,8 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 	}
 	byAppStoreID := map[string]uint{
 		"com.example.app": 200,
+		"COM.EXAMPLE.APP": 201,
+		"9PLM9XGG6VKS":    202,
 	}
 	byHash := map[string]uint{
 		"abc123hash":     100, // same title as the URL entry
@@ -1321,6 +1335,20 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 				},
 			},
 			wantTitleID:     200,
+			wantInstallerID: nil,
+			wantResolved:    true,
+		},
+		{
+			name: "lowercase Store ID finds the uppercase server ID",
+			policy: &spec.GitOpsPolicySpec{
+				InstallSoftware: optjson.BoolOr[*spec.PolicyInstallSoftware]{
+					IsOther: true,
+					Other: &spec.PolicyInstallSoftware{
+						AppStoreID: "9plm9xgg6vks",
+					},
+				},
+			},
+			wantTitleID:     202,
 			wantInstallerID: nil,
 			wantResolved:    true,
 		},
@@ -1914,4 +1942,82 @@ func TestApplyGroupRejectsWindowsAppStoreAppConfiguration(t *testing.T) {
 	]}}`)}}
 	_, _, _, _, err = c.ApplyGroup(t.Context(), false, specs, "", nil, nil, fleet.ApplyClientSpecOptions{}, nil, nil, nil, nil, nil)
 	require.EqualError(t, err, "Couldn't edit app store app (9NBLGGH4NNS1). Reading configuration config.json: Microsoft Store apps don't support configurations.")
+}
+
+func TestClientDebugOutputRedactsJSONEncodedSecrets(t *testing.T) {
+	const secret = "p&ss<x>"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer srv.Close()
+
+	var buf strings.Builder
+	c, err := NewClient(srv.URL, true, "", "",
+		SetClientErrorWriter(redact.Writer(&buf, []string{secret})),
+		EnableClientDebug(),
+	)
+	require.NoError(t, err)
+	c.SetToken("token")
+
+	_ = c.SaveSecretVariables([]fleet.SecretVariable{{Name: "PASSWORD", Value: secret}}, true)
+
+	out := buf.String()
+	require.Contains(t, out, redact.Placeholder)
+	for _, leaked := range []string{"p&ss", `p\u0026ss`, `\u003cx\u003e`, "<x>"} {
+		require.NotContains(t, out, leaked)
+	}
+}
+
+func TestAndroidCertificateCAs(t *testing.T) {
+	t.Parallel()
+	scep := string(fleet.CATypeCustomSCEPProxy)
+	listed := []*fleet.CertificateAuthoritySummary{
+		{ID: 1, Name: "KEPT", Type: scep},
+		{ID: 2, Name: "DROPPED", Type: scep},
+		{ID: 3, Name: "RETYPED", Type: scep},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/latest/fleet/certificate_authorities", r.URL.Path)
+		assert.NoError(t, json.NewEncoder(w).Encode(listCertificateAuthoritiesResponse{CertificateAuthorities: listed}))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := NewClient(srv.URL, true, "", "")
+	require.NoError(t, err)
+	client.SetToken("test-token")
+
+	saved := make(map[string]*fleet.CertificateAuthoritySummary, len(listed))
+	for _, ca := range listed {
+		saved[ca.Name] = ca
+	}
+	// The CAs in default.yml. KEPT is renamed in case only, which the server saves as an update, and padded the way YAML can leave
+	// a name.
+	incoming := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
+		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: " kept "}, {Name: "NEW"}},
+		DigiCert:        []fleet.DigiCertCA{{Name: "RETYPED"}},
+	}}
+	for _, tc := range []struct {
+		name        string
+		dryRun      bool
+		assumptions *fleet.TeamSpecsDryRunAssumptions
+		want        map[string]*fleet.CertificateAuthoritySummary
+	}{
+		{name: "real run uses the saved CAs", assumptions: incoming, want: saved},
+		{name: "dry run that sets no CAs uses the saved CAs", dryRun: true, assumptions: &fleet.TeamSpecsDryRunAssumptions{}, want: saved},
+		{
+			// A CA keeps its ID unless the run adds it or changes its type.
+			name: "dry run uses the CAs the run sets", dryRun: true, assumptions: incoming,
+			want: map[string]*fleet.CertificateAuthoritySummary{
+				"kept":    {ID: 1, Name: "kept", Type: scep},
+				"NEW":     {Name: "NEW", Type: scep},
+				"RETYPED": {Name: "RETYPED", Type: string(fleet.CATypeDigiCert)},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cas, err := client.androidCertificateCAs(tc.dryRun, tc.assumptions)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cas)
+		})
+	}
 }

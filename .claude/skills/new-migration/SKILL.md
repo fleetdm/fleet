@@ -30,7 +30,7 @@ package tables
 import "database/sql"
 
 func init() {
-	MigrationClient.AddMigration("{Sentence case title}", Up_{TIMESTAMP}, Down_{TIMESTAMP})
+	MigrationClient.AddMigration("{Sentence case title}", Up_{TIMESTAMP})
 }
 
 func Up_{TIMESTAMP}(tx *sql.Tx) error {
@@ -38,10 +38,6 @@ func Up_{TIMESTAMP}(tx *sql.Tx) error {
 		-- SQL statement here
 	`)
 	return err
-}
-
-func Down_{TIMESTAMP}(tx *sql.Tx) error {
-	return nil
 }
 ```
 
@@ -78,6 +74,6 @@ func TestUp_{TIMESTAMP}(t *testing.T) {
 
 ## Rules
 - Every migration MUST have a test file
-- Down migrations are always no-ops (`return nil`) — Fleet doesn't use rollback migrations
+- Migrations are forward-only — there are no Down migrations
 - Never modify existing migration files — create new ones
 - Data migrations go in the `data/` subdirectory

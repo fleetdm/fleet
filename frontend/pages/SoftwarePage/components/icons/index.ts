@@ -28,6 +28,7 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import MicrosoftStore from "./MicrosoftStore";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
 import ZeroOneZeroEditor from "./png/010Editor.png";
@@ -89,6 +90,8 @@ import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
 import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
+import Anki from "./png/Anki.png";
+import AnomalyHex from "./png/AnomalyHex.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
 import AntigravityIde from "./png/AntigravityIde.png";
@@ -258,9 +261,11 @@ import Copyq from "./png/Copyq.png";
 import Cork from "./png/Cork.png";
 import CotEditor from "./png/CotEditor.png";
 import CpuZ from "./png/CpuZ.png";
+import Cra from "./png/Cra.png";
 import CrashPlan from "./png/CrashPlan.png";
 import CreativeForceKelvin from "./png/CreativeForceKelvin.png";
 import CreativeForceTriad from "./png/CreativeForceTriad.png";
+import Crest from "./png/Crest.png";
 import CrestronAirmedia from "./png/CrestronAirmedia.png";
 import CrestronAirmediaPeripherals from "./png/CrestronAirmediaPeripherals.png";
 import CriblEdge from "./png/CriblEdge.png";
@@ -303,6 +308,7 @@ import DefaultFolderX from "./png/DefaultFolderX.png";
 import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
+import DellOptimizer from "./png/DellOptimizer.png";
 import Descript from "./png/Descript.png";
 import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
@@ -520,7 +526,9 @@ import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
 import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
+import Helium from "./png/Helium.png";
 import Herdr from "./png/Herdr.png";
+import HermesAgent from "./png/HermesAgent.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
 import Hiddenbar from "./png/Hiddenbar.png";
@@ -777,6 +785,7 @@ import Netspot from "./png/Netspot.png";
 import Networkmanager from "./png/Networkmanager.png";
 import NewRelicInfrastructureAgent from "./png/NewRelicInfrastructureAgent.png";
 import Nextcloud from "./png/Nextcloud.png";
+import NextcloudOffice from "./png/NextcloudOffice.png";
 import NextcloudTalk from "./png/NextcloudTalk.png";
 import Nightfall from "./png/Nightfall.png";
 import NitroPdfPro from "./png/NitroPdfPro.png";
@@ -1398,6 +1407,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   androidPlayStore: AndroidPlayStore,
   "angry ip scanner": AngryIpScanner,
   anka: Anka,
+  anki: Anki,
+  "anomaly hex": AnomalyHex,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
   "antigravity ide": AntigravityIde,
@@ -1579,9 +1590,11 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cork: Cork,
   coteditor: CotEditor,
   "cpu-z": CpuZ,
+  cra: Cra,
   crashplan: CrashPlan,
   "creative force kelvin": CreativeForceKelvin,
   "creative force triad": CreativeForceTriad,
+  crest: Crest,
   "crestron airmedia": CrestronAirmedia,
   "crestron airmedia peripherals": CrestronAirmediaPeripherals,
   "cribl edge": CriblEdge,
@@ -1628,6 +1641,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "delinea connection manager": DelineaConnectionManager,
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
+  "dell optimizer": DellOptimizer,
   descript: Descript,
   deskflow: Deskflow,
   deskpad: Deskpad,
@@ -1855,6 +1869,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  "hermes agent": HermesAgent,
+  hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
   "hidden bar": Hiddenbar,
@@ -2039,6 +2055,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "menubar stats": MenubarStats,
   menubarx: Menubarx,
   "merlin project": MerlinProject,
+  microsoftStore: MicrosoftStore,
   "microsoft .net desktop runtime": MicrosoftDotnetRuntime,
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,
@@ -2129,6 +2146,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   networkmanager: Networkmanager,
   "new relic infrastructure agent": NewRelicInfrastructureAgent,
   nextcloud: Nextcloud,
+  "nextcloud office": NextcloudOffice,
   "nextcloud talk": NextcloudTalk,
   "nextcloud talk desktop": NextcloudTalk,
   nightfall: Nightfall,
@@ -2770,6 +2788,9 @@ const matchStrictNameSourceToIcon = ({
     // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
     case name.startsWith("lightshot-") && source === "programs":
       return Lightshot;
+    // A loose key would also match unrelated software like "Helium 10" and "Helium Backup".
+    case name === "helium" || name.startsWith("helium helper"):
+      return Helium;
     default:
       return null;
   }

@@ -758,6 +758,7 @@ SELECT
     s.ai_tool,
     s.checksum,
     hs.last_opened_at,
+    hs.last_installed_at,
     sm.epoch
 FROM
     software s
@@ -876,7 +877,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 
 			// Link the pre-inserted software to this host
 			// Software inventory entries were already created in Phase 1
-			inserted, err := ds.linkSoftwareToHost(ctx, tx, hostID, incomingSoftwareByChecksum)
+			inserted, err := ds.linkSoftwareToHost(ctx, tx, hostID, incomingSoftwareByChecksum, deleted)
 			if err != nil {
 				return err
 			}
@@ -2038,14 +2039,24 @@ func correctStoredEpochsDB(ctx context.Context, tx sqlx.ExtContext, deleted, ins
 
 // linkSoftwareToHost links pre-inserted software to a host.
 // This assumes software inventory entries already exist.
+//
+// Software the same report unlinked the host from (unlinked) and links it back to keeps the
+// last_installed_at it had: it is the same software, so Fleet didn't see it anew.
 func (ds *Datastore) linkSoftwareToHost(
 	ctx context.Context,
 	tx sqlx.ExtContext,
 	hostID uint,
 	softwareChecksums map[string]fleet.Software,
+	unlinked []fleet.Software,
 ) ([]fleet.Software, error) {
 	var insertsHostSoftware []interface{}
 	var insertedSoftware []fleet.Software
+	var values strings.Builder
+
+	unlinkedLastInstalledAt := make(map[uint]*time.Time, len(unlinked))
+	for _, sw := range unlinked {
+		unlinkedLastInstalledAt[sw.ID] = sw.LastInstalledAt
+	}
 
 	// Build map of all checksums we need to link
 	allChecksums := make([]string, 0, len(softwareChecksums))
@@ -2071,7 +2082,16 @@ func (ds *Datastore) linkSoftwareToHost(
 	for checksum, sw := range softwareChecksums {
 		if existing, ok := softwareSummaryByChecksum[checksum]; ok {
 			sw.ID = existing.ID
+			if values.Len() > 0 {
+				values.WriteString(",")
+			}
 			insertsHostSoftware = append(insertsHostSoftware, hostID, sw.ID, sw.LastOpenedAt)
+			if lastInstalledAt, ok := unlinkedLastInstalledAt[sw.ID]; ok {
+				values.WriteString("(?,?,?,?)")
+				insertsHostSoftware = append(insertsHostSoftware, lastInstalledAt)
+			} else {
+				values.WriteString("(?,?,?,CURRENT_TIMESTAMP)")
+			}
 			insertedSoftware = append(insertedSoftware, sw)
 		} else {
 			// Log missing software but continue
@@ -2087,8 +2107,7 @@ func (ds *Datastore) linkSoftwareToHost(
 	// Insert host_software links
 	// INSERT IGNORE handles duplicate key errors for idempotency.
 	if len(insertsHostSoftware) > 0 {
-		values := strings.TrimSuffix(strings.Repeat("(?,?,?),", len(insertsHostSoftware)/3), ",")
-		stmt := fmt.Sprintf(`INSERT IGNORE INTO host_software (host_id, software_id, last_opened_at) VALUES %s`, values)
+		stmt := fmt.Sprintf(`INSERT IGNORE INTO host_software (host_id, software_id, last_opened_at, last_installed_at) VALUES %s`, values.String())
 		if _, err := tx.ExecContext(ctx, stmt, insertsHostSoftware...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "insert host software")
 		}
@@ -2394,14 +2413,16 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		CVE               string     `db:"cve"`
 		CreatedAt         *time.Time `db:"created_at"`
 		ResolvedInVersion *string    `db:"resolved_in_version"`
+		NVDPublished      *time.Time `db:"nvd_published"`
 	}
 	var rows []softwareCVERow
 	if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
 		stmt, args, err := sqlx.In(`
-			SELECT software_id, cve, created_at, resolved_in_version
-			FROM software_cve
-			WHERE software_id IN (?)
-			ORDER BY software_id, cve`, batch)
+			SELECT sc.software_id, sc.cve, sc.created_at, sc.resolved_in_version, cm.published AS nvd_published
+			FROM software_cve sc
+			LEFT JOIN cve_meta cm ON cm.cve = sc.cve
+			WHERE sc.software_id IN (?)
+			ORDER BY sc.software_id, sc.cve`, batch)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build software CVEs query")
 		}
@@ -2426,17 +2447,11 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		Published        *time.Time `db:"published"`
 		Description      *string    `db:"description"`
 	}
-	detailsLinks := make(map[string]string)
-	for _, r := range rows {
-		if _, ok := detailsLinks[r.CVE]; !ok {
-			detailsLinks[r.CVE] = "https://nvd.nist.gov/vuln/detail/" + r.CVE
-		}
-	}
 	var metaByCVE map[string]*cveMetaRow
 	// A CVE without metadata still gets its details, as nulls.
 	noMeta := &cveMetaRow{}
 	if withDetails {
-		metaByCVE = make(map[string]*cveMetaRow, len(detailsLinks))
+		metaByCVE = make(map[string]*cveMetaRow)
 		// The CVEs are already loaded, but MySQL takes longer to plan an IN list of thousands of
 		// CVE strings than to re-read software_cve by software ID and deduplicate.
 		if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
@@ -2465,7 +2480,7 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 	for i := range rows {
 		r := &rows[i]
 		idx := indexByID[r.SoftwareID]
-		cve := fleet.CVE{CVE: r.CVE, DetailsLink: detailsLinks[r.CVE]}
+		cve := fleet.CVE{CVE: r.CVE, DetailsLink: fleet.NVDDetailsLink(r.CVE, r.NVDPublished)}
 		if r.CreatedAt != nil {
 			cve.CreatedAt = *r.CreatedAt
 		}
@@ -2537,6 +2552,9 @@ type softwareCVE struct {
 
 	// CVEPublished is the CVE published date pulled from the NVD json (premium only)
 	CVEPublished *time.Time `db:"cve_published"`
+
+	// NVDPublished is the same date, read on every tier to build the NVD link
+	NVDPublished *time.Time `db:"nvd_published"`
 
 	// Description is the CVE description field pulled from the NVD json
 	Description *string `db:"description"`
@@ -2836,7 +2854,7 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 					goqu.I("hs.host_id").Eq(opts.HostID),
 				),
 			).
-			SelectAppend("hs.last_opened_at")
+			SelectAppend("hs.last_opened_at", "hs.last_installed_at")
 		if opts.TeamID != nil {
 			ds = ds.
 				Join(
@@ -3044,6 +3062,7 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 	if opts.HostID != nil {
 		ds = ds.SelectAppend(
 			goqu.I("s.last_opened_at"),
+			goqu.I("s.last_installed_at"),
 		)
 	}
 
@@ -3501,6 +3520,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			"scv.cve",
 			"scv.created_at",
 			goqu.COALESCE(goqu.I("scp.cpe"), "").As("generated_cpe"),
+			goqu.I("c.published").As("nvd_published"),
 		).
 		LeftJoin(
 			goqu.I("software_cpe").As("scp"),
@@ -3511,6 +3531,10 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 		LeftJoin(
 			goqu.I("software_cve").As("scv"),
 			goqu.On(goqu.I("s.id").Eq(goqu.I("scv.software_id"))),
+		).
+		LeftJoin(
+			goqu.I("cve_meta").As("c"),
+			goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
 		)
 
 	// join only on software_id as we'll need counts for all teams
@@ -3524,10 +3548,6 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 
 	if includeCVEScores {
 		q = q.
-			LeftJoin(
-				goqu.I("cve_meta").As("c"),
-				goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
-			).
 			SelectAppend(
 				"c.cvss_score",
 				"c.epss_probability",
@@ -3597,7 +3617,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			cveID := *result.CVE
 			cve := fleet.CVE{
 				CVE:         cveID,
-				DetailsLink: fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", cveID),
+				DetailsLink: fleet.NVDDetailsLink(cveID, result.NVDPublished),
 				CreatedAt:   *result.CreatedAt,
 			}
 			if includeCVEScores {
@@ -4003,44 +4023,6 @@ func (ds *Datastore) HostsByCVE(ctx context.Context, cve string) ([]fleet.HostVu
 	return result, nil
 }
 
-func (ds *Datastore) InsertCVEMeta(ctx context.Context, cveMeta []fleet.CVEMeta) error {
-	query := `
-INSERT INTO cve_meta (cve, cvss_score, epss_probability, cisa_known_exploit, published, description)
-VALUES %s
-ON DUPLICATE KEY UPDATE
-    cvss_score = VALUES(cvss_score),
-    epss_probability = VALUES(epss_probability),
-    cisa_known_exploit = VALUES(cisa_known_exploit),
-    published = VALUES(published),
-    description = VALUES(description)
-`
-
-	batchSize := 500
-	for i := 0; i < len(cveMeta); i += batchSize {
-		end := i + batchSize
-		if end > len(cveMeta) {
-			end = len(cveMeta)
-		}
-
-		batch := cveMeta[i:end]
-
-		valuesFrag := strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?, ?, ?), ", len(batch)), ", ")
-		var args []interface{}
-		for _, meta := range batch {
-			args = append(args, meta.CVE, meta.CVSSScore, meta.EPSSProbability, meta.CISAKnownExploit, meta.Published, meta.Description)
-		}
-
-		query := fmt.Sprintf(query, valuesFrag)
-
-		_, err := ds.writer(ctx).ExecContext(ctx, query, args...)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "insert cve scores")
-		}
-	}
-
-	return nil
-}
-
 func (ds *Datastore) InsertSoftwareVulnerability(
 	ctx context.Context,
 	vuln fleet.SoftwareVulnerability,
@@ -4369,34 +4351,6 @@ func (ds *Datastore) ListSoftwareVulnerabilitiesBySoftwareIDs(
 	return result, nil
 }
 
-// ListCVEs returns all cve_meta rows published after 'maxAge'
-func (ds *Datastore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error) {
-	var result []fleet.CVEMeta
-
-	maxAgeDate := time.Now().Add(-1 * maxAge)
-	stmt := dialect.From(goqu.T("cve_meta")).
-		Select(
-			goqu.C("cve"),
-			goqu.C("cvss_score"),
-			goqu.C("epss_probability"),
-			goqu.C("cisa_known_exploit"),
-			goqu.C("published"),
-			goqu.C("description"),
-		).
-		Where(goqu.C("published").Gte(maxAgeDate))
-
-	sql, args, err := stmt.ToSQL()
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error generating SQL statement")
-	}
-
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &result, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error executing SQL statement")
-	}
-
-	return result, nil
-}
-
 type hostSoftware struct {
 	fleet.HostSoftwareWithInstaller
 
@@ -4407,6 +4361,7 @@ type hostSoftware struct {
 
 	ExitCode                  *int       `db:"exit_code"`
 	LastOpenedAt              *time.Time `db:"last_opened_at"`
+	LastInstalledAt           *time.Time `db:"last_installed_at"`
 	BundleIdentifier          *string    `db:"bundle_identifier"`
 	TitleBundleIdentifier     *string    `db:"title_bundle_identifier"`
 	Version                   *string    `db:"version"`
@@ -4451,6 +4406,7 @@ func hostInstalledSoftware(ds *Datastore, ctx context.Context, hostID uint) ([]*
 			software_titles.id AS id,
 			host_software.software_id AS software_id,
 			host_software.last_opened_at,
+			host_software.last_installed_at,
 			software.source AS software_source,
 			software.extension_for AS software_extension_for,
 			software.version AS version,
@@ -5923,6 +5879,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 			Source:           ptr.ValOrZero(software.SoftwareSource),
 			Release:          ptr.ValOrZero(software.SoftwareRelease),
 			LastOpenedAt:     software.LastOpenedAt,
+			LastInstalledAt:  software.LastInstalledAt,
 			SoftwareID:       softwareID,
 			SoftwareTitleID:  softwareTitleRecord.ID,
 			InstalledPaths:   a.installedPathBySoftwareId[softwareID],
@@ -6104,12 +6061,15 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 	// This happens when there is a software installed on the host but it is
 	// also an in-house record, so we want to grab the in-house data from the
 	// installed record and merge it onto the software record
-	if installedInHouseRecord, ok := a.hostInHouseInstalledTitles[softwareTitleRecord.ID]; ok {
-		softwareTitleRecord.InHouseAppID = installedInHouseRecord.InHouseAppID
-		softwareTitleRecord.InHouseAppName = installedInHouseRecord.InHouseAppName
-		softwareTitleRecord.InHouseAppVersion = installedInHouseRecord.InHouseAppVersion
-		softwareTitleRecord.InHouseAppPlatform = installedInHouseRecord.InHouseAppPlatform
-		softwareTitleRecord.InHouseAppSelfService = installedInHouseRecord.InHouseAppSelfService
+	if installedInHouseRecord, ok := a.hostInHouseInstalledTitles[softwareTitleRecord.ID]; ok && installedInHouseRecord.InHouseAppID != nil {
+		// An out-of-scope copy, such as another fleet's from a past attempt, is never promoted below, so keep what this record has.
+		if _, inScope := a.filteredByInHouseID[*installedInHouseRecord.InHouseAppID]; inScope {
+			softwareTitleRecord.InHouseAppID = installedInHouseRecord.InHouseAppID
+			softwareTitleRecord.InHouseAppName = installedInHouseRecord.InHouseAppName
+			softwareTitleRecord.InHouseAppVersion = installedInHouseRecord.InHouseAppVersion
+			softwareTitleRecord.InHouseAppPlatform = installedInHouseRecord.InHouseAppPlatform
+			softwareTitleRecord.InHouseAppSelfService = installedInHouseRecord.InHouseAppSelfService
+		}
 	}
 	// promote the in-house app id and version to the proper destination fields
 	if softwareTitleRecord.InHouseAppID != nil {

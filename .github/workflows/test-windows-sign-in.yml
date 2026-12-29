@@ -1,0 +1,91 @@
+name: Test Windows sign-in components
+
+# Lints, tests and builds fleetd's Windows sign-in screen components (orbit/windows-sign-in) whenever they change, like the
+# Go tests. Releases are built and signed by build-windows-sign-in.yml from a windows-sign-in-v* tag.
+on:
+  push:
+    branches:
+      - main
+      - patch-*
+      - prepare-*
+    paths:
+      - "orbit/windows-sign-in/**"
+      - ".github/workflows/test-windows-sign-in.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "orbit/windows-sign-in/**"
+      - ".github/workflows/test-windows-sign-in.yml"
+  workflow_dispatch: # Manual, also to get a branch's unsigned build for a device test.
+
+# This allows a subsequently queued workflow run to interrupt previous runs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: orbit/windows-sign-in
+
+jobs:
+  test:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        # rust-toolchain.toml pins the version, components and targets.
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Check formatting
+        if: matrix.arch == 'amd64'
+        run: cargo fmt --check
+
+      # Both targets: code behind a target cfg is only linted where it compiles.
+      - name: Check lints
+        run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      # The runner is x64, so the arm64 build is checked by compiling it.
+      - name: Test
+        if: matrix.arch == 'amd64'
+        run: cargo test --locked --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      # Unsigned, to try a branch's build on a test device: start this workflow by hand on the branch.
+      - name: Upload the credential provider
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-dll-${{ matrix.arch }}
+          path: orbit/windows-sign-in/target/${{ matrix.target }}/release/fleet_credential_provider.dll
+          retention-days: 7
+
+      - name: Upload the sign-in view
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-exe-${{ matrix.arch }}
+          path: orbit/windows-sign-in/target/${{ matrix.target }}/release/fleet-sign-in-view.exe
+          retention-days: 7

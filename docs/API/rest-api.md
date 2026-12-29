@@ -2119,6 +2119,7 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 
 ## Fleet configuration
 
+- [Set up Fleet](#set-up-fleet)
 - [Get Fleet certificate](#get-fleet-certificate)
 - [Get configuration](#get-configuration)
 - [Update configuration](#update-configuration)
@@ -2130,8 +2131,82 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 - [Update fleet-level enroll secrets](#update-fleet-level-enroll-secrets)
 - [Get version](#get-version)
 
-The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations. These endpoints require prior authentication, you so you'll need to log in before calling any of the endpoints documented below.
+The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations.
 
+
+### Set up Fleet
+
+((Public))
+
+Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its [starter templates](https://github.com/fleetdm/fleet/tree/main/cmd/fleetctl/fleetctl/templates/new).
+
+This endpoint doesn't require an API token. It's only available until the first user is created.
+
+`POST /api/v1/setup`
+
+#### Parameters
+
+| Name       | Type   | In   | Description |
+| ---------- | ------ | ---- | ----------- |
+| admin      | object | body | **Required**. The first user, who becomes a global admin. Contains the following **required** fields: `name`, `email`, and `password`. The password must be at least 12 characters long and include at least 1 number and 1 symbol. |
+| org_info   | object | body | Contains the organization name (`org_name`). |
+| server_url | string | body | **Required**. The URL of the Fleet instance. Must start with `https://` or `http://`. |
+
+#### Example
+
+`POST /api/v1/setup`
+
+##### Request body
+
+```json
+{
+  "admin": {
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "password": "password!234"
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management"
+  },
+  "server_url": "https://fleet.example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+Use the returned `token` to authenticate further API requests.
+
+```json
+{
+  "admin": {
+    "created_at": "2026-12-29T19:40:04Z",
+    "updated_at": "2026-12-29T19:40:04Z",
+    "id": 1,
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "force_password_reset": false,
+    "gravatar_url": "",
+    "sso_enabled": false,
+    "mfa_enabled": false,
+    "global_role": "admin",
+    "api_only": false,
+    "last_login_at": null,
+    "last_activity_at": null,
+    "fleets": []
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management",
+    "org_logo_url_dark_mode": "",
+    "org_logo_url_light_mode": "",
+    "contact_url": ""
+  },
+  "server_url": "https://fleet.example.com",
+  "osquery_enroll_secret": null,
+  "token": "{your token}"
+}
+```
 
 ### Get Fleet certificate
 
@@ -2392,7 +2467,12 @@ None.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -2732,7 +2812,12 @@ Modifies the Fleet's configuration with the supplied information.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -3024,6 +3109,21 @@ _Available in Fleet Premium._
 | ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | gitops_mode_enabled               | boolean | Whether to enable "GitOps mode", which restricts making changes via the UI that would be overridden by running `fleetctl-gitops`. (Default: `false`) |
 | repository_url                    | string  | The URL for the repository where changes are managed, for Fleet instances using GitOps. Users will be sent here when GitOps mode is enabled. |
+| exceptions                        | object  | See [`gitops.exceptions`](#gitops-exceptions). |
+
+<br/>
+
+##### gitops.exceptions
+
+`gitops.exceptions` is an object that sets which resources are managed outside of GitOps. Exceptions apply to `fleetctl gitops` whether or not GitOps mode is enabled. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode#exceptions).
+
+When an exception is `true`, you can edit the resource in the UI even when GitOps mode is enabled, and `fleetctl gitops` fails if the YAML includes the resource's key. When it's `false`, `fleetctl gitops` deletes the existing resources if the key is missing from the YAML.
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| labels                            | boolean | Whether labels are managed outside of GitOps. (Default: `false`) |
+| software                          | boolean | Whether software is managed outside of GitOps. (Default: `false`) |
+| secrets                           | boolean | Whether enroll secrets are managed outside of GitOps. (Default: `true`) |
 
 <br/>
 
@@ -3033,7 +3133,12 @@ _Available in Fleet Premium._
 {
   "gitops": {
     "gitops_mode_enabled": true,
-    "repository_url": "https://github.com/exampleorg/it-and-security"
+    "repository_url": "https://github.com/exampleorg/it-and-security",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": false
+    }
   }
 }
 ```
@@ -3173,7 +3278,7 @@ _Available in Fleet Premium._
 | enable_failing_policies           | boolean | Whether or not Zendesk integration is enabled for failing policies. Only one failing policy automation can be enabled at a given time (enable_failing_policies_webhook and enable_failing_policies). |
 | url                               | string  | The URL of the Zendesk server to integrate with. |
 | email                             | string  | The Zendesk user email to use for this Zendesk integration. |
-| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. |
+| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. Zendesk is [removing API tokens](https://support.zendesk.com/hc/en-us/articles/10840968198042-Announcing-the-removal-of-API-tokens-as-an-authentication-method-for-API-requests). Zendesk accounts created on or after July 28, 2026 can't use API tokens, and no Zendesk account can create a new token after October 27, 2026. Fleet only uses the token when it creates a ticket, and Zendesk turns off tokens that aren't used for 30 days. On April 30, 2027, Zendesk turns off all API tokens and Fleet can no longer create Zendesk tickets. Support for Zendesk OAuth clients is [coming soon](https://github.com/fleetdm/fleet/issues/62253). |
 | group_id                          | integer | The Zendesk group id to use for this integration. Zendesk tickets will be created in this group. |
 
 <br/>
@@ -3307,7 +3412,7 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | only_allow_apple_business_enrollment | boolean | _Available in Fleet Premium._ Specifies whether or not to allow only Apple hosts that are assigned to Fleet in Apple Business (AB) to turn on MDM, through Automated Device Enrollment (ADE). When enabled, manual enrollment, over-the-air (OTA) enrollment, and account-driven user enrollment (BYOD) are blocked. Fleet also stops renewing MDM certificates for enrolled hosts that aren't in AB, so those hosts lose MDM when their certificate expires. If `apple_require_hardware_attestation` is also enabled, only hosts with supported hardware can enroll (SCEP isn't used as a fallback), and enrolled hosts without supported hardware also stop renewing. |
 | enable_profile_validation          | boolean | Specifies whether or not to check that recognized settings in Apple and Windows configuration profiles have values of the expected type when profiles are added or edited. Settings and payload types Fleet doesn't recognize are always allowed. Default is `true`. Set to `false` to skip this check. |
 | macos_recovery_lock_password_enabled | boolean | _Available in Fleet Premium._ Unassigned hosts will have Recovery Lock password enabled if set to true. |
-| name_template                     | string  | _Available in Fleet Premium._ Naming convention applied to "Unassigned" macOS, iOS, and iPadOS hosts. Supports the built-in host identity and IdP end-user variables and custom (`$FLEET_SECRET_*`) variables; certificate authority variables aren't supported. See the [Update host name template](#update-host-name-template) endpoint for the full list. An empty string clears the template. To set the template for a fleet, use that endpoint. |
+| name_template                     | string  | _Available in Fleet Premium._ Naming convention applied to "Unassigned" macOS, iOS, and iPadOS hosts. Supports the built-in host identity and IdP end-user variables, custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); certificate authority variables aren't supported. See the [Update host name template](#update-host-name-template) endpoint for the full list. An empty string clears the template. To set the template for a fleet, use that endpoint. |
 | macos_updates            | object  | See [`mdm.macos_updates`](#mdm-macos-updates). |
 | ios_updates              | object  | See [`mdm.ios_updates`](#mdm-ios-updates). |
 | ipados_updates           | object  | See [`mdm.ipados_updates`](#mdm-ipados-updates). |
@@ -3898,6 +4003,7 @@ None.
 - [Get host's disk encryption key](#get-hosts-disk-encryption-key)
 - [Rotate host's disk encryption key](#rotate-hosts-disk-encryption-key)
 - [Get host's Recovery Lock password](#get-hosts-recovery-lock-password)
+- [Rotate host's Recovery Lock password](#rotate-hosts-recovery-lock-password)
 - [Get host's certificates](#get-hosts-certificates)
 - [Lock host](#lock-host)
 - [Unlock host](#unlock-host)
@@ -3915,6 +4021,7 @@ None.
 - [Run live report on host (ad hoc)](#run-live-report-on-host-ad-hoc)
 - [Bypass host's conditional access](#bypass-hosts-conditional-access)
 - [Get host's managed account password](#get-hosts-managed-account-password)
+- [Rotate host's managed local account password](#rotate-hosts-managed-local-account-password)
 - [Release host from Apple Business](#release-host-from-apple-business)
 
 
@@ -7139,7 +7246,7 @@ Requirements:
 
 Retrieves the Recovery Lock password for a host.
 
-The host will only return a password if its Recovery Lock password status is "Verified."
+Fleet returns a password once the host accepts it. While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
 
 `GET /api/v1/fleet/hosts/:id/recovery_lock_password`
 
@@ -7182,7 +7289,7 @@ Rotates the Recovery Lock password for a host.
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate Recovery Lock password for.                                                  |
+| id                            | integer | path  | **Required**. The host ID to rotate Recovery Lock password for.                                    |
 
 #### Example
 
@@ -8120,7 +8227,7 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate the managed local account password for.                                      |
+| id                            | integer | path  | **Required**. The host ID to rotate the managed local account password for.                        |
 
 #### Example
 
@@ -8134,9 +8241,9 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 ((Admin)) ((Maintainer)) ((Technician)) ((Observer+)) ((Observer))
 
-Retrieves the managed account password for a macOS host.
+Retrieves the managed account password for a macOS or Windows host.
 
-On macOS, a password is returned only while its managed account password status is "Verified". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
+On macOS, a password is returned unless its managed account password status is "Failed". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
 
 `GET /api/v1/fleet/hosts/:id/managed_account_password`
 
@@ -8829,6 +8936,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
+- [Trigger Linux disk encryption escrow by Fleet Desktop token](#trigger-linux-disk-encryption-escrow-by-fleet-desktop-token)
 - [Update host name template](#update-host-name-template)
 - [Resend host name template](#resend-host-name-template)
 - [Get OS settings (configuration profiles) status](#get-os-settings-configuration-profiles-status)
@@ -9987,6 +10095,52 @@ The summary can optionally be filtered by fleet ID.
 }
 ```
 
+### Trigger Linux disk encryption escrow by Fleet Desktop token
+
+((Public with valid token))
+
+_Available in Fleet Premium_
+
+Prompts the end user for their LUKS passphrase so fleetd can escrow the host's disk encryption key. Disk encryption must be turned on for the host's fleet, the host must run a supported Linux distribution, its disk must already be encrypted, and its fleetd version must be new enough. If a request is already queued and fleetd hasn't picked it up yet, Fleet returns `204` without queuing another.
+
+Returns `400` if a key is already escrowed for the host or one of these conditions isn't met, and `409` if fleetd is already handling an earlier request for the host (for example, the end user has a passphrase prompt open). Fleet accepts a new request as soon as fleetd reports that the prompt was cancelled or timed out. Older fleetd versions don't report this, so Fleet waits up to 5 minutes.
+
+`POST /api/v1/fleet/device/:token/mdm/linux/trigger_escrow`
+
+#### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+
+#### Example
+
+`POST /api/v1/fleet/device/abcdef012456789/mdm/linux/trigger_escrow`
+
+##### Default response
+
+`Status: 204`
+
+##### Escrow already in progress
+
+Nothing was queued. The `Retry-After` header carries the number of seconds until a new request is accepted if fleetd reports nothing further.
+
+`Status: 409`
+
+`Retry-After: 287`
+
+```json
+{
+  "message": "A disk encryption key is already being created for this host.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "A disk encryption key is already being created for this host."
+    }
+  ]
+}
+```
+
 ### Update host name template
 
 ((Admin)) ((Maintainer)) ((GitOps))
@@ -10006,9 +10160,9 @@ Sending an empty `name_template` clears the template. Clearing the template stop
 | fleet_id      | integer | body | The fleet ID to apply the host name template to. The template is applied to "Unassigned" hosts if the value is absent or `0`. |
 | name_template | string  | body | The host name template. Send an empty string to clear the template.                                                            |
 
-The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), and custom (`$FLEET_SECRET_*`) variables; each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
+The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
 
-If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
+If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable or custom host vital must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
 
 #### Example
 
@@ -10300,7 +10454,7 @@ Deletes the custom MDM setup enrollment profile assigned to a fleet or "Unassign
 
 The returned value is a signed `.mobileconfig` OTA enrollment profile (see [Apple enrollment profile docs](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/iPhoneOTAConfiguration/OTASecurity/OTASecurity.html)). Install this profile on macOS, iOS, or iPadOS hosts to enroll them to a specific fleet in Fleet and turn on MDM features.
 
-If the fleet has [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) enabled, the profile from this endpoint won't work. Share the fleet's enrollment link (`https://<your_fleet_url>/enroll?enroll_secret=<enroll_secret>`) instead. End users sign in with your IdP before they download the profile.
+If the fleet has [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) enabled, the profile from this endpoint won't work. Share the fleet's enrollment link (`https://<your_fleet_url>/enroll?enroll_secret=<enroll_secret>`) instead. End users sign in with your IdP before they download the profile.
 
 To add [human-device mapping](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to a macOS host that enrolled with this profile, use [Update human-device mapping](#update-human-device-mapping) after the host enrolls or use the [manual enrollment profile](#get-manual-enrollment-profile) instead if this is not possible. The manual enrollment profile requires [`mdm.apple_scep_static_challenge_enabled`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-scep-static-challenge-enabled) to be set to `true` (it's `false` by default).
 
@@ -12807,7 +12961,7 @@ Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `f
 | patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation, so setting a new value replaces the policy's current automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. Set this to `null` to remove the policy's automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. **Required when setting `automation_type` to `"software"`**, except on a patch policy (`type` is `patch`), where it's the app the policy checks and can't be changed. |
-| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. Set to `null` to clear the pinned package. |
+| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. To go back to installing the title's first-added package, set `software_package_id` to `null` (or leave it out), and also send `automation_type: "software"` and `software_title_id`. |
 | software_installer_id | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package. |
 | script_id         | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails. **Required when setting `automation_type` to `"script"`.** |
 | profile_uuid      | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. The profile must belong to the same fleet. **Required when setting `automation_type` to `"configuration_profile"`.** |
@@ -14936,7 +15090,7 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Uninstall software](#uninstall-software)
 - [Install self-service software by Fleet Desktop token](#install-self-service-software-by-fleet-desktop-token)
 - [Get software install result](#get-software-install-result)
-- [Download software](#download-package)
+- [Download software](#download-software)
 - [Delete software](#delete-software)
 - [Get patch deadline settings](#get-patch-deadline-settings)
 - [Update patch deadline settings](#update-patch-deadline-settings)
@@ -18001,7 +18155,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 
 | Name                                  | Type    | Description   |
 | ------------------------------------- | ------- | ------------- |
-| enable_end_user_authentication        | boolean | If set to true, IdP authentication will be required during automatic MDM enrollment of new macOS hosts. Settings for your IdP provider must also be [configured](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+| enable_end_user_authentication        | boolean | If set to true, IdP authentication will be required during automatic MDM enrollment of new macOS hosts. Settings for your IdP provider must also be [configured](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 | lock_end_user_info                    | boolean | If set to true, end user can't edit the local account's Account Name and Full Name in macOS Setup Assistant. These fields will be locked to values from your IdP. (Default: `true`) |
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
@@ -18883,7 +19037,7 @@ Creates a user account after an invited user provides registration information a
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token SjdReDNuZW5jd3dCbTJtQTQ5WjJTc2txWWlEcGpiM3c= was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }
@@ -19428,7 +19582,7 @@ Verify the specified invite.
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token <token> was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }

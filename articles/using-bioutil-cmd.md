@@ -65,7 +65,7 @@ In this example, we just want to check a 'snapshot' of our fleet's configuration
 
 From the Fleet UI, select **Controls** > **Scripts** and upload the script from the previous step.
 
-Now, navigate to **Policies** > **Add policy**. In this example, we want to use [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to look for the existance of the config file - `biometric_config.json` and if this doesn't exist on the host, run the aformentioned script to generate the output. 
+Now, navigate to **Policies** > **Add policy**. In this example, we want to use [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to look for the existence of the config file - `biometric_config.json` and if this doesn't exist on the host, run the aforementioned script to generate the output. 
 
 Use the following query to build your policy:
 

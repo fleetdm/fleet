@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.02",
+      "version": "3.02.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CPUID CPU-Z %' AND publisher = 'CPUID, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CPUID CPU-Z %' AND publisher = 'CPUID, Inc.' AND version_compare(version, '3.02') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CPUID CPU-Z %' AND publisher = 'CPUID, Inc.' AND version_compare(version, '3.02.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cpuz.exe');"
       },
-      "installer_url": "https://download.cpuid.com/cpu-z/cpu-z_3.02-en.exe",
+      "installer_url": "https://download.cpuid.com/cpu-z/cpu-z_3.02.1-en.exe",
       "install_script_ref": "2dcda68f",
       "uninstall_script_ref": "580f45c8",
-      "sha256": "7109edaeffddd39b75d170d5465263185cc80103f37f49065709e91ddcecee8d",
+      "sha256": "ee46f1ab5a4165bb64a9a51c51cfae579ac1c2f869f976efee245aef11e11a9e",
       "default_categories": [
         "Utilities"
       ]

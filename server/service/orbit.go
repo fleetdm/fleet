@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -52,17 +53,27 @@ func (r enrollOrbitResponse) HijackRender(ctx context.Context, w http.ResponseWr
 }
 
 func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*fleet.EnrollOrbitRequest)
+	req := request.(*enrollOrbitRequest)
+	ctx, err := svc.PreAuthOrbitEnroll(ctx, req.EnrollSecret)
+	if err != nil {
+		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
+	}
+	if err := decodeEnrollRest(req.rest, &req.EnrollOrbitRequest); err != nil {
+		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
+	}
 	nodeKey, err := svc.EnrollOrbit(ctx, fleet.OrbitHostInfo{
-		HardwareUUID:      req.HardwareUUID,
-		HardwareSerial:    req.HardwareSerial,
-		Hostname:          req.Hostname,
-		Platform:          req.Platform,
-		PlatformLike:      req.PlatformLike,
-		OsqueryIdentifier: req.OsqueryIdentifier,
-		ComputerName:      req.ComputerName,
-		HardwareModel:     req.HardwareModel,
-		AutopilotDeviceID: req.AutopilotDeviceID,
+		HardwareUUID:               req.HardwareUUID,
+		HardwareSerial:             req.HardwareSerial,
+		Hostname:                   req.Hostname,
+		Platform:                   req.Platform,
+		PlatformLike:               req.PlatformLike,
+		OsqueryIdentifier:          req.OsqueryIdentifier,
+		ComputerName:               req.ComputerName,
+		HardwareModel:              req.HardwareModel,
+		AutopilotDeviceID:          req.AutopilotDeviceID,
+		WindowsZeroTouch:           req.WindowsZeroTouch,
+		WindowsZeroTouchInstallKey: req.WindowsZeroTouchInstallKey,
+		EntraIDToken:               req.EntraIDToken,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
@@ -322,6 +333,10 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		euaToken = ""
 	}
 
+	// hostInfo goes to the datastore, which has no use for the token.
+	entraIDToken := hostInfo.EntraIDToken
+	hostInfo.EntraIDToken = ""
+
 	var endUserAuthChecked bool
 	defer func() { svc.recordPendingEndUserAuth(ctx, hostInfo.HardwareUUID, err, endUserAuthChecked) }()
 
@@ -374,15 +389,11 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOrbitOption
 	)
-	var oneTime *fleet.HostOneTimeEnrollSecret
-	if svc.config.MDM.OneTimeEnrollSecretsEnabled() {
-		var err error
-		oneTime, err = svc.lookupOneTimeEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "enroll failed"}
-		}
+	resolved, err := svc.lookupEnrollSecret(ctx, enrollSecret)
+	if err != nil {
+		return "", orbitEnrollSecretError(ctx, err)
 	}
+	oneTime := resolved.oneTime
 	if oneTime != nil {
 		if !oneTime.MatchesHost(hostInfo.Platform, hostInfo.HardwareUUID, hostInfo.HardwareSerial) {
 			svc.recordEnrollmentRejected(ctx, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, oneTime.HostID, attempt)
@@ -406,19 +417,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			hostInfo.AutopilotDeviceID = autopilotDeviceID
 		}
 	} else {
-		secret, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			if fleet.IsNotFound(err) {
-				// OK - This can happen if the following sequence of events take place:
-				// 	1. User deletes global/team enroll secret.
-				// 	2. User deletes the host in Fleet.
-				// 	3. Orbit tries to re-enroll using old secret.
-				return "", fleet.NewAuthFailedError("invalid secret")
-			}
-			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "enroll failed"}
-		}
-		enrollTeamID = secret.TeamID
+		enrollTeamID = resolved.shared.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOrbitRejectSharedSecretForAppleMDMHosts(svc.config.MDM.AppleOneTimeEnrollSecrets))
 	}
 
@@ -469,6 +468,20 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
+	var zeroTouchRefusal string
+	switch {
+	case !hostInfo.WindowsZeroTouch:
+	case hostInfo.Platform != "windows":
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNotWindows
+	// MySQL matches a whitespace-only UUID to an empty one, so it counts as missing.
+	case strings.TrimSpace(hostInfo.HardwareUUID) == "":
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNoUUID
+	case !appConfig.MDM.WindowsEnabledAndConfigured:
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedMDMOff
+	case !license.IsPremium(ctx):
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNotPremium
+	}
+	windowsZeroTouch := hostInfo.WindowsZeroTouch && zeroTouchRefusal == ""
 
 	var hostCreated, agentEnrolledBefore bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
@@ -494,9 +507,37 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
+	// The device asserts zero-touch, and holding it replaces end user authentication at enrollment: a held host gets no profiles,
+	// scripts or software until its end user signs in with the IdP at the Windows sign-in screen. So only a device in Windows setup
+	// is held, which is a new host, one that never reported osquery, or one back from a reset. Otherwise anyone with an enroll
+	// secret and a host's UUID could hold a managed host.
+	if windowsZeroTouch {
+		windowsZeroTouch, zeroTouchRefusal, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured,
+			windowsResetDone)
+		if err != nil {
+			recordErrorDetail(ctx, err)
+			return "", fleet.OrbitError{Message: "failed to check windows zero-touch hold"}
+		}
+	}
+	// fleetd then waits at the Windows sign-in screen, and the reason says how IT gets the device going again.
+	if hostInfo.WindowsZeroTouch && !windowsZeroTouch {
+		svc.logger.WarnContext(ctx, "not holding windows zero-touch host for the sign-in screen", "host_uuid", hostInfo.HardwareUUID,
+			"reason", zeroTouchRefusal)
+	}
+
+	if windowsZeroTouch {
+		// Clears a prompt from an earlier enrollment once this one succeeds, so a sign-in without the token can't replace the end user.
+		endUserAuthChecked = true
+		hold := fleet.WindowsZeroTouchEnrollHoldNew
+		if windowsResetDone {
+			hold = fleet.WindowsZeroTouchEnrollHoldAfterReset
+		}
+		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(hold))
+	}
+
 	var euaIdpAcctUUID string
 
-	if isEndUserAuthRequired {
+	if isEndUserAuthRequired && !windowsZeroTouch {
 		if hostInfo.HardwareUUID == "" {
 			return "", fleet.OrbitError{Message: "failed to get IdP account: hardware uuid is empty"}
 		}
@@ -542,6 +583,12 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 				}
 				euaIdpAcctUUID = idpAcctUUID
 				// Continue enrollment — do not return END_USER_AUTH_REQUIRED.
+			case platform == "linux" && entraIDToken != "":
+				idpAcctUUID, err := svc.processLinuxEntraIDToken(ctx, hostInfo.HardwareUUID, entraIDToken)
+				if err != nil {
+					return "", err
+				}
+				euaIdpAcctUUID = idpAcctUUID
 			case svc.config.MDM.AllowOrbitEndUserAuthBypass && !clientSupportsEUA:
 				svc.logger.WarnContext(ctx, "allowing enrollment without end-user authentication: end-user auth bypass is enabled and the client does not support end-user auth",
 					"host_uuid", hostInfo.HardwareUUID,
@@ -570,7 +617,9 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 						"platform", platform,
 						"fleet_id", teamID,
 					)
-					return "", fleet.NewOrbitIDPAuthRequiredError()
+					authErr := fleet.NewOrbitIDPAuthRequiredError()
+					authErr.EntraTokenRequest = svc.entraEUATokenRequest(ctx, platform, hostInfo.HardwareUUID)
+					return "", authErr
 				}
 				svc.logger.InfoContext(ctx, "allowing re-enrollment without end-user authentication: host previously orbit-enrolled",
 					"host_uuid", hostInfo.HardwareUUID)
@@ -586,6 +635,9 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			return "", fleet.NewAuthFailedError("invalid secret")
 		}
 		recordErrorDetail(ctx, err)
+		return "", fleet.OrbitError{Message: "failed to enroll"}
+	}
+	if host == nil {
 		return "", fleet.OrbitError{Message: "failed to enroll"}
 	}
 
@@ -795,6 +847,11 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 	// Derive the Fleet-MDM connection state from the host_mdm data fetched above rather than issuing a separate
 	// IsHostConnectedToFleetMDM query.
 	isConnectedToFleetMDM := mdmInfo != nil && mdmInfo.ConnectedToFleet
+
+	windowsZeroTouch, windowsZeroTouchHeld, err := svc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+	if err != nil {
+		return fleet.OrbitConfig{}, err
+	}
 
 	// set the host's orbit notifications for macOS MDM
 	var notifs fleet.OrbitConfigNotifications
@@ -1084,17 +1141,20 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 			return fleet.OrbitConfig{}, err
 		}
 
-		err = svc.setDiskEncryptionNotifications(
-			ctx,
-			&notifs,
-			host,
-			appConfig,
-			mdmConfig.DiskEncryptionConfig(),
-			isConnectedToFleetMDM,
-			mdmInfo,
-		)
-		if err != nil {
-			return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting team disk encryption notifications")
+		// A held host has no end user yet, so its disk isn't encrypted until the IdP sign-in.
+		if !windowsZeroTouchHeld {
+			err = svc.setDiskEncryptionNotifications(
+				ctx,
+				&notifs,
+				host,
+				appConfig,
+				mdmConfig.DiskEncryptionConfig(),
+				isConnectedToFleetMDM,
+				mdmInfo,
+			)
+			if err != nil {
+				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting team disk encryption notifications")
+			}
 		}
 
 		var updateChannels *fleet.OrbitUpdateChannels
@@ -1125,6 +1185,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 			DebugLogging:            debugLogging,
 			WebSocketTransport:      wsTransport,
 			EntraDeviceTokenRequest: entraDeviceTokenReq,
+			WindowsZeroTouch:        windowsZeroTouch,
 		}, nil
 	}
 
@@ -1141,17 +1202,19 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		return fleet.OrbitConfig{}, err
 	}
 
-	err = svc.setDiskEncryptionNotifications(
-		ctx,
-		&notifs,
-		host,
-		appConfig,
-		appConfig.MDM.DiskEncryptionConfig(),
-		isConnectedToFleetMDM,
-		mdmInfo,
-	)
-	if err != nil {
-		return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting no-team disk encryption notifications")
+	if !windowsZeroTouchHeld {
+		err = svc.setDiskEncryptionNotifications(
+			ctx,
+			&notifs,
+			host,
+			appConfig,
+			appConfig.MDM.DiskEncryptionConfig(),
+			isConnectedToFleetMDM,
+			mdmInfo,
+		)
+		if err != nil {
+			return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting no-team disk encryption notifications")
+		}
 	}
 
 	var updateChannels *fleet.OrbitUpdateChannels
@@ -1182,6 +1245,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		DebugLogging:            debugLogging,
 		WebSocketTransport:      wsTransport,
 		EntraDeviceTokenRequest: entraDeviceTokenReq,
+		WindowsZeroTouch:        windowsZeroTouch,
 	}, nil
 }
 
@@ -1529,16 +1593,20 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 	if script.ExitCode == nil {
 		var expanded string
 		var failureMessage string
+		var notificationUUID string
+		var nothingToShow bool
 		// a notification's script is Fleet's own, and carries only its URL variable
 		if isNotificationScript(script) {
-			var notificationUUID string
+			// Primary for the rest of the fetch: a replica can miss an app that just joined the notification, and
+			// still list the apps pruning deletes, which the stand-in result's outcome reads back moments later.
+			ctx = ctxdb.RequirePrimary(ctx, true)
 			notificationUUID, err = svc.notificationsSvc.NotificationUUIDForExecution(ctx, script.ExecutionID)
 			if err != nil {
 				svc.logger.ErrorContext(ctx, "failed to find the end user notification a script belongs to", "execution_id", script.ExecutionID, "err", err)
 				failureMessage = "Fleet couldn't find the notification this script belongs to."
 			}
 			if failureMessage == "" {
-				failureMessage = svc.setPatchNotificationPayloadForDisplay(ctx, host.ID, notificationUUID)
+				failureMessage, nothingToShow = svc.setPatchNotificationPayloadForDisplay(ctx, host.ID, notificationUUID)
 			}
 			if failureMessage == "" {
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
@@ -1573,12 +1641,22 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 			// queue: returning an error would make fleetd stop processing its
 			// whole script queue, while returning the script with an exit code
 			// already set makes fleetd skip just this execution.
-			if err := svc.SaveHostScriptResult(ctx, &fleet.HostScriptResultPayload{
+			saveErr := svc.SaveHostScriptResult(ctx, &fleet.HostScriptResultPayload{
 				ExecutionID: script.ExecutionID,
 				Output:      failureMessage,
 				ExitCode:    fleet.ExitCodeFleetVarResolutionFailed,
-			}); err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "record fleet variable resolution failure")
+			})
+			// Closed even when the save failed partway: a stored result keeps fleetd from fetching the
+			// script again, which would leave the notification dispatched until the stuck sweep. Logged
+			// rather than returned, for the same reason as above. Left open, the notification is retried
+			// and comes back here.
+			if nothingToShow {
+				if err := svc.failPatchNotificationWithNothingToShow(ctx, notificationUUID); err != nil {
+					svc.logger.ErrorContext(ctx, "failed to fail a patch notification with no apps left", "notification_uuid", notificationUUID, "err", err)
+				}
+			}
+			if saveErr != nil {
+				return nil, ctxerr.Wrap(ctx, saveErr, "record fleet variable resolution failure")
 			}
 			script.ExitCode = new(int64(fleet.ExitCodeFleetVarResolutionFailed))
 			script.Output = failureMessage
@@ -1928,10 +2006,6 @@ func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryption
 
 	// only set the encryption key if there was no client error
 	if clientError == "" && encryptionKey != "" {
-		// Disk encryption cannot be turned on without the server private key, so a missing one is a deployment error.
-		if svc.config.Server.PrivateKey == "" {
-			return ctxerr.New(ctx, "server private key is required to store the disk encryption key")
-		}
 		enc, err := mdm.EncryptAndEncode(encryptionKey, svc.config.Server.PrivateKey)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "encrypt the key with the server private key")
@@ -2198,6 +2272,74 @@ func (svc *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context
 	return nil
 }
 
+/////////////////////////////////////////////////////////////////////////////////
+// Post Orbit Windows MDM enrollment account
+/////////////////////////////////////////////////////////////////////////////////
+
+func postOrbitWindowsMDMEnrollmentAccountEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*fleet.OrbitPostWindowsMDMEnrollmentAccountRequest)
+	if err := svc.SetOrbitWindowsMDMEnrollmentAccount(ctx, req.AccountSID); err != nil {
+		return fleet.OrbitPostWindowsMDMEnrollmentAccountResponse{Err: err}, nil
+	}
+	return fleet.OrbitPostWindowsMDMEnrollmentAccountResponse{}, nil
+}
+
+// windowsSIDRegexp matches a SID string with every part in decimal: revision 1, a 48-bit identifier authority (at most 15 digits),
+// and 1 to 15 32-bit sub-authorities (at most 10 digits each). The longest match is 184 characters, the size of account_sid.
+var windowsSIDRegexp = regexp.MustCompile(`^S-1-\d{1,15}(-\d{1,10}){1,15}$`)
+
+func (svc *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
+	// this is not a user-authenticated endpoint
+	svc.authz.SkipAuthorization(ctx)
+
+	host, ok := hostctx.FromContext(ctx)
+	if !ok {
+		return newOsqueryError("internal error: missing host from request context")
+	}
+
+	// Enrollments are keyed by hardware UUID, which other hosts can share: Linux on the same hardware, or a clone of the device.
+	if host.Platform != "windows" {
+		return &fleet.BadRequestError{Message: "only Windows hosts can report the account of a Windows MDM enrollment"}
+	}
+	if !windowsSIDRegexp.MatchString(accountSID) {
+		return &fleet.BadRequestError{Message: "account_sid must be a Windows security identifier (SID)"}
+	}
+	// Only zero-touch setup moves the enrollment to SYSTEM. From another host, the report would keep user-scoped profiles away for good.
+	if accountSID == fleet.WindowsSystemAccountSID {
+		if _, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID); err != nil {
+			if fleet.IsNotFound(err) {
+				return &fleet.BadRequestError{Message: "only a host set up with Windows zero-touch can move its Windows MDM enrollment to SYSTEM"}
+			}
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+	}
+
+	ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+	}
+	if ownerID != 0 && ownerID != host.ID {
+		return &fleet.BadRequestError{Message: "another host with the same hardware UUID owns the Windows MDM enrollment"}
+	}
+
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return &fleet.BadRequestError{Message: "the host isn't enrolled in Windows MDM"}
+		}
+		return ctxerr.Wrap(ctx, err, "get windows mdm enrollment to set its account")
+	}
+	// fleetd never moves an Entra ID enrollment. Accepting a false report would let a local admin keep the user's profiles away.
+	if microsoft_mdm.IsValidUPN(device.MDMEnrollUserID) {
+		return &fleet.BadRequestError{Message: "the account of an Entra ID enrollment can't change"}
+	}
+
+	if err := svc.ds.SetMDMWindowsEnrollmentAccountSID(ctx, device.ID, device.MDMEnrollUserID, accountSID); err != nil {
+		return ctxerr.Wrap(ctx, err, "set windows mdm enrollment account")
+	}
+	return nil
+}
+
 // validateAndEncrypt validates the escrowed disk encryption secret and returns
 // the encrypted passphrase, encrypted salt, and validated key slot to persist.
 //
@@ -2219,10 +2361,6 @@ func (svc *Service) validateAndEncrypt(ctx context.Context, passphrase string, s
 	case !recoveryKey && (passphrase == "" || salt == "" || keySlot == nil):
 		return "", "", nil, badRequest("passphrase, salt, and key_slot must be provided to escrow LUKS data")
 	}
-	if svc.config.Server.PrivateKey == "" {
-		return "", "", nil, newOsqueryError("internal error: missing server private key")
-	}
-
 	encryptedPassphrase, err = mdm.EncryptAndEncode(passphrase, svc.config.Server.PrivateKey)
 	if err != nil {
 		return "", "", nil, ctxerr.Wrap(ctx, err, "internal error: could not encrypt LUKS data")

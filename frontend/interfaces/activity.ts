@@ -252,6 +252,8 @@ export enum ActivityType {
   EnabledAndroidZeroTouchOnlyEnrollment = "enabled_android_zero_touch_only_enrollment",
   DisabledAndroidZeroTouchOnlyEnrollment = "disabled_android_zero_touch_only_enrollment",
   HostEnrollmentRejected = "host_enrollment_rejected",
+  ChangedAIProvider = "changed_ai_provider",
+  EditedCustomAIProvider = "edited_custom_ai_provider",
 }
 
 /** Reasons carried by a `host_enrollment_rejected` activity. */
@@ -424,6 +426,8 @@ export interface IActivityDetails {
   pre_install_query_output?: string;
   profile_identifier?: string;
   profile_name?: string;
+  /** The AI provider of a changed_ai_provider or edited_custom_ai_provider activity: "fleet", "anthropic", or "openai". */
+  provider?: string;
   profile_uuid?: string;
   public_ip?: string;
   report_id?: number;
@@ -808,6 +812,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
     "Policy automation: single sign-on blocked",
   [ActivityType.CreatedCustomHostVital]: "Created custom host vital",
   [ActivityType.EditedCustomHostVital]: "Edited custom host vital",
+  [ActivityType.ChangedAIProvider]: "Edited AI provider",
+  [ActivityType.EditedCustomAIProvider]: "Edited AI provider: custom",
   [ActivityType.DeletedCustomHostVital]: "Deleted custom host vital",
   [ActivityType.ReleasedDeviceFromAB]: "Released host from Apple Business",
   [ActivityType.NotifiedEndUserBeforePatching]:

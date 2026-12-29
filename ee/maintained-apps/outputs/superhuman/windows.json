@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1045.0.12",
+      "version": "1045.0.13",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Superhuman %' AND publisher = 'Superhuman Labs, LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Superhuman %' AND publisher = 'Superhuman Labs, LLC' AND version_compare(version, '1045.0.12') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Superhuman %' AND publisher = 'Superhuman Labs, LLC' AND version_compare(version, '1045.0.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'superhuman.exe');"
       },
-      "installer_url": "https://download.superhuman.com/native-update/Superhuman%20Setup%201045.0.12-latest.exe",
+      "installer_url": "https://download.superhuman.com/native-update/Superhuman%20Setup%201045.0.13-latest.exe",
       "install_script_ref": "2c0bdece",
       "uninstall_script_ref": "9704b4ed",
-      "sha256": "60047e80de9a0c91888e1c1ff240cf4e0f9cb09c97e357e6c02d34feed43f661",
+      "sha256": "8646ced6319021e103dbdc71c9a17d16766d33d5e96f5ab237f2bd269e909f8c",
       "default_categories": [
         "Communication"
       ]

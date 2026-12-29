@@ -144,7 +144,7 @@ func TestIssueCustomCommandOwnership(t *testing.T) {
 			}
 
 			logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-			svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore,
+			svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore,
 				noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 

@@ -451,3 +451,71 @@ describe("enroll-ota.html — /enroll, only Android zero-touch allowed", () => {
     }
   );
 });
+
+describe("enroll-ota.html — /enroll, mobile=false", () => {
+  const WINDOWS_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+  it.each([
+    ["macOS", MACOS_USER_AGENT],
+    ["an unsupported platform", WINDOWS_USER_AGENT],
+  ])(
+    "shows the mobile QR code on %s by default",
+    async (_platform, userAgent) => {
+      const { qrCodeMock } = await loadPage({ userAgent });
+
+      expect(doc.querySelector(".mobile-enroll-sidebar")).not.toBeNull();
+      expect(mainContentText()).toContain(
+        "Trying to enroll your mobile device?"
+      );
+      expect(qrCodeMock).toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["macOS", MACOS_USER_AGENT],
+    ["an unsupported platform", WINDOWS_USER_AGENT],
+  ])(
+    "hides the mobile QR code on %s when mobile=false",
+    async (_platform, userAgent) => {
+      const { qrCodeMock } = await loadPage({
+        userAgent,
+        search: "?enroll_secret=test-secret&mobile=false",
+      });
+
+      expect(doc.querySelector(".mobile-enroll-sidebar")).toBeNull();
+      const wrapper = doc.querySelector<HTMLElement>(
+        "#main-content .device-instructions-content"
+      )?.parentElement;
+      expect(wrapper).toBeTruthy();
+      expect(
+        dom.window.getComputedStyle(wrapper as HTMLElement).justifyContent
+      ).toBe("center");
+      expect(mainContentText()).not.toContain(
+        "Trying to enroll your mobile device?"
+      );
+      expect(qrCodeMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("still renders the macOS instructions and BYOD tabs when mobile=false", async () => {
+    await loadPage({
+      userAgent: MACOS_USER_AGENT,
+      search: "?enroll_secret=test-secret&mobile=false",
+    });
+
+    expect(doc.querySelector(".download-link")).not.toBeNull();
+    expect(doc.querySelectorAll(".byod-tab").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the Android redirect QR code when mobile=false", async () => {
+    const { qrCodeMock } = await loadPage({
+      userAgent: MACOS_USER_AGENT,
+      macMDMEnabled: "false",
+      search: "?enroll_secret=test-secret&mobile=false",
+    });
+
+    expect(heading()).toBe("How to enroll your Android device to Fleet");
+    expect(qrCodeMock).toHaveBeenCalledTimes(1);
+  });
+});

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add App Store app version to software install queue and results", Up_20261130231114, Down_20261130231114)
+	MigrationClient.AddMigration("Add App Store app version to software install queue and results", Up_20261130231114)
 }
 
 func Up_20261130231114(tx *sql.Tx) error {
@@ -26,8 +26,4 @@ func Up_20261130231114(tx *sql.Tx) error {
 	}
 	return addIndexesTx(tx, "host_software_installs",
 		indexDef{name: "idx_host_software_installs_vpp_app_team_host", columns: "vpp_app_team_id, host_id"})
-}
-
-func Down_20261130231114(tx *sql.Tx) error {
-	return nil
 }

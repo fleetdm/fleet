@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.34",
+      "version": "4.35",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'WizTree %' AND publisher = 'Antibody Software';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WizTree %' AND publisher = 'Antibody Software' AND version_compare(version, '4.34') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WizTree %' AND publisher = 'Antibody Software' AND version_compare(version, '4.35') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('wiztree64.exe','wiztree.exe'));"
       },
-      "installer_url": "https://diskanalyzer.com/files/wiztree_4_34_setup.exe",
+      "installer_url": "https://diskanalyzer.com/files/wiztree_4_35_setup.exe",
       "install_script_ref": "c9fe93e0",
       "uninstall_script_ref": "bda09ec0",
-      "sha256": "77e75b83b59673a49dc88ba60471776df3646baee30a82453db01ff6ad83ef2c",
+      "sha256": "8c7a9432f2d92dc51c2aa2d46bdf96525cce88241e63964e1f7f23cba3ab4c22",
       "default_categories": [
         "Utilities"
       ]

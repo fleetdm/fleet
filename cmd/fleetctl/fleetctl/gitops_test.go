@@ -7235,6 +7235,21 @@ software: null
 	_, err = teamFile.WriteString(fmt.Sprintf(teamConfig, teamName, 1, 2))
 	require.NoError(t, err)
 
+	// A dry run checks the certificates of the fleet, which doesn't exist yet, without comparing them with the Unassigned ones.
+	ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions,
+	) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+		var templates []*fleet.CertificateTemplateResponseSummary
+		if teamID == 0 {
+			templates = append(templates, &fleet.CertificateTemplateResponseSummary{ID: 1, Name: "Unassigned", CertificateAuthorityId: 1})
+		}
+		return templates, &fleet.PaginationMetadata{}, nil
+	}
+	out, err := runAppNoChecks([]string{"gitops", "-f", teamFile.Name(), "--dry-run"})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "[+] would've applied 2 Android certificates")
+	require.NotContains(t, out.String(), "would've deleted 1 Android certificate")
+	require.Empty(t, createdCertificates)
+
 	// Run GitOps
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamFile.Name()})
 	require.NoError(t, err)
@@ -10790,7 +10805,7 @@ software:
 		require.NoError(t, err)
 		require.Len(t, parsed.Software.AppStoreApps, 1)
 		app := parsed.Software.AppStoreApps[0]
-		require.Equal(t, "9PLM9XGG6VKS", app.AppStoreID)
+		require.Equal(t, "9plm9xgg6vks", app.AppStoreID)
 		require.Len(t, app.Versions, 2)
 		require.Equal(t, filepath.Join(dir, "scripts", "install.ps1"), app.Versions[0].InstallScript.Path)
 		require.Equal(t, filepath.Join(dir, "scripts", "query.yml"), app.Versions[0].PreInstallQuery.Path)
@@ -10874,6 +10889,19 @@ software:
 			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{missing}", filepath.Join(dir, "scripts", "missing.ps1")))
 		})
 	}
+
+	t.Run("scripts_on_tvos_report_each_field", func(t *testing.T) {
+		path, _ := writeFleet(t, `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/install.ps1
+`)
+		_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+	})
 }
 
 func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {

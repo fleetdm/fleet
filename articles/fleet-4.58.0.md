@@ -49,7 +49,7 @@ Fleet now supports RPM package installation on Linux distributions such as Fedor
 * Added the `GET /software/fleet_maintained_apps/{app_id}` endpoint to retrieve details of a Fleet-maintained app.
 * Added API endpoint to list team available Fleet-maintained apps.
 * Added UI for managing Fleet-maintained apps.
-* Updated add software modal to be seperate pages in Fleet UI.
+* Updated add software modal to be separate pages in Fleet UI.
 * Added support for uploading RPM packages.
 * Updated the request timeouts for software installer edits to be the same as initial software installer uploads.
 * Updated UI for software uploads to include upload progress bar.

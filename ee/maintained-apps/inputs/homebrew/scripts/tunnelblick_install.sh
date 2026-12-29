@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Tunnelblick.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Tunnelblick.app" "$APPDIR/.Tunnelblick.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Tunnelblick.app.fleet-new" || ! cp -R "$TMPDIR/Tunnelblick.app" "$APPDIR/.Tunnelblick.app.fleet-new/Tunnelblick.app"; then
 	rm -rf "$APPDIR/.Tunnelblick.app.fleet-new"
 	exit 1
 fi
@@ -227,13 +227,16 @@ if [ -d "$APPDIR/Tunnelblick.app" ] && ! mv "$APPDIR/Tunnelblick.app" "$TMPDIR/T
 	rm -rf "$APPDIR/.Tunnelblick.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Tunnelblick.app.fleet-new" "$APPDIR/Tunnelblick.app"; then
+if ! mv "$APPDIR/.Tunnelblick.app.fleet-new/Tunnelblick.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Tunnelblick.app.fleet-new"
-	if [ -d "$TMPDIR/Tunnelblick.app.bkp" ]; then
+	if [ -e "$APPDIR/Tunnelblick.app" ]; then
+		echo "Tunnelblick.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Tunnelblick.app.bkp" ]; then
 		mv "$TMPDIR/Tunnelblick.app.bkp" "$APPDIR/Tunnelblick.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Tunnelblick.app.fleet-new"
 # Remove Tunnelblick's rollback copies of earlier versions. Tunnelblick doesn't
 # refresh them on install, and the patch policy would report them as outdated.
 cleanup_status=0

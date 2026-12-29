@@ -221,7 +221,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new"; then
+if ! mkdir "$APPDIR/.RoboForm.app.fleet-new" || ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new/RoboForm.app"; then
 	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	exit 1
 fi
@@ -236,13 +236,16 @@ if [ -d "$APPDIR/RoboForm.app" ] && ! mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboFor
 	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.RoboForm.app.fleet-new" "$APPDIR/RoboForm.app"; then
+if ! mv "$APPDIR/.RoboForm.app.fleet-new/RoboForm.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
-	if [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
+	if [ -e "$APPDIR/RoboForm.app" ]; then
+		echo "RoboForm.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
 		mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.RoboForm.app.fleet-new"
 if [[ "$APP_WAS_RUNNING_com_SiberSystems_RoboForm" == "1" ]]; then
 	# Register the new bundle ID with the user's Launch Services so it can be reopened.
 	console_user=$(stat -f "%Su" /dev/console)

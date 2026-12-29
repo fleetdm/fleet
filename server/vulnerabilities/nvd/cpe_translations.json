@@ -19,6 +19,15 @@
   },
   {
     "software": {
+      "bundle_identifier": ["asc.onlyoffice.ONLYOFFICE"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["codex"],
       "source": ["homebrew_packages"]
     },
@@ -92,6 +101,16 @@
     "filter": {
       "product": ["vim"],
       "vendor": ["vim"]
+    }
+  },
+  {
+    "software": {
+      "name": ["Microsoft Teams.app", "Microsoft Teams classic.app"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "product": ["teams"],
+      "vendor": ["microsoft"]
     }
   },
   {
@@ -691,6 +710,15 @@
     "software": {
       "name": ["tryghost.ghost"],
       "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["Safari"],
+      "source": ["safari_extensions"]
     },
     "filter": {
       "skip": true

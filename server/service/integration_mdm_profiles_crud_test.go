@@ -31,7 +31,6 @@ import (
 	android_service "github.com/fleetdm/fleet/v4/server/mdm/android/service"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -305,10 +304,6 @@ func (s *integrationMDMTestSuite) TestMDMConfigProfileCRUD() {
 	assertAppleDeclaration("foo.txt", "foo-ident", 0, nil, http.StatusBadRequest, "Couldn't add profile. The file should be a .mobileconfig, XML, or JSON file.")
 	assertAndroidProfile("foo.txt", 0, nil, http.StatusBadRequest, "Couldn't add profile. The file should be a .mobileconfig, XML, or JSON file.")
 
-	// Windows-reserved LocURI
-	assertWindowsProfile("bitlocker.xml", syncml.FleetBitLockerTargetLocURI, 0, nil, http.StatusBadRequest,
-		syncml.DiskEncryptionProfileRestrictionErrMsg)
-
 	// Fleet-reserved profiles
 	for name := range servermdm.FleetReservedProfileNames() {
 		assertAppleProfile(name+".mobileconfig", name, name+"-ident", 0, nil, http.StatusBadRequest, fmt.Sprintf(`name %s is not allowed`, name))
@@ -376,7 +371,7 @@ func (s *integrationMDMTestSuite) TestMDMConfigProfileCRUD() {
 		"apple.mobileconfig", []byte("\x00\x01\x02"), s.token, nil)
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/configuration_profiles", body.Bytes(), http.StatusBadRequest, headers)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, "Configuration profiles can't be signed. Fleet will sign the profile for you.")
+	require.Contains(t, errMsg, mobileconfig.NoXMLDeclarationErrMsg)
 
 	// Apple/Android invalid json declaration
 	body, headers = generateNewProfileMultipartRequest(t,
@@ -2711,11 +2706,11 @@ func (s *integrationMDMTestSuite) TestConfigProfileSchemaValidation() {
 		add("pv-off-decl.json", badDecl("com.example.pv.offdecl"), http.StatusOK)
 		add("pv-off-win.xml", badWin(), http.StatusOK)
 
-		errMsg := add("pv-off-filevault.mobileconfig", mkMobileconfig("pv off filevault", "com.example.pv.filevault",
-			mobileconfig.FleetFileVaultPayloadType, ""), http.StatusBadRequest)
-		require.Contains(t, errMsg, "can't include FileVault settings")
-		errMsg = add("pv-off-bitlocker.xml", syncMLForTest(syncml.FleetBitLockerTargetLocURI), http.StatusBadRequest)
-		require.Contains(t, errMsg, syncml.DiskEncryptionProfileRestrictionErrMsg)
+		errMsg := add("pv-off-redirect.mobileconfig", mkMobileconfig("pv off redirect", "com.example.pv.redirect",
+			"com.apple.security.FDERecoveryRedirect", ""), http.StatusBadRequest)
+		require.Contains(t, errMsg, "unsupported PayloadType(s): com.apple.security.FDERecoveryRedirect")
+		errMsg = add("pv-off-locuri.xml", syncMLForTest("/Foo/Bar"), http.StatusBadRequest)
+		require.Contains(t, errMsg, `<LocURI> can't start with "/"`)
 	})
 
 	batchTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "pv-batch-team"})

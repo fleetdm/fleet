@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add a partial membership cleanup generation to policies", Up_20261210144502, Down_20261210144502)
+	MigrationClient.AddMigration("Add a partial membership cleanup generation to policies", Up_20261210144502)
 }
 
 func Up_20261210144502(tx *sql.Tx) error {
@@ -20,9 +20,5 @@ func Up_20261210144502(tx *sql.Tx) error {
 	`); err != nil {
 		return fmt.Errorf("add partial_membership_cleanup_generation to policies: %w", err)
 	}
-	return nil
-}
-
-func Down_20261210144502(tx *sql.Tx) error {
 	return nil
 }

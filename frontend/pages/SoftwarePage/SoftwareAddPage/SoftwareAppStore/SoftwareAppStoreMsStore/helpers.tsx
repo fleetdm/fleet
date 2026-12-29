@@ -14,6 +14,8 @@ import {
 // Verbatim prefixes the BE emits for each Microsoft Store add error. See
 // server/fleet/errors.go (MicrosoftStore*Message constants).
 const CLASSIC_APP_PREFIX = "Couldn't add. Fleet doesn't support ";
+const INVALID_ID_PREFIX =
+  "Couldn't add. That doesn't look like a Microsoft Store ID.";
 const NO_LISTING_PREFIX =
   "Couldn't add. This app isn't available in the Microsoft Store.";
 const NO_PACKAGE_PREFIX = "Couldn't add. Microsoft doesn't provide a package";
@@ -58,9 +60,10 @@ export const getErrorMessage = (e: unknown): string | ReactElement => {
     );
   }
 
-  // No-listing and unreachable surface the BE message verbatim.
+  // No-listing, invalid ID, and unreachable surface the BE message verbatim.
   if (
     reason.startsWith(NO_LISTING_PREFIX) ||
+    reason.startsWith(INVALID_ID_PREFIX) ||
     reason.startsWith(UNREACHABLE_PREFIX)
   ) {
     return reason;

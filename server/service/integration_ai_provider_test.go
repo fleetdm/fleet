@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -193,4 +195,59 @@ func validationErrors(t *testing.T, body []byte) map[string]string {
 		errs[e.Name] = e.Reason
 	}
 	return errs
+}
+
+func (s *integrationTestSuite) TestAIProviderGeneration() {
+	t := s.T()
+	s.aiProvider, s.aiProviderCheckedKeys = fakeAIProviderClient{}, nil
+	s.aiProfileGenerator, s.aiProfileGeneratorKeys = fakeAIProfileGenerator{}, nil
+	fleetdmCom := newFakeConfigProfileGenerator(t)
+	t.Cleanup(func() {
+		s.token = s.getTestAdminToken()
+		s.patchAIProvider(t, `{"ai_provider":{"provider":""}}`, http.StatusOK)
+	})
+	do := func(method, path, body string, wantStatus int) map[string]any {
+		resp := s.DoRaw(method, path, []byte(body), wantStatus)
+		defer resp.Body.Close()
+		var decoded map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
+		return decoded
+	}
+
+	const key = "sk-ant-generation-key" //nolint:gosec // G101: test value, not a real credential
+	s.patchAIProvider(t, `{"ai_provider":{"provider":"anthropic","api_key":"`+key+`","low_model":"claude-low","high_model":"claude-high"}}`, http.StatusOK)
+	// Set directly: turning Windows MDM on through the API needs its certificate.
+	appConfig, err := s.ds.AppConfig(t.Context())
+	require.NoError(t, err)
+	windowsMDM := appConfig.MDM.WindowsEnabledAndConfigured
+	appConfig.MDM.WindowsEnabledAndConfigured = true
+	require.NoError(t, s.ds.SaveAppConfig(t.Context(), appConfig))
+	t.Cleanup(func() {
+		appConfig, err := s.ds.AppConfig(context.Background())
+		require.NoError(t, err)
+		appConfig.MDM.WindowsEnabledAndConfigured = windowsMDM
+		require.NoError(t, s.ds.SaveAppConfig(context.Background(), appConfig))
+	})
+
+	syncML := `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Data>0</Data></Item></Replace>`
+	s.aiProfileGenerator.profile = &fleet.AIGeneratedProfile{ProfileType: "csp", Profile: syncML, DeliveryNotes: "Notes."}
+	resp := do(http.MethodPost, "/api/latest/fleet/autofill/configuration_profile/content", `{"natural_language_instructions": "Turn off the camera", "platform": "windows"}`, http.StatusOK)
+	assert.Equal(t, map[string]any{"type": "windows", "name": nil, "content": syncML, "delivery_notes": "Notes."}, resp)
+	assert.Equal(t, []string{key}, s.aiProfileGeneratorKeys, "the stored key is decrypted for generation")
+
+	s.aiProfileGenerator.risks, s.aiProfileGenerator.fix = "Risky.", "Fixed."
+	resp = do(http.MethodPost, "/api/latest/fleet/autofill/policy", `{"sql": "SELECT 1;"}`, http.StatusOK)
+	assert.Equal(t, "Risky.", resp["description"])
+	assert.Equal(t, "Fixed.", resp["resolution"])
+
+	s.aiProfileGenerator.err = &llm.Error{Category: llm.CategoryNoCredits, StatusCode: 400}
+	resp = do(http.MethodPost, "/api/latest/fleet/autofill/configuration_profile/name_description", `{"natural_language_instructions": "Turn off the camera", "platform": "windows"}`, http.StatusUnprocessableEntity)
+	assert.Equal(t, fleet.AutofillConfigProfileNameDescriptionErrorMessage, resp["message"])
+	assert.Equal(t, []any{map[string]any{"name": "ai_provider", "reason": fleet.AIProviderNoCreditsReason}}, resp["errors"])
+	resp = do(http.MethodPost, "/api/latest/fleet/autofill/policy", `{"sql": "SELECT 1;"}`, http.StatusUnprocessableEntity)
+	assert.Equal(t, fleet.AutofillPolicyErrorMessage, resp["message"])
+	assert.Equal(t, []any{map[string]any{"name": "ai_provider", "reason": fleet.AIProviderNoCreditsReason}}, resp["errors"])
+
+	assert.Zero(t, fleetdmCom.calls.Load(), "nothing reaches fleetdm.com")
+	assert.Zero(t, fleetdmCom.registrations.Load())
 }

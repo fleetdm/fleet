@@ -81,6 +81,7 @@ module.exports = {
     numAppleAiGeneratedProfiles: {required: true, type: 'number'},
     numWindowsAiGeneratedProfiles: {required: true, type: 'number'},
     numAndroidAiGeneratedProfiles: {required: true, type: 'number'},
+    aiProviderName: {required: true, type: 'string'},
     //  ╔═╗╔╦╗╔╗ ╔═╗╔╦╗╔═╗
     //  ║╣ ║║║╠╩╗║╣  ║║╚═╗
     //  ╚═╝╩ ╩╚═╝╚═╝═╩╝╚═╝

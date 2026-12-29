@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.135.0.285",
+      "version": "1.137.0.971",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Arc' AND publisher = 'The Browser Company of New York') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Arc' AND publisher = 'The Browser Company of New York' AND version_compare(version, '1.135.0.285') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Arc' AND publisher = 'The Browser Company of New York' AND version_compare(version, '1.137.0.971') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'arc.exe');"
       },
-      "installer_url": "https://releases.arc.net/windows/prod/1.135.0.285/Arc.arm64.msix",
+      "installer_url": "https://releases.arc.net/windows/prod/1.137.0.971/Arc.arm64.msix",
       "install_script_ref": "41a2fefc",
       "uninstall_script_ref": "24f571af",
-      "sha256": "885a2a8d8a2a89ad384e93d9617dca4c0d67507b7a3d71fa9bca9dd53357db9a",
+      "sha256": "d757fc6fe249106f40df30b63673a73bc7c4327dbc2e21daec1654dc93aeda0c",
       "default_categories": [
         "Browsers"
       ]

@@ -108,7 +108,9 @@ type TestServerOpts struct {
 	ConditionalAccess             *ConditionalAccess
 	// AIProviderClient replaces the customer's AI provider.
 	AIProviderClient func(llm.Provider, string) (llm.Client, error)
-	DBConns          *common_mysql.DBConnections
+	// AIProfileGenerator generates with the customer's AI provider.
+	AIProfileGenerator fleet.NewAIProfileGeneratorFunc
+	DBConns            *common_mysql.DBConnections
 
 	// ActivityMock is populated automatically when a test service is built.
 	// After setup, tests can use it to intercept or assert on activity creation.

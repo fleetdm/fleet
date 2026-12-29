@@ -160,16 +160,6 @@ module.exports.custom = {
     'website/package.json': 'eashaw',// « This is where new website dependencies get added
     'website/.sailsrc': 'eashaw', // «This gets changed automatically when docs are compiled, so it's easy to accidentally check in changes that shouldn't be checked in.
 
-    // 🫧 Vulnerability dashboard
-    'ee/vulnerability-dashboard': 'eashaw',// (catch-all)
-    'ee/vulnerability-dashboard/assets': 'eashaw',
-    'ee/vulnerability-dashboard/views': 'eashaw',
-    'ee/vulnerability-dashboard/api': 'eashaw',//« Vulnerability dashboard backend, scripts, deps
-    'ee/vulnerability-dashboard/config': 'eashaw',
-    'ee/vulnerability-dashboard/config/routes.js': 'eashaw',//« Vulnerability dashboard redirects and URLs
-    'ee/vulnerability-dashboard/scripts': 'eashaw',
-    'ee/vulnerability-dashboard/package.json': 'eashaw',
-
     // 🫧 Fleet agent downloader app
     'ee/fleet-agent-downloader': 'eashaw',// (catch-all)
 
@@ -288,13 +278,6 @@ module.exports.custom = {
     'website/api/controllers/webhooks/receive-from-clay.js': ['eashaw','sampfluger88'],
     'website/api/helpers/salesforce': ['eashaw','sampfluger88'],
 
-    // 🫧 Vulnerability dashboard
-    'ee/vulnerability-dashboard': ['eashaw', 'mikermcneil'],// (catch-all)
-    'ee/vulnerability-dashboard/assets': 'eashaw',
-    'ee/vulnerability-dashboard/views': 'eashaw',
-    'ee/vulnerability-dashboard/config/routes.js': 'eashaw',
-    'ee/vulnerability-dashboard/package.json': 'eashaw',
-
     // 🫧 Fleet agent downloader app
     'ee/fleet-agent-downloader': 'eashaw',
 
@@ -316,8 +299,6 @@ module.exports.custom = {
     // Github workflows
     '.github/workflows/deploy-fleet-website.yml': ['eashaw','mikermcneil'],// (website deploy script)
     '.github/workflows/test-website.yml': ['eashaw','mikermcneil'],//« website CI test script
-    '.github/workflows/deploy-vulnerability-dashboard.yml': ['eashaw','mikermcneil'],// (vulnerabiltiy dashboard deploy script)
-    '.github/workflows/test-vulnerability-dashboard-changes.yml': ['eashaw','mikermcneil'],//« vulnerabiltiy dashboard CI test script
     '.github/workflows': ['lukeheath', 'mikermcneil'],//« CI/CD workflows & misc GitHub Actions. Note that some are also addressed more specifically below in relevant sections)
     '.github/workflows/dogfood-automated-policy-updates.yml': 'allenhouchins',
     '.github/workflows/dogfood-gitops.yml': 'allenhouchins',

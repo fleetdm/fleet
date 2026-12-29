@@ -391,7 +391,7 @@ describe("AccountProvisioning", () => {
             },
             {
               name: "mdm.apple_account_provisioning",
-              reason: "Missing required private key",
+              reason: "Invalid client secret",
             },
           ],
         },
@@ -406,7 +406,7 @@ describe("AccountProvisioning", () => {
         ).toBeInTheDocument();
       });
       expect(notify.error).toHaveBeenCalledWith(
-        "Failed to update settings: Missing required private key",
+        "Failed to update settings: Invalid client secret",
         expect.anything()
       );
       expect(notify.error).toHaveBeenCalledWith("must be a valid https URL");
@@ -436,7 +436,7 @@ describe("AccountProvisioning", () => {
           errors: [
             {
               name: "mdm.apple_account_provisioning",
-              reason: "Missing required private key",
+              reason: "Invalid client secret",
             },
           ],
         },
@@ -447,7 +447,7 @@ describe("AccountProvisioning", () => {
 
       await waitFor(() => {
         expect(notify.error).toHaveBeenCalledWith(
-          expect.stringContaining("Missing required private key"),
+          expect.stringContaining("Invalid client secret"),
           expect.anything()
         );
       });

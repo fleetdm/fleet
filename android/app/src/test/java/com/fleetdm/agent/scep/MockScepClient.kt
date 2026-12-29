@@ -9,6 +9,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.PublicKey
 import java.security.Security
 import java.security.cert.Certificate
 import java.security.cert.X509Certificate
@@ -28,6 +29,9 @@ class MockScepClient : ScepClient {
     var enrollmentDelay = 0L
     var capturedConfig: GetCertificateTemplateResponse? = null
     var capturedScepUrl: String? = null
+
+    // When set, the leaf is signed by a separate CA with this name and the chain is [leaf, CA].
+    var issuerName: String? = null
 
     init {
         if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
@@ -59,39 +63,47 @@ class MockScepClient : ScepClient {
         keyPairGen.initialize(2048)
         val keyPair = keyPairGen.genKeyPair()
 
-        val cert = generateSelfSignedCertificate(keyPair, subject)
+        val issuer = issuerName
+        val chain = if (issuer == null) {
+            listOf(generateSelfSignedCertificate(keyPair, subject))
+        } else {
+            val caKeyPair = keyPairGen.genKeyPair()
+            val caCert = generateSelfSignedCertificate(caKeyPair, issuer)
+            listOf(generateCertificate(keyPair.public, subject, caKeyPair, issuer), caCert)
+        }
 
         // Extract certificate metadata from generated certificate
-        val x509Cert = cert as X509Certificate
+        val x509Cert = chain.first() as X509Certificate
         val notAfter = x509Cert.notAfter
         val notBefore = x509Cert.notBefore
         val serialNumber = x509Cert.serialNumber
 
         return ScepResult(
             privateKey = keyPair.private,
-            certificateChain = listOf(cert),
+            certificateChain = chain,
             notAfter = notAfter,
             notBefore = notBefore,
             serialNumber = serialNumber,
         )
     }
 
-    private fun generateSelfSignedCertificate(keyPair: KeyPair, subject: String): Certificate {
+    private fun generateSelfSignedCertificate(keyPair: KeyPair, subject: String): Certificate =
+        generateCertificate(keyPair.public, subject, keyPair, subject)
+
+    private fun generateCertificate(publicKey: PublicKey, subject: String, signer: KeyPair, issuer: String): Certificate {
         val now = System.currentTimeMillis()
         val validityEnd = now + (1000L * 60 * 60 * 24 * 365)
 
-        val entity = X500Name(subject)
-
         val certBuilder = JcaX509v3CertificateBuilder(
-            entity,
+            X500Name(issuer),
             BigInteger.valueOf(System.currentTimeMillis()),
             Date(now),
             Date(validityEnd),
-            entity,
-            keyPair.public,
+            X500Name(subject),
+            publicKey,
         )
 
-        val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
+        val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(signer.private)
         val certHolder = certBuilder.build(contentSigner)
 
         return JcaX509CertificateConverter().getCertificate(certHolder)
@@ -106,5 +118,6 @@ class MockScepClient : ScepClient {
         enrollmentDelay = 0L
         capturedConfig = null
         capturedScepUrl = null
+        issuerName = null
     }
 }

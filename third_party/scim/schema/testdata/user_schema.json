@@ -1,0 +1,773 @@
+{
+  "attributes": [
+    {
+      "caseExact": false,
+      "description": "Unique identifier for the User, typically used by the user to directly authenticate to the service provider. Each User MUST include a non-empty userName value. This identifier MUST be unique across the service provider's entire set of Users. REQUIRED.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "userName",
+      "required": true,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "server"
+    },
+    {
+      "description": "The components of the user's real name. Providers MAY return just the full name as a single string in the formatted sub-attribute, or they MAY return just the individual component attributes using the other sub-attributes, or they MAY return both. If both variants are returned, they SHOULD be describing the same name, with the formatted name indicating how the component attributes should be combined.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "name",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "The full name, including all middle names, titles, and suffixes as appropriate, formatted for display (e.g., 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "formatted",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The family name of the User, or last name in most Western languages (e.g., 'Jensen' given the full name 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "familyName",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The given name of the User, or first name in most Western languages (e.g., 'Barbara' given the full name 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "givenName",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The middle name(s) of the User (e.g., 'Jane' given the full name 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "middleName",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The honorific prefix(es) of the User, or title in most Western languages (e.g., 'Ms.' given the full name 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "honorificPrefix",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The honorific suffix(es) of the User, or suffix in most Western languages (e.g., 'III' given the full name 'Ms. Barbara J Jensen, III').",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "honorificSuffix",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "caseExact": false,
+      "description": "The name of the User, suitable for display to end-users. The name SHOULD be the full name of the User being described, if known.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "displayName",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "The casual way to address the user in real life, e.g., 'Bob' or 'Bobby' instead of 'Robert'. This attribute SHOULD NOT be used to represent a User's username (e.g., 'bjensen' or 'mpepperidge').",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "nickName",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": true,
+      "description": "A fully qualified URL pointing to a page representing the User's online profile.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "profileUrl",
+      "referenceTypes": [
+        "external"
+      ],
+      "required": false,
+      "returned": "default",
+      "type": "reference",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "The user's title, such as \"Vice President.\"",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "title",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "Used to identify the relationship between the organization and the user. Typical values used might be 'Contractor', 'Employee', 'Intern', 'Temp', 'External', and 'Unknown', but any value may be used.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "userType",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "Indicates the User's preferred written or spoken language. Generally used for selecting a localized user interface; e.g., 'en_US' specifies the language English and country US.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "preferredLanguage",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "Used to indicate the User's default location for purposes of localizing items such as currency, date time format, or numerical representations.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "locale",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "caseExact": false,
+      "description": "The User's time zone in the 'Olson' time zone database format, e.g., 'America/Los_Angeles'.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "timezone",
+      "required": false,
+      "returned": "default",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "description": "A Boolean value indicating the User's administrative status.",
+      "multiValued": false,
+      "mutability": "readWrite",
+      "name": "active",
+      "required": false,
+      "returned": "default",
+      "type": "boolean"
+    },
+    {
+      "caseExact": false,
+      "description": "The User's cleartext password. This attribute is intended to be used as a means to specify an initial password when creating a new User or to reset an existing User's password.",
+      "multiValued": false,
+      "mutability": "writeOnly",
+      "name": "password",
+      "required": false,
+      "returned": "never",
+      "type": "string",
+      "uniqueness": "none"
+    },
+    {
+      "description": "Email addresses for the user. The value SHOULD be canonicalized by the service provider, e.g., 'bjensen@example.com' instead of 'bjensen@EXAMPLE.COM'. Canonical type values of 'work', 'home', and 'other'.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "emails",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "Email addresses for the user. The value SHOULD be canonicalized by the service provider, e.g., 'bjensen@example.com' instead of 'bjensen@EXAMPLE.COM'. Canonical type values of 'work', 'home', and 'other'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "work",
+            "home",
+            "other"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, e.g., 'work' or 'home'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute, e.g., the preferred mailing address or primary email address. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "Phone numbers for the User. The value SHOULD be canonicalized by the service provider according to the format specified in RFC 3966, e.g., 'tel:+1-201-555-0123'. Canonical type values of 'work', 'home', 'mobile', 'fax', 'pager', and 'other'.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "phoneNumbers",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "Phone number of the User.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "work",
+            "home",
+            "mobile",
+            "fax",
+            "pager",
+            "other"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, e.g., 'work', 'home', 'mobile'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute, e.g., the preferred phone number or primary phone number. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "Instant messaging addresses for the User.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "ims",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "Instant messaging address for the User.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "aim",
+            "gtalk",
+            "icq",
+            "xmpp",
+            "msn",
+            "skype",
+            "qq",
+            "yahoo"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, e.g., 'aim', 'gtalk', 'xmpp'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute, e.g., the preferred messenger or primary messenger. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "URLs of photos of the User.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "photos",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": true,
+          "description": "URL of a photo of the User.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "referenceTypes": [
+            "external"
+          ],
+          "required": false,
+          "returned": "default",
+          "type": "reference",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "photo",
+            "thumbnail"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, i.e., 'photo' or 'thumbnail'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute, e.g., the preferred photo or thumbnail. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "A physical mailing address for this User. Canonical type values of 'work', 'home', and 'other'. This attribute is a complex type with the following sub-attributes.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "addresses",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "The full mailing address, formatted for display or use with a mailing label. This attribute MAY contain newlines.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "formatted",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The full street address component, which may include house number, street name, P.O. box, and multi-line extended street address information. This attribute MAY contain newlines.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "streetAddress",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The city or locality component.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "locality",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The state or region component.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "region",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The zip code or postal code component.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "postalCode",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "The country name component.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "country",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "work",
+            "home",
+            "other"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, e.g., 'work' or 'home'.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute, e.g., the preferred address. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "A list of groups to which the user belongs, either through direct membership, through nested groups, or dynamically calculated.",
+      "multiValued": true,
+      "mutability": "readOnly",
+      "name": "groups",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "The identifier of the User's group.",
+          "multiValued": false,
+          "mutability": "readOnly",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": true,
+          "description": "The URI of the corresponding 'Group' resource to which the user belongs.",
+          "multiValued": false,
+          "mutability": "readOnly",
+          "name": "$ref",
+          "referenceTypes": [
+            "User",
+            "Group"
+          ],
+          "required": false,
+          "returned": "default",
+          "type": "reference",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readOnly",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "canonicalValues": [
+            "direct",
+            "indirect"
+          ],
+          "caseExact": false,
+          "description": "A label indicating the attribute's function, e.g., 'direct' or 'indirect'.",
+          "multiValued": false,
+          "mutability": "readOnly",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "A list of entitlements for the User that represent a thing the User has.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "entitlements",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "The value of an entitlement.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A label indicating the attribute's function.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "A list of roles for the User that collectively represent who the User is, e.g., 'Student', 'Faculty'.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "roles",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": false,
+          "description": "The value of a role.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A label indicating the attribute's function.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    },
+    {
+      "description": "A list of certificates issued to the User.",
+      "multiValued": true,
+      "mutability": "readWrite",
+      "name": "x509Certificates",
+      "required": false,
+      "returned": "default",
+      "subAttributes": [
+        {
+          "caseExact": true,
+          "description": "The value of an X.509 certificate.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "value",
+          "required": false,
+          "returned": "default",
+          "type": "binary",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A human-readable name, primarily used for display purposes. READ-ONLY.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "display",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "caseExact": false,
+          "description": "A label indicating the attribute's function.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "type",
+          "required": false,
+          "returned": "default",
+          "type": "string",
+          "uniqueness": "none"
+        },
+        {
+          "description": "A Boolean value indicating the 'primary' or preferred attribute value for this attribute. The primary attribute value 'true' MUST appear no more than once.",
+          "multiValued": false,
+          "mutability": "readWrite",
+          "name": "primary",
+          "required": false,
+          "returned": "default",
+          "type": "boolean"
+        }
+      ],
+      "type": "complex"
+    }
+  ],
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Schema"],
+  "description": "User Account",
+  "id": "urn:ietf:params:scim:schemas:core:2.0:User",
+  "name": "User"
+}

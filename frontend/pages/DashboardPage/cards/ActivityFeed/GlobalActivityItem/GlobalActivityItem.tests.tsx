@@ -3599,6 +3599,32 @@ describe("Activity Feed", () => {
     expect(screen.getByText("Asset tag")).toBeInTheDocument();
   });
 
+  it.each([
+    ["fleet", "changed the AI provider to Fleet's built-in AI."],
+    ["anthropic", "changed the AI provider to Anthropic."],
+    ["openai", "changed the AI provider to OpenAI."],
+  ])("renders a changed_ai_provider activity for %s", (provider, want) => {
+    const activity = createMockActivity({
+      type: ActivityType.ChangedAIProvider,
+      details: { provider },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText(want, { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders an edited_custom_ai_provider activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedCustomAIProvider,
+      details: { provider: "anthropic" },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText("edited custom AI settings.", { exact: false })
+    ).toBeInTheDocument();
+  });
+
   it("renders a deleted_custom_host_vital activity", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedCustomHostVital,

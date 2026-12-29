@@ -3,6 +3,7 @@
   "slug": "ironpython/windows",
   "package_identifier": "Microsoft.IronPython.3",
   "unique_identifier": "IronPython 3",
+  "open_process_names": ["ipy.exe", "ipy32.exe", "ipyw.exe", "ipyw32.exe"],
   "fuzzy_match_name": "IronPython 3%",
   "program_publisher": ".NET Foundation",
   "installer_arch": "x64",

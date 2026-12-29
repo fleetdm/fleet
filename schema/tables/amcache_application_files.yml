@@ -29,6 +29,9 @@ notes: |-
   on every Windows family, whereas path is empty on most Windows 11 rows and makes a poor filter
   there.
 
+  A join on this table without a filter or LIMIT on the outer table can block live reports on the
+  host for several minutes. Filter or LIMIT the outer table first.
+
   While Windows is writing to the Amcache hive, a query returns an error instead of possibly
   inconsistent rows. Run it again shortly.
 

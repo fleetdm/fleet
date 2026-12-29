@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.3.5004",
+      "version": "3.3.4.5118",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva' AND version_compare(version, '3.3.3.5004') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva' AND version_compare(version, '3.3.4.5118') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'affinity.exe');"
       },
-      "installer_url": "https://affinity-update.serif.com/windows/3/studio/retail/Affinity-Affinity-Store-x64-5004-20596bdfdd242bf0f3a45a6fd4ce4f845132454e.msix",
+      "installer_url": "https://affinity-update.serif.com/windows/3/studio/retail/Affinity-Affinity-Store-x64-5118-5d62505634a55780854331b778bd199454cdeb88.msix",
       "install_script_ref": "fbe6f8f2",
       "uninstall_script_ref": "f87fb66d",
-      "sha256": "012910a060a4fae20ed815c0589bb22aa49d7c8078ce5a2d8c48a7b19dfcef95",
+      "sha256": "9492bf910df67709051d815a84333af2dd23c5e68f0b1301d1ead015e2e2ba77",
       "default_categories": [
         "Productivity"
       ]

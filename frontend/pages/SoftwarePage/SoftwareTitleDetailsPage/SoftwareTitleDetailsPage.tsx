@@ -55,8 +55,8 @@ import { getPathWithQueryParams } from "utilities/url";
 import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import AndroidPlayStore from "../components/icons/AndroidPlayStore";
 import AppleAppStore from "../components/icons/AppleAppStore";
+import MicrosoftStore from "../components/icons/MicrosoftStore";
 import SoftwareIcon from "../components/icons/SoftwareIcon";
-import WindowsOS from "../components/icons/WindowsOS";
 import {
   getDefaultAutoUpdateFromVersions,
   getDisplayedSoftwareName,
@@ -506,7 +506,7 @@ const SoftwareTitleDetailsPage = ({
       const isAndroidPlayStoreApp = appStore.platform === "android";
       const getStoreIcon = () => {
         if (isAndroidPlayStoreApp) return AndroidPlayStore;
-        if (isMsStoreApp(appStore)) return WindowsOS;
+        if (isMsStoreApp(appStore)) return MicrosoftStore;
         return AppleAppStore;
       };
       const StoreIcon = getStoreIcon();

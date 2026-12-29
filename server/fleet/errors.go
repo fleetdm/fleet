@@ -35,7 +35,6 @@ var (
 	MyDeviceURLNotEnrolledMessage                = "The My device page isn't available until this host enrolls in MDM."
 	CantTurnOffMDMForWindowsHostsMessage         = "Can't turn off MDM for Windows hosts."
 	CantTurnOffMDMAlreadyTurnedOffMessage        = "Couldn't turn off MDM. This host already has MDM turned off."
-	CantTurnOffMDMForPersonalHostsMessage        = "Couldn't turn off MDM. This command isn't available for personal hosts."
 	CantUnenrollPendingUnenrollMessage           = "Couldn't unenroll. This host already has a pending unenroll. It will unenroll when it comes online."
 	CantWipePersonalHostsMessage                 = "Couldn't wipe. This command isn't available for personal hosts."
 	CantLockPersonalHostsMessage                 = "Couldn't lock. This command isn't available for personal hosts."
@@ -66,6 +65,7 @@ var (
 	AppStoreAppAlreadyAddedMessage        = "Couldn't add. %s already has %s on the %s fleet. To add another version, go to the software's details page and select Add version."
 	MicrosoftStorePlatformRequiredMessage = "Couldn't add software. platform is required for Microsoft Store apps."
 	MicrosoftStoreNoListingMessage        = "Couldn't add. This app isn't available in the Microsoft Store. Check the application ID and try again."
+	MicrosoftStoreInvalidIDMessage        = "Couldn't add. That doesn't look like a Microsoft Store ID. Store IDs are 12 to 14 letters and numbers, like 9NBLGGH4NNS1."
 	MicrosoftStoreNoPackageMessage        = "Couldn't add. Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games."
 	MicrosoftStoreUnreachableMessage      = "Couldn't add. Fleet couldn't reach the Microsoft Store. Please try again."
 	// Args: the app name from the Microsoft Store.
@@ -524,13 +524,6 @@ type UserMessageError = platform_http.UserMessageError
 // NewUserMessageError is an alias for platform_http.NewUserMessageError.
 var NewUserMessageError = platform_http.NewUserMessageError
 
-// IsJSONUnknownFieldError returns true if err is a JSON unknown field error.
-// There is no exported type or value for this error, so we have to match the
-// error message.
-func IsJSONUnknownFieldError(err error) bool {
-	return platform_http.IsJSONUnknownFieldError(err)
-}
-
 // GetJSONUnknownField returns the unknown field name from a JSON unknown field error.
 func GetJSONUnknownField(err error) *string {
 	return platform_http.GetJSONUnknownField(err)
@@ -584,7 +577,10 @@ func (fe FleetdError) ToMap() map[string]any {
 // with a failed request's response.
 type OrbitError struct {
 	Message string
-	code    int
+	// EntraTokenRequest, when set, is returned with END_USER_AUTH_REQUIRED so fleetd can
+	// authenticate the end user with an Entra-signed ID token instead of the browser.
+	EntraTokenRequest *OrbitEntraDeviceTokenRequest
+	code              int
 }
 
 // Error implements the error interface for the OrbitError.
@@ -890,9 +886,13 @@ func AppStoreAppScriptFieldUnsupportedMessage(field string, platform Installable
 	if platform == AndroidPlatform {
 		platformName = "Android"
 	}
-	reason := "scripts aren't supported on mobile"
+	device := "mobile"
+	if platform == TVOSPlatform {
+		device = "Apple TV"
+	}
+	reason := "scripts aren't supported on " + device
 	if field == "pre_install_query" {
-		reason = "queries aren't supported on mobile"
+		reason = "queries aren't supported on " + device
 	}
 	return fmt.Sprintf("%s isn't supported for %s apps, because %s.", field, platformName, reason)
 }

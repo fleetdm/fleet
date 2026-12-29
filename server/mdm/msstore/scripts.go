@@ -34,6 +34,11 @@ func LooksLikeStoreID(s string) bool {
 	return looseStoreIDRegex.MatchString(s) && hasLetterRegex.MatchString(s)
 }
 
+// IsValidStoreID reports whether s is a well-formed Microsoft Store ID, in any case.
+func IsValidStoreID(s string) bool {
+	return looseStoreIDRegex.MatchString(s)
+}
+
 // IsPackageFamilyName reports whether s is a well-formed package family name, like OpenAI.Codex_2p2nqsd0c76g0.
 func IsPackageFamilyName(s string) bool {
 	return packageFamilyNameRegex.MatchString(s)

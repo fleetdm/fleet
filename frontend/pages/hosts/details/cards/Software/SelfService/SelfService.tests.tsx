@@ -12,6 +12,7 @@ import {
   DEFAULT_HOST_HOSTNAME,
   createMockHostSoftwarePackage,
 } from "__mocks__/hostMock";
+import { notify } from "components/ToastNotification";
 import { customDeviceSoftwareHandler } from "test/handlers/device-handler";
 import { emptyDeviceSelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
 import mockServer from "test/mock-server";
@@ -22,6 +23,15 @@ import {
 } from "test/test-utils";
 
 import SelfService, { ISoftwareSelfServiceProps } from "./SelfService";
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 /**
  * Finds the "More" actions dropdown combobox.
@@ -595,5 +605,92 @@ describe("SelfService", () => {
       .map((row) => expected.find((n) => row.textContent?.includes(n)));
 
     expect(rendered).toEqual(expected);
+  });
+
+  it("renders the admin display name override in the Uninstall confirmation modal", async () => {
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            id: 1,
+            name: "clipy.app",
+            display_name: "Clipy Pro",
+            status: "installed",
+            installed_versions: [DEFAULT_INSTALLED_VERSION],
+          }),
+        ],
+      })
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(<SelfService {...TEST_PROPS} />);
+
+    await screen.findAllByText("Clipy Pro");
+
+    const moreDropdown = getMoreDropdown();
+    await user.click(moreDropdown);
+    const listboxId = moreDropdown.getAttribute("aria-controls");
+    const dropdown = listboxId ? document.getElementById(listboxId) : null;
+    if (!dropdown) {
+      throw new Error("Could not find the dropdown actions");
+    }
+    await user.click(within(dropdown).getByText(/Uninstall/i));
+
+    const body = await screen.findByText(
+      /Uninstalling this software will remove it and may remove Clipy Pro data from your device/i
+    );
+    expect(body).toBeVisible();
+    expect(
+      screen.queryByText(/may remove clipy\.app data/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders the display name override in the 'Couldn't update' batch failure toast", async () => {
+    const LAST_INSTALL_AT = "2022-01-01T12:00:00Z";
+    const HOST_SOFTWARE_UPDATED_AT = "2022-06-01T12:00:00Z";
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            id: 1,
+            name: "vscode.app",
+            display_name: "Custom name for VS Code",
+            status: "installed",
+            installed_versions: [
+              { ...DEFAULT_INSTALLED_VERSION, version: "1.0.0" },
+            ],
+            package: createMockHostSoftwarePackage({
+              version: "2.0.0",
+              last_install: {
+                install_uuid: "abc-123",
+                installed_at: LAST_INSTALL_AT,
+              },
+            }),
+          }),
+        ],
+        count: 1,
+      }),
+      http.post(baseUrl("/device/:token/software/install/:id"), () =>
+        HttpResponse.json({ message: "boom" }, { status: 500 })
+      )
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(
+      <SelfService
+        {...TEST_PROPS}
+        hostSoftwareUpdatedAt={HOST_SOFTWARE_UPDATED_AT}
+      />
+    );
+
+    await screen.findByRole("button", { name: "Update all" });
+    await user.click(screen.getByRole("button", { name: "Update all" }));
+
+    await waitFor(() => {
+      expect(notify.batch).toHaveBeenCalled();
+    });
+    const batchArg = (notify.batch as jest.Mock).mock.calls[0][0];
+    expect(batchArg[0].message).toContain("Custom name for VS Code");
+    expect(batchArg[0].message).not.toContain("vscode.app");
   });
 });

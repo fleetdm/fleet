@@ -209,7 +209,7 @@ To verify the MDM command result with `fleetctl`, use something like the command
 
 `fleetctl get mdm-command-results --id=<insert-command-id>`
 
-If you generated the `CommandUUID`, add that value in the `--id` field. If you did not generate a command ID, one will be added to the MDM command by Fleet and it should appear in a succesful response after execution or in the MDM command results stored in Fleet. For Android, Fleet always generates the command ID, since the AMAPI payload has no `CommandUUID` field.
+If you generated the `CommandUUID`, add that value in the `--id` field. If you did not generate a command ID, one will be added to the MDM command by Fleet and it should appear in a successful response after execution or in the MDM command results stored in Fleet. For Android, Fleet always generates the command ID, since the AMAPI payload has no `CommandUUID` field.
 
 For Android hosts, `command_status` in the [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#get-mdm-command-results) response is `pending` until the device executes the command, `acknowledged` once it succeeds, or `error` if the Android Management API or the device rejects it.
 

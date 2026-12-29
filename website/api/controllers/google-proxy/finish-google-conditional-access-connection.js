@@ -256,7 +256,7 @@ module.exports = {
         },
       })
       .timeout(GOOGLE_REQUEST_TIMEOUT_MS)
-      .tolerate();
+      .tolerate(()=>{});
     }
 
     // Another connection for this customer may have finished while Google was called.

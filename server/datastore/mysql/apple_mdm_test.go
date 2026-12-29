@@ -168,6 +168,7 @@ func TestMDMApple(t *testing.T) {
 		{"SetMDMAppleProfilesWithVariables", testSetMDMAppleProfilesWithVariables},
 		{"GetNanoMDMEnrollmentDetails", testGetNanoMDMEnrollmentDetails},
 		{"GetNanoMDMUserEnrollment", testGetNanoMDMUserEnrollment},
+		{"GetAppleStoredAuthenticate", testGetAppleStoredAuthenticate},
 		{"TestDeleteMDMAppleDeclarationWithPendingInstalls", testDeleteMDMAppleDeclarationWithPendingInstalls},
 		{"TestUpdateNanoMDMUserEnrollmentUsername", testUpdateNanoMDMUserEnrollmentUsername},
 		{"TestLockUnlockWipeIphone", testLockUnlockWipeIphone},
@@ -12189,6 +12190,33 @@ func testGetNanoMDMEnrollmentDetails(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, details)
 	assert.True(t, details.BootstrapTokenEscrowed)
+
+	// unlock token: not set by default
+	assert.Nil(t, details.UnlockToken)
+
+	// set an unlock token and verify it round-trips
+	unlockTokenValue := "test-unlock-token-bytes"
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE nano_devices SET unlock_token=?, unlock_token_at=CURRENT_TIMESTAMP WHERE id = ?`, []byte(unlockTokenValue), host.UUID)
+		return err
+	})
+
+	details, err = ds.GetNanoMDMEnrollmentDetails(ctx, host.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, details)
+	require.NotNil(t, details.UnlockToken)
+	assert.Equal(t, unlockTokenValue, *details.UnlockToken)
+
+	// NULL unlock token returns nil
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE nano_devices SET unlock_token=NULL WHERE id = ?`, host.UUID)
+		return err
+	})
+
+	details, err = ds.GetNanoMDMEnrollmentDetails(ctx, host.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, details)
+	assert.Nil(t, details.UnlockToken)
 }
 
 func testGetNanoMDMUserEnrollment(t *testing.T, ds *Datastore) {
@@ -16398,4 +16426,45 @@ func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
 		"batch-host-b": "failed",
 		"batch-host-c": "pending",
 	}, decls)
+}
+
+func testGetAppleStoredAuthenticate(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	authenticate := func(idKey, id, serial string) string {
+		var serialEntry string
+		if serial != "" {
+			serialEntry = `<key>SerialNumber</key><string>` + serial + `</string>`
+		}
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>MessageType</key><string>Authenticate</string>
+<key>Topic</key><string>com.apple.mgmt.test</string>
+<key>` + idKey + `</key><string>` + id + `</string>` + serialEntry + `
+</dict></plist>`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		// the undecodable row's serial_number isn't returned, as only a decoded Authenticate is trusted
+		_, err := q.ExecContext(ctx, `INSERT INTO nano_devices (id, serial_number, authenticate) VALUES (?, ?, ?), (?, NULL, ?), (?, ?, ?)`,
+			"device-udid", "C02SERIAL", authenticate("UDID", "device-udid", "C02SERIAL"),
+			"user-enrollment-id", authenticate("EnrollmentID", "user-enrollment-id", ""),
+			"undecodable", "C02OTHER", "test",
+		)
+		return err
+	})
+
+	type stored struct {
+		enrollType mdm.EnrollType
+		serial     string
+	}
+	for id, want := range map[string]stored{
+		"device-udid":        {mdm.Device, "C02SERIAL"},
+		"user-enrollment-id": {mdm.UserEnrollmentDevice, ""},
+		"undecodable":        {},
+		"unknown":            {},
+	} {
+		enrollType, serial, err := ds.GetAppleStoredAuthenticate(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, stored{enrollType, serial}, id)
+	}
 }

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add Android fleet default policies", Up_20261113161959, Down_20261113161959)
+	MigrationClient.AddMigration("Add Android fleet default policies", Up_20261113161959)
 }
 
 // Up_20261113161959 tracks the per-fleet Android default policies that enrollment tokens point at.
@@ -32,9 +32,5 @@ func Up_20261113161959(tx *sql.Tx) error {
 		ADD COLUMN uses_fleet_policy TINYINT(1) NOT NULL DEFAULT 0`); err != nil {
 		return fmt.Errorf("adding uses_fleet_policy to android_zero_touch_tokens: %w", err)
 	}
-	return nil
-}
-
-func Down_20261113161959(tx *sql.Tx) error {
 	return nil
 }

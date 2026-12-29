@@ -96,6 +96,7 @@ var catalogExclusions = []catalogExclusion{
 	{method: http.MethodPost, path: "/api/v1/fleet/scripts/run/sync", reason: "undocumented"},
 	{method: http.MethodPatch, path: "/api/v1/fleet/software/titles/:id/name", reason: "undocumented"},
 	{method: http.MethodPost, path: "/api/v1/fleet/software/titles/:title_id/package/token", reason: "undocumented"},
+	{method: http.MethodPost, path: "/api/v1/fleet/software/titles/:title_id/packages/:package_id/token", reason: "undocumented"},
 	{method: http.MethodGet, path: "/api/v1/fleet/spec/labels/:name", reason: "undocumented"},
 	{method: http.MethodGet, path: "/api/v1/fleet/spec/reports", reason: "undocumented"},
 	{method: http.MethodGet, path: "/api/v1/fleet/spec/reports/:name", reason: "undocumented"},

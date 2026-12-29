@@ -223,7 +223,7 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsAddRejected() {
 	before := env.store.requestCount()
 	for _, id := range []string{" " + msChatGPTID, "https://apps.microsoft.com/detail/" + msChatGPTID} {
 		_, msg = s.msAdd(env.fleetA.ID, id, http.StatusUnprocessableEntity)
-		assert.Contains(t, msg, fleet.MicrosoftStoreNoListingMessage, id)
+		assert.Contains(t, msg, fleet.MicrosoftStoreInvalidIDMessage, id)
 	}
 	assert.Equal(t, before, env.store.requestCount())
 

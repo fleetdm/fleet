@@ -56,7 +56,6 @@ func SetUpSuite(t *testing.T, uniqueTestName string, opts ...SuiteOption) *Suite
 		slogLogger,
 		ds,
 		&proxy,
-		"test-private-key",
 		ds,
 		fleetSvc.NewActivity,
 		config.AndroidAgentConfig{

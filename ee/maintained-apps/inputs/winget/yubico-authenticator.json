@@ -3,6 +3,7 @@
   "slug": "yubico-authenticator/windows",
   "package_identifier": "Yubico.Authenticator",
   "unique_identifier": "Yubico Authenticator",
+  "open_process_names": ["authenticator.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

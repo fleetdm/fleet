@@ -17,13 +17,13 @@ type TestingT interface {
 }
 
 // ElementsMatchSkipID asserts that the elements match, skipping any field with
-// name "ID".
+// a name ending in "ID", and the generated LastInstalledAt timestamp.
 func ElementsMatchSkipID(t TestingT, listA, listB interface{}, msgAndArgs ...interface{}) (ok bool) {
 	t.Helper()
 
 	opt := cmp.FilterPath(func(p cmp.Path) bool {
 		for _, ps := range p {
-			if ps, ok := ps.(cmp.StructField); ok && strings.HasSuffix(ps.Name(), "ID") {
+			if ps, ok := ps.(cmp.StructField); ok && (strings.HasSuffix(ps.Name(), "ID") || ps.Name() == "LastInstalledAt") {
 				return true
 			}
 		}
@@ -33,14 +33,14 @@ func ElementsMatchSkipID(t TestingT, listA, listB interface{}, msgAndArgs ...int
 }
 
 // ElementsMatchSkipIDAndHostCount asserts that the elements match, skipping any field with
-// name "ID" or "HostCount".
+// name "ID", "HostCount", "TitleID" or "LastInstalledAt".
 func ElementsMatchSkipIDAndHostCount(t TestingT, listA, listB interface{}, msgAndArgs ...interface{}) (ok bool) {
 	t.Helper()
 
 	opt := cmp.FilterPath(func(p cmp.Path) bool {
 		for _, ps := range p {
 			// We don't need the TitleID in most cases, only used for software title display names functionality.
-			if ps, ok := ps.(cmp.StructField); ok && (ps.Name() == "ID" || ps.Name() == "HostCount" || ps.Name() == "TitleID") {
+			if ps, ok := ps.(cmp.StructField); ok && (ps.Name() == "ID" || ps.Name() == "HostCount" || ps.Name() == "TitleID" || ps.Name() == "LastInstalledAt") {
 				return true
 			}
 		}
@@ -66,30 +66,6 @@ func ElementsMatchSkipTimestampsID(t TestingT, listA, listB interface{}, msgAndA
 		return false
 	}, cmp.Ignore())
 	return ElementsMatchWithOptions(t, listA, listB, []cmp.Option{opt}, msgAndArgs)
-}
-
-// EqualSkipTimestampsID asserts that the structs are equal, skipping any field
-// with name "ID", "CreatedAt", and "UpdatedAt". This is useful for comparing
-// after DB insertion.
-func EqualSkipTimestampsID(t TestingT, a, b interface{}, msgAndArgs ...interface{}) (ok bool) {
-	t.Helper()
-
-	opt := cmp.FilterPath(func(p cmp.Path) bool {
-		for _, ps := range p {
-			if ps, ok := ps.(cmp.StructField); ok {
-				switch ps.Name() { //nolint:gocritic // ignore singleCaseSwitch
-				case "ID", "UpdateCreateTimestamps", "CreateTimestamp", "UpdateTimestamp", "CreatedAt", "UpdatedAt":
-					return true
-				}
-			}
-		}
-		return false
-	}, cmp.Ignore())
-
-	if !cmp.Equal(a, b, opt) {
-		return assert.Fail(t, cmp.Diff(a, b, opt), msgAndArgs...)
-	}
-	return true
 }
 
 // The below functions adapted from

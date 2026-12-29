@@ -21,7 +21,9 @@ package sso
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"strings"
 
 	"github.com/crewjam/saml"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -127,9 +129,15 @@ func SAMLProviderFromSessionOrConfiguredMetadata(
 		AllowIDPInitiated: settings.EnableSSOIdPLogin && idpInitiated,
 	}
 	if provider.AllowIDPInitiated {
-		// Some IdPs set InResponseTo on IdP-initiated responses, which the library
-		// rejects by default because there is no request to match.
-		provider.ValidateRequestID = func(saml.Response, []string) error { return nil }
+		// Some IdPs set InResponseTo on IdP-initiated responses. One answering a Fleet
+		// request still needs its session, or a response captured before the user's
+		// browser posts it could log in without them.
+		provider.ValidateRequestID = func(response saml.Response, _ []string) error {
+			if strings.HasPrefix(response.InResponseTo, requestIDPrefix) {
+				return errors.New("response answers a Fleet-initiated SSO request but has no SSO session")
+			}
+			return nil
+		}
 	}
 	return provider, requestID, redirectURL, nil
 }
