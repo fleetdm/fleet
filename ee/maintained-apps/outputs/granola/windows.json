@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.971.5",
+      "version": "7.971.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Granola %' AND publisher = 'Granola';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Granola %' AND publisher = 'Granola' AND version_compare(version, '7.971.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Granola %' AND publisher = 'Granola' AND version_compare(version, '7.971.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'granola.exe');"
       },
-      "installer_url": "https://dr2v7l5emb758.cloudfront.net/7.971.5/Granola-7.971.5-win-x64.exe",
+      "installer_url": "https://dr2v7l5emb758.cloudfront.net/7.971.6/Granola-7.971.6-win-x64.exe",
       "install_script_ref": "98574aac",
       "uninstall_script_ref": "ebc4dcaf",
-      "sha256": "05ca9b984fba81d60f3528625a1c2ee1dedf48168bb0d2759842f6a25fc969c8",
+      "sha256": "461c1be1385150e1075b4cdd46bbf3d175a0c8bf4502ec7ab2c20934dcdced7b",
       "default_categories": [
         "Productivity"
       ]
