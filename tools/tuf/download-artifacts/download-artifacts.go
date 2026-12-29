@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,6 +37,7 @@ func main() {
 func orbitCommand() *cli.Command {
 	var (
 		gitTag          string
+		gitCommit       string
 		outputDirectory string
 		githubUsername  string
 		githubAPIToken  string
@@ -51,6 +53,13 @@ func orbitCommand() *cli.Command {
 				Required:    true,
 				Destination: &gitTag,
 				Usage:       "git tag generated for the orbit release",
+			},
+			&cli.StringFlag{
+				Name:        "git-commit",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GIT_COMMIT"},
+				Required:    true,
+				Destination: &gitCommit,
+				Usage:       "commit the git tag points to",
 			},
 			&cli.StringFlag{
 				Name:        "output-directory",
@@ -87,7 +96,7 @@ func orbitCommand() *cli.Command {
 				"linux-arm64":   "orbit-linux-arm64",
 				"windows":       "orbit-windows",
 				"windows-arm64": "orbit-windows-arm64",
-			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{event: "push", headSHA: gitCommit}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }
@@ -95,6 +104,7 @@ func orbitCommand() *cli.Command {
 func desktopCommand() *cli.Command {
 	var (
 		gitTag          string
+		gitCommit       string
 		outputDirectory string
 		githubUsername  string
 		githubAPIToken  string
@@ -110,6 +120,13 @@ func desktopCommand() *cli.Command {
 				Required:    true,
 				Destination: &gitTag,
 				Usage:       "git tag generated for the desktop release",
+			},
+			&cli.StringFlag{
+				Name:        "git-commit",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GIT_COMMIT"},
+				Required:    true,
+				Destination: &gitCommit,
+				Usage:       "commit the git tag points to",
 			},
 			&cli.StringFlag{
 				Name:        "output-directory",
@@ -146,7 +163,7 @@ func desktopCommand() *cli.Command {
 				"linux-arm64":   "desktop-arm64.tar.gz",
 				"windows":       "fleet-desktop.exe",
 				"windows-arm64": "fleet-desktop-arm64.exe",
-			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{event: "push", headSHA: gitCommit}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }
@@ -320,18 +337,27 @@ var windowsSignInArtifactNames = map[string]string{
 	"windows-arm64": "windows-sign-in-arm64.tar.gz",
 }
 
-// runFilter narrows the run lookup beyond the head branch. Empty fields match any run.
+const (
+	repoOwner = "fleetdm"
+	repoName  = "fleet"
+)
+
+// runFilter pins the run lookup to a release's own build. Both fields are required.
 type runFilter struct {
 	event   string
 	headSHA string
 }
 
-// findRun returns the newest run for headBranch that matches filter.
+// findRun returns the newest run for headBranch that matches filter and was built from Fleet's repository.
 func findRun(runs []*github.WorkflowRun, headBranch string, filter runFilter) *github.WorkflowRun {
+	if headBranch == "" || filter.event == "" || filter.headSHA == "" {
+		return nil
+	}
 	for _, wr := range runs {
 		if wr.GetHeadBranch() == headBranch &&
-			(filter.event == "" || wr.GetEvent() == filter.event) &&
-			(filter.headSHA == "" || wr.GetHeadSHA() == filter.headSHA) {
+			wr.GetEvent() == filter.event &&
+			wr.GetHeadSHA() == filter.headSHA &&
+			wr.GetHeadRepository().GetFullName() == repoOwner+"/"+repoName {
 			return wr
 		}
 	}
@@ -359,6 +385,9 @@ func artifactURLs(artifacts []*github.Artifact, artifactNames map[string]string)
 func downloadComponents(workflowName string, headBranch string, artifactNames map[string]string, filter runFilter, outputDirectory string,
 	githubUsername string, githubAPIToken string, retry bool,
 ) error {
+	if filter.event == "" || filter.headSHA == "" {
+		return errors.New("the workflow run's event and commit are required")
+	}
 	if err := os.RemoveAll(outputDirectory); err != nil {
 		return err
 	}
@@ -374,16 +403,13 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		return err
 	}
 	for {
-		workflow, _, err := gc.Actions.GetWorkflowByFileName(ctx, "fleetdm", "fleet", workflowName)
+		workflow, _, err := gc.Actions.GetWorkflowByFileName(ctx, repoOwner, repoName, workflowName)
 		if err != nil {
 			return err
 		}
-		var opts *github.ListWorkflowRunsOptions
-		if filter != (runFilter{}) {
-			// Also filter on the server, so the run isn't missed past the first page.
-			opts = &github.ListWorkflowRunsOptions{Event: filter.event, HeadSHA: filter.headSHA}
-		}
-		workflowRuns, _, err := gc.Actions.ListWorkflowRunsByID(ctx, "fleetdm", "fleet", *workflow.ID, opts)
+		// Also filter on the server, so the run isn't missed past the first page.
+		opts := &github.ListWorkflowRunsOptions{Branch: headBranch, Event: filter.event, HeadSHA: filter.headSHA}
+		workflowRuns, _, err := gc.Actions.ListWorkflowRunsByID(ctx, repoOwner, repoName, *workflow.ID, opts)
 		if err != nil {
 			return err
 		}
@@ -394,6 +420,7 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		fmt.Printf("Workflow not available yet, it might be queued, retrying in 60s...\n")
 		fmt.Printf("Looking for workflow: %s\n", workflowName)
 		fmt.Printf("Looking for branch/tag: %s\n", headBranch)
+		fmt.Printf("Looking for commit: %s (event: %s)\n", filter.headSHA, filter.event)
 		fmt.Printf("Recent workflow runs found:\n")
 		for i, wr := range workflowRuns.WorkflowRuns {
 			if i >= 5 {
@@ -404,18 +431,19 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		time.Sleep(60 * time.Second)
 	}
 	if workflowRun == nil {
-		return fmt.Errorf("workflow with tag %s not found", headBranch)
+		return fmt.Errorf("workflow run for %s at commit %s not found", headBranch, filter.headSHA)
 	}
 	fmt.Printf("Found workflow run:\n")
 	fmt.Printf("  Workflow: %s\n", workflowName)
 	fmt.Printf("  Branch/Tag: %s\n", headBranch)
+	fmt.Printf("  Commit: %s\n", filter.headSHA)
 	fmt.Printf("  Run ID: %d\n", *workflowRun.ID)
 	fmt.Printf("  Status: %s\n", *workflowRun.Status)
 	fmt.Printf("  Conclusion: %s\n", workflowRun.GetConclusion())
 	fmt.Printf("  URL: %s\n", *workflowRun.HTMLURL)
 	var urls map[string]string
 	for {
-		artifactList, _, err := gc.Actions.ListWorkflowRunArtifacts(ctx, "fleetdm", "fleet", *workflowRun.ID, nil)
+		artifactList, _, err := gc.Actions.ListWorkflowRunArtifacts(ctx, repoOwner, repoName, *workflowRun.ID, nil)
 		if err != nil {
 			return err
 		}
@@ -460,6 +488,7 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 func osquerydCommand() *cli.Command {
 	var (
 		gitBranch       string
+		gitCommit       string
 		outputDirectory string
 		githubUsername  string
 		githubAPIToken  string
@@ -475,6 +504,13 @@ func osquerydCommand() *cli.Command {
 				Required:    true,
 				Destination: &gitBranch,
 				Usage:       "branch name used to bump the osqueryd version",
+			},
+			&cli.StringFlag{
+				Name:        "git-commit",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GIT_COMMIT"},
+				Required:    true,
+				Destination: &gitCommit,
+				Usage:       "head commit of the git branch",
 			},
 			&cli.StringFlag{
 				Name:        "output-directory",
@@ -505,13 +541,14 @@ func osquerydCommand() *cli.Command {
 			},
 		},
 		Action: func(c *cli.Context) error {
+			// osqueryd is built by the version bump PR, not by a tag push.
 			return downloadComponents("generate-osqueryd-targets.yml", gitBranch, map[string]string{
 				"macos":         "osqueryd.app.tar.gz",
 				"linux":         "osqueryd",
 				"linux-arm64":   "osqueryd-arm64",
 				"windows":       "osqueryd.exe",
 				"windows-arm64": "osqueryd-arm64.exe",
-			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{event: "pull_request", headSHA: gitCommit}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }

@@ -3,10 +3,12 @@ package dataflattentable
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/dataflatten"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/tablehelpers"
 	"github.com/osquery/osquery-go"
@@ -37,7 +39,13 @@ type Table struct {
 	binDirs  []string
 
 	keyValueSeparator string
+
+	maxOutputBytes int // 0 means defaultMaxOutputBytes
 }
+
+// defaultMaxOutputBytes caps the estimated heap of one query's result rows. A
+// path glob can match many files.
+const defaultMaxOutputBytes = 100 * units.MiB
 
 // AllTablePlugins is a helper to return all the expected flattening tables.
 func AllTablePlugins(logger zerolog.Logger) []osquery.OsqueryPlugin {
@@ -82,6 +90,11 @@ func TablePlugin(logger zerolog.Logger, dataSourceType DataSourceType) osquery.O
 
 func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
 	var results []map[string]string
+	outputBytes := 0
+	maxOutputBytes := t.maxOutputBytes
+	if maxOutputBytes == 0 {
+		maxOutputBytes = defaultMaxOutputBytes
+	}
 
 	requestedPaths := tablehelpers.GetConstraints(queryContext, "path")
 	if len(requestedPaths) == 0 {
@@ -98,20 +111,32 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 
 		for _, filePath := range filePaths {
 			for _, dataQuery := range tablehelpers.GetConstraints(queryContext, "query", tablehelpers.WithDefaults("*")) {
-				subresults, err := t.generatePath(filePath, dataQuery)
+				rows, err := t.generatePath(filePath, dataQuery)
+				// A file over a limit fails the query: skipping it would look like
+				// a complete scan to a policy.
+				if errors.Is(err, dataflatten.ErrLimit) {
+					return nil, fmt.Errorf("%s: %w", filePath, err)
+				}
 				if err != nil {
 					t.logger.Info().Err(err).Str("path", filePath).Msg("failed to get data for path")
 					continue
 				}
 
-				results = append(results, subresults...)
+				rowData := map[string]string{"path": filePath}
+				size := outputSize(rows, dataQuery, rowData)
+				// Fail rather than return a partial result a policy could misread.
+				if outputBytes+size > maxOutputBytes {
+					return nil, fmt.Errorf("output exceeds maximum of %d bytes at %s", maxOutputBytes, filePath)
+				}
+				outputBytes += size
+				results = append(results, ToMap(rows, dataQuery, rowData)...)
 			}
 		}
 	}
 	return results, nil
 }
 
-func (t *Table) generatePath(filePath string, dataQuery string) ([]map[string]string, error) {
+func (t *Table) generatePath(filePath string, dataQuery string) ([]dataflatten.Row, error) {
 	flattenOpts := []dataflatten.FlattenOpts{
 		dataflatten.WithLogger(t.logger),
 		dataflatten.WithNestedPlist(),
@@ -124,9 +149,5 @@ func (t *Table) generatePath(filePath string, dataQuery string) ([]map[string]st
 		return nil, fmt.Errorf("parsing data: %w", err)
 	}
 
-	rowData := map[string]string{
-		"path": filePath,
-	}
-
-	return ToMap(data, dataQuery, rowData), nil
+	return data, nil
 }

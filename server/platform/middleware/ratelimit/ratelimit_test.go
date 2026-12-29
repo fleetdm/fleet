@@ -74,6 +74,45 @@ func TestLimit(t *testing.T) {
 	assert.Equal(t, uint(2), endpointCallCount) // when rate limit is exceeded, shouldn't call endpoint
 }
 
+func TestLimitPerContextKey(t *testing.T) {
+	t.Parallel()
+
+	type ctxKey struct{}
+	withValue := func(v string) context.Context { return context.WithValue(t.Context(), ctxKey{}, v) }
+
+	store, err := memstore.New(0)
+	require.NoError(t, err)
+	limiter := NewMiddleware(store)
+	quota := throttled.RateQuota{MaxRate: throttled.PerHour(1), MaxBurst: 0}
+	next := func(context.Context, any) (any, error) { return struct{}{}, nil }
+
+	keyed := limiter.Limit("test_limit", quota, PerContextKey(func(ctx context.Context) string {
+		v, _ := ctx.Value(ctxKey{}).(string)
+		return v
+	}))(next)
+	shared := limiter.Limit("test_limit", quota)(next)
+
+	requireLimited := func(err error) {
+		t.Helper()
+		var rle Error
+		require.ErrorAs(t, err, &rle)
+	}
+
+	// each value has its own quota
+	_, err = keyed(withValue("a"), nil)
+	require.NoError(t, err)
+	_, err = keyed(withValue("a"), nil)
+	requireLimited(err)
+	_, err = keyed(withValue("b"), nil)
+	require.NoError(t, err)
+
+	// an empty value uses the shared bucket
+	_, err = keyed(withValue(""), nil)
+	require.NoError(t, err)
+	_, err = shared(t.Context(), nil)
+	requireLimited(err)
+}
+
 func TestNewErrorMiddlewarePanics(t *testing.T) {
 	defer func() {
 		if r := recover(); r == nil {

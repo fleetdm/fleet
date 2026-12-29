@@ -32,7 +32,7 @@ var preInstalled = []string{
 // refuses to touch that bundle again (exit 3010, nothing changed) until the
 // restart clears it. The runner can't restart before the uninstall check, so
 // clear the markers in its place.
-func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, _ string) error {
+func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, _ []string) error {
 	for _, uninstallKey := range []string{
 		`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
 		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,

@@ -1156,6 +1156,44 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 	}
 }
 
+func TestDetailQueriesSystemInfoSerial(t *testing.T) {
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
+
+	const storedSerial = "C02XK1ZZJG5H"
+	cases := []struct {
+		name        string
+		stored      string
+		reported    string
+		wantSerial  string
+		wantWarnLog bool
+	}{
+		{"first report sets the serial", "", storedSerial, storedSerial, false},
+		{"same serial", storedSerial, storedSerial, storedSerial, false},
+		{"case-only difference keeps the stored serial", storedSerial, strings.ToLower(storedSerial), storedSerial, false},
+		{"different serial is ignored", storedSerial, "C02OTHERJG5H", storedSerial, true},
+		{"empty serial is ignored", storedSerial, "", storedSerial, false},
+		{"placeholder serial is ignored", storedSerial, "Default string", storedSerial, false},
+		{"placeholder serial on a host without one", "", "Default string", "", false},
+		{"-1 is ignored", storedSerial, "-1", storedSerial, false},
+		{"recorded placeholder is replaced", "Default string", storedSerial, storedSerial, false},
+		{"recorded placeholder is cleared by a placeholder", "System Serial Number", "Default string", "", false},
+		{"recorded -1 is replaced", "-1", storedSerial, storedSerial, false},
+		{"recorded repeated character is replaced", "0", storedSerial, storedSerial, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			host := fleet.Host{UUID: "host-uuid", HardwareSerial: c.stored}
+
+			err := ingest(t.Context(), logger, &host, []map[string]string{{"uuid": "host-uuid", "hardware_serial": c.reported}})
+			require.NoError(t, err)
+			require.Equal(t, c.wantSerial, host.HardwareSerial)
+			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
+		})
+	}
+}
+
 func TestDetailQueriesUptimeChrome(t *testing.T) {
 	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["uptime"]
 	assert.Contains(t, query.Platforms, "chrome")
@@ -7219,4 +7257,74 @@ func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
 	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
 	require.NoError(t, err)
 	require.Equal(t, *want, byName["7-Zip"])
+}
+
+// TestSoftwareMacOSHashingSkipsWriteProtectedApps runs the codesign and executable hash override
+// queries against sqlite, which osquery embeds. Apps on the sealed system volume (and its
+// cryptexes, where Safari lives) or SIP-protected /Library/Apple can't be modified, so they aren't
+// signed-checked or hashed; apps on the writable volume still are.
+func TestSoftwareMacOSHashingSkipsWriteProtectedApps(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	paths := []string{
+		"/System/Applications/Music.app",
+		"/System/Library/CoreServices/PassViewer.app",
+		"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+		"/Library/Apple/System/Library/CoreServices/XProtect.app",
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+	wantKept := []string{
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+
+	_, err = db.Exec(`
+		CREATE TABLE apps (path TEXT);
+		CREATE TABLE codesign (path TEXT);
+		CREATE TABLE executable_hashes (path TEXT);`)
+	require.NoError(t, err)
+	for _, p := range paths {
+		for _, insert := range []string{
+			`INSERT INTO apps VALUES (?)`,
+			`INSERT INTO codesign VALUES (?)`,
+			`INSERT INTO executable_hashes VALUES (?)`,
+		} {
+			_, err = db.Exec(insert, p)
+			require.NoError(t, err)
+		}
+	}
+
+	for _, name := range []string{"macos_codesign", "macos_executable_sha256"} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := db.Query(SoftwareOverrideQueries[name].Query)
+			require.NoError(t, err)
+			defer rows.Close()
+			cols, err := rows.Columns()
+			require.NoError(t, err)
+			pathIdx := slices.Index(cols, "path")
+			require.NotEqual(t, -1, pathIdx)
+
+			var got []string
+			for rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				require.NoError(t, rows.Scan(ptrs...))
+				got = append(got, vals[pathIdx].(string))
+			}
+			require.NoError(t, rows.Err())
+			require.ElementsMatch(t, wantKept, got)
+		})
+	}
 }

@@ -45,6 +45,10 @@ import (
 // https://github.com/fleetdm/fleet/issues/25993
 var invalidHardwareSerialRegexp = regexp.MustCompile("(?i)(?:default|serial|string)")
 
+func isPlaceholderHardwareSerial(serial string) bool {
+	return serial == "-1" || invalidHardwareSerialRegexp.MatchString(serial) || fleet.IsPlaceholderHardwareSerial(serial)
+}
+
 type DetailQuery struct {
 	// Description is an optional description of the query to be displayed in the
 	// Host Vitals documentation https://fleetdm.com/docs/using-fleet/understanding-host-vitals
@@ -438,12 +442,25 @@ var hostDetailQueries = map[string]DetailQuery{
 			host.HardwareVendor = rows[0]["hardware_vendor"]
 			host.HardwareModel = rows[0]["hardware_model"]
 			host.HardwareVersion = rows[0]["hardware_version"]
-			if invalidHardwareSerialRegexp.Match([]byte(rows[0]["hardware_serial"])) {
-				// If the serial number is a default (uninitialize) value, set to empty
-				host.HardwareSerial = ""
-			} else if rows[0]["hardware_serial"] != "-1" {
+			// Like the UUID, a recorded serial isn't replaced: Apple MDM check-ins compare against it. A recorded
+			// placeholder, such as one stored at enrollment, isn't a serial, so it can be.
+			recorded := !isPlaceholderHardwareSerial(host.HardwareSerial)
+			switch reported := rows[0]["hardware_serial"]; {
+			case reported == "-1":
 				// ignoring the default -1 serial. See: https://github.com/fleetdm/fleet/issues/19789
-				host.HardwareSerial = rows[0]["hardware_serial"]
+			case invalidHardwareSerialRegexp.MatchString(reported):
+				// If the serial number is a default (uninitialized) value, set to empty
+				if !recorded {
+					host.HardwareSerial = ""
+				}
+			case !recorded:
+				host.HardwareSerial = reported
+			case reported == "":
+				// not reported this time
+			case !strings.EqualFold(host.HardwareSerial, reported):
+				logger.WarnContext(ctx, "ignoring a different serial reported by the host",
+					"component", "service", "method", "IngestFunc", "host_id", host.ID, "hardware_serial", host.HardwareSerial,
+					"reported_hardware_serial", reported)
 			}
 			host.ComputerName = rows[0]["computer_name"]
 			return nil
@@ -1667,6 +1684,12 @@ FROM chrome_extensions`,
 	DirectIngestFunc: directIngestSoftware,
 }
 
+// macOSWritableAppsFilter skips apps that can't be modified in place: /System is the sealed system
+// volume (its cryptexes, which deliver Safari, are under /System/Volumes/Preboot) and /Library/Apple
+// is SIP-protected. Checking their signature and hashing them costs a process per app with no
+// tamper-detection value. The filter is on the apps side so osquery doesn't ask fleetd for them.
+const macOSWritableAppsFilter = `a.path NOT LIKE '/System/%' AND a.path NOT LIKE '/Library/Apple/%'`
+
 // SoftwareOverrideQueries are used to override software detail query results.  These DetailQueries
 // must include a `SoftwareOverrideMatch` function that returns true if the software row should be
 // overridden with the results of `Query`.
@@ -1762,6 +1785,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		SELECT c.*
 		FROM apps a
 		JOIN codesign c ON a.path = c.path
+		WHERE ` + macOSWritableAppsFilter + `
 	`,
 		Description: "A software override query[^1] to append codesign information to macOS software entries. Requires `fleetd`",
 		Platforms:   []string{"darwin"},
@@ -1808,6 +1832,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		SELECT eh.*
 		FROM apps a
 		JOIN executable_hashes eh ON a.path = eh.path
+		WHERE ` + macOSWritableAppsFilter + `
 		`,
 		Description: "A software override query[^1] to append the sha256 hash of app bundle executables to macOS software entries. Requires `fleetd`",
 		Platforms:   []string{"darwin"},

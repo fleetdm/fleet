@@ -38,17 +38,28 @@ func WithClientIP(ctx context.Context, ip string) context.Context {
 }
 
 type limitKeys struct {
-	perClientIP bool
-	accountKey  func(req any) string
+	contextKey func(context.Context) string
+	accountKey func(req any) string
 }
 
 // LimitOption changes how Limit keys its buckets. Without options, every request shares one bucket.
 type LimitOption func(*limitKeys)
 
+// PerContextKey keeps a bucket per value returned by key, which reads it from the request context. Requests with an
+// empty value share one bucket.
+func PerContextKey(key func(context.Context) string) LimitOption {
+	return func(k *limitKeys) { k.contextKey = key }
+}
+
 // PerClientIP keeps a bucket per client IP instead of one shared bucket, so one client can't use up the quota of
 // every other client.
 func PerClientIP() LimitOption {
-	return func(k *limitKeys) { k.perClientIP = true }
+	return PerContextKey(func(ctx context.Context) string {
+		if ip, _ := ctx.Value(clientIPKey{}).(string); ip != "" {
+			return "ip:" + ip
+		}
+		return ""
+	})
 }
 
 // PerAccount adds a bucket per account when accountKey returns a value, which still caps attempts against an account
@@ -67,9 +78,10 @@ func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...Li
 		limiter := m.newLimiter(quota)
 		return func(ctx context.Context, req any) (any, error) {
 			key := keyName
-			if keys.perClientIP {
-				ip, _ := ctx.Value(clientIPKey{}).(string)
-				key += ":ip:" + ip
+			if keys.contextKey != nil {
+				if v := keys.contextKey(ctx); v != "" {
+					key += ":" + v
+				}
 			}
 			if err := rateLimit(ctx, limiter, key); err != nil {
 				return nil, err

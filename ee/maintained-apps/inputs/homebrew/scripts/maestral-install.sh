@@ -269,7 +269,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Maestral.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Maestral.app" "$APPDIR/.Maestral.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Maestral.app.fleet-new" || ! cp -R "$TMPDIR/Maestral.app" "$APPDIR/.Maestral.app.fleet-new/Maestral.app"; then
 	rm -rf "$APPDIR/.Maestral.app.fleet-new"
 	exit 1
 fi
@@ -279,11 +279,14 @@ if [ -d "$APPDIR/Maestral.app" ] && ! mv "$APPDIR/Maestral.app" "$TMPDIR/Maestra
 	rm -rf "$APPDIR/.Maestral.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Maestral.app.fleet-new" "$APPDIR/Maestral.app"; then
+if ! mv "$APPDIR/.Maestral.app.fleet-new/Maestral.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Maestral.app.fleet-new"
-	if [ -d "$TMPDIR/Maestral.app.bkp" ]; then
+	if [ -e "$APPDIR/Maestral.app" ]; then
+		echo "Maestral.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Maestral.app.bkp" ]; then
 		mv "$TMPDIR/Maestral.app.bkp" "$APPDIR/Maestral.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Maestral.app.fleet-new"
 relaunch_application 'com.samschott.maestral' "$APPDIR/Maestral.app"

@@ -237,7 +237,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.FluidVoice.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new"; then
+if ! mkdir "$APPDIR/.FluidVoice.app.fleet-new" || ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new/FluidVoice.app"; then
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	exit 1
 fi
@@ -246,13 +246,16 @@ if [ -d "$APPDIR/FluidVoice.app" ] && ! mv "$APPDIR/FluidVoice.app" "$TMPDIR/Flu
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.FluidVoice.app.fleet-new" "$APPDIR/FluidVoice.app"; then
+if ! mv "$APPDIR/.FluidVoice.app.fleet-new/FluidVoice.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
-	if [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
+	if [ -e "$APPDIR/FluidVoice.app" ]; then
+		echo "FluidVoice.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
 		mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.FluidVoice.app.fleet-new"
 
 target_user=$(stat -f "%Su" /dev/console)
 if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginwindow" || "$target_user" == "_mbsetupuser" ]]; then
