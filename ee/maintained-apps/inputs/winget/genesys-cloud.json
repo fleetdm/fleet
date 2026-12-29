@@ -3,6 +3,7 @@
   "slug": "genesys-cloud/windows",
   "package_identifier": "Genesys.GenesysCloud",
   "unique_identifier": "GenesysCloud",
+  "open_process_names": ["genesyscloud.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

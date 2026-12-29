@@ -3,6 +3,7 @@
   "slug": "creative-force-kelvin/windows",
   "package_identifier": "CreativeForce.Kelvin",
   "unique_identifier": "Kelvin",
+  "open_process_names": ["kelvin.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

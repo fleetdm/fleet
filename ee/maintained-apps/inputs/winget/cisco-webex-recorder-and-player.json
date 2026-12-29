@@ -3,6 +3,7 @@
   "slug": "cisco-webex-recorder-and-player/windows",
   "package_identifier": "Cisco.WebexRecorderAndPlayer",
   "unique_identifier": "Webex Recorder and Player",
+  "open_process_names": ["atauthor.exe"],
   "installer_arch": "x86",
   "installer_type": "msi",
   "installer_scope": "machine",

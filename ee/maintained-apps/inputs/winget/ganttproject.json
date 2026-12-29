@@ -3,6 +3,7 @@
   "slug": "ganttproject/windows",
   "package_identifier": "GanttProject.GanttProject",
   "unique_identifier": "GanttProject",
+  "open_process_name_prefix": "ganttproject",
   "fuzzy_match_name": "GanttProject-%",
   "installer_arch": "x64",
   "installer_type": "msi",

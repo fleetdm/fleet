@@ -3,6 +3,7 @@
   "slug": "devolutions-launcher/windows",
   "package_identifier": "Devolutions.Launcher",
   "unique_identifier": "Devolutions Launcher",
+  "open_process_names": ["launcher.exe", "launcher_x64.exe", "launcher_arm64.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

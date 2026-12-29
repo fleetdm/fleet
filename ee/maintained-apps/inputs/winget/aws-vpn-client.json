@@ -3,6 +3,7 @@
   "slug": "aws-vpn-client/windows",
   "package_identifier": "Amazon.AWSVPNClient",
   "unique_identifier": "AWS VPN Client",
+  "open_process_names": ["aws vpn client.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

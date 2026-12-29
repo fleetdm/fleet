@@ -3,6 +3,7 @@
   "slug": "foxit-pdf-editor/windows",
   "package_identifier": "Foxit.PhantomPDF",
   "unique_identifier": "Foxit PDF Editor",
+  "open_process_names": ["foxitpdfeditor.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

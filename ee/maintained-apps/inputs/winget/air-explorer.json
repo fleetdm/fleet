@@ -3,6 +3,7 @@
   "slug": "air-explorer/windows",
   "package_identifier": "AirExplorer.AirExplorer",
   "unique_identifier": "Air Explorer",
+  "open_process_names": ["airexplorer.exe"],
   "installer_arch": "x86",
   "installer_type": "exe",
   "installer_scope": "machine",

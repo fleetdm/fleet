@@ -3,6 +3,7 @@
   "slug": "dymo-id/windows",
   "package_identifier": "DYMO.DYMOID",
   "unique_identifier": "DYMO ID",
+  "open_process_names": ["dymoid.exe"],
   "program_publisher": "Sanford, L.P.",
   "installer_arch": "x86",
   "installer_type": "exe",

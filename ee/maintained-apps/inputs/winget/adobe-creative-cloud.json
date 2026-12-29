@@ -3,6 +3,7 @@
   "slug": "adobe-creative-cloud/windows",
   "package_identifier": "Adobe.CreativeCloud",
   "unique_identifier": "Adobe Creative Cloud",
+  "open_process_names": ["creative cloud.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/adobe_creative_cloud_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/adobe_creative_cloud_uninstall.ps1",
   "installer_arch": "x86",

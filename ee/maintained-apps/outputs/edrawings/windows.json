@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'eDrawings' AND publisher = 'Dassault Systèmes SolidWorks Corp';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'eDrawings' AND publisher = 'Dassault Systèmes SolidWorks Corp' AND version_compare(version, '35.00.5100') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'edrawings.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('emodelviewer.exe','edrawings.exe'));"
       },
       "installer_url": "https://dl-ak.solidworks.com/nonsecure/edrawings/e2027sp0/35.0.0.5100-YGGX055N/pfw/eDrawingsFullAllX64.exe",
       "install_script_ref": "013998ef",

@@ -3,6 +3,7 @@
   "slug": "crashplan/windows",
   "package_identifier": "CrashPlan.CrashPlan",
   "unique_identifier": "CrashPlan",
+  "open_process_names": ["crashplandesktop.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

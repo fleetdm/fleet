@@ -3,6 +3,7 @@
   "slug": "elgato-stream-deck/windows",
   "package_identifier": "Elgato.StreamDeck",
   "unique_identifier": "Elgato Stream Deck",
+  "open_process_names": ["streamdeck.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

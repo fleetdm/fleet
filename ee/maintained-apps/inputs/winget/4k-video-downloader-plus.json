@@ -3,6 +3,7 @@
   "slug": "4k-video-downloader-plus/windows",
   "package_identifier": "OpenMedia.4KVideoDownloaderPlus",
   "unique_identifier": "4K Video Downloader+",
+  "open_process_names": ["4kvideodownloaderplus.exe"],
   "program_publisher": "InterPromo GMBH",
   "installer_arch": "x64",
   "installer_type": "exe",

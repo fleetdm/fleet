@@ -3,6 +3,7 @@
   "slug": "google-web-designer/windows",
   "package_identifier": "Google.GoogleWebDesigner",
   "unique_identifier": "Google Web Designer",
+  "open_process_names": ["webdesigner.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

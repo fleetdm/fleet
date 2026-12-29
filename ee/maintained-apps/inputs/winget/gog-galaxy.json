@@ -3,6 +3,7 @@
   "slug": "gog-galaxy/windows",
   "package_identifier": "GOG.Galaxy",
   "unique_identifier": "GOG GALAXY",
+  "open_process_names": ["galaxyclient.exe"],
   "installer_arch": "x86",
   "installer_type": "exe",
   "installer_scope": "machine",

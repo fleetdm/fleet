@@ -3,6 +3,7 @@
   "slug": "advanced-installer/windows",
   "package_identifier": "Caphyon.AdvancedInstaller",
   "unique_identifier": "Advanced Installer",
+  "open_process_names": ["advinst.exe", "repackager.exe"],
   "fuzzy_match_name": true,
   "installer_arch": "x64",
   "installer_type": "msi",

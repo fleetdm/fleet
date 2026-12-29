@@ -3,6 +3,7 @@
   "slug": "google-earth-pro/windows",
   "package_identifier": "Google.EarthPro",
   "unique_identifier": "Google Earth Pro",
+  "open_process_names": ["googleearth.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/google_earth_pro_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/google_earth_pro_uninstall.ps1",
   "installer_arch": "x64",

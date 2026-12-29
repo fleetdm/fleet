@@ -3,6 +3,7 @@
   "slug": "codemeter-runtime-kit/windows",
   "package_identifier": "Wibu-Systems.CodeMeterRuntimeKit",
   "unique_identifier": "CodeMeter Runtime Kit",
+  "open_process_names": ["codemetercc.exe"],
   "fuzzy_match_name": true,
   "installer_arch": "x64",
   "installer_type": "exe",

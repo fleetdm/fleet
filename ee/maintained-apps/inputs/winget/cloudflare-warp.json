@@ -3,6 +3,7 @@
   "slug": "cloudflare-warp/windows",
   "package_identifier": "Cloudflare.Warp",
   "unique_identifier": "Cloudflare One Client",
+  "open_process_names": ["cloudflare warp.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
