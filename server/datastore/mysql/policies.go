@@ -1137,85 +1137,6 @@ func getInheritedPoliciesForTeam(ctx context.Context, q sqlx.QueryerContext, tea
 	return policies, nil
 }
 
-// CountPolicies returns the total number of team policies.
-// If teamID is nil, it returns the total number of global policies.
-func (ds *Datastore) CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	var (
-		query string
-		args  []interface{}
-		count int
-	)
-
-	if teamID == nil {
-		query = `SELECT count(*) FROM policies p WHERE team_id IS NULL AND p.pending_deletion = 0`
-	} else {
-		query = `SELECT count(*) FROM policies p WHERE team_id = ? AND p.pending_deletion = 0`
-		args = append(args, *teamID)
-	}
-
-	if teamID != nil {
-		automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, *teamID)
-		if err != nil {
-			return 0, ctxerr.Wrap(ctx, err, "build automation filter clause")
-		}
-
-		query += automationFilter
-		if len(filterArgs) > 0 {
-			args = append(args, filterArgs...)
-		}
-	}
-
-	if platformClause, platformArgs := platformFilterClause(platform); platformClause != "" {
-		query += platformClause
-		args = append(args, platformArgs...)
-	}
-
-	// We must normalize the name for full Unicode support (Unicode equivalence).
-	match := norm.NFC.String(matchQuery)
-	query, args = searchLike(query, args, match, policySearchColumns...)
-
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &count, query, args...)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "counting policies")
-	}
-
-	return count, nil
-}
-
-func (ds *Datastore) CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	var args []interface{}
-
-	query := `SELECT count(*) FROM policies p WHERE (p.team_id = ? OR p.team_id IS NULL) AND p.pending_deletion = 0`
-	args = append(args, teamID)
-
-	automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, teamID)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "build automation filter clause")
-	}
-
-	query += automationFilter
-	if len(filterArgs) > 0 {
-		args = append(args, filterArgs...)
-	}
-
-	if platformClause, platformArgs := platformFilterClause(platform); platformClause != "" {
-		query += platformClause
-		args = append(args, platformArgs...)
-	}
-
-	// We must normalize the name for full Unicode support (Unicode equivalence).
-	match := norm.NFC.String(matchQuery)
-	query, args = searchLike(query, args, match, policySearchColumns...)
-
-	var count int
-	err = sqlx.GetContext(ctx, ds.reader(ctx), &count, query, args...)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "counting merged team policies")
-	}
-
-	return count, nil
-}
-
 func (ds *Datastore) PoliciesByID(ctx context.Context, ids []uint) (map[uint]*fleet.Policy, error) {
 	sql := `SELECT ` + policyCols + `,
 	  COALESCE(u.name, '<deleted>') AS author_name,
@@ -1544,22 +1465,6 @@ func (ds *Datastore) PolicyQueriesForHostFiltered(ctx context.Context, host *fle
 		return map[string]string{}, nil
 	}
 	return ds.policyQueriesForHostInScope(ctx, host, policyIDs)
-}
-
-func (ds *Datastore) StalePolicyIDsForHost(ctx context.Context, hostID uint, reported map[uint]*bool) ([]uint, error) {
-	var storedPolicyIDs []uint
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &storedPolicyIDs,
-		`SELECT policy_id FROM policy_membership WHERE host_id = ?`, hostID,
-	); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "select host policy membership")
-	}
-	var stalePolicyIDs []uint
-	for _, policyID := range storedPolicyIDs {
-		if _, ok := reported[policyID]; !ok {
-			stalePolicyIDs = append(stalePolicyIDs, policyID)
-		}
-	}
-	return stalePolicyIDs, nil
 }
 
 // ClearHostPolicyMembershipForPolicies deletes the host's policy_membership rows for the given policies.
