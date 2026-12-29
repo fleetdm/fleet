@@ -319,13 +319,8 @@ func ensureViewAccount(password string) error {
 		return fmt.Errorf("add view account to Users: %d", r)
 	}
 
-	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, specialAccountsKey, registry.SET_VALUE)
-	if err != nil {
-		return fmt.Errorf("hide view account: %w", err)
-	}
-	defer k.Close()
-	if err := k.SetDWordValue(ViewAccountName, 0); err != nil {
-		return fmt.Errorf("hide view account: %w", err)
+	if err := hideFromSignInScreen(ViewAccountName); err != nil {
+		return err
 	}
 
 	sid, _, _, err := windows.LookupSID("", ViewAccountName)
@@ -460,6 +455,19 @@ func deleteViewAccount() error {
 	return deleteOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 }
 
+// hideFromSignInScreen keeps a local account off Windows' sign-in screen. deleteOwnAccount removes the entry.
+func hideFromSignInScreen(name string) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, specialAccountsKey, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("hide %s: %w", name, err)
+	}
+	defer k.Close()
+	if err := k.SetDWordValue(name, 0); err != nil {
+		return fmt.Errorf("hide %s: %w", name, err)
+	}
+	return nil
+}
+
 // changeSetupAccountPassword sets a random password on the account from unattend.xml that nobody knows. It reports false
 // if there's no such account yet, or the account with its name isn't the one from unattend.xml.
 func changeSetupAccountPassword() (bool, error) {
@@ -476,6 +484,10 @@ func newSetupAccountPassword() (string, bool, error) {
 	ours, err := isOwnAccount(SetupAccountName, SetupAccountDescription)
 	if err != nil || !ours {
 		return "", false, err
+	}
+	// Nobody signs in with this account. MDM enrollment as this account works without the entry, so a failure is only logged.
+	if err := hideFromSignInScreen(SetupAccountName); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: hide the setup account")
 	}
 	password, err := newRandomPassword()
 	if err != nil {
