@@ -59,6 +59,10 @@ const (
 	// during zero-touch setup. Its comment marks it as fleetd's: fleetd and its uninstall leave other accounts alone.
 	WindowsSignInViewAccountName    = "_fleetsignin"
 	WindowsSignInViewAccountComment = "Fleet: shows the sign-in page at the Windows sign-in screen during setup"
+	// WindowsZeroTouchSetupAccountName is the local account that the zero-touch unattend.xml creates. Its description marks it as
+	// fleetd's, as for the account above. Windows' own tools allow at most 48 characters in a description.
+	WindowsZeroTouchSetupAccountName        = "_fleetsetup"
+	WindowsZeroTouchSetupAccountDescription = "Temporary account for Fleet zero-touch setup"
 	// FleetTLSClientCertificateFileName is the name of the TLS client certificate file
 	// used when connecting to the Fleet server.
 	FleetTLSClientCertificateFileName = "fleet_client.crt"
