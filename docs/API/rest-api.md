@@ -624,8 +624,9 @@ Returns a list of the activities that have been performed in Fleet. For a compre
 | Name | Type    | In   | Description                  |
 | ---- | ------- | ---- | ---------------------------- |
 | id   | integer | path | **Required**. The policy ID. |
-| status   | string | path | Optional filter by automation status. Either "success" or "error" |
-| query   | string | path | Search query to filter by. Can search by host's name. |
+| status   | string | query | Optional filter by automation status. Either "success" or "error" |
+| query   | string | query | Search query to filter by. Can search by host's name. |
+| host_id | integer | query | The ID of the host to filter activities by. |
 | page | integer | query | Page number of the results to fetch.|
 | per_page | integer | query | Results per page. Maximum is 10,000 records. If no pagination parameters are specified, defaults to 10,000.|
 | order_key | string | query | What to order results by. Allowed fields are `id`, `created_at`, and `activity_type`. |
