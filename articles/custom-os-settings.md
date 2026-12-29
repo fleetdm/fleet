@@ -4,7 +4,9 @@ In Fleet you can use configuration profiles to enforce OS settings like security
 
 ## Create configuration profile
 
-Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for [Android](https://github.com/fleetdm/fleet/issues/54801) and [BYO AI](https://github.com/fleetdm/fleet/issues/51815) is coming soon.
+Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for Android is [coming soon](https://github.com/fleetdm/fleet/issues/54801).
+
+By default, the builder uses Fleet's AI. To use your company's approved LLM instead, see [Bring your own (BYO) AI](https://fleetdm.com/guides/byo-ai).
 
 You can also [use your own AI tool](https://fleetdm.com/guides/build-configuration-profiles-with-ai), like Copilot or Claude.
 
@@ -133,7 +135,7 @@ Some requests are declined, for example a certificate (SCEP) request or Platform
 
 ### What Fleet sends to the LLM
 
-When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
+When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. If you [bring your own AI](https://fleetdm.com/guides/byo-ai), Fleet sends them to your provider instead. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
 
 To turn off AI profile generation, turn off **Generative AI** in **Settings > Organization settings > Advanced options**. This also turns off [AI-assisted policy descriptions and resolutions](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions). In GitOps, set `server_settings.ai_features_disabled: true`.
 
