@@ -30,7 +30,7 @@ Fleet's roadmap flows in this order (from highest to lowest fidelity):
 1. [Company direction](https://docs.google.com/document/d/1aVZ_eAiUjq1pdltR5ckwcbOXKB0DMzmboWZlegqJXDk/edit?tab=t.0) — the strategic "why". Up to Fleet's CEO.
 2. [Product maturity assessment](https://fleetdm.com/handbook/company/product-maturity-assessment) — what's mature today and where we're investing. Up to Fleet's Head of IT.
 3. [Near-term roadmap](https://docs.google.com/spreadsheets/d/1zwr59MpruIw4dsV-Qbk8xFbMrbHAV3qaRJDWM7-YrwU/edit?gid=1189480063#gid=1189480063) — features planned for upcoming quarters. Up to Fleet's Head of IT.
-4. [Release planning](https://github.com/orgs/fleetdm/projects/87/views/10) — stories planned for the current and upcoming releases. Up to Fleet's Head of Product Design.
+4. [Release planning](https://github.com/orgs/fleetdm/projects/87/views/10) — stories planned for the current and upcoming releases. Up to Fleet's Head of Product Design. Each story gets a Fleet server [milestone](https://github.com/fleetdm/fleet/milestones) (e.g. `5.1.0`) here, before drafting. If a story only changes Fleet's agent (fleetd) or the Fleet Android app, it's up to the EM to switch the milestone.
 
 ### Unpacking the why
 
@@ -122,8 +122,6 @@ Once a story is approved in [design review](https://fleetdm.com/handbook/company
 The EM is responsible for bringing the specified user story to "Ready".
 
 Before assigning an EM, double-check that the "Product" section of the user story [checklist](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=story&projects=&template=story.md&title=) is complete (no TODOs). 
-
-Also check the milestone. If the story only changes the Android agent (the Fleet Android app, in [`android/`](https://github.com/fleetdm/fleet/tree/main/android)), use the `fleetd-android-v1.X.X` [milestone](https://github.com/fleetdm/fleet/milestones) for the next release that doesn't have a release candidate yet, not a Fleet server milestone like `5.1.0`. The Android agent is [released separately](https://fleetdm.com/handbook/engineering/releases#create-a-fleetd-release-candidate) from the Fleet server.
 
 
 ### Revise a draft currently in development
