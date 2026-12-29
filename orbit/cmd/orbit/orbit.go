@@ -2116,21 +2116,22 @@ func orbitAction(c *cli.Context) error {
 	return nil
 }
 
-// startZeroTouch starts Windows zero-touch before the calls that wait on Fleet's answers (the update checks give up offline): the
-// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable. It runs on
-// every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
-// zero-touch flag since. It does nothing on a device that never ran zero-touch.
 // osqueryFlagsAfterFlagfile returns the osquery flags orbit passes after --flagfile, so that the flagfile, which holds the
 // command_line_flags from Fleet's agent options, can't override them.
 func osqueryFlagsAfterFlagfile(hostIdentifier, osqueryLogPath string, scriptsEnabled bool) []string {
 	flags := []string{"--host-identifier", hostIdentifier}
 	if !scriptsEnabled {
-		// Without scripts, the osquery log directory is set on the host (--osquery-log-path), not by Fleet.
+		// Repeat WithLogPath's --logger_path, since the last value wins. Without scripts, the log directory is set on the host
+		// (--osquery-log-path), not by Fleet.
 		flags = append(flags, "--logger_path", osqueryLogPath)
 	}
 	return flags
 }
 
+// startZeroTouch starts Windows zero-touch before the calls that wait on Fleet's answers (the update checks give up offline): the
+// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable. It runs on
+// every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
+// zero-touch flag since. It does nothing on a device that never ran zero-touch.
 func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.OrbitClient, updateRunner *update.Runner,
 	trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
 ) {
