@@ -67,6 +67,8 @@ Download the script and set `fleet_url` to your Fleet server's URL before runnin
 
 The script uses `curl`, or `wget` if `curl` isn't installed (Ubuntu Desktop doesn't include `curl` by default). It exits `0` when the prompt was triggered, when escrow is already in progress, or when Fleet already has a key for the host, so it's safe to run more than once. It exits `1` when Fleet rejects the request (for example, the disk isn't encrypted, disk encryption isn't turned on for the host's fleet, or fleetd is too old), and prints Fleet's reason.
 
+> The script doesn't work if [single sign-on (SSO) for Fleet Desktop](https://fleetdm.com/guides/fleet-desktop#single-sign-on-sso-for-fleet-desktop-token-authenticated-routes) is turned on. End users can still click **Create key** in Fleet Desktop after they sign in.
+
 > The escrow prompt will pop up on the host without warning. Let end users know before running the script. Someone has to be logged in to the desktop to enter the passphrase.
 
 > The prompt closes after 60 seconds if the end user doesn't respond. On GNOME desktops (Ubuntu, Fedora) it can open behind other windows. If it times out or the end user closes it, run the script again. If the script reports that escrow is already in progress, Fleet is still waiting to hear back from fleetd about the last prompt. Wait the number of seconds the script prints (at most 5 minutes) and run it again.
