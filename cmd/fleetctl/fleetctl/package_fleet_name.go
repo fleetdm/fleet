@@ -122,6 +122,8 @@ func packageClient(cc Context, timeout time.Duration) (*service.Client, error) {
 		return nil, errors.New("unexpected HTTP client type")
 	}
 	httpClient.Timeout = timeout
+	// A redirect would send the token or the custom headers on to another server, so it ends these optional reads instead.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	client.SetToken(cc.Token)
 	return client, nil
 }

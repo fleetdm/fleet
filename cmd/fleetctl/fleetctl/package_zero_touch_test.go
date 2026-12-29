@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,6 +172,26 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			"package", "--type=msi", "--zero-touch", "--fleet-url=" + premium.URL, "--enroll-secret=servers-secret",
 			"--config=" + configPath, "--outfile=kit",
 		}, zeroTouchMDMMessage)
+	})
+
+	t.Run("redirects aren't followed", func(t *testing.T) {
+		var elsewhereRequests atomic.Int32
+		elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { elsewhereRequests.Add(1) }))
+		t.Cleanup(elsewhere.Close)
+		redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere.URL+"/elsewhere", http.StatusFound)
+		}))
+		t.Cleanup(redirecting.Close)
+		config := fmt.Sprintf("contexts:\n  default:\n    address: %s\n    token: admin-token\n    custom-headers:\n      X-Proxy-Auth: secret\n",
+			redirecting.URL)
+		configPath := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))
+
+		var errOut bytes.Buffer
+		require.NoError(t, checkZeroTouchServer(configPath, redirecting.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut))
+		require.Zero(t, fleetForPackage(configPath, redirecting.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut))
+		assert.Zero(t, elsewhereRequests.Load(), "nothing is sent to where the redirect points")
+		assert.Empty(t, strings.TrimSpace(errOut.String()))
 	})
 
 	t.Run("fleetctl package gives a stuck server one time limit", func(t *testing.T) {
