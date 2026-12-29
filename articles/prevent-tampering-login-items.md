@@ -82,13 +82,13 @@ For this payload, we will use the RuleType of LabelPrefix with the RuleValue of 
 </array>
 ```
 
-We suggest using a profile builder such as iMazing to build these in order to easily include the other metadata that your MDM is looking for. You’re going to want to look for the payload type `Service Management - Managed Login Items`.
+In Fleet, you can generate the complete profile, including the other metadata your MDM is looking for, with AI. Go to **Controls > OS settings > Configuration profiles**, select **Add profile**, and describe what you want. For example: "Stop users from turning off login items with the label prefix com.fleetdm.orbit." Review the generated profile, and select **Add profile**. Learn more in [Configuration profiles](https://fleetdm.com/guides/custom-os-settings#enforce).
 
 For a complete `.mobileconfig` example, check out [this repo.](https://github.com/harrisonravazzolo/Bluth-Company-GitOps/blob/main/lib/macos/configuration-profiles-traditional/managed-login-items.mobileconfig)
 
 > Note that this profile can include many different entries for other Login Items and other rule types can be added to make a comprehensive array of items you want to target. 
 
-Upload this .mobileconfig to your MDM and once it’s deployed to your endpoints, you will see something like such in the Login Items section of the System Settings:
+If you use the example, upload the `.mobileconfig` to your MDM. Once the profile is deployed to your endpoints, you will see something like such in the Login Items section of the System Settings:
 
 ![Profile Error](../website/assets/images/articles/locked-login-item-606x76@2x.png)
 

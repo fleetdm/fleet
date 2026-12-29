@@ -66,37 +66,32 @@ Fleet queues each install as a separate operation. End users can monitor progres
 
 ## Deploy self-service on iOS and iPadOS
 
-A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad. Create your own profile, or use the example profile, then add it in Fleet.
+A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad. Generate the profile with AI in Fleet, or start from the example profile if you want an app icon.
 
-### Creating your own Profile
+### Generate the profile with AI
 
-On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). Create a new profile and add a **Web Clip** payload with these settings:
+1. Go to **Controls > OS settings > Configuration profiles**, select your fleet, and select **Add profile**.
+2. For **Platform**, choose Apple.
+3. In **Instructions**, paste this prompt. Replace `<your_server_url>` with your Fleet server's URL:
 
-#### Under the General tab
+   ```
+   Add a web clip named "Self service" to iPhones and iPads. It opens https://<your_server_url>/device/$FLEET_VAR_HOST_UUID/self-service in full screen, using Safari (com.apple.mobilesafari). Users can't remove it.
+   ```
 
-- **Name:** Friendly name like "iOS self-service".
-- **Identifier and UUID:** You can use default values.
+4. Select the arrow to generate the profile.
+5. Review the profile. Check that the URL includes `$FLEET_VAR_HOST_UUID`, which Fleet replaces with each host's UUID.
+6. Select **Add profile**.
 
-#### Under the Web Clip tab
+Fleet installs the profile on the fleet's iPhones and iPads, and **Self service** appears on their home screens.
 
-- **Label:** Type "Self service". This name will display as the app name on the home screen.
-- **URL:** `<your_server_url>/device/$FLEET_VAR_HOST_UUID/self-service`
-- **Removable:** Uncheck it.
-- **Icon:** Upload a square icon that will be displayed as the app icon on the home screen.
-- **Full Screen:** Check this field.
-- **Target Application Bundle Identifier:** Select **Choose...**, type "safari" in the search box, and select **Safari - com.apple.mobilesafari**.
+> **Note:** The generated profile doesn't include an icon, so the home screen shows a white square. To show an icon, use the example profile.
 
-#### Save the profile
+### Use the example profile
 
-Select **File > Save As...** and save the profile as a `.mobileconfig` file.
-
-### Using the example profile
-
-Instead of using iMazing Profile Editor, you can download our [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`) and change its values in a code editor. To change the icon, use iMazing Profile Editor.
-
-### Add the profile in Fleet
-
-Go to **Controls > OS settings > Configuration profiles**, select your fleet, select **Add profile**, and upload the `.mobileconfig` file. Fleet installs it on the fleet's iPhones and iPads, and the **Self service** icon will appear on their home screens.
+1. Download the [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`), which includes an icon.
+2. In a text editor, replace `{YOUR_SERVER_URL}` with your Fleet server's URL. To use your own icon, replace the `Icon` value with a square PNG encoded as base64.
+3. Go to **Controls > OS settings > Configuration profiles**, select your fleet, and select **Add profile**.
+4. Select **Create manually**, upload the `.mobileconfig` file, and select **Add profile**.
 
 See [how iOS and iPadOS devices authenticate](https://fleetdm.com/guides/fleet-desktop#how-ios-ipados-devices-authenticate) for how Fleet verifies requests from the Web Clip.
 
