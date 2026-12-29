@@ -20,8 +20,8 @@ Smallstep's osquery extension adds the `smallstep_enrollment` table that the rep
 1. Download the `step-agent-osquery` MSI for your architecture from the edge channel on [Smallstep's releases](https://releases.smallstep.com).
 2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the MSI.
 3. Install it on a Windows test host.
-4. Check whether your [agent options](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) include `command_line_flags`. If they don't, skip to step 6.
-5. If they do, Fleet replaces the osquery flags on the host, including the one that loads the extension. Confirm that `C:\Program Files\Orbit\extensions-smallstep.load` exists on the host, then add `extensions_autoload` alongside the flags you already set:
+4. Check whether your [agent options](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) include `command_line_flags`. For hosts in a fleet, go to **Settings > Fleets**, select the fleet, and select **Agent options**. For hosts with no fleet, go to **Settings > Organization settings > Agent options**. If they don't include it, skip to step 6.
+5. If they include it, Fleet replaces the osquery flags on the host, including the one that loads the extension. Confirm that `C:\Program Files\Orbit\extensions-smallstep.load` exists on the host, then add `extensions_autoload` alongside the flags you already set:
 
    ```yaml
    command_line_flags:
@@ -62,9 +62,9 @@ Smallstep reads this report during device sync to pull in device identity detail
 2. Under **Available Providers**, find **Fleet** and select **Connect**.
 3. Fill in **API Base URL** (your Fleet server address), **API Token** (from Prerequisites), and **Enrollment Query ID** (the report ID from the previous step). Add a **Name/Alias** if you want one.
 4. Select **Connect MDM**.
-5. Under **Authority Certificates**, copy the SHA-256 fingerprint of the Agents Root CA certificate. You'll need it in the next step.
+5. Go to **Certificate Manager > Authorities**, select the Smallstep Agents authority, and copy its SHA-256 root fingerprint. You'll need it in the next step.
 
-Within a few minutes, your Fleet hosts appear in Smallstep's **Devices** tab. Smallstep syncs device inventory from Fleet periodically.
+Smallstep syncs device inventory from Fleet periodically. It can only match a host after the enrollment report has a row for it, and the report runs hourly.
 
 ## Configure the agent with a Fleet script
 
@@ -81,10 +81,19 @@ The Windows Smallstep agent reads its team and certificate authority from the re
    Set-ItemProperty -Path $RegistryPath -Name "CAFingerprint" -Value "<agents-authority-root-sha256-fingerprint>"
    ```
 
+   Enter the fingerprint without colons. With colons, the agent can't find the certificate and fails to enroll.
+
 2. In Fleet, go to **Controls > Scripts** and select **Add script**.
 3. Upload `smallstep-agent-config.ps1`, then [run the script](https://fleetdm.com/guides/scripts) on your Windows hosts.
 
 > **Note:** To keep these registry values in place if something resets them, pair this script with a [policy automation](https://fleetdm.com/guides/policy-automation-run-script) that checks for the registry key and reruns the script when it's missing.
+
+## Sync the enrollment report to Smallstep
+
+Confirm Smallstep has each host's identity before you deploy the agent. Without it, the agent can't attest.
+
+1. In Fleet, open the Smallstep enrollment report and confirm it has a row for the host. The report runs on the interval you set, so the first row might not appear right away.
+2. In the Smallstep console, go to **Settings > Device Management** and select **Sync** on your Fleet connection. The sync may be queued until the next scheduled sync.
 
 ## Deploy the Smallstep agent with Fleet software
 
@@ -92,7 +101,7 @@ The Windows Smallstep agent reads its team and certificate authority from the re
 2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the MSI.
 3. Scope the install to your Windows hosts.
 
-On startup, the agent reads the registry values from the previous step, then attests with the host's TPM. Smallstep matches that attestation to the device inventory synced from Fleet.
+On startup, the agent reads the registry values that the script set, then attests with the host's TPM. Smallstep matches that attestation to the device inventory synced from Fleet.
 
 In the Smallstep console, go to **Devices**. Approve the host if it's pending. Automatic approval depends on your team's enrollment policy.
 
@@ -173,10 +182,20 @@ Confirm the software install succeeded on the host's **Software** tab in Fleet. 
 Smallstep can't match the agent to a device yet. The host can already appear in **Devices** and still return this error.
 
 1. Verify that the enrollment report has a current row with the host's TPM endorsement key fingerprint (`tpm_ek_fingerprint`).
-2. In the Smallstep console, select **Sync** on the Fleet connection.
+2. In the Smallstep console, select **Sync** on the Fleet connection. The sync may be queued until the next scheduled sync.
 3. Approve the host if it's pending.
 
+To see why attestation fails, go to **Audit** in the Smallstep console and filter to **Attestation**. For example, "unknown endorsement key" means Smallstep hasn't matched the host's TPM to a synced device.
+
 The service stops with this error, then retries and connects once Smallstep has the device's identity.
+
+**Agent log shows `root certificate with fingerprint ... was not found`**
+
+The `CAFingerprint` registry value doesn't match the Smallstep Agents authority's root fingerprint. Check that it's the right fingerprint and has no colons. Correct the script and run it again, then restart the agent from PowerShell as an administrator:
+
+```powershell
+Restart-Service "Smallstep Agent"
+```
 
 ## Further reading
 
