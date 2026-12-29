@@ -1539,8 +1539,11 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		h.step()
 		require.Equal(t, PhasePreparing, h.phase(), "not while the enrollment still belongs to the setup account")
 		require.Equal(t, []string{"password"}, h.sys.setupAccountEvents)
+		h.sys.bindErr, h.sys.bindMovesNothing = nil, true
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "nor when the move left it there")
 		h.config(nil)
-		h.sys.bindErr = nil
+		h.sys.bindMovesNothing = false
 		h.step()
 		require.Equal(t, PhaseInactive, h.phase(), "moved also once Fleet no longer holds the host")
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
