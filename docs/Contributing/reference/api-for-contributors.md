@@ -3794,7 +3794,7 @@ This endpoint never touches the escrowed recovery key. It records what happened 
 
 ### Report Android agent vitals
 
-> **Experimental feature**. This feature is undergoing rapid improvement, which may result in breaking changes to the API or configuration surface. It is not recommended for use in automated workflows. This feature's experimental status will be reevaluated in Fleet 5.2.0.
+> **Experimental feature**. In Fleet 5.2.0, `carrier` will be renamed to `carrier_name` and `private_ip` to `primary_ip`.
 
 Used by the Fleet Android agent to report the vitals that the Android Management API (AMAPI) doesn't provide. [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) returns them as `is_roaming`, `carrier`, and `agent_vitals_reported_at`.
 
