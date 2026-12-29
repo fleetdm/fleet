@@ -1,4 +1,4 @@
-// TODO: make 'queryParams', 'router', and 'tableQueryData' dependencies stable (aka, memoized)
+// TODO: make 'queryParams' and 'router' dependencies stable (aka, memoized)
 
 import React, {
   useCallback,
@@ -26,7 +26,6 @@ import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
 import { PolicyContext } from "context/policy";
-import { TableContext } from "context/table";
 import useTeamIdParam from "hooks/useTeamIdParam";
 import { IConfig } from "interfaces/config";
 import { isQueryablePlatform } from "interfaces/platform";
@@ -135,7 +134,6 @@ const ManagePolicyPage = ({
   const isPrimoMode =
     globalConfigFromContext?.partnerships?.enable_primo || false;
 
-  const { setResetSelectedRows } = useContext(TableContext);
   const {
     setLastEditedQueryName,
     setLastEditedQueryDescription,
@@ -494,11 +492,9 @@ const ManagePolicyPage = ({
     [handleTeamChange]
   );
 
-  const toggleDeletePoliciesModal = () =>
-    setShowDeletePoliciesModal(!showDeletePoliciesModal);
+  const toggleDeletePoliciesModal = () => setShowDeletePoliciesModal((v) => !v);
 
-  const toggleAutomationsModal = () =>
-    setShowAutomationsModal(!showAutomationsModal);
+  const toggleAutomationsModal = () => setShowAutomationsModal((v) => !v);
 
   const onOpenManageAutomationsModal = (policy: IPolicyStats) =>
     setSelectedPolicyForAutomations(policy);
@@ -600,19 +596,13 @@ const ManagePolicyPage = ({
         { response: e }
       );
     } finally {
-      setResetSelectedRows(true);
       setSelectedPolicyIds([]);
       setTableSelection({});
       invalidateAllPolicies();
       toggleDeletePoliciesModal();
       setIsUpdatingPolicies(false);
     }
-  }, [
-    invalidateAllPolicies,
-    selectedPolicyIds,
-    setResetSelectedRows,
-    toggleDeletePoliciesModal,
-  ]);
+  }, [invalidateAllPolicies, selectedPolicyIds, toggleDeletePoliciesModal]);
 
   const onChangeAutomationFilter = (val: SingleValue<CustomOptionType>) => {
     const automationType = val?.value;
