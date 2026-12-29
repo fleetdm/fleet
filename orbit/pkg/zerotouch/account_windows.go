@@ -41,7 +41,6 @@ var (
 const (
 	ufScript           = 0x1
 	ufAccountDisable   = 0x2
-	ufPasswdCantChange = 0x40
 	ufDontExpirePasswd = 0x10000
 
 	nerrSuccess      = 0
@@ -279,7 +278,8 @@ func localAccountEnabled(name string) (bool, error) {
 // ensureViewAccount creates the view's account, or resets its password if fleetd created it before. The account is a member of Users,
 // hidden from the sign-in screen, and can only log on as a batch job: not at the console, over RDP or over the network.
 func ensureViewAccount(password string) error {
-	flags := uint32(ufScript | ufPasswdCantChange | ufDontExpirePasswd)
+	// Windows refuses password policies from MDM while a standard user can't change their password, so this one can.
+	flags := uint32(ufScript | ufDontExpirePasswd)
 	info := userInfo1{
 		name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
 		comment: utf16Ptr(constant.WindowsSignInViewAccountComment), flags: flags,

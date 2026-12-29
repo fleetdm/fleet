@@ -95,6 +95,7 @@ jobs:
           # bumps the root go.mod first, and with setup-go's GOTOOLCHAIN=local the
           # remaining `go run` invocations fail if the installed toolchain is older.
           go-version: ${{ steps.check.outputs.new_version }}
+          cache: false
           check-latest: true
 
       - name: Update Go version

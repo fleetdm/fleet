@@ -50,6 +50,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	nanomdm_push "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	nanomdm_pushsvc "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/service"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mdmmock "github.com/fleetdm/fleet/v4/server/mock/mdm"
 	nanodep_mock "github.com/fleetdm/fleet/v4/server/mock/nanodep"
@@ -806,6 +807,30 @@ func TestNewMDMAppleConfigProfile(t *testing.T) {
 	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
 	assert.ErrorContains(t, err, "PayloadDisplayName cannot contain FLEET_SECRET variables")
 
+	// Signed profiles are rejected as such
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	crtBytes, err := depot.NewCACert().SelfSign(rand.Reader, key.Public(), key)
+	require.NoError(t, err)
+	crt, err := x509.ParseCertificate(crtBytes)
+	require.NoError(t, err)
+	signedData, err := pkcs7.NewSignedData(mcBytesForTest("Foo", identifier, "UUID"))
+	require.NoError(t, err)
+	require.NoError(t, signedData.AddSigner(crt, key, pkcs7.SignerInfoConfig{}))
+	signedBytes, err := signedData.Finish()
+	require.NoError(t, err)
+	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, signedBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+	require.ErrorContains(t, err, "Configuration profiles can't be signed")
+
+	// Unsigned profiles without an XML declaration, or with a byte order mark, are rejected as such
+	for _, mcBytes := range [][]byte{
+		bytes.TrimPrefix(mcBytesForTest("Foo", identifier, "UUID"), []byte(`<?xml version="1.0" encoding="UTF-8"?>`+"\n")),
+		append([]byte("\xEF\xBB\xBF"), mcBytesForTest("Foo", identifier, "UUID")...),
+	} {
+		_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "Couldn't add. "+mobileconfig.NoXMLDeclarationErrMsg)
+	}
+
 	// Fails on free license with labels
 	mcBytes = mcBytesForTest("Foo", "identifier", "UUID")
 	svc, ctx, _, _ = setup(t, &fleet.LicenseInfo{Tier: fleet.TierFree}, "identifier")
@@ -926,6 +951,75 @@ func TestNewMDMAppleConfigProfileCustomHostVitalErrors(t *testing.T) {
 		require.Contains(t, err.Error(), "connection refused")
 		var invalidArgErr *fleet.InvalidArgumentError
 		require.NotErrorAs(t, err, &invalidArgErr, "an infrastructure failure must not be reported as invalid input (422)")
+	})
+}
+
+func TestNewMDMAppleConfigProfilePayloadDisplayNameErrors(t *testing.T) {
+	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	var savedName string
+	ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+		savedName = cp.Name
+		return &cp, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+
+	add := func(displayName, name string) error {
+		savedName = ""
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mcBytesForTest(displayName, "test.identifier", "UUID"), nil, fleet.LabelsIncludeAll, nil, name, "", false, false)
+		return err
+	}
+	tooLong := strings.Repeat("é", fleet.MaxProfileNameLength+1)
+
+	t.Run("empty PayloadDisplayName is named even when a name is given", func(t *testing.T) {
+		err := add("", "Given name")
+		var badReq *fleet.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.Equal(t, "The file's PayloadDisplayName can't be empty.", badReq.Message)
+	})
+
+	t.Run("too long PayloadDisplayName is named when no name is given", func(t *testing.T) {
+		err := add(tooLong, "")
+		var invalidArgErr *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalidArgErr)
+		require.Equal(t, []map[string]string{{
+			"name":   "name",
+			"reason": "The file's PayloadDisplayName can't be longer than 255 characters.",
+		}}, invalidArgErr.Invalid())
+	})
+
+	t.Run("too long PayloadDisplayName is ignored when a name is given", func(t *testing.T) {
+		require.NoError(t, add(tooLong, "Given name"))
+		require.Equal(t, "Given name", savedName)
+	})
+
+	t.Run("too long given name keeps the name length message", func(t *testing.T) {
+		err := add("Short", tooLong)
+		var invalidArgErr *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalidArgErr)
+		require.Equal(t, []map[string]string{{
+			"name":   "name",
+			"reason": fleet.MaxProfileNameLengthErrMsg + ".",
+		}}, invalidArgErr.Invalid())
+	})
+
+	t.Run("PayloadDisplayName at the limit counts runes, not bytes", func(t *testing.T) {
+		atLimit := strings.Repeat("é", fleet.MaxProfileNameLength)
+		require.NoError(t, add(atLimit, ""))
+		require.Equal(t, atLimit, savedName)
+	})
+
+	t.Run("other parse errors keep their message", func(t *testing.T) {
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mcBytesForTest("Foo", "", "UUID"), nil, fleet.LabelsIncludeAll, nil, "Given name", "", false, false)
+		var badReq *fleet.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.Equal(t, "failed to parse config profile: new MDMAppleConfigProfile: empty PayloadIdentifier in profile", badReq.Message)
 	})
 }
 

@@ -21,6 +21,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::NetworkManagement::NetManagement::*;
 use windows::Win32::Security::Authentication::Identity::*;
+use windows::Win32::Security::Credentials::STATUS_LOGON_TYPE_NOT_GRANTED;
 use windows::Win32::Security::{
     CreateWellKnownSid, GetLengthSid, IsValidSid, LookupAccountSidW, PSID, SECURITY_MAX_SID_SIZE, SID_NAME_USE, WinBuiltinUsersSid,
 };
@@ -172,6 +173,13 @@ fn valid_username(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' || c == '_')
 }
 
+/// What Windows records about an account's sign-ins. A sign-in it refuses for a right the account doesn't have counts too.
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct SignIns {
+    last: u32,
+    count: u32,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct CreatedAccount {
     username: String,
@@ -181,6 +189,9 @@ struct CreatedAccount {
     /// Set once the end user signed in with it: from then on the password is theirs.
     #[serde(default)]
     signed_in: bool,
+    /// The account's sign-ins once Windows refused the last one, as on a host locked in Fleet. Zero if none was refused.
+    #[serde(default)]
+    refused: SignIns,
 }
 
 /// The account this provider created, if any.
@@ -197,19 +208,19 @@ fn save_created_account(account: &CreatedAccount) -> bool {
 }
 
 /// The only existing account whose password this provider may set: the one it created, until the end user signed in with it.
-/// `account` is the existing account's SID and whether anyone ever signed in to it, which Windows records even if saving
+/// `account` is the existing account's SID and sign-ins. Any sign-in since the refused one closes it, even if saving
 /// signed_in failed.
-fn may_set_password(record: Option<&CreatedAccount>, username: &str, account: Option<(&str, bool)>) -> bool {
+fn may_set_password(record: Option<&CreatedAccount>, username: &str, account: Option<(&str, SignIns)>) -> bool {
     record.is_some_and(|a| {
         a.username == username
             && !a.signed_in
             && !a.sid.is_empty()
-            && account.is_some_and(|(sid, signed_in_before)| sid == a.sid && !signed_in_before)
+            && account.is_some_and(|(sid, sign_ins)| sid == a.sid && sign_ins == a.refused)
     })
 }
 
-/// The account's SID in hex, and whether anyone ever signed in to it; None if it can't be read.
-fn existing_account(username: &str) -> Option<(String, bool)> {
+/// The account's SID in hex and its sign-ins; None if it can't be read.
+fn existing_account(username: &str) -> Option<(String, SignIns)> {
     let name = wide(username);
     let read = |level: u32| -> Option<*mut u8> {
         let mut buf: *mut u8 = std::ptr::null_mut();
@@ -229,13 +240,16 @@ fn existing_account(username: &str) -> Option<(String, bool)> {
         sid
     }?;
     let buf = read(2)?;
-    let signed_in_before = unsafe {
+    let sign_ins = unsafe {
         let info = &*(buf as *const USER_INFO_2);
-        let used = info.usri2_last_logon != 0 || info.usri2_num_logons != 0;
+        let sign_ins = SignIns {
+            last: info.usri2_last_logon,
+            count: info.usri2_num_logons,
+        };
         NetApiBufferFree(Some(buf as *const c_void));
-        used
+        sign_ins
     };
-    Some((sid, signed_in_before))
+    Some((sid, sign_ins))
 }
 
 fn record_sign_in(username: &str) {
@@ -244,6 +258,28 @@ fn record_sign_in(username: &str) {
         if !save_created_account(&account) {
             log(&format!("couldn't record the sign-in of account {username}"));
         }
+    }
+}
+
+/// The record that lets the end user try again after a refused sign-in, or None if nothing changes. Windows checks the right
+/// to sign in here after the password, so it counts this refusal as a sign-in although the account is still unused.
+fn after_refusal(record: CreatedAccount, username: &str, result: NTSTATUS, account: Option<(&str, SignIns)>) -> Option<CreatedAccount> {
+    let (sid, sign_ins) = account?;
+    let ours = record.username == username && record.sid == sid && !record.signed_in;
+    (ours && result == STATUS_LOGON_TYPE_NOT_GRANTED).then_some(CreatedAccount {
+        refused: sign_ins,
+        ..record
+    })
+}
+
+fn record_refused_sign_in(username: &str, result: NTSTATUS) {
+    let account = existing_account(username);
+    let account = account.as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins));
+    let Some(record) = created_account().and_then(|a| after_refusal(a, username, result, account)) else {
+        return;
+    };
+    if !save_created_account(&record) {
+        log(&format!("couldn't record the refused sign-in of account {username}"));
     }
 }
 
@@ -416,7 +452,7 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
                 save_created_account(&CreatedAccount {
                     username: username.to_string(),
                     sid,
-                    signed_in: false,
+                    ..Default::default()
                 })
             });
             if !saved {
@@ -432,7 +468,7 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
             if may_set_password(
                 created_account().as_ref(),
                 username,
-                existing_account(username).as_ref().map(|(sid, used)| (sid.as_str(), *used)),
+                existing_account(username).as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins)),
             ) =>
         {
             let pw = USER_INFO_1003 {
@@ -785,6 +821,7 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
         if ntsstatus.0 == 0 && !username.is_empty() {
             record_sign_in(&username);
         } else if ntsstatus.0 != 0 {
+            record_refused_sign_in(&username, ntsstatus);
             // GetSerialization already cleared what it submitted, so boxes left filled would submit nothing.
             self.clear_password_fields();
         }
@@ -1053,6 +1090,7 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Security::Credentials::{STATUS_ACCOUNT_DISABLED, STATUS_LOGON_FAILURE};
 
     #[test]
     fn usernames() {
@@ -1196,20 +1234,23 @@ mod tests {
         let created = CreatedAccount {
             username: "jane.doe".into(),
             sid: "0105".into(),
-            signed_in: false,
+            ..Default::default()
         };
-        let unused = Some(("0105", false));
+        let unused = Some(("0105", SignIns::default()));
         assert!(may_set_password(Some(&created), "jane.doe", unused));
         assert!(!may_set_password(Some(&created), "john.doe", unused));
         assert!(!may_set_password(None, "jane.doe", unused));
         assert!(
-            !may_set_password(Some(&created), "jane.doe", Some(("0106", false))),
+            !may_set_password(Some(&created), "jane.doe", Some(("0106", SignIns::default()))),
             "another account with the name"
         );
-        assert!(
-            !may_set_password(Some(&created), "jane.doe", Some(("0105", true))),
-            "signed in to, though not recorded"
-        );
+        let at = |last, count| Some(("0105", SignIns { last, count }));
+        for sign_ins in [at(1000, 1), at(1000, 0), at(0, 1)] {
+            assert!(
+                !may_set_password(Some(&created), "jane.doe", sign_ins),
+                "signed in to, though not recorded"
+            );
+        }
         assert!(!may_set_password(Some(&created), "jane.doe", None), "the account can't be read");
         let used = CreatedAccount {
             signed_in: true,
@@ -1217,8 +1258,70 @@ mod tests {
         };
         assert!(!may_set_password(Some(&used), "jane.doe", unused));
 
+        let mut refused = CreatedAccount {
+            signed_in: false,
+            refused: SignIns { last: 1000, count: 1 },
+            ..used
+        };
+        assert!(
+            may_set_password(Some(&refused), "jane.doe", at(1000, 1)),
+            "Windows refused the only sign-in"
+        );
+        for sign_ins in [at(2000, 2), at(2000, 1), at(1000, 2)] {
+            assert!(
+                !may_set_password(Some(&refused), "jane.doe", sign_ins),
+                "signed in to since the refused one"
+            );
+        }
+        assert!(
+            !may_set_password(Some(&refused), "jane.doe", Some(("0106", refused.refused))),
+            "another account with the name"
+        );
+        refused.signed_in = true;
+        assert!(
+            !may_set_password(Some(&refused), "jane.doe", at(1000, 1)),
+            "the end user's own from then on"
+        );
+
         let old: CreatedAccount = serde_json::from_str(r#"{"username":"jane.doe","signed_in":false}"#).unwrap();
         assert!(!may_set_password(Some(&old), "jane.doe", unused), "a record without a SID");
+    }
+
+    #[test]
+    fn records_only_a_refused_sign_in_of_the_created_account() {
+        let created = || CreatedAccount {
+            username: "jane.doe".into(),
+            sid: "0105".into(),
+            refused: SignIns { last: 1000, count: 1 },
+            ..Default::default()
+        };
+        let now = SignIns { last: 2000, count: 2 };
+        let refused = STATUS_LOGON_TYPE_NOT_GRANTED;
+
+        let again = after_refusal(created(), "jane.doe", refused, Some(("0105", now))).unwrap();
+        assert_eq!(again.refused, now, "the last refusal counts");
+        assert!(may_set_password(Some(&again), "jane.doe", Some(("0105", now))));
+
+        for result in [STATUS_LOGON_FAILURE, STATUS_ACCOUNT_DISABLED, NTSTATUS(0)] {
+            assert!(
+                after_refusal(created(), "jane.doe", result, Some(("0105", now))).is_none(),
+                "{result:?}"
+            );
+        }
+        assert!(after_refusal(created(), "john.doe", refused, Some(("0105", now))).is_none());
+        assert!(
+            after_refusal(created(), "jane.doe", refused, Some(("0106", now))).is_none(),
+            "another account with the name"
+        );
+        assert!(
+            after_refusal(created(), "jane.doe", refused, None).is_none(),
+            "the account can't be read"
+        );
+        let used = CreatedAccount {
+            signed_in: true,
+            ..created()
+        };
+        assert!(after_refusal(used, "jane.doe", refused, Some(("0105", now))).is_none());
     }
 
     #[test]
