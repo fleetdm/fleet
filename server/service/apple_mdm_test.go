@@ -84,15 +84,15 @@ func setupAppleMDMService(t *testing.T, license *fleet.LicenseInfo, tweakCfg ...
 		switch {
 		case strings.Contains(r.URL.Path, "/server/devices"):
 			_, err := w.Write([]byte("{}"))
-			require.NoError(t, err)
+			assert.NoError(t, err)
 			return
 		case strings.Contains(r.URL.Path, "/session"):
 			_, err := w.Write([]byte(`{"auth_session_token": "yoo"}`))
-			require.NoError(t, err)
+			assert.NoError(t, err)
 			return
 		case strings.Contains(r.URL.Path, "/profile"):
 			_, err := w.Write([]byte(`{"profile_uuid": "profile123"}`))
-			require.NoError(t, err)
+			assert.NoError(t, err)
 		}
 	}))
 
@@ -585,55 +585,55 @@ func TestMDMAppleConfigProfileAuthz(t *testing.T) {
 	}{
 		{
 			"global admin",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			false,
 			false,
 		},
 		{
 			"global maintainer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+			&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 			false,
 			false,
 		},
 		{
 			"global observer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleObserver)},
+			&fleet.User{GlobalRole: new(fleet.RoleObserver)},
 			true,
 			true,
 		},
 		{
 			"team admin, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}},
 			true,
 			false,
 		},
 		{
 			"team admin, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}},
 			true,
 			true,
 		},
 		{
 			"team maintainer, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}},
 			true,
 			false,
 		},
 		{
 			"team maintainer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}},
 			true,
 			true,
 		},
 		{
 			"team observer, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}},
 			true,
 			true,
 		},
 		{
 			"team observer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
 			true,
 			true,
 		},
@@ -756,7 +756,7 @@ func TestMDMAppleConfigProfileAuthz(t *testing.T) {
 			checkShouldFail(err, tt.shouldFailGlobal)
 
 			// test authz get profiles summary (no team)
-			_, err = svc.GetMDMAppleProfilesSummary(ctx, ptr.Uint(1))
+			_, err = svc.GetMDMAppleProfilesSummary(ctx, new(uint(1)))
 			checkShouldFail(err, tt.shouldFailTeam)
 		})
 	}
@@ -799,12 +799,12 @@ func TestNewMDMAppleConfigProfile(t *testing.T) {
 	// Unsupported Fleet variable
 	mcBytes = mcBytesForTest("Foo", identifier, "UUID${FLEET_VAR_BOZO}")
 	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
-	assert.ErrorContains(t, err, "Fleet variable")
+	require.ErrorContains(t, err, "Fleet variable")
 
 	// Test profile with FLEET_SECRET in PayloadDisplayName
 	mcBytes = mcBytesForTest("Profile $FLEET_SECRET_PASSWORD", "test.identifier", "UUID")
 	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
-	assert.ErrorContains(t, err, "PayloadDisplayName cannot contain FLEET_SECRET variables")
+	require.ErrorContains(t, err, "PayloadDisplayName cannot contain FLEET_SECRET variables")
 
 	// Fails on free license with labels
 	mcBytes = mcBytesForTest("Foo", "identifier", "UUID")
@@ -1361,12 +1361,12 @@ func TestUpdateMDMAppleConfigProfile(t *testing.T) {
 			{"global admin", &fleet.User{GlobalRole: new(fleet.RoleAdmin)}, false, false},
 			{"global maintainer", &fleet.User{GlobalRole: new(fleet.RoleMaintainer)}, false, false},
 			{"global observer", &fleet.User{GlobalRole: new(fleet.RoleObserver)}, true, true},
-			{"team admin, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}, true, false},
-			{"team admin, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}}, true, true},
-			{"team maintainer, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}}, true, false},
-			{"team maintainer, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}}, true, true},
-			{"team observer, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}}, true, true},
-			{"team observer, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleObserver}}}, true, true},
+			{"team admin, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}}, true, false},
+			{"team admin, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}}, true, true},
+			{"team maintainer, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}}, true, false},
+			{"team maintainer, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}}, true, true},
+			{"team observer, belongs to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}}, true, true},
+			{"team observer, DOES NOT belong to team", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}}, true, true},
 			{"user no roles", &fleet.User{ID: 1337}, true, true},
 		}
 
@@ -1422,7 +1422,7 @@ func TestSetABMTokenDefaultFreeLicense(t *testing.T) {
 
 func TestNewMDMAppleDeclarationFreeLicenseTeam(t *testing.T) {
 	svc, ctx, _, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierFree})
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	b := declBytesForTest("D1", "d1content")
 
@@ -1447,12 +1447,12 @@ func TestNewMDMAppleDeclarationFreeLicenseLabels(t *testing.T) {
 
 func TestNewMDMAppleDeclaration(t *testing.T) {
 	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	// Unsupported Fleet variable
 	b := declBytesForTest("D1", "d1content $FLEET_VAR_BOZO")
 	_, err := svc.NewMDMAppleDeclaration(ctx, 0, b, nil, "name", fleet.LabelsIncludeAll, nil, nil, "", false, false)
-	assert.ErrorContains(t, err, "Fleet variable")
+	require.ErrorContains(t, err, "Fleet variable")
 
 	// decl type missing actual type
 	b = declarationForTestWithType("D1", "com.apple.configuration")
@@ -2077,7 +2077,7 @@ func setupAppleMDMServiceWithSkipValidation(t *testing.T, license *fleet.License
 func TestNewMDMAppleDeclarationSkipValidation(t *testing.T) {
 	t.Run("forbidden declaration type fails validation by default", func(t *testing.T) {
 		svc, ctx, ds := setupAppleMDMServiceWithSkipValidation(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, false)
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, s string) (string, *time.Time, error) {
 			return s, nil, nil
@@ -2096,7 +2096,7 @@ func TestNewMDMAppleDeclarationSkipValidation(t *testing.T) {
 
 	t.Run("forbidden declaration type allowed with skip validation", func(t *testing.T) {
 		svc, ctx, ds := setupAppleMDMServiceWithSkipValidation(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, true)
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, s string) (string, *time.Time, error) {
 			return s, nil, nil
@@ -2122,7 +2122,7 @@ func TestNewMDMAppleDeclarationSkipValidation(t *testing.T) {
 
 	t.Run("invalid declaration type fails by default", func(t *testing.T) {
 		svc, ctx, ds := setupAppleMDMServiceWithSkipValidation(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, false)
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, s string) (string, *time.Time, error) {
 			return s, nil, nil
@@ -2141,7 +2141,7 @@ func TestNewMDMAppleDeclarationSkipValidation(t *testing.T) {
 
 	t.Run("invalid declaration type allowed with skip validation", func(t *testing.T) {
 		svc, ctx, ds := setupAppleMDMServiceWithSkipValidation(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, true)
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, s string) (string, *time.Time, error) {
 			return s, nil, nil
@@ -2201,7 +2201,7 @@ func TestNewMDMAppleDeclarationSoftwareUpdate(t *testing.T) {
 			licenseTier = fleet.TierPremium
 		}
 		svc, ctx, ds := setupAppleMDMServiceWithSkipValidation(t, &fleet.LicenseInfo{Tier: licenseTier}, true)
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, s string) (string, *time.Time, error) {
 			return s, nil, nil
@@ -2331,7 +2331,7 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 	ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
 		return fleet.DiskEncryptionConfig{}, nil
 	}
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	expected := []fleet.HostMDMAppleProfile{
 		{HostUUID: "H057-UU1D-1337", Name: "NAME-5", ProfileUUID: "a" + uuid.NewString(), CommandUUID: "CMD-UU1D-5", Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, Detail: ""},
@@ -2434,21 +2434,21 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 		{
 			name:           "TestGetHostMDMProfilesOK",
 			mdmEnabled:     true,
-			hostID:         ptr.Uint(42),
+			hostID:         new(uint(42)),
 			hostIdentifier: nil,
 			expected:       &expected,
 		},
 		{
 			name:           "TestGetHostMDMProfilesEmpty",
 			mdmEnabled:     true,
-			hostID:         ptr.Uint(21),
+			hostID:         new(uint(21)),
 			hostIdentifier: nil,
 			expected:       &expectedEmptySlice,
 		},
 		{
 			name:           "TestGetHostMDMProfilesNil",
 			mdmEnabled:     false,
-			hostID:         ptr.Uint(42),
+			hostID:         new(uint(42)),
 			hostIdentifier: nil,
 			expected:       &expectedNilSlice,
 		},
@@ -2456,21 +2456,21 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 			name:           "TestHostByIdentifierMDMProfilesOK",
 			mdmEnabled:     true,
 			hostID:         nil,
-			hostIdentifier: ptr.String("h0571d3n71f13r"),
+			hostIdentifier: new("h0571d3n71f13r"),
 			expected:       &expected,
 		},
 		{
 			name:           "TestHostByIdentifierMDMProfilesNil",
 			mdmEnabled:     false,
 			hostID:         nil,
-			hostIdentifier: ptr.String("h0571d3n71f13r"),
+			hostIdentifier: new("h0571d3n71f13r"),
 			expected:       &expectedNilSlice,
 		},
 		{
 			name:           "TestHostByIdentifierMDMProfilesEmpty",
 			mdmEnabled:     true,
 			hostID:         nil,
-			hostIdentifier: ptr.String("4n07h3r1d3n71f13r"),
+			hostIdentifier: new("4n07h3r1d3n71f13r"),
 			expected:       &expectedEmptySlice,
 		},
 	}
@@ -2535,7 +2535,7 @@ func TestMDMCommandAuthz(t *testing.T) {
 	ds.HostLiteFunc = func(ctx context.Context, hostID uint) (*fleet.Host, error) {
 		switch hostID {
 		case 1:
-			return &fleet.Host{UUID: "test-host-team-1", TeamID: ptr.Uint(1), Platform: "darwin"}, nil
+			return &fleet.Host{UUID: "test-host-team-1", TeamID: new(uint(1)), Platform: "darwin"}, nil
 		default:
 			return &fleet.Host{UUID: "test-host-no-team", Platform: "darwin"}, nil
 		}
@@ -2577,55 +2577,55 @@ func TestMDMCommandAuthz(t *testing.T) {
 	}{
 		{
 			"global admin",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			false,
 			false,
 		},
 		{
 			"global maintainer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+			&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 			false,
 			false,
 		},
 		{
 			"global observer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleObserver)},
+			&fleet.User{GlobalRole: new(fleet.RoleObserver)},
 			true,
 			true,
 		},
 		{
 			"team admin, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}},
 			true,
 			false,
 		},
 		{
 			"team admin, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}},
 			true,
 			true,
 		},
 		{
 			"team maintainer, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}},
 			true,
 			false,
 		},
 		{
 			"team maintainer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}},
 			true,
 			true,
 		},
 		{
 			"team observer, belongs to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}},
 			true,
 			true,
 		},
 		{
 			"team observer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
 			true,
 			true,
 		},
@@ -2715,9 +2715,7 @@ func TestMDMAuthenticateManualEnrollment(t *testing.T) {
 	err := svc.Authenticate(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 		&mdm.Authenticate{
-			Enrollment: mdm.Enrollment{
-				UDID: uuid,
-			},
+			UDID:         uuid,
 			SerialNumber: serial,
 			Model:        model,
 		},
@@ -2892,9 +2890,7 @@ func TestMDMAuthenticateADE(t *testing.T) {
 	err := svc.Authenticate(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 		&mdm.Authenticate{
-			Enrollment: mdm.Enrollment{
-				UDID: uuid,
-			},
+			UDID:         uuid,
 			SerialNumber: serial,
 			Model:        model,
 		},
@@ -2951,9 +2947,7 @@ func TestMDMAuthenticateSCEPRenewal(t *testing.T) {
 	err := svc.Authenticate(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 		&mdm.Authenticate{
-			Enrollment: mdm.Enrollment{
-				UDID: uuid,
-			},
+			UDID:         uuid,
 			SerialNumber: serial,
 			Model:        model,
 		},
@@ -3021,7 +3015,7 @@ func TestMDMAuthenticateSCEPRenewalWithNewEnrollmentCert(t *testing.T) {
 			Certificate: &x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}},
 		},
 		&mdm.Authenticate{
-			Enrollment:   mdm.Enrollment{UDID: uuid},
+			UDID:         uuid,
 			SerialNumber: serial,
 			Model:        model,
 		},
@@ -3072,7 +3066,7 @@ func TestCertIsFromNewEnrollment(t *testing.T) {
 
 func TestAppleMDMUnenrollment(t *testing.T) {
 	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
 
 	hostOne := &fleet.Host{ID: 1, UUID: "test-host-no-team-2", Platform: "ios"}
 	hostGlobal := &fleet.Host{ID: 42, UUID: "test-host-no-team", Platform: "darwin"}
@@ -3240,9 +3234,7 @@ func TestMDMTokenUpdate(t *testing.T) {
 	err := svc.TokenUpdate(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3260,9 +3252,7 @@ func TestMDMTokenUpdate(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3290,12 +3280,8 @@ func TestMDMTokenUpdate(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				AwaitingConfiguration: true,
-				Enrollment: mdm.Enrollment{
-					UDID: uuid,
-				},
-			},
+			AwaitingConfiguration: true,
+			UDID:                  uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3330,12 +3316,8 @@ func TestMDMTokenUpdate(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				AwaitingConfiguration: true,
-				Enrollment: mdm.Enrollment{
-					UDID: uuid,
-				},
-			},
+			AwaitingConfiguration: true,
+			UDID:                  uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3353,9 +3335,7 @@ func TestMDMTokenUpdate(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3544,10 +3524,8 @@ func TestMDMTokenUpdateResetOnReenrollment(t *testing.T) {
 			err := svc.TokenUpdate(
 				&mdm.Request{Context: context.Background(), EnrollID: &mdm.EnrollID{ID: hostUUID, Type: mdm.Device}},
 				&mdm.TokenUpdate{
-					TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-						AwaitingConfiguration: c.awaitingConfig,
-						Enrollment:            mdm.Enrollment{UDID: hostUUID},
-					},
+					AwaitingConfiguration: c.awaitingConfig,
+					UDID:                  hostUUID,
 				},
 			)
 			require.NoError(t, err)
@@ -3572,10 +3550,8 @@ func TestMDMTokenUpdateResetOnReenrollment(t *testing.T) {
 		err := svc.TokenUpdate(
 			&mdm.Request{Context: context.Background(), EnrollID: &mdm.EnrollID{ID: hostUUID, Type: mdm.Device}},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					AwaitingConfiguration: true,
-					Enrollment:            mdm.Enrollment{UDID: hostUUID},
-				},
+				AwaitingConfiguration: true,
+				UDID:                  hostUUID,
 			},
 		)
 		require.NoError(t, err)
@@ -3658,9 +3634,7 @@ func TestMDMTokenUpdateIOS(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3674,9 +3648,7 @@ func TestMDMTokenUpdateIOS(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3709,9 +3681,7 @@ func TestMDMTokenUpdateIOS(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3744,9 +3714,7 @@ func TestMDMTokenUpdateIOS(t *testing.T) {
 			Params:   map[string]string{"enroll_reference": "abcd"},
 		},
 		&mdm.TokenUpdate{
-			TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-				Enrollment: mdm.Enrollment{UDID: uuid},
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -3843,9 +3811,7 @@ func TestMDMTokenUpdateUserEnrollmentManagedAppleID(t *testing.T) {
 				EnrollID: &mdm.EnrollID{ID: enrollID, Type: mdm.UserEnrollmentDevice},
 			},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: enrollID, EnrollmentID: enrollID},
-				},
+				UDID: enrollID, EnrollmentID: enrollID,
 			},
 		)
 		require.NoError(t, err)
@@ -3881,9 +3847,7 @@ func TestMDMTokenUpdateUserEnrollmentManagedAppleID(t *testing.T) {
 				}),
 			},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: enrollID, EnrollmentID: enrollID},
-				},
+				UDID: enrollID, EnrollmentID: enrollID,
 			},
 		)
 		require.NoError(t, err)
@@ -4004,9 +3968,7 @@ func TestMDMTokenUpdateUserEnrollmentManagedAppleID(t *testing.T) {
 				EnrollID: &mdm.EnrollID{ID: enrollID, Type: mdm.UserEnrollmentDevice},
 			},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: enrollID, EnrollmentID: enrollID},
-				},
+				UDID: enrollID, EnrollmentID: enrollID,
 			},
 		)
 		require.NoError(t, err)
@@ -4036,9 +3998,7 @@ func TestMDMTokenUpdateUserEnrollmentManagedAppleID(t *testing.T) {
 				EnrollID: &mdm.EnrollID{ID: enrollID, Type: mdm.Device},
 			},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: enrollID, EnrollmentID: enrollID},
-				},
+				UDID: enrollID, EnrollmentID: enrollID,
 			},
 		)
 		require.NoError(t, err)
@@ -4116,9 +4076,7 @@ func TestMDMTokenUpdateUserEnrollmentSetupExperience(t *testing.T) {
 				EnrollID: &mdm.EnrollID{ID: enrollID, Type: mdm.UserEnrollmentDevice},
 			},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: enrollID, EnrollmentID: enrollID},
-				},
+				UDID: enrollID, EnrollmentID: enrollID,
 			},
 		))
 	}
@@ -4209,9 +4167,7 @@ func TestMDMCheckout(t *testing.T) {
 			EnrollID: &mdm.EnrollID{ID: uuid},
 		},
 		&mdm.CheckOut{
-			Enrollment: mdm.Enrollment{
-				UDID: uuid,
-			},
+			UDID: uuid,
 		},
 	)
 	require.NoError(t, err)
@@ -4355,7 +4311,7 @@ func TestMDMCommandAndReportResultsProfileHandling(t *testing.T) {
 			_, err := svc.CommandAndReportResults(
 				&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 				&mdm.CommandResults{
-					Enrollment:  mdm.Enrollment{UDID: hostUUID},
+					UDID:        hostUUID,
 					CommandUUID: commandUUID,
 					Status:      c.status,
 					ErrorChain:  c.errors,
@@ -4432,7 +4388,7 @@ func TestMDMCommandAndReportResultsDeclarativeManagementDetail(t *testing.T) {
 			_, err := svc.CommandAndReportResults(
 				&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: hostUUID}},
 				&mdm.CommandResults{
-					Enrollment:  mdm.Enrollment{UDID: hostUUID},
+					UDID:        hostUUID,
 					CommandUUID: commandUUID,
 					Status:      c.status,
 					ErrorChain:  c.errors,
@@ -4805,7 +4761,7 @@ func TestHandleRefetchCertsResultsChannelScoping(t *testing.T) {
 			host := &fleet.Host{ID: hostID, UUID: hostUUID, Platform: "darwin"}
 			userChannel := c.enrollID != nil && c.enrollID.ParentID != ""
 			_, err := svc.handleRefetchCertsResults(ctx, host, c.enrollID, &mdm.CommandResults{
-				Enrollment:  mdm.Enrollment{UDID: hostUUID},
+				UDID:        hostUUID,
 				CommandUUID: commandUUID,
 				Status:      "Acknowledged",
 				Raw:         rawResponse(userChannel, c.reportShortName),
@@ -4914,7 +4870,7 @@ func TestMDMCommandAndReportResultsRemoveProfileQueuesCertificateList(t *testing
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Status:      "Acknowledged",
 		},
@@ -4977,7 +4933,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		_, err := svc.CommandAndReportResults(
 			enrollReq(false),
 			&mdm.CommandResults{
-				Enrollment:  mdm.Enrollment{UDID: hostUUID},
+				UDID:        hostUUID,
 				CommandUUID: commandUUID,
 				Status:      fleet.MDMAppleStatusError,
 				ErrorChain: []mdm.ErrorChain{
@@ -5012,7 +4968,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		_, err := svc.CommandAndReportResults(
 			enrollReq(false),
 			&mdm.CommandResults{
-				Enrollment:  mdm.Enrollment{UDID: hostUUID},
+				UDID:        hostUUID,
 				CommandUUID: commandUUID,
 				Status:      fleet.MDMAppleStatusError,
 				ErrorChain: []mdm.ErrorChain{
@@ -5060,7 +5016,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		}
 
 		cr := &mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Status:      fleet.MDMAppleStatusError,
 			ErrorChain: []mdm.ErrorChain{
@@ -5107,7 +5063,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		_, err := svc.CommandAndReportResults(
 			&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 			&mdm.CommandResults{
-				Enrollment:  mdm.Enrollment{UDID: hostUUID},
+				UDID:        hostUUID,
 				CommandUUID: commandUUID,
 				Status:      fleet.MDMAppleStatusError,
 				ErrorChain: []mdm.ErrorChain{
@@ -5182,7 +5138,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAutoUpdateFailure(t *testin
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{Type: mdm.Device, ID: hostUUID}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Status:      fleet.MDMAppleStatusError,
 			ErrorChain: []mdm.ErrorChain{
@@ -5223,93 +5179,93 @@ func TestUpdateMDMAppleSettings(t *testing.T) {
 	}{
 		{
 			"global admin",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			false,
 			nil,
 			fleet.ErrMissingLicense.Error(),
 		},
 		{
 			"global admin premium",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			true,
 			nil,
 			"",
 		},
 		{
 			"global admin, team",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			"",
 		},
 		{
 			"global maintainer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+			&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 			false,
 			nil,
 			fleet.ErrMissingLicense.Error(),
 		},
 		{
 			"global maintainer premium",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+			&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 			true,
 			nil,
 			"",
 		},
 		{
 			"global maintainer, team",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+			&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			"",
 		},
 		{
 			"global observer",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleObserver)},
+			&fleet.User{GlobalRole: new(fleet.RoleObserver)},
 			true,
 			nil,
 			authz.ForbiddenErrorMessage,
 		},
 		{
 			"team admin, DOES belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			"",
 		},
 		{
 			"team admin, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			authz.ForbiddenErrorMessage,
 		},
 		{
 			"team maintainer, DOES belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			"",
 		},
 		{
 			"team maintainer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			authz.ForbiddenErrorMessage,
 		},
 		{
 			"team observer, DOES belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			authz.ForbiddenErrorMessage,
 		},
 		{
 			"team observer, DOES NOT belong to team",
-			&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleObserver}}},
+			&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
 			true,
-			ptr.Uint(1),
+			new(uint(1)),
 			authz.ForbiddenErrorMessage,
 		},
 		{
@@ -5321,9 +5277,9 @@ func TestUpdateMDMAppleSettings(t *testing.T) {
 		},
 		{
 			"team id with free license",
-			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 			false,
-			ptr.Uint(1),
+			new(uint(1)),
 			fleet.ErrMissingLicense.Error(),
 		},
 	}
@@ -5422,20 +5378,20 @@ func TestUpdateMDMHostNameTemplate(t *testing.T) {
 		}{
 			{"free tier", &fleet.User{GlobalRole: new(fleet.RoleAdmin)}, false, teamOne, fleet.ErrMissingLicense.Error()},
 			{"no fleet_id targets No team, global admin", &fleet.User{GlobalRole: new(fleet.RoleAdmin)}, true, nil, ""},
-			{"No team is a global-scope write, team admin denied", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}, true, nil, authz.ForbiddenErrorMessage},
+			{"No team is a global-scope write, team admin denied", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}}, true, nil, authz.ForbiddenErrorMessage},
 			{"fleet_id 0 targets No team, global admin", &fleet.User{GlobalRole: new(fleet.RoleAdmin)}, true, teamZero, ""},
 			// fleet_id 0 is No team (global scope), so a team admin can't write it —
 			// the team-scoped authz never matches the virtual team 0.
-			{"fleet_id 0 is a global-scope write, team admin denied", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}, true, teamZero, authz.ForbiddenErrorMessage},
+			{"fleet_id 0 is a global-scope write, team admin denied", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}}, true, teamZero, authz.ForbiddenErrorMessage},
 			{"global admin", &fleet.User{GlobalRole: new(fleet.RoleAdmin)}, true, teamOne, ""},
 			{"global maintainer", &fleet.User{GlobalRole: new(fleet.RoleMaintainer)}, true, teamOne, ""},
 			{"global observer", &fleet.User{GlobalRole: new(fleet.RoleObserver)}, true, teamOne, authz.ForbiddenErrorMessage},
-			{"team admin, own team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}, true, teamOne, ""},
-			{"team admin, other team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}}, true, teamOne, authz.ForbiddenErrorMessage},
-			{"team maintainer, own team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}}, true, teamOne, ""},
-			{"team maintainer, other team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}}, true, teamOne, authz.ForbiddenErrorMessage},
-			{"team observer, own team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}}, true, teamOne, authz.ForbiddenErrorMessage},
-			{"team gitops, own team", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleGitOps}}}, true, teamOne, ""},
+			{"team admin, own team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}}, true, teamOne, ""},
+			{"team admin, other team", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}}, true, teamOne, authz.ForbiddenErrorMessage},
+			{"team maintainer, own team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}}, true, teamOne, ""},
+			{"team maintainer, other team", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}}, true, teamOne, authz.ForbiddenErrorMessage},
+			{"team observer, own team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}}, true, teamOne, authz.ForbiddenErrorMessage},
+			{"team gitops, own team", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleGitOps}}}, true, teamOne, ""},
 			{"user no roles", &fleet.User{ID: 1337}, true, teamOne, authz.ForbiddenErrorMessage},
 		}
 
@@ -5717,20 +5673,20 @@ func TestUpdateMDMAppleSetup(t *testing.T) {
 		freeTestCases := []testCase{
 			{
 				"global admin",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+				&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 				nil,
 				"Requires Fleet Premium license",
 			},
 			{
 				"global maintainer",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+				&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 				nil,
 				"Requires Fleet Premium license",
 			},
 			{
 				"team id with free license",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
-				ptr.Uint(1),
+				&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+				new(uint(1)),
 				"Requires Fleet Premium license",
 			},
 		}
@@ -5753,68 +5709,68 @@ func TestUpdateMDMAppleSetup(t *testing.T) {
 		premiumTestCases := []testCase{
 			{
 				"global admin premium",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
+				&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
 				nil,
 				"",
 			},
 			{
 				"global admin, team",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
-				ptr.Uint(1),
+				&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+				new(uint(1)),
 				"",
 			},
 			{
 				"global maintainer premium",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
+				&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
 				nil,
 				"",
 			},
 			{
 				"global maintainer, team",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleMaintainer)},
-				ptr.Uint(1),
+				&fleet.User{GlobalRole: new(fleet.RoleMaintainer)},
+				new(uint(1)),
 				"",
 			},
 			{
 				"global observer",
-				&fleet.User{GlobalRole: ptr.String(fleet.RoleObserver)},
+				&fleet.User{GlobalRole: new(fleet.RoleObserver)},
 				nil,
 				authz.ForbiddenErrorMessage,
 			},
 			{
 				"team admin, DOES belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}},
+				new(uint(1)),
 				"",
 			},
 			{
 				"team admin, DOES NOT belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}},
+				new(uint(1)),
 				authz.ForbiddenErrorMessage,
 			},
 			{
 				"team maintainer, DOES belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleMaintainer}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}},
+				new(uint(1)),
 				"",
 			},
 			{
 				"team maintainer, DOES NOT belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleMaintainer}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleMaintainer}}},
+				new(uint(1)),
 				authz.ForbiddenErrorMessage,
 			},
 			{
 				"team observer, DOES belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleObserver}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleObserver}}},
+				new(uint(1)),
 				authz.ForbiddenErrorMessage,
 			},
 			{
 				"team observer, DOES NOT belong to team",
-				&fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleObserver}}},
-				ptr.Uint(1),
+				&fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
+				new(uint(1)),
 				authz.ForbiddenErrorMessage,
 			},
 			{
@@ -5895,8 +5851,8 @@ func TestEnsureFleetdConfig(t *testing.T) {
 		ds := new(mock.Store)
 		secrets := []*fleet.EnrollSecret{
 			{Secret: "", TeamID: nil},
-			{Secret: "", TeamID: ptr.Uint(1)},
-			{Secret: "", TeamID: ptr.Uint(2)},
+			{Secret: "", TeamID: new(uint(1))},
+			{Secret: "", TeamID: new(uint(2))},
 		}
 		ds.GetMDMAppleConfigProfileByTeamAndIdentifierFunc = func(ctx context.Context, teamID *uint, identifier string) (*fleet.MDMAppleConfigProfile, error) {
 			return nil, newNotFoundError()
@@ -5923,8 +5879,8 @@ func TestEnsureFleetdConfig(t *testing.T) {
 		ds := new(mock.Store)
 		secrets := []*fleet.EnrollSecret{
 			{Secret: "global", TeamID: nil},
-			{Secret: "team-1", TeamID: ptr.Uint(1)},
-			{Secret: "team-2", TeamID: ptr.Uint(2)},
+			{Secret: "team-1", TeamID: new(uint(1))},
+			{Secret: "team-2", TeamID: new(uint(2))},
 		}
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 			appCfg := &fleet.AppConfig{}
@@ -5970,7 +5926,7 @@ func TestEnsureFleetdConfig(t *testing.T) {
 		ds := new(mock.Store)
 		secrets := []*fleet.EnrollSecret{
 			{Secret: "global", TeamID: nil},
-			{Secret: "", TeamID: ptr.Uint(1)},
+			{Secret: "", TeamID: new(uint(1))},
 		}
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 			appCfg := &fleet.AppConfig{}
@@ -6042,7 +5998,7 @@ func TestEnsureFleetdConfig(t *testing.T) {
 		ds := new(mock.Store)
 		secrets := []*fleet.EnrollSecret{
 			{Secret: "global", TeamID: nil},
-			{Secret: "team-1", TeamID: ptr.Uint(1)},
+			{Secret: "team-1", TeamID: new(uint(1))},
 		}
 		ds.GetMDMAppleConfigProfileByTeamAndIdentifierFunc = func(ctx context.Context, teamID *uint, identifier string) (*fleet.MDMAppleConfigProfile, error) {
 			return nil, newNotFoundError()
@@ -6106,32 +6062,32 @@ func TestMDMAppleSetupAssistant(t *testing.T) {
 		shouldFailWrite bool
 	}{
 		{"no role no team", test.UserNoRoles, nil, true, true},
-		{"no role team", test.UserNoRoles, ptr.Uint(1), true, true},
+		{"no role team", test.UserNoRoles, new(uint(1)), true, true},
 		{"global admin no team", test.UserAdmin, nil, false, false},
-		{"global admin team", test.UserAdmin, ptr.Uint(1), false, false},
+		{"global admin team", test.UserAdmin, new(uint(1)), false, false},
 		{"global maintainer no team", test.UserMaintainer, nil, false, false},
-		{"global maintainer team", test.UserMaintainer, ptr.Uint(1), false, false},
+		{"global maintainer team", test.UserMaintainer, new(uint(1)), false, false},
 		{"global observer no team", test.UserObserver, nil, true, true},
-		{"global observer team", test.UserObserver, ptr.Uint(1), true, true},
+		{"global observer team", test.UserObserver, new(uint(1)), true, true},
 		{"global observer+ no team", test.UserObserverPlus, nil, true, true},
-		{"global observer+ team", test.UserObserverPlus, ptr.Uint(1), true, true},
+		{"global observer+ team", test.UserObserverPlus, new(uint(1)), true, true},
 		{"global gitops no team", test.UserGitOps, nil, true, false},
-		{"global gitops team", test.UserGitOps, ptr.Uint(1), true, false},
+		{"global gitops team", test.UserGitOps, new(uint(1)), true, false},
 		{"team admin no team", test.UserTeamAdminTeam1, nil, true, true},
-		{"team admin team", test.UserTeamAdminTeam1, ptr.Uint(1), false, false},
-		{"team admin other team", test.UserTeamAdminTeam2, ptr.Uint(1), true, true},
+		{"team admin team", test.UserTeamAdminTeam1, new(uint(1)), false, false},
+		{"team admin other team", test.UserTeamAdminTeam2, new(uint(1)), true, true},
 		{"team maintainer no team", test.UserTeamMaintainerTeam1, nil, true, true},
-		{"team maintainer team", test.UserTeamMaintainerTeam1, ptr.Uint(1), false, false},
-		{"team maintainer other team", test.UserTeamMaintainerTeam2, ptr.Uint(1), true, true},
+		{"team maintainer team", test.UserTeamMaintainerTeam1, new(uint(1)), false, false},
+		{"team maintainer other team", test.UserTeamMaintainerTeam2, new(uint(1)), true, true},
 		{"team observer no team", test.UserTeamObserverTeam1, nil, true, true},
-		{"team observer team", test.UserTeamObserverTeam1, ptr.Uint(1), true, true},
-		{"team observer other team", test.UserTeamObserverTeam2, ptr.Uint(1), true, true},
+		{"team observer team", test.UserTeamObserverTeam1, new(uint(1)), true, true},
+		{"team observer other team", test.UserTeamObserverTeam2, new(uint(1)), true, true},
 		{"team observer+ no team", test.UserTeamObserverPlusTeam1, nil, true, true},
-		{"team observer+ team", test.UserTeamObserverPlusTeam1, ptr.Uint(1), true, true},
-		{"team observer+ other team", test.UserTeamObserverPlusTeam2, ptr.Uint(1), true, true},
+		{"team observer+ team", test.UserTeamObserverPlusTeam1, new(uint(1)), true, true},
+		{"team observer+ other team", test.UserTeamObserverPlusTeam2, new(uint(1)), true, true},
 		{"team gitops no team", test.UserTeamGitOpsTeam1, nil, true, true},
-		{"team gitops team", test.UserTeamGitOpsTeam1, ptr.Uint(1), true, false},
-		{"team gitops other team", test.UserTeamGitOpsTeam2, ptr.Uint(1), true, true},
+		{"team gitops team", test.UserTeamGitOpsTeam1, new(uint(1)), true, false},
+		{"team gitops other team", test.UserTeamGitOpsTeam2, new(uint(1)), true, true},
 	}
 
 	for _, tt := range testCases {
@@ -6429,7 +6385,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 				ds.SetCommandForPendingSCEPRenewalFunc = func(ctx context.Context, assocs []fleet.SCEPIdentityAssociation, cmdUUID string) error {
 					require.Len(t, assocs, 1)
 					require.Equal(t, "hostUUID1", assocs[0].HostUUID)
-					require.Equal(t, cmdUUID, wantCommandUUID)
+					require.Equal(t, wantCommandUUID, cmdUUID)
 					return nil
 				}
 
@@ -6585,7 +6541,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 				ds.SetCommandForPendingSCEPRenewalFunc = func(ctx context.Context, assocs []fleet.SCEPIdentityAssociation, cmdUUID string) error {
 					require.Len(t, assocs, 1)
 					require.Equal(t, "hostUUID2", assocs[0].HostUUID)
-					require.Equal(t, cmdUUID, wantCommandUUID)
+					require.Equal(t, wantCommandUUID, cmdUUID)
 					return nil
 				}
 				t.Cleanup(func() {
@@ -6639,7 +6595,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 				) {
 					require.Equal(t, "InstallProfile", cmd.Command.Command.RequestType)
 					require.Equal(t, "fl33t account driven enrollment", cmd.Name)
-					require.Equal(t, 1, len(id))
+					require.Len(t, id, 1)
 					_, idAlreadyExists := wantCommandUUIDs[id[0]]
 					// Should only get one for each host
 					require.False(t, idAlreadyExists, "Command UUID for host %s already exists: %s", id[0], wantCommandUUIDs[id[0]])
@@ -6657,7 +6613,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 						require.True(t, bytes.Contains(payload, []byte(user2Email)), "The profile for hostUUID 2 should contain the associated user email")
 						require.Contains(t, string(payload), fleet.HostSecretPlaceholder(fleet.HostSecretSCEPChallenge))
 					default:
-						require.Fail(t, "Unexpected host ID for command: %s", id[0])
+						require.Fail(t, "Unexpected host ID for command", id[0])
 					}
 					return map[string]error{}, nil
 				}
@@ -6697,7 +6653,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 				) {
 					require.Equal(t, "InstallProfile", cmd.Command.Command.RequestType)
 					require.Equal(t, "fl33t account driven enrollment", cmd.Name)
-					require.Equal(t, 1, len(id))
+					require.Len(t, id, 1)
 					_, idAlreadyExists := wantCommandUUIDs[id[0]]
 					// Should only get one for each host
 					require.False(t, idAlreadyExists, "Command UUID for host %s already exists: %s", id[0], wantCommandUUIDs[id[0]])
@@ -6715,7 +6671,7 @@ func TestRenewSCEPCertificatesBranches(t *testing.T) {
 					case "hostUUID2":
 						require.False(t, bytes.Contains(payload, []byte("@example.com")), "The profile for hostUUID 2 should not contain any user email")
 					default:
-						require.Fail(t, "Unexpected host ID for command: %s", id[0])
+						require.Fail(t, "Unexpected host ID for command", id[0])
 					}
 					return map[string]error{}, nil
 				}
@@ -7058,7 +7014,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 						},
 					}, nil
 				}
-				enqueuedHostUUIDs := make(map[string]bool)
+				enqueuedHostUUIDs := make(map[string]struct{})
 				appleStore.EnqueueCommandFunc = func(ctx context.Context, id []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
 					require.Equal(t, "InstallProfile", cmd.Command.Command.RequestType)
 					for _, hostUUID := range id {
@@ -7070,14 +7026,14 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 						default:
 							require.Failf(t, "Unexpected host UUID", "Unexpected host UUID: %s", hostUUID)
 						}
-						enqueuedHostUUIDs[hostUUID] = true
+						enqueuedHostUUIDs[hostUUID] = struct{}{}
 					}
 					return map[string]error{}, nil
 				}
 				t.Cleanup(func() {
 					require.Equal(t, 1, acmeEnrollmentCallCount, "NewACMEEnrollment should be called exactly once for the Apple Silicon host")
-					require.True(t, enqueuedHostUUIDs["hostUUID-acme"], "ACME host should have an InstallProfile command enqueued")
-					require.True(t, enqueuedHostUUIDs["hostUUID-scep"], "SCEP host should have an InstallProfile command enqueued")
+					require.Contains(t, enqueuedHostUUIDs, "hostUUID-acme", "ACME host should have an InstallProfile command enqueued")
+					require.Contains(t, enqueuedHostUUIDs, "hostUUID-scep", "SCEP host should have an InstallProfile command enqueued")
 				})
 			},
 			expectedError: false,
@@ -7301,7 +7257,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 			ID:   hostID,
 			UUID: hostUUID,
 			MDM: fleet.MDMHostData{
-				EnrollmentStatus: ptr.String("Pending"), // We check it in as a new device, to trigger lost mode flow
+				EnrollmentStatus: new("Pending"), // We check it in as a new device, to trigger lost mode flow
 			},
 		}, nil
 	}
@@ -7317,9 +7273,9 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 	}
 	ds.SetOrUpdateHostDisksSpaceFunc = func(ctx context.Context, incomingHostID uint, gigsAvailable, percentAvailable, gigsTotal float64, gigsAll *float64) error {
 		require.Equal(t, hostID, incomingHostID)
-		require.NotZero(t, 51, int64(gigsAvailable))
-		require.NotZero(t, 79, int64(percentAvailable))
-		require.NotZero(t, 64, int64(gigsTotal))
+		require.Equal(t, int64(51), int64(gigsAvailable))
+		require.Equal(t, int64(80), int64(percentAvailable))
+		require.Equal(t, int64(64), int64(gigsTotal))
 		return nil
 	}
 	ds.UpdateHostOperatingSystemFunc = func(ctx context.Context, incomingHostID uint, hostOS fleet.OperatingSystem) error {
@@ -7380,7 +7336,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -7428,7 +7384,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 	_, err = svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -7515,7 +7471,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersion(t *testing.T)
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -7764,7 +7720,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDefensive(t *testing.T) {
 					OSVersion:     existingOSVersion,
 					Platform:      "ipados",
 					MDM: fleet.MDMHostData{
-						EnrollmentStatus: ptr.String("On (automatic)"), // not Pending; skip lost-mode flow
+						EnrollmentStatus: new("On (automatic)"), // not Pending; skip lost-mode flow
 					},
 				}, nil
 			}
@@ -7816,7 +7772,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDefensive(t *testing.T) {
 				_, err := svc.CommandAndReportResults(
 					&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 					&mdm.CommandResults{
-						Enrollment:  mdm.Enrollment{UDID: hostUUID},
+						UDID:        hostUUID,
 						CommandUUID: commandUUID,
 						Raw:         rawWithFields(fields),
 					},
@@ -7860,7 +7816,7 @@ func TestMDMCommandAndReportResultsIOSRefetchMissingProductNameIPhone(t *testing
 			OSVersion:     "iOS 17.5.1",
 			Platform:      "ios",
 			MDM: fleet.MDMHostData{
-				EnrollmentStatus: ptr.String("On (automatic)"),
+				EnrollmentStatus: new("On (automatic)"),
 			},
 		}, nil
 	}
@@ -7921,7 +7877,7 @@ func TestMDMCommandAndReportResultsIOSRefetchMissingProductNameIPhone(t *testing
 		_, err := svc.CommandAndReportResults(
 			&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 			&mdm.CommandResults{
-				Enrollment:  mdm.Enrollment{UDID: hostUUID},
+				UDID:        hostUUID,
 				CommandUUID: commandUUID,
 				Raw:         raw,
 			},
@@ -8147,7 +8103,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersionNonString(t *t
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -8233,7 +8189,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersionFallbackTrunca
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -8437,7 +8393,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDeviceVitals(t *testing.T) {
 
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
-		&mdm.CommandResults{Enrollment: mdm.Enrollment{UDID: hostUUID}, CommandUUID: commandUUID, Raw: allFieldsRaw},
+		&mdm.CommandResults{UDID: hostUUID, CommandUUID: commandUUID, Raw: allFieldsRaw},
 	)
 	require.NoError(t, err)
 	require.True(t, ds.SetOrUpdateHostMDMAppleDeviceVitalsFuncInvoked)
@@ -8532,7 +8488,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDeviceVitals(t *testing.T) {
 	ds.SetOrUpdateHostMDMAppleDeviceVitalsFuncInvoked = false
 	_, err = svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
-		&mdm.CommandResults{Enrollment: mdm.Enrollment{UDID: hostUUID}, CommandUUID: commandUUID, Raw: sparseRaw},
+		&mdm.CommandResults{UDID: hostUUID, CommandUUID: commandUUID, Raw: sparseRaw},
 	)
 	require.NoError(t, err)
 	require.True(t, ds.SetOrUpdateHostMDMAppleDeviceVitalsFuncInvoked)
@@ -8595,7 +8551,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDeviceVitalsWriteFailure(t *t
 	_, err := svc.CommandAndReportResults(
 		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}},
 		&mdm.CommandResults{
-			Enrollment:  mdm.Enrollment{UDID: hostUUID},
+			UDID:        hostUUID,
 			CommandUUID: commandUUID,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -9865,10 +9821,10 @@ func TestValidateConfigProfileFleetVariables(t *testing.T) {
 			premiumLic := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 			vars, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, groupedCAs)
 			if tc.errMsg != "" {
-				assert.ErrorContains(t, err, tc.errMsg)
+				require.ErrorContains(t, err, tc.errMsg)
 				assert.Empty(t, vars)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.ElementsMatch(t, tc.vars, vars)
 			}
 		})
@@ -10574,12 +10530,8 @@ func TestMDMTokenUpdateSCEPRenewal(t *testing.T) {
 		err := svc.TokenUpdate(
 			&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					AwaitingConfiguration: true,
-					Enrollment: mdm.Enrollment{
-						UDID: uuid,
-					},
-				},
+				AwaitingConfiguration: true,
+				UDID:                  uuid,
 			},
 		)
 		require.NoError(t, err)
@@ -10631,9 +10583,7 @@ func TestMDMTokenUpdateSCEPRenewal(t *testing.T) {
 		err := svc.TokenUpdate(
 			&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: uuid}},
 			&mdm.TokenUpdate{
-				TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-					Enrollment: mdm.Enrollment{UDID: uuid},
-				},
+				UDID: uuid,
 			},
 		)
 		require.NoError(t, err)
@@ -11595,7 +11545,7 @@ func TestGetMDMAppleEnrollmentProfileByToken(t *testing.T) {
 
 func TestGetDefaultMDMAppleSetupAssistantProfileFreeLicense(t *testing.T) {
 	svc, ctx, _, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierFree})
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	_, _, err := svc.GetDefaultMDMAppleSetupAssistantProfile(ctx)
 	assert.ErrorIs(t, err, fleet.ErrMissingLicense)
@@ -11800,12 +11750,10 @@ func TestHandleScheduledUpdatesSkipsQueuedInstalls(t *testing.T) {
 			optionalFilter ...fleet.SoftwareAutoUpdateScheduleFilter,
 		) ([]fleet.SoftwareAutoUpdateSchedule, error) {
 			return []fleet.SoftwareAutoUpdateSchedule{{
-				TitleID:      titleID,
-				VPPAppTeamID: 1,
-				SoftwareAutoUpdateConfig: fleet.SoftwareAutoUpdateConfig{
-					AutoUpdateStartTime: new("00:00"),
-					AutoUpdateEndTime:   new("23:59"),
-				},
+				TitleID:             titleID,
+				VPPAppTeamID:        1,
+				AutoUpdateStartTime: new("00:00"),
+				AutoUpdateEndTime:   new("23:59"),
 			}}, nil
 		}
 		ds.SoftwareTitleByIDFunc = func(ctx context.Context, id uint, teamID *uint, tmFilter fleet.TeamFilter) (*fleet.SoftwareTitle, error) {
@@ -11813,7 +11761,7 @@ func TestHandleScheduledUpdatesSkipsQueuedInstalls(t *testing.T) {
 		}
 		ds.GetVPPAppMetadataByTeamAndTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint) (*fleet.VPPAppStoreApp, error) {
 			return &fleet.VPPAppStoreApp{
-				VPPAppID:      fleet.VPPAppID{AdamID: adamID, Platform: fleet.IOSPlatform},
+				AdamID: adamID, Platform: fleet.IOSPlatform,
 				LatestVersion: "2.0.0",
 			}, nil
 		}

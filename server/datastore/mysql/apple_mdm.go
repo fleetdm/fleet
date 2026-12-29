@@ -79,7 +79,7 @@ func (ds *Datastore) verifyAppleConfigProfileScopesDoNotConflictDB(ctx context.C
 		return nil
 	}
 	incomingProfileIdentifiers := make([]string, 0, len(cps))
-	for i := 0; i < len(cps); i++ {
+	for i := range cps {
 		incomingProfileIdentifiers = append(incomingProfileIdentifiers, cps[i].Identifier)
 	}
 	stmt := `
@@ -285,7 +285,7 @@ INSERT INTO
 
 	return &fleet.MDMAppleConfigProfile{
 		ProfileUUID:  profUUID,
-		ProfileID:    uint(profileID), //nolint:gosec // dismiss G115
+		ProfileID:    uint(profileID), //nolint:gosec,staticcheck // G115: IDs are never negative; legacy ID is still stored
 		Identifier:   cp.Identifier,
 		Name:         cp.Name,
 		Description:  cp.Description,
@@ -524,7 +524,7 @@ WHERE
 ORDER BY name`
 
 	if teamID == nil {
-		teamID = ptr.Uint(0)
+		teamID = new(uint(0))
 	}
 
 	fleetIdentifiers := []string{}
@@ -1056,7 +1056,7 @@ WHERE
 
 func (ds *Datastore) DeleteMDMAppleConfigProfileByTeamAndIdentifier(ctx context.Context, teamID *uint, profileIdentifier string) error {
 	if teamID == nil {
-		teamID = ptr.Uint(0)
+		teamID = new(uint(0))
 	}
 
 	res, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM mdm_apple_configuration_profiles WHERE team_id = ? AND identifier = ?`, teamID, profileIdentifier)
@@ -1898,7 +1898,7 @@ func updateMDMAppleHostDB(
 		}
 	}
 
-	args := []interface{}{
+	args := []any{
 		mdmHost.HardwareSerial,
 		mdmHost.UUID,
 		mdmHost.HardwareModel,
@@ -1914,7 +1914,7 @@ func updateMDMAppleHostDB(
 	lastEnrolledAtColumn := ""
 	if fleet.IsAppleMDMOnlyPlatform(mdmHost.Platform) {
 		lastEnrolledAtColumn = "last_enrolled_at = ?,"
-		args = append([]interface{}{lastEnrolledAt}, args...)
+		args = append([]any{lastEnrolledAt}, args...)
 	}
 
 	updateStmt := fmt.Sprintf(`
@@ -2131,7 +2131,7 @@ func createHostFromMDMDB(
 	}
 
 	var whenCases []string
-	var whenArgs []interface{}
+	var whenArgs []any
 	updateUUIDHosts := map[string]string{}
 	for _, d := range devices {
 		if d.UUID != nil {
@@ -2509,7 +2509,7 @@ WHERE hm.host_id IN (?)
 }
 
 func upsertHostDisplayNames(ctx context.Context, tx sqlx.ExtContext, hosts ...fleet.Host) error {
-	var args []interface{}
+	var args []any
 	var parts []string
 	for _, h := range hosts {
 		args = append(args, h.ID, h.DisplayName())
@@ -2603,7 +2603,7 @@ func upsertMDMAppleHostMDMInfoDB(ctx context.Context, tx sqlx.ExtContext, appCfg
 		}
 	}
 
-	args := []interface{}{}
+	args := []any{}
 	parts := []string{}
 	for _, id := range hostIDs {
 		var isDepAssigned bool
@@ -2678,7 +2678,7 @@ func upsertMDMAppleHostLabelMembershipDB(ctx context.Context, tx sqlx.ExtContext
 	allHostsLabelID := labelIDsByName[fleet.BuiltinLabelNameAllHosts]
 
 	parts := []string{}
-	args := []interface{}{}
+	args := []any{}
 	for _, h := range hosts {
 		labelName, ok := platformLabelNames[h.Platform]
 		if !ok {
@@ -2853,7 +2853,7 @@ func (ds *Datastore) MDMTurnOff(ctx context.Context, uuid string) (users []*flee
 	return users, activities, err
 }
 
-func unionSelectDevices(devices []hostToCreateFromMDM) (stmt string, args []interface{}) {
+func unionSelectDevices(devices []hostToCreateFromMDM) (stmt string, args []any) {
 	for i, d := range devices {
 		if i == 0 {
 			stmt = "SELECT ? hardware_serial, ? hardware_model, ? platform"
@@ -3175,7 +3175,7 @@ INSERT INTO hosts (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 		// Handle zero time values by converting them to nil for SQL NULL
-		var lastEnrolledAt, detailUpdatedAt interface{}
+		var lastEnrolledAt, detailUpdatedAt any
 		if !host.LastEnrolledAt.IsZero() {
 			lastEnrolledAt = host.LastEnrolledAt
 		}
@@ -3183,7 +3183,7 @@ INSERT INTO hosts (
 			detailUpdatedAt = host.DetailUpdatedAt
 		}
 
-		args := []interface{}{
+		args := []any{
 			host.ID,
 			host.UUID,
 			host.HardwareSerial,
@@ -3441,7 +3441,7 @@ ON DUPLICATE KEY UPDATE
 
 	var (
 		stmt                string
-		args                []interface{}
+		args                []any
 		deletedProfileUUIDs []string
 	)
 	// load the profiles that will be deleted, so we can cancel the install immediately
@@ -4476,7 +4476,7 @@ func subqueryFileVaultVerifying(cfg fleet.DiskEncryptionConfig) (string, []any) 
 		  OR
 		  (hmap.status = ? AND ` + confirmed + `)
 		)`
-	args := []interface{}{
+	args := []any{
 		mobileconfig.FleetFileVaultPayloadIdentifier, // profile_identifier
 		fleet.MDMOperationTypeInstall,                // operation_type
 		fleet.MDMDeliveryVerifying,                   // branch 1: status IN
@@ -4497,7 +4497,7 @@ func subqueryFileVaultVerified(cfg fleet.DiskEncryptionConfig) (string, []any) {
                 AND hmap.profile_identifier = ?
                 AND hmap.status = ?
                 AND hmap.operation_type = ?`
-	args := []interface{}{
+	args := []any{
 		mobileconfig.FleetFileVaultPayloadIdentifier,
 		fleet.MDMDeliveryVerified,
 		fleet.MDMOperationTypeInstall,
@@ -4516,7 +4516,7 @@ func subqueryFileVaultActionRequired(cfg fleet.DiskEncryptionConfig) (string, []
                 AND hmap.profile_identifier = ?
                 AND (hmap.status = ? OR hmap.status = ?)
                 AND hmap.operation_type = ?`
-	args := []interface{}{
+	args := []any{
 		mobileconfig.FleetFileVaultPayloadIdentifier,
 		fleet.MDMDeliveryVerifying,
 		fleet.MDMDeliveryVerified,
@@ -4525,7 +4525,7 @@ func subqueryFileVaultActionRequired(cfg fleet.DiskEncryptionConfig) (string, []
 	return sql, args
 }
 
-func subqueryFileVaultEnforcing() (string, []interface{}) {
+func subqueryFileVaultEnforcing() (string, []any) {
 	sql := `
             SELECT
                 1 FROM host_mdm_apple_profiles hmap
@@ -4535,7 +4535,7 @@ func subqueryFileVaultEnforcing() (string, []interface{}) {
                 AND (hmap.status IS NULL OR hmap.status = ?)
                 AND hmap.operation_type = ?
 		`
-	args := []interface{}{
+	args := []any{
 		mobileconfig.FleetFileVaultPayloadIdentifier,
 		fleet.MDMDeliveryPending,
 		fleet.MDMOperationTypeInstall,
@@ -4543,7 +4543,7 @@ func subqueryFileVaultEnforcing() (string, []interface{}) {
 	return sql, args
 }
 
-func subqueryFileVaultFailed() (string, []interface{}) {
+func subqueryFileVaultFailed() (string, []any) {
 	sql := `
             SELECT
                 1 FROM host_mdm_apple_profiles hmap
@@ -4551,7 +4551,7 @@ func subqueryFileVaultFailed() (string, []interface{}) {
 			    h.uuid = hmap.host_uuid
                 AND hmap.profile_identifier = ?
                 AND hmap.status = ?`
-	args := []interface{}{mobileconfig.FleetFileVaultPayloadIdentifier, fleet.MDMDeliveryFailed}
+	args := []any{mobileconfig.FleetFileVaultPayloadIdentifier, fleet.MDMDeliveryFailed}
 	return sql, args
 }
 
@@ -4620,7 +4620,7 @@ FROM
 WHERE
     h.platform = 'darwin' AND ne.id IS NOT NULL AND hm.enrolled = 1 AND %s`
 
-	var args []interface{}
+	var args []any
 	subqueryVerified, subqueryVerifiedArgs := subqueryFileVaultVerified(diskEncryptionConfig)
 	args = append(args, subqueryVerifiedArgs...)
 	subqueryVerifying, subqueryVerifyingArgs := subqueryFileVaultVerifying(diskEncryptionConfig)
@@ -4884,7 +4884,7 @@ JOIN mdm_apple_bootstrap_packages mabs ON
 WHERE
     h.id = ? AND hmabp.skipped = 0`
 
-	args := []interface{}{fleet.MDMBootstrapPackageInstalled, fleet.MDMBootstrapPackageFailed, fleet.MDMBootstrapPackagePending, hostID}
+	args := []any{fleet.MDMBootstrapPackageInstalled, fleet.MDMBootstrapPackageFailed, fleet.MDMBootstrapPackagePending, hostID}
 
 	var dest fleet.HostMDMMacOSSetup
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &dest, stmt, args...); err != nil {
@@ -5390,7 +5390,7 @@ SET
 WHERE
 	hosts.hardware_serial IN (?)
 `, setABMTokenID)
-	var args []interface{}
+	var args []any
 	var err error
 	if abmTokenID != nil {
 		stmt, args, err = sqlx.In(stmt, abmTokenID, profileUUID, status, retryAfterSeconds, serials)
@@ -9789,7 +9789,8 @@ func (ds *Datastore) ListAppleOSUpdateAssets(ctx context.Context) (map[string][]
 }
 
 func (ds *Datastore) ListAppleOSUpdateHostsForReconcile(ctx context.Context, cursor string, batchSize int, teamsWithLatest map[string]map[uint]int) ([]*fleet.AppleSoftwareUpdateHost, error) {
-	stmt := `
+	var stmt strings.Builder
+	stmt.WriteString(`
 		SELECT 
 			hmaou.host_uuid,
 			hmaou.software_update_device_id,
@@ -9802,7 +9803,7 @@ func (ds *Datastore) ListAppleOSUpdateHostsForReconcile(ctx context.Context, cur
 			INNER JOIN hosts h ON h.uuid = hmaou.host_uuid
 		WHERE 
 			hmaou.host_uuid > ? AND (
-				(hmaou.target_os_version != '' OR hmaou.resolved_at IS NOT NULL) -- include hosts not part of a team that already has a target update configured`
+				(hmaou.target_os_version != '' OR hmaou.resolved_at IS NOT NULL) -- include hosts not part of a team that already has a target update configured`)
 	var args []any
 	args = append(args, cursor)
 	// Iterated in a fixed order so the generated statement is stable.
@@ -9817,18 +9818,18 @@ func (ds *Datastore) ListAppleOSUpdateHostsForReconcile(ctx context.Context, cur
 			return nil, ctxerr.Wrapf(ctx, err, "building team filter for %s updates", platform)
 		}
 
-		stmt += query
+		stmt.WriteString(query)
 		args = append(args, inArgs...)
 	}
 
-	stmt += `
+	stmt.WriteString(`
 	)
 		ORDER BY hmaou.host_uuid
 		LIMIT ?
-	`
+	`)
 	args = append(args, batchSize)
 	var hosts []*fleet.AppleSoftwareUpdateHost
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, stmt, args...); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, stmt.String(), args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "listing apple os update hosts for reconcile")
 	}
 	return hosts, nil

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -205,12 +206,12 @@ func testNewMDMAppleConfigProfileDuplicateName(t *testing.T, ds *Datastore) {
 	// create a couple Apple profiles for no-team
 	profA, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("a", "a", 0), nil)
 	require.NoError(t, err)
-	require.NotZero(t, profA.ProfileID)
+	require.NotZero(t, profA.ProfileID) //nolint:staticcheck // legacy ID is still stored
 	require.NotEmpty(t, profA.ProfileUUID)
 	require.Equal(t, "a", string(profA.ProfileUUID[0]))
 	profB, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("b", "b", 0), nil)
 	require.NoError(t, err)
-	require.NotZero(t, profB.ProfileID)
+	require.NotZero(t, profB.ProfileID) //nolint:staticcheck // legacy ID is still stored
 	require.NotEmpty(t, profB.ProfileUUID)
 	require.Equal(t, "a", string(profB.ProfileUUID[0]))
 	// create a Windows profile for no-team
@@ -222,13 +223,13 @@ func testNewMDMAppleConfigProfileDuplicateName(t *testing.T, ds *Datastore) {
 	// create the same name for team 1 as Apple profile
 	profATm, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("a", "a", 1), nil)
 	require.NoError(t, err)
-	require.NotZero(t, profATm.ProfileID)
+	require.NotZero(t, profATm.ProfileID) //nolint:staticcheck // legacy ID is still stored
 	require.NotEmpty(t, profATm.ProfileUUID)
 	require.Equal(t, "a", string(profATm.ProfileUUID[0]))
 	require.NotNil(t, profATm.TeamID)
 	require.Equal(t, uint(1), *profATm.TeamID)
 	// create the same B profile for team 1 as Windows profile
-	profBTm, err := ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{Name: "b", TeamID: ptr.Uint(1), SyncML: []byte("<Replace></Replace>")}, nil)
+	profBTm, err := ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{Name: "b", TeamID: new(uint(1)), SyncML: []byte("<Replace></Replace>")}, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, profBTm.ProfileUUID)
 
@@ -254,7 +255,7 @@ func testNewMDMAppleConfigProfileDuplicateName(t *testing.T, ds *Datastore) {
 	require.Error(t, err)
 	require.ErrorAs(t, err, &existsErr)
 	// create a duplicate name with a Windows profile for team
-	_, err = ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{Name: "a", TeamID: ptr.Uint(1), SyncML: []byte("<Replace></Replace>")}, nil)
+	_, err = ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{Name: "a", TeamID: new(uint(1)), SyncML: []byte("<Replace></Replace>")}, nil)
 	require.Error(t, err)
 	require.ErrorAs(t, err, &existsErr)
 }
@@ -272,7 +273,7 @@ func testNewMDMAppleConfigProfileLabels(t *testing.T, ds *Datastore) {
 		},
 	}
 	_, err := ds.NewMDMAppleConfigProfile(ctx, cp, nil)
-	require.NotNil(t, err)
+	require.Error(t, err)
 	require.True(t, fleet.IsForeignKey(err))
 
 	label := &fleet.Label{
@@ -307,7 +308,7 @@ func testNewMDMAppleConfigProfileDuplicateIdentifier(t *testing.T, ds *Datastore
 	require.ErrorContains(t, err, expectedErr.Error())
 
 	// can create another profile with the same name if it is on a different team
-	duplicateCP.TeamID = ptr.Uint(*duplicateCP.TeamID + 1)
+	duplicateCP.TeamID = new(*duplicateCP.TeamID + 1)
 	newCP, err := ds.NewMDMAppleConfigProfile(ctx, duplicateCP, nil)
 	require.NoError(t, err)
 	checkConfigProfile(t, duplicateCP, *newCP)
@@ -1003,7 +1004,7 @@ func testListMDMAppleConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	expectedTeam1 = append(expectedTeam1, cp)
 	// list profiles for team id 1
-	cps, err = ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(1))
+	cps, err = ds.ListMDMAppleConfigProfiles(ctx, new(uint(1)))
 	require.NoError(t, err)
 	require.Len(t, cps, 1)
 	checkConfigProfileWithChecksum(t, *expectedTeam1[0], *cps[0])
@@ -1013,7 +1014,7 @@ func testListMDMAppleConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	expectedTeam1 = append(expectedTeam1, cp)
 	// list profiles for team id 1
-	cps, err = ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(1))
+	cps, err = ds.ListMDMAppleConfigProfiles(ctx, new(uint(1)))
 	require.NoError(t, err)
 	require.Len(t, cps, 2)
 	for _, cp := range cps {
@@ -1028,9 +1029,9 @@ func testListMDMAppleConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// try to list profiles for non-existent team id
-	cps, err = ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(42))
+	cps, err = ds.ListMDMAppleConfigProfiles(ctx, new(uint(42)))
 	require.NoError(t, err)
-	require.Len(t, cps, 0)
+	require.Empty(t, cps)
 }
 
 func testBulkUpsertMDMAppleHostProfilesRemoveIgnoreError(t *testing.T, ds *Datastore) {
@@ -1087,7 +1088,7 @@ func testDeleteMDMAppleConfigProfile(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// delete for a non-existing team does nothing
-	err = ds.DeleteMDMAppleDeclarationByName(ctx, ptr.Uint(1), dbDecl.Name)
+	err = ds.DeleteMDMAppleDeclarationByName(ctx, new(uint(1)), dbDecl.Name)
 	require.NoError(t, err)
 	// ddm still exists
 	_, err = ds.GetMDMAppleDeclaration(ctx, dbDecl.DeclarationUUID)
@@ -1109,7 +1110,7 @@ func testDeleteMDMAppleConfigProfileWithPendingInstalls(t *testing.T, ds *Datast
 	var userProfiles []*fleet.MDMAppleConfigProfile
 	numHosts := 2
 	profiles := storeDummyConfigProfilesForTest(t, ds, numHosts*2)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now())
 		hosts = append(hosts, h)
@@ -1129,10 +1130,12 @@ func testDeleteMDMAppleConfigProfileWithPendingInstalls(t *testing.T, ds *Datast
 	require.Empty(t, ids)
 	require.NotNil(t, deviceProfiles)
 	require.NotNil(t, userProfiles)
+	require.NotEmpty(t, hosts)
+	require.NotEmpty(t, userEnrollmentIDs)
 
 	commander, _ := createMDMAppleCommanderAndStorage(t, ds)
 
-	for i := 0; i < numHosts; i++ {
+	for i := range numHosts {
 		// insert a device channel profile install and user channel profile install for each host
 		uuid1 := uuid.New().String()
 		rawCmd1 := createRawAppleCmd("InstallProfile", uuid1)
@@ -1287,7 +1290,7 @@ func testHostDetailsMDMProfiles(t *testing.T, ds *Datastore) {
 	p3, err := ds.NewMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{Name: "Name3", Identifier: "Identifier3", Mobileconfig: []byte("profile3-bytes"), Scope: fleet.PayloadScopeUser}, nil)
 	require.NoError(t, err)
 
-	profiles, err := ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(0))
+	profiles, err := ds.ListMDMAppleConfigProfiles(ctx, new(uint(0)))
 	require.NoError(t, err)
 	require.Len(t, profiles, 4)
 
@@ -1296,8 +1299,8 @@ func testHostDetailsMDMProfiles(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-mdm-profiles",
 		Hostname:        "hostname0",
 	})
@@ -1317,8 +1320,8 @@ func testHostDetailsMDMProfiles(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host1-osquery-id"),
-		NodeKey:         ptr.String("host1-node-key"),
+		OsqueryHostID:   new("host1-osquery-id"),
+		NodeKey:         new("host1-node-key"),
 		UUID:            "host1-test-mdm-profiles",
 		Hostname:        "hostname1",
 	})
@@ -1348,7 +1351,7 @@ func testHostDetailsMDMProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// Add profile_identifier and checksum for each profile
-	var args []interface{}
+	var args []any
 	i := 0
 	for _, p := range expectedProfiles0 {
 		args = append(
@@ -1489,15 +1492,15 @@ func TestIngestMDMAppleDevicesFromDEPSync(t *testing.T) {
 	ctx := t.Context()
 	createBuiltinLabels(t, ds)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:        fmt.Sprintf("hostname_%d", i),
 			DetailUpdatedAt: time.Now(),
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
 			SeenTime:        time.Now().Add(-time.Duration(i) * time.Minute),
-			OsqueryHostID:   ptr.String(fmt.Sprintf("osquery-host-id_%d", i)),
-			NodeKey:         ptr.String(fmt.Sprintf("node-key_%d", i)),
+			OsqueryHostID:   new(fmt.Sprintf("osquery-host-id_%d", i)),
+			NodeKey:         new(fmt.Sprintf("node-key_%d", i)),
 			UUID:            fmt.Sprintf("uuid_%d", i),
 			HardwareSerial:  fmt.Sprintf("serial_%d", i),
 		})
@@ -1590,7 +1593,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 	hosts = listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{}, 3)
 	for _, h := range hosts {
 		if h.HardwareSerial == "xyz" {
-			require.EqualValues(t, team.ID, *h.TeamID)
+			require.Equal(t, team.ID, *h.TeamID)
 		} else {
 			require.Nil(t, h.TeamID)
 		}
@@ -1603,7 +1606,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 
 	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{MacOS: nonExistentTeam, IOS: nonExistentTeam, IPadOS: nonExistentTeam, TvOS: nonExistentTeam})
 	require.NoError(t, err)
-	require.EqualValues(t, n, 1)
+	require.EqualValues(t, 1, n)
 
 	hosts = listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{}, 4)
 	for _, h := range hosts {
@@ -1649,8 +1652,8 @@ func testIngestMDMAppleHostAlreadyExistsInFleet(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("1337"),
-		NodeKey:         ptr.String("1337"),
+		OsqueryHostID:   new("1337"),
+		NodeKey:         new("1337"),
 		UUID:            testUUID,
 		HardwareSerial:  testSerial,
 		Platform:        "darwin",
@@ -1687,8 +1690,8 @@ func testIngestMDMNonDarwinHostAlreadyExistsInFleet(t *testing.T, ds *Datastore)
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("1337"),
-		NodeKey:         ptr.String("1337"),
+		OsqueryHostID:   new("1337"),
+		NodeKey:         new("1337"),
 		UUID:            testUUID,
 		HardwareSerial:  testSerial,
 		Platform:        "linux",
@@ -1740,8 +1743,8 @@ func testPreserveDisplayNameAfterFleetdEnroll(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("osquery-id"),
-		NodeKey:         ptr.String("node-key"),
+		OsqueryHostID:   new("osquery-id"),
+		NodeKey:         new("node-key"),
 		UUID:            testUUID,
 		HardwareSerial:  testSerial,
 		HardwareModel:   "MacBookPro18,1",
@@ -1805,7 +1808,7 @@ func testIngestMDMAppleIngestAfterDEPSync(t *testing.T, ds *Datastore) {
 	// hosts that are first ingested via DEP will have a serial number but not a UUID because UUID
 	// is not available from the DEP sync endpoint
 	require.Equal(t, testSerial, hosts[0].HardwareSerial)
-	require.Equal(t, "", hosts[0].UUID)
+	require.Empty(t, hosts[0].UUID)
 	checkMDMHostRelatedTables(t, ds, hosts[0].ID, testSerial, testModel)
 
 	// now simulate the initial MDM checkin by that same host
@@ -1973,7 +1976,7 @@ func expectAppleProfiles(
 	want []*fleet.MDMAppleConfigProfile,
 ) map[string]string {
 	if tmID == nil {
-		tmID = ptr.Uint(0)
+		tmID = new(uint(0))
 	}
 	// don't use ds.ListMDMAppleConfigProfiles as it leaves out
 	// fleet-managed profiles.
@@ -2000,8 +2003,8 @@ func expectAppleProfiles(
 
 		// ProfileID is non-zero (auto-increment), but otherwise we don't care
 		// about it for test assertions.
-		require.NotZero(t, gotp.ProfileID)
-		gotp.ProfileID = 0
+		require.NotZero(t, gotp.ProfileID) //nolint:staticcheck // legacy ID is still stored
+		gotp.ProfileID = 0                 //nolint:staticcheck // legacy ID is still stored
 
 		// ProfileUUID is non-empty and starts with "a", but otherwise we don't
 		// care about it for test assertions.
@@ -2031,7 +2034,7 @@ func expectAppleDeclarations(
 	want []*fleet.MDMAppleDeclaration,
 ) map[string]string {
 	if tmID == nil {
-		tmID = ptr.Uint(0)
+		tmID = new(uint(0))
 	}
 
 	ctx := t.Context()
@@ -2056,7 +2059,7 @@ func expectAppleDeclarations(
 	}
 
 	JSONRemarshal := func(bytes []byte) ([]byte, error) {
-		var ifce interface{}
+		var ifce any
 		err := json.Unmarshal(bytes, &ifce)
 		if err != nil {
 			return nil, err
@@ -2074,8 +2077,8 @@ func expectAppleDeclarations(
 	// declaration identifier as key to declaration UUID as value
 	m := make(map[string]string)
 	for _, gotD := range got {
-
 		wantD := wantMap[gotD.Identifier]
+		require.NotNil(t, wantD)
 
 		m[gotD.Identifier] = gotD.DeclarationUUID
 		if gotD.TeamID != nil && *gotD.TeamID == 0 {
@@ -2154,10 +2157,10 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	// apply single profile set for tm1
 	mTm1 := applyAndExpect([]*fleet.MDMAppleConfigProfile{
 		configProfileForTest(t, "N1", "I1", "a"),
-	}, ptr.Uint(1), []*fleet.MDMAppleConfigProfile{
+	}, new(uint(1)), []*fleet.MDMAppleConfigProfile{
 		withTeamID(configProfileForTest(t, "N1", "I1", "a"), 1),
 	})
-	profTm1I1 := getProfileByTeamAndIdentifier(ptr.Uint(1), "I1")
+	profTm1I1 := getProfileByTeamAndIdentifier(new(uint(1)), "I1")
 
 	// apply single profile set for no-team
 	mNoTm := applyAndExpect([]*fleet.MDMAppleConfigProfile{
@@ -2174,13 +2177,13 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	mTm1b := applyAndExpect([]*fleet.MDMAppleConfigProfile{
 		configProfileForTest(t, "N1", "I1", "a"), // unchanged
 		configProfileForTest(t, "N2", "I2", "b"),
-	}, ptr.Uint(1), []*fleet.MDMAppleConfigProfile{
+	}, new(uint(1)), []*fleet.MDMAppleConfigProfile{
 		withUploadedAt(withTeamID(configProfileForTest(t, "N1", "I1", "a"), 1), profTm1I1.UploadedAt),
 		withTeamID(configProfileForTest(t, "N2", "I2", "b"), 1),
 	})
 	// identifier for N1-I1 is unchanged
 	require.Equal(t, mTm1["I1"], mTm1b["I1"])
-	profTm1I2 := getProfileByTeamAndIdentifier(ptr.Uint(1), "I2")
+	profTm1I2 := getProfileByTeamAndIdentifier(new(uint(1)), "I2")
 
 	// apply edited (by name only) profile set for no-team
 	mNoTmb := applyAndExpect([]*fleet.MDMAppleConfigProfile{
@@ -2202,7 +2205,7 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 		configProfileForTest(t, "N1", "I1", "z"), // content updated
 		configProfileForTest(t, "N2", "I2", "b"), // unchanged
 		configProfileForTest(t, "N3", "I3", "c"), // new
-	}, ptr.Uint(1), []*fleet.MDMAppleConfigProfile{
+	}, new(uint(1)), []*fleet.MDMAppleConfigProfile{
 		withTeamID(configProfileForTest(t, "N1", "I1", "z"), 1),
 		withUploadedAt(withTeamID(configProfileForTest(t, "N2", "I2", "b"), 1), profTm1I2.UploadedAt),
 		withTeamID(configProfileForTest(t, "N3", "I3", "c"), 1),
@@ -2212,7 +2215,7 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	// identifier for N2-I2 is unchanged
 	require.Equal(t, mTm1b["I2"], mTm1c["I2"])
 
-	profTm1I1c := getProfileByTeamAndIdentifier(ptr.Uint(1), "I1")
+	profTm1I1c := getProfileByTeamAndIdentifier(new(uint(1)), "I1")
 	// uploaded-at was modified because the content changed
 	require.False(t, profTm1I1.UploadedAt.Equal(profTm1I1c.UploadedAt))
 
@@ -2226,7 +2229,7 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	})
 
 	// clear profiles for tm1
-	applyAndExpect(nil, ptr.Uint(1), nil)
+	applyAndExpect(nil, new(uint(1)), nil)
 
 	// simulate profiles being added by fleet
 	fleetProfiles := []*fleet.MDMAppleConfigProfile{}
@@ -2237,7 +2240,7 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	applyAndExpect(fleetProfiles, nil, fleetProfiles)
-	applyAndExpect(fleetProfiles, ptr.Uint(1), expectFleetProfiles)
+	applyAndExpect(fleetProfiles, new(uint(1)), expectFleetProfiles)
 
 	// add no-team profiles
 	applyAndExpect([]*fleet.MDMAppleConfigProfile{
@@ -2250,14 +2253,14 @@ func testBatchSetMDMAppleProfiles(t *testing.T, ds *Datastore) {
 	applyAndExpect([]*fleet.MDMAppleConfigProfile{
 		configProfileForTest(t, "N1", "I1", "a"),
 		configProfileForTest(t, "N2", "I2", "b"),
-	}, ptr.Uint(1), append([]*fleet.MDMAppleConfigProfile{
+	}, new(uint(1)), append([]*fleet.MDMAppleConfigProfile{
 		withTeamID(configProfileForTest(t, "N1", "I1", "a"), 1),
 		withTeamID(configProfileForTest(t, "N2", "I2", "b"), 1),
 	}, expectFleetProfiles...))
 
 	// cleaning profiles still leaves the profile managed by Fleet
 	applyAndExpect(nil, nil, fleetProfiles)
-	applyAndExpect(nil, ptr.Uint(1), expectFleetProfiles)
+	applyAndExpect(nil, new(uint(1)), expectFleetProfiles)
 }
 
 // Renames within one batch can take a name another profile in the batch is
@@ -2422,10 +2425,10 @@ func configProfileForTest(t *testing.T, name, identifier, uuid string, labels ..
 func scopedConfigProfileForTest(t *testing.T, name, identifier, uuid string, scope fleet.PayloadScope, labels ...*fleet.Label) *fleet.MDMAppleConfigProfile {
 	prof := configProfileBytesForTest(name, identifier, uuid)
 	cp, err := fleet.NewMDMAppleConfigProfile(prof, nil)
+	require.NoError(t, err)
 	cp.Identifier = identifier
 	cp.Name = name
 	cp.Scope = scope
-	require.NoError(t, err)
 	sum := md5.Sum(prof) // nolint:gosec // used only to hash for efficient comparisons
 	cp.Checksum = sum[:]
 
@@ -2531,8 +2534,9 @@ func testGetMDMAppleProfilesContents(t *testing.T, ds *Datastore) {
 	_, err := ds.BatchSetMDMProfiles(ctx, nil, profiles, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	profiles, err = ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(0))
+	profiles, err = ds.ListMDMAppleConfigProfiles(ctx, new(uint(0)))
 	require.NoError(t, err)
+	require.Len(t, profiles, 3)
 
 	cases := []struct {
 		uuids []string
@@ -2752,7 +2756,7 @@ func testAggregateMacOSSettingsStatusWithFileVault(t *testing.T, ds *Datastore) 
 
 		gotHosts, err := ds.ListHosts(
 			ctx,
-			fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String("admin")}},
+			fleet.TeamFilter{User: &fleet.User{GlobalRole: new("admin")}},
 			fleet.HostListOptions{MacOSSettingsFilter: status, TeamFilter: teamID},
 		)
 		gotIDs := []uint{}
@@ -2766,7 +2770,7 @@ func testAggregateMacOSSettingsStatusWithFileVault(t *testing.T, ds *Datastore) 
 	}
 
 	var hosts []*fleet.Host
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now())
 		hosts = append(hosts, h)
@@ -2775,7 +2779,7 @@ func testAggregateMacOSSettingsStatusWithFileVault(t *testing.T, ds *Datastore) 
 
 	// create somes config profiles for no team
 	var noTeamCPs []*fleet.MDMAppleConfigProfile
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		cp, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP(fmt.Sprintf("name%d", i), fmt.Sprintf("identifier%d", i), 0), nil)
 		require.NoError(t, err)
 		noTeamCPs = append(noTeamCPs, cp)
@@ -2833,6 +2837,7 @@ func testAggregateMacOSSettingsStatusWithFileVault(t *testing.T, ds *Datastore) 
 	require.Equal(t, uint(0), res.Verifying)
 	require.Equal(t, uint(0), res.Verified)
 
+	require.Len(t, hosts, 10)
 	_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, hosts[0], "foo", "", nil)
 	require.NoError(t, err)
 	res, err = ds.GetMDMAppleProfilesSummary(ctx, nil)
@@ -2924,7 +2929,7 @@ func testAggregateMacOSSettingsStatusWithFileVault(t *testing.T, ds *Datastore) 
 
 	// create somes config profiles for team
 	var teamCPs []*fleet.MDMAppleConfigProfile
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		cp, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP(fmt.Sprintf("name%d", i), fmt.Sprintf("identifier%d", i), team.ID), nil)
 		require.NoError(t, err)
 		teamCPs = append(teamCPs, cp)
@@ -3014,7 +3019,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 		}
 
 		// check that list hosts by macos settings status matches summary
-		gotHosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String("admin")}}, fleet.HostListOptions{MacOSSettingsFilter: status, TeamFilter: teamID})
+		gotHosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: &fleet.User{GlobalRole: new("admin")}}, fleet.HostListOptions{MacOSSettingsFilter: status, TeamFilter: teamID})
 		gotIDs := []uint{}
 		for _, h := range gotHosts {
 			gotIDs = append(gotIDs, h.ID)
@@ -3030,7 +3035,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 			expectedIDs = append(expectedIDs, h.ID)
 		}
 
-		gotHosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String("admin")}}, fleet.HostListOptions{OSSettingsFilter: status, TeamFilter: teamID})
+		gotHosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: &fleet.User{GlobalRole: new("admin")}}, fleet.HostListOptions{OSSettingsFilter: status, TeamFilter: teamID})
 		gotIDs := []uint{}
 		for _, h := range gotHosts {
 			gotIDs = append(gotIDs, h.ID)
@@ -3044,7 +3049,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	}
 
 	var hosts []*fleet.Host
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now())
 		hosts = append(hosts, h)
@@ -3053,7 +3058,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 
 	// create somes config profiles for no team
 	var noTeamCPs []*fleet.MDMAppleConfigProfile
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		cp, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP(fmt.Sprintf("name%d", i), fmt.Sprintf("identifier%d", i), 0), nil)
 		require.NoError(t, err)
 		noTeamCPs = append(noTeamCPs, cp)
@@ -3072,10 +3077,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), hosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), hosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// all hosts pending install of all profiles
 	upsertHostCPs(hosts, noTeamCPs, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, ctx, ds, t)
@@ -3090,11 +3095,13 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), hosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), hosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
+	require.Len(t, hosts, 10)
+	require.Len(t, noTeamCPs, 10)
 	// hosts[0] and hosts[1] failed one profile
 	upsertHostCPs(hosts[0:2], noTeamCPs[0:1], fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
 	// hosts[0] and hosts[1] have one profile pending as nil
@@ -3116,10 +3123,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), hosts[2:]))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), hosts[2:]))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// hosts[0:3] installed a third profile
 	upsertHostCPs(hosts[0:3], noTeamCPs[2:3], fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, ctx, ds, t)
@@ -3134,10 +3141,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), hosts[2:]))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), hosts[2:]))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// hosts[6] deletes all its profiles
 	tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
@@ -3157,10 +3164,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), pendingHosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), pendingHosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// hosts[9] installed all profiles but one is with status nil (pending)
 	upsertHostCPs(hosts[9:10], noTeamCPs[:9], fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, ctx, ds, t)
@@ -3178,10 +3185,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), pendingHosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), pendingHosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// hosts[9] installed all profiles
 	upsertHostCPs(hosts[9:10], noTeamCPs, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, ctx, ds, t)
@@ -3198,10 +3205,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, hosts[9:10]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), pendingHosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), hosts[9:10]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), pendingHosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), hosts[9:10]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	// create a team
 	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "rocket"})
@@ -3236,10 +3243,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), pendingHosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), pendingHosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 
 	res, err = ds.GetMDMAppleProfilesSummary(ctx, &tm.ID) // get summary for new team
 	require.NoError(t, err)
@@ -3255,7 +3262,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 
 	// create somes config profiles for the new team
 	var teamCPs []*fleet.MDMAppleConfigProfile
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		cp, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP(fmt.Sprintf("name%d", i), fmt.Sprintf("identifier%d", i), tm.ID), nil)
 		require.NoError(t, err)
 		teamCPs = append(teamCPs, cp)
@@ -3289,6 +3296,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, &tm.ID, hosts[9:10]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, &tm.ID, []*fleet.Host{}))
 
+	require.Len(t, teamCPs, 10)
 	// verify one profile on hosts[9]
 	upsertHostCPs(hosts[9:10], teamCPs[0:1], fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, ctx, ds, t)
 	res, err = ds.GetMDMAppleProfilesSummary(ctx, &tm.ID)
@@ -3318,7 +3326,7 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, &tm.ID, hosts[9:10]))
 
 	// confirm no changes in summary for profiles with no team
-	res, err = ds.GetMDMAppleProfilesSummary(ctx, ptr.Uint(0)) // team id zero represents no team
+	res, err = ds.GetMDMAppleProfilesSummary(ctx, new(uint(0))) // team id zero represents no team
 	require.NoError(t, err)
 	require.NotNil(t, res)
 	pendingHosts = hosts[2:6:6]
@@ -3331,10 +3339,10 @@ func testMDMAppleHostsProfilesStatus(t *testing.T, ds *Datastore) {
 	require.True(t, checkListHosts(fleet.OSSettingsFailed, nil, hosts[0:2]))
 	require.True(t, checkListHosts(fleet.OSSettingsVerifying, nil, []*fleet.Host{}))
 	require.True(t, checkListHosts(fleet.OSSettingsVerified, nil, []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsPending, ptr.Uint(0), pendingHosts))
-	require.True(t, checkListHosts(fleet.OSSettingsFailed, ptr.Uint(0), hosts[0:2]))
-	require.True(t, checkListHosts(fleet.OSSettingsVerifying, ptr.Uint(0), []*fleet.Host{}))
-	require.True(t, checkListHosts(fleet.OSSettingsVerified, ptr.Uint(0), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsPending, new(uint(0)), pendingHosts))
+	require.True(t, checkListHosts(fleet.OSSettingsFailed, new(uint(0)), hosts[0:2]))
+	require.True(t, checkListHosts(fleet.OSSettingsVerifying, new(uint(0)), []*fleet.Host{}))
+	require.True(t, checkListHosts(fleet.OSSettingsVerified, new(uint(0)), []*fleet.Host{}))
 }
 
 func testMDMAppleIdPAccount(t *testing.T, ds *Datastore) {
@@ -3391,8 +3399,8 @@ func testMDMAppleIdPAccount(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host1-osquery-id"),
-		NodeKey:         ptr.String("host1-node-key"),
+		OsqueryHostID:   new("host1-osquery-id"),
+		NodeKey:         new("host1-node-key"),
 		UUID:            "host1-test-mdm-profiles",
 		Hostname:        "hostname1",
 	})
@@ -3403,8 +3411,8 @@ func testMDMAppleIdPAccount(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host2-osquery-id"),
-		NodeKey:         ptr.String("host2-node-key"),
+		OsqueryHostID:   new("host2-osquery-id"),
+		NodeKey:         new("host2-node-key"),
 		UUID:            "host2-test-mdm-profiles",
 		Hostname:        "hostname2",
 	})
@@ -3412,7 +3420,7 @@ func testMDMAppleIdPAccount(t *testing.T, ds *Datastore) {
 
 	idpAccounts, err := ds.GetMDMIdPAccountsByHostUUIDs(ctx, []string{host1.UUID, host2.UUID})
 	require.NoError(t, err)
-	require.Len(t, idpAccounts, 0)
+	require.Empty(t, idpAccounts)
 
 	// Get account by UUID should also return nothing
 	idpAccount, err := ds.GetMDMIdPAccountByHostUUID(ctx, host1.UUID)
@@ -3428,8 +3436,8 @@ func testMDMAppleIdPAccount(t *testing.T, ds *Datastore) {
 	idpAccounts, err = ds.GetMDMIdPAccountsByHostUUIDs(ctx, []string{host1.UUID, host2.UUID})
 	require.NoError(t, err)
 	require.Len(t, idpAccounts, 2)
-	require.Equal(t, *acc1, *idpAccounts[host1.UUID])
-	require.Equal(t, *acc2, *idpAccounts[host2.UUID])
+	require.Equal(t, acc1, idpAccounts[host1.UUID])
+	require.Equal(t, acc2, idpAccounts[host2.UUID])
 
 	idpAccount, err = ds.GetMDMIdPAccountByHostUUID(ctx, host1.UUID)
 	require.NoError(t, err)
@@ -3646,8 +3654,8 @@ func testDeleteMDMAppleProfilesForHost(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-mdm-profiles",
 		Hostname:        "hostname0",
 	})
@@ -3743,7 +3751,7 @@ func TestMDMAppleFileVaultSummary(t *testing.T) {
 
 	// 10 new hosts
 	var hosts []*fleet.Host
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now())
 		nanoEnrollUserDeviceAndSetHostMDMData(t, ds, h)
@@ -3753,7 +3761,7 @@ func TestMDMAppleFileVaultSummary(t *testing.T) {
 	hostCountEncryptionStatus := func(status fleet.DiskEncryptionStatus, teamID *uint) int {
 		gotHosts, err := ds.ListHosts(
 			ctx,
-			fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}},
+			fleet.TeamFilter{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}},
 			fleet.HostListOptions{OSSettingsDiskEncryptionFilter: status, TeamFilter: teamID},
 		)
 		require.NoError(t, err)
@@ -3765,6 +3773,7 @@ func TestMDMAppleFileVaultSummary(t *testing.T) {
 	require.NoError(t, err)
 
 	// verifying status
+	require.Len(t, hosts, 7)
 	verifyingHost := hosts[0]
 	upsertHostCPs(
 		[]*fleet.Host{verifyingHost},
@@ -4046,11 +4055,11 @@ func testGetMDMAppleCommandResults(t *testing.T, ds *Datastore) {
 
 	// create some hosts, all enrolled
 	enrolledHosts := make([]*fleet.Host, 3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      fmt.Sprintf("test-host%d-name", i),
-			OsqueryHostID: ptr.String(fmt.Sprintf("osquery-%d", i)),
-			NodeKey:       ptr.String(fmt.Sprintf("nodekey-%d", i)),
+			OsqueryHostID: new(fmt.Sprintf("osquery-%d", i)),
+			NodeKey:       new(fmt.Sprintf("nodekey-%d", i)),
 			UUID:          fmt.Sprintf("test-uuid-%d", i),
 			Platform:      "darwin",
 		})
@@ -4064,8 +4073,8 @@ func testGetMDMAppleCommandResults(t *testing.T, ds *Datastore) {
 	i := 3
 	unenrolledHost, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      fmt.Sprintf("test-host%d-name", i),
-		OsqueryHostID: ptr.String(fmt.Sprintf("osquery-%d", i)),
-		NodeKey:       ptr.String(fmt.Sprintf("nodekey-%d", i)),
+		OsqueryHostID: new(fmt.Sprintf("osquery-%d", i)),
+		NodeKey:       new(fmt.Sprintf("nodekey-%d", i)),
 		UUID:          fmt.Sprintf("test-uuid-%d", i),
 		Platform:      "darwin",
 	})
@@ -4079,6 +4088,7 @@ func testGetMDMAppleCommandResults(t *testing.T, ds *Datastore) {
 	require.Error(t, err)
 	var mysqlErr *mysql.MySQLError
 	require.ErrorAs(t, err, &mysqlErr)
+	require.NotNil(t, mysqlErr)
 	require.Equal(t, uint16(mysqlerr.ER_NO_REFERENCED_ROW_2), mysqlErr.Number)
 
 	// command has no results
@@ -4102,8 +4112,8 @@ func testGetMDMAppleCommandResults(t *testing.T, ds *Datastore) {
 	require.Len(t, res, 2)
 	for _, r := range res {
 		require.Equal(t, r.CommandUUID, uuid2)
-		require.Equal(t, r.Status, "Pending")
-		require.Equal(t, r.RequestType, "ProfileList")
+		require.Equal(t, "Pending", r.Status)
+		require.Equal(t, "ProfileList", r.RequestType)
 		require.Empty(t, r.Result)
 		require.Equal(t, []byte(rawCmd2), r.Payload)
 	}
@@ -4128,14 +4138,14 @@ func testGetMDMAppleCommandResults(t *testing.T, ds *Datastore) {
 	require.Len(t, res, 2)
 	for _, r := range res {
 		require.Equal(t, r.CommandUUID, uuid2)
-		require.Equal(t, r.RequestType, "ProfileList")
+		require.Equal(t, "ProfileList", r.RequestType)
 		require.Equal(t, []byte(rawCmd2), r.Payload)
 		if r.HostUUID == enrolledHosts[0].UUID {
-			require.Equal(t, r.Status, "Acknowledged")
+			require.Equal(t, "Acknowledged", r.Status)
 			require.Equal(t, r.Result, []byte(rawCmd2))
 		} else {
 			require.Equal(t, r.HostUUID, enrolledHosts[1].UUID)
-			require.Equal(t, r.Status, "Pending")
+			require.Equal(t, "Pending", r.Status)
 			require.Empty(t, r.Result)
 		}
 	}
@@ -4258,7 +4268,7 @@ func testBulkUpsertMDMAppleConfigProfile(t *testing.T, ds *Datastore) {
 		Name:         "DummyTestName",
 		Identifier:   "DummyTestIdentifier",
 		Mobileconfig: mc,
-		TeamID:       ptr.Uint(1),
+		TeamID:       new(uint(1)),
 		Scope:        fleet.PayloadScopeSystem,
 	}
 	allProfiles := []*fleet.MDMAppleConfigProfile{globalCP, teamCP}
@@ -4287,7 +4297,7 @@ func testBulkUpsertMDMAppleConfigProfile(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Len(t, profiles, 1)
 		globalCP.UploadedAt = profiles[0].UploadedAt
-		profiles, err = ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(1))
+		profiles, err = ds.ListMDMAppleConfigProfiles(ctx, new(uint(1)))
 		require.NoError(t, err)
 		require.Len(t, profiles, 1)
 		teamCP.UploadedAt = profiles[0].UploadedAt
@@ -4440,7 +4450,7 @@ func testMDMAppleSetupAssistant(t *testing.T, ds *Datastore) {
 	require.Equal(t, noTeamAsst, getAsst)
 
 	// create for non-existing team fails
-	_, err = ds.SetOrUpdateMDMAppleSetupAssistant(ctx, &fleet.MDMAppleSetupAssistant{TeamID: ptr.Uint(123), Name: "test", Profile: json.RawMessage("{}")})
+	_, err = ds.SetOrUpdateMDMAppleSetupAssistant(ctx, &fleet.MDMAppleSetupAssistant{TeamID: new(uint(123)), Name: "test", Profile: json.RawMessage("{}")})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "foreign key constraint fails")
 
@@ -4652,8 +4662,8 @@ func testReconcileDuplicateDEPHostOnDelete(t *testing.T, ds *Datastore) {
 	newHostPlatform := func(name, serial, platform string) *fleet.Host {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:       name,
-			OsqueryHostID:  ptr.String("osquery-" + name),
-			NodeKey:        ptr.String("nodekey-" + name),
+			OsqueryHostID:  new("osquery-" + name),
+			NodeKey:        new("nodekey-" + name),
 			UUID:           "uuid-" + name,
 			Platform:       platform,
 			HardwareSerial: serial,
@@ -4786,15 +4796,15 @@ func testListMDMAppleSerials(t *testing.T, ds *Datastore) {
 
 	// create a mix of DEP-enrolled hosts, non-Fleet-MDM, pending DEP-enrollment
 	hosts := make([]*fleet.Host, 7)
-	for i := 0; i < len(hosts); i++ {
+	for i := range hosts {
 		serial := fmt.Sprintf("serial-%d", i)
 		if i == 6 {
 			serial = ""
 		}
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:       fmt.Sprintf("test-host%d-name", i),
-			OsqueryHostID:  ptr.String(fmt.Sprintf("osquery-%d", i)),
-			NodeKey:        ptr.String(fmt.Sprintf("nodekey-%d", i)),
+			OsqueryHostID:  new(fmt.Sprintf("osquery-%d", i)),
+			NodeKey:        new(fmt.Sprintf("nodekey-%d", i)),
 			UUID:           fmt.Sprintf("test-uuid-%d", i),
 			Platform:       "darwin",
 			HardwareSerial: serial,
@@ -4898,12 +4908,12 @@ func testMDMAppleDefaultSetupAssistant(t *testing.T, ds *Datastore) {
 	require.NotZero(t, ts)
 
 	// set for non-existing team fails
-	err = ds.SetMDMAppleDefaultSetupAssistantProfileUUID(ctx, ptr.Uint(123), "xyz", "o2")
+	err = ds.SetMDMAppleDefaultSetupAssistantProfileUUID(ctx, new(uint(123)), "xyz", "o2")
 	require.Error(t, err)
 	require.ErrorContains(t, err, "foreign key constraint fails")
 
 	// get for non-existing team fails
-	_, _, err = ds.GetMDMAppleDefaultSetupAssistant(ctx, ptr.Uint(123), "o2")
+	_, _, err = ds.GetMDMAppleDefaultSetupAssistant(ctx, new(uint(123)), "o2")
 	require.ErrorIs(t, err, sql.ErrNoRows)
 	require.True(t, fleet.IsNotFound(err))
 
@@ -4969,7 +4979,7 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 
 	// create test hosts
 	var hosts []*fleet.Host
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now().Add(-1*time.Hour))
 		hosts = append(hosts, h)
@@ -4980,6 +4990,10 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 			cp4.Identifier: fleet.MDMDeliveryPending,
 		}
 	}
+
+	require.Len(t, hosts, 3)
+	host2Status := expectedHostMDMStatus[hosts[2].ID]
+	require.NotNil(t, host2Status)
 
 	// add a team config profile with the same name and identifer as one of the no-team profiles
 	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "tm"})
@@ -5027,7 +5041,7 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 		{
 			Identifier:  cp1.Identifier,
 			DisplayName: cp1.Name,
-			InstallDate: storedByIdentifier[cp1.Identifier].UploadedAt.Add(-1 * time.Hour),
+			InstallDate: storedByIdentifier[cp1.Identifier].UploadedAt.Add(-1 * time.Hour), //nolint:nilaway // all four profiles are stored above
 		},
 		{
 			Identifier:  cp2.Identifier,
@@ -5066,8 +5080,8 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 			InstallDate: storedByIdentifier[cp4.Identifier].UploadedAt,
 		},
 	})))
-	expectedHostMDMStatus[hosts[2].ID][cp2.Identifier] = fleet.MDMDeliveryVerified
-	expectedHostMDMStatus[hosts[2].ID][cp4.Identifier] = fleet.MDMDeliveryVerified
+	host2Status[cp2.Identifier] = fleet.MDMDeliveryVerified
+	host2Status[cp4.Identifier] = fleet.MDMDeliveryVerified
 	checkHostMDMProfileStatuses()
 
 	// repeated call doesn't change statuses
@@ -5116,10 +5130,10 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 			},
 		})))
 		if missingRetry == 0 {
-			expectedHostMDMStatus[hosts[2].ID][cp1.Identifier] = fleet.MDMDeliveryVerified // cp1 can go from pending to verified
+			host2Status[cp1.Identifier] = fleet.MDMDeliveryVerified // cp1 can go from pending to verified
 		}
-		expectedHostMDMStatus[hosts[2].ID][cp3.Identifier] = fleet.MDMDeliveryPending // retry for cp3
-		expectedHostMDMStatus[hosts[2].ID][cp4.Identifier] = fleet.MDMDeliveryPending // retry for cp4
+		host2Status[cp3.Identifier] = fleet.MDMDeliveryPending // retry for cp3
+		host2Status[cp4.Identifier] = fleet.MDMDeliveryPending // retry for cp4
 		checkHostMDMProfileStatuses()
 		// simulate retry command acknowledged by setting status to "verifying"
 		adHocSetVerifying(hosts[2].UUID, cp3.Identifier)
@@ -5138,8 +5152,8 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 			InstallDate: time.Now(),
 		},
 	})))
-	expectedHostMDMStatus[hosts[2].ID][cp3.Identifier] = fleet.MDMDeliveryFailed // still missing after max retries so expect cp3 to fail
-	expectedHostMDMStatus[hosts[2].ID][cp4.Identifier] = fleet.MDMDeliveryFailed // still missing after max retries so expect cp4 to fail
+	host2Status[cp3.Identifier] = fleet.MDMDeliveryFailed // still missing after max retries so expect cp3 to fail
+	host2Status[cp4.Identifier] = fleet.MDMDeliveryFailed // still missing after max retries so expect cp4 to fail
 	checkHostMDMProfileStatuses()
 
 	// after the grace period and max retry attempts, status changes to "failed" if a profile is outdated (i.e. installed
@@ -5157,7 +5171,7 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 				InstallDate: time.Now().Add(-48 * time.Hour),
 			},
 		})))
-		expectedHostMDMStatus[hosts[2].ID][cp2.Identifier] = fleet.MDMDeliveryPending // retry for cp2
+		host2Status[cp2.Identifier] = fleet.MDMDeliveryPending // retry for cp2
 		checkHostMDMProfileStatuses()
 		// simulate retry command acknowledged by setting status to "verifying"
 		adHocSetVerifying(hosts[2].UUID, cp2.Identifier)
@@ -5175,7 +5189,7 @@ func testSetVerifiedMacOSProfiles(t *testing.T, ds *Datastore) {
 			InstallDate: time.Now().Add(-48 * time.Hour),
 		},
 	})))
-	expectedHostMDMStatus[hosts[2].ID][cp2.Identifier] = fleet.MDMDeliveryFailed // still outdated after max retries so expect cp2 to fail
+	host2Status[cp2.Identifier] = fleet.MDMDeliveryFailed // still outdated after max retries so expect cp2 to fail
 	checkHostMDMProfileStatuses()
 }
 
@@ -5222,7 +5236,7 @@ func TestMDMAppleFileVaultSummary_NullDecryptableKey(t *testing.T) {
 
 	gotVerifying, err := ds.ListHosts(
 		ctx,
-		fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}},
+		fleet.TeamFilter{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}},
 		fleet.HostListOptions{OSSettingsDiskEncryptionFilter: fleet.DiskEncryptionVerifying},
 	)
 	require.NoError(t, err)
@@ -5715,8 +5729,8 @@ func testMDMAppleResetEnrollment(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -5733,7 +5747,8 @@ func testMDMAppleResetEnrollment(t *testing.T, ds *Datastore) {
 
 	enrollment, err := ds.GetNanoMDMEnrollment(ctx, host.UUID)
 	require.NoError(t, err)
-	require.Equal(t, enrollment.TokenUpdateTally, 1)
+	require.NotNil(t, enrollment)
+	require.Equal(t, 1, enrollment.TokenUpdateTally)
 
 	// add configuration profiles
 	cp, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("name0", "identifier0", 0), nil)
@@ -5932,8 +5947,8 @@ func testMDMAppleResetOnReenrollment(t *testing.T, ds *Datastore) {
 	newHost := func(uuidSuffix, platform string) *fleet.Host {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      "reset-host-" + uuidSuffix,
-			OsqueryHostID: ptr.String("reset-osq-" + uuidSuffix),
-			NodeKey:       ptr.String("reset-key-" + uuidSuffix),
+			OsqueryHostID: new("reset-osq-" + uuidSuffix),
+			NodeKey:       new("reset-key-" + uuidSuffix),
 			UUID:          "reset-uuid-" + uuidSuffix,
 			Platform:      platform,
 		})
@@ -6699,8 +6714,8 @@ func testLockUnlockWipeMacOS(t *testing.T, ds *Datastore) {
 
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -6856,8 +6871,8 @@ func testLockUnlockWipeIphone(t *testing.T, ds *Datastore) {
 
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "ios",
@@ -7023,8 +7038,8 @@ func testOrphanMDMCommandRef(t *testing.T, ds *Datastore) {
 	t.Run("darwin orphan lock_ref", func(t *testing.T) {
 		host, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      "orphan-lock-darwin",
-			OsqueryHostID: ptr.String("orphan-lock-darwin"),
-			NodeKey:       ptr.String("orphan-lock-darwin"),
+			OsqueryHostID: new("orphan-lock-darwin"),
+			NodeKey:       new("orphan-lock-darwin"),
 			UUID:          "orphan-lock-darwin-uuid",
 			Platform:      "darwin",
 		})
@@ -7048,8 +7063,8 @@ func testOrphanMDMCommandRef(t *testing.T, ds *Datastore) {
 	t.Run("darwin orphan wipe_ref", func(t *testing.T) {
 		host, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      "orphan-wipe-darwin",
-			OsqueryHostID: ptr.String("orphan-wipe-darwin"),
-			NodeKey:       ptr.String("orphan-wipe-darwin"),
+			OsqueryHostID: new("orphan-wipe-darwin"),
+			NodeKey:       new("orphan-wipe-darwin"),
 			UUID:          "orphan-wipe-darwin-uuid",
 			Platform:      "darwin",
 		})
@@ -7071,8 +7086,8 @@ func testOrphanMDMCommandRef(t *testing.T, ds *Datastore) {
 	t.Run("ios orphan lock_ref", func(t *testing.T) {
 		host, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      "orphan-lock-ios",
-			OsqueryHostID: ptr.String("orphan-lock-ios"),
-			NodeKey:       ptr.String("orphan-lock-ios"),
+			OsqueryHostID: new("orphan-lock-ios"),
+			NodeKey:       new("orphan-lock-ios"),
 			UUID:          "orphan-lock-ios-uuid",
 			Platform:      "ios",
 		})
@@ -7094,8 +7109,8 @@ func testOrphanMDMCommandRef(t *testing.T, ds *Datastore) {
 	t.Run("ios orphan unlock_ref", func(t *testing.T) {
 		host, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      "orphan-unlock-ios",
-			OsqueryHostID: ptr.String("orphan-unlock-ios"),
-			NodeKey:       ptr.String("orphan-unlock-ios"),
+			OsqueryHostID: new("orphan-unlock-ios"),
+			NodeKey:       new("orphan-unlock-ios"),
 			UUID:          "orphan-unlock-ios-uuid",
 			Platform:      "ios",
 		})
@@ -7147,8 +7162,8 @@ func testMDMAppleDDMDeclarationsToken(t *testing.T, ds *Datastore) {
 
 	host1, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -7320,7 +7335,7 @@ func testSetOrUpdateMDMAppleDeclarationSoftwareUpdateTracking(t *testing.T, ds *
 func testMDMAppleSetPendingDeclarationsAs(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := ds.NewMDMAppleDeclaration(ctx, &fleet.MDMAppleDeclaration{
 			Identifier: fmt.Sprintf("decl-%d", i),
 			Name:       fmt.Sprintf("decl-%d", i),
@@ -7338,8 +7353,8 @@ func testMDMAppleSetPendingDeclarationsAs(t *testing.T, ds *Datastore) {
 
 	h, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -7510,8 +7525,8 @@ func testDeleteMDMAppleDeclarationWithPendingInstalls(t *testing.T, ds *Datastor
 
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -7537,7 +7552,7 @@ func testDeleteMDMAppleDeclarationWithPendingInstalls(t *testing.T, ds *Datastor
 
 	profs, err = ds.GetHostMDMAppleProfiles(ctx, host.UUID)
 	require.NoError(t, err)
-	require.Len(t, profs, 0)
+	require.Empty(t, profs)
 }
 
 func TestMDMAppleProfileVerification(t *testing.T) {
@@ -7922,7 +7937,7 @@ func TestMDMAppleProfileVerification(t *testing.T) {
 		initializeProfile(t, h, stored0, initialStatus, fleetmdm.MaxAppleProfileRetries)
 
 		// save a copy of the config profile to team 1
-		cp.TeamID = ptr.Uint(1)
+		cp.TeamID = new(uint(1))
 		stored1, err := ds.NewMDMAppleConfigProfile(ctx, *cp, nil)
 		require.NoError(t, err)
 
@@ -8087,8 +8102,8 @@ func testMDMAppleDEPAssignmentUpdates(t *testing.T, ds *Datastore) {
 	n := t.Name()
 	h, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:       fmt.Sprintf("test-host%s-name", n),
-		OsqueryHostID:  ptr.String(fmt.Sprintf("osquery-%s", n)),
-		NodeKey:        ptr.String(fmt.Sprintf("nodekey-%s", n)),
+		OsqueryHostID:  new(fmt.Sprintf("osquery-%s", n)),
+		NodeKey:        new(fmt.Sprintf("nodekey-%s", n)),
 		UUID:           fmt.Sprintf("test-uuid-%s", n),
 		Platform:       "darwin",
 		HardwareSerial: n,
@@ -8469,11 +8484,11 @@ func testMDMConfigAsset(t *testing.T, ds *Datastore) {
 
 	var result bool
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &result, "SELECT 1 FROM mdm_config_assets WHERE name = ?", fleet.MDMAssetCACert)
-	assert.ErrorIs(t, err, sql.ErrNoRows)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// other (non-hard deleted asset still present)
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &result, "SELECT 1 FROM mdm_config_assets WHERE name = ?", fleet.MDMAssetCAKey)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.True(t, result)
 }
 
@@ -8538,8 +8553,8 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	newHost := func(platform string) *fleet.Host {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:       fmt.Sprintf("foobar%d", hostCount),
-			OsqueryHostID:  ptr.String(fmt.Sprintf("foobar-%d", hostCount)),
-			NodeKey:        ptr.String(fmt.Sprintf("foobar-%d", hostCount)),
+			OsqueryHostID:  new(fmt.Sprintf("foobar-%d", hostCount)),
+			NodeKey:        new(fmt.Sprintf("foobar-%d", hostCount)),
 			UUID:           fmt.Sprintf("foobar-%d", hostCount),
 			Platform:       platform,
 			HardwareSerial: fmt.Sprintf("foobar-%d", hostCount),
@@ -8583,7 +8598,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iOS0_SERIAL",
 		HardwareModel:  "iPhone14,6",
 		Platform:       "ios",
-		OsqueryHostID:  ptr.String("iOS0_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iOS0_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iOS0, err := ds.HostByIdentifier(ctx, "iOS0_SERIAL")
@@ -8594,7 +8609,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iPadOS0_SERIAL",
 		HardwareModel:  "iPad13,18",
 		Platform:       "ipados",
-		OsqueryHostID:  ptr.String("iPadOS0_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iPadOS0_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iPadOS0, err := ds.HostByIdentifier(ctx, "iPadOS0_SERIAL")
@@ -8606,7 +8621,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iPod_SERIAL",
 		HardwareModel:  "iPod 7",
 		Platform:       "ios",
-		OsqueryHostID:  ptr.String("iPod_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iPod_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iPod, err := ds.HostByIdentifier(ctx, "iPod_SERIAL")
@@ -8618,10 +8633,8 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, devices, 3)
 	uuids := []string{devices[0].UUID, devices[1].UUID, devices[2].UUID}
-	sort.Slice(uuids, func(i, j int) bool {
-		return uuids[i] < uuids[j]
-	})
-	assert.Equal(t, uuids, []string{"iOS0_UUID", "iPadOS0_UUID", "iPod_UUID"})
+	slices.Sort(uuids)
+	assert.Equal(t, []string{"iOS0_UUID", "iPadOS0_UUID", "iPod_UUID"}, uuids)
 	assert.Empty(t, devices[0].CommandsAlreadySent)
 	assert.Empty(t, devices[1].CommandsAlreadySent)
 	assert.Empty(t, devices[2].CommandsAlreadySent)
@@ -8645,8 +8658,8 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, refetchInterval, 100)
 	require.NoError(t, err)
 	require.Len(t, devices, 2)
-	require.Equal(t, devices[0].UUID, "iPadOS0_UUID")
-	require.Equal(t, devices[1].UUID, "iPod_UUID")
+	require.Equal(t, "iPadOS0_UUID", devices[0].UUID)
+	require.Equal(t, "iPod_UUID", devices[1].UUID)
 
 	// Set iPadOS detail_updated_at as 30 minutes in the past.
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -8658,7 +8671,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, refetchInterval, 100)
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
-	require.Equal(t, devices[0].UUID, "iPod_UUID")
+	require.Equal(t, "iPod_UUID", devices[0].UUID)
 
 	// set iPod device detail_updated_at as 30 minutes in the past.
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -8681,7 +8694,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, refetchInterval, 100)
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
-	require.Equal(t, devices[0].UUID, "iOS0_UUID")
+	require.Equal(t, "iOS0_UUID", devices[0].UUID)
 	assert.Empty(t, devices[0].CommandsAlreadySent)
 
 	// Update commands already sent to the devices and check that they are returned.
@@ -8692,7 +8705,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, refetchInterval, 100)
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
-	require.Equal(t, devices[0].UUID, "iOS0_UUID")
+	require.Equal(t, "iOS0_UUID", devices[0].UUID)
 	require.Len(t, devices[0].CommandsAlreadySent, 1)
 	assert.Equal(t, fleet.RefetchAppsCommandUUIDPrefix, devices[0].CommandsAlreadySent[0])
 
@@ -9033,7 +9046,7 @@ func testMDMAppleUpsertHostIOSIPadOS(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	h, err := ds.HostByIdentifier(ctx, "test-uuid-2")
 	require.NoError(t, err)
-	require.Equal(t, true, h.RefetchRequested)
+	require.True(t, h.RefetchRequested)
 	require.Less(t, 1*time.Hour, time.Since(h.LastEnrolledAt)) // check it's in the date in the 2000 we use as "Never".
 	labels, err := ds.ListLabelsForHost(ctx, h.ID)
 	require.NoError(t, err)
@@ -9441,7 +9454,7 @@ func testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS(t *testing.T, ds *Datastore) 
 
 	hosts, err := ds.ListHosts(ctx, fleet.TeamFilter{
 		User: &fleet.User{
-			GlobalRole: ptr.String(fleet.RoleAdmin),
+			GlobalRole: new(fleet.RoleAdmin),
 		},
 	}, fleet.HostListOptions{})
 	require.NoError(t, err)
@@ -9500,7 +9513,7 @@ func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iOS0_SERIAL",
 		HardwareModel:  "iPhone14,6",
 		Platform:       "ios",
-		OsqueryHostID:  ptr.String("iOS0_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iOS0_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iOS0, err := ds.HostByIdentifier(ctx, "iOS0_UUID")
@@ -9511,7 +9524,7 @@ func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iPadOS0_SERIAL",
 		HardwareModel:  "iPad13,18",
 		Platform:       "ipados",
-		OsqueryHostID:  ptr.String("iPadOS0_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iPadOS0_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iPadOS0, err := ds.HostByIdentifier(ctx, "iPadOS0_UUID")
@@ -9522,7 +9535,7 @@ func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
 		HardwareSerial: "iPod_SERIAL",
 		HardwareModel:  "iPod 7",
 		Platform:       "ios",
-		OsqueryHostID:  ptr.String("iPod_OSQUERY_HOST_ID"),
+		OsqueryHostID:  new("iPod_OSQUERY_HOST_ID"),
 	}, fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 	iPod, err := ds.HostByIdentifier(ctx, "iPod_UUID")
@@ -9677,7 +9690,7 @@ func testGetEnrollmentIDsWithPendingMDMAppleCommands(t *testing.T, ds *Datastore
 
 	var hosts []*fleet.Host
 	hostUUIDToUserEnrollmentID := make(map[string]string)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		h := test.NewHost(t, ds, fmt.Sprintf("foo.local.%d", i), "1.1.1.1",
 			fmt.Sprintf("%d", i), fmt.Sprintf("%d", i), time.Now())
 		hosts = append(hosts, h)
@@ -9694,6 +9707,7 @@ func testGetEnrollmentIDsWithPendingMDMAppleCommands(t *testing.T, ds *Datastore
 	require.Empty(t, ids)
 
 	commander, storage := createMDMAppleCommanderAndStorage(t, ds)
+	require.Len(t, hosts, 10)
 	// insert a command for three hosts
 	uuid1 := uuid.New().String()
 	rawCmd1 := createRawAppleCmd("ListApps", uuid1)
@@ -9769,7 +9783,7 @@ func testHostDetailsMDMProfilesIOSIPadOS(t *testing.T, ds *Datastore) {
 	}, nil)
 	require.NoError(t, err)
 
-	profiles, err := ds.ListMDMAppleConfigProfiles(ctx, ptr.Uint(0))
+	profiles, err := ds.ListMDMAppleConfigProfiles(ctx, new(uint(0)))
 	require.NoError(t, err)
 	require.Len(t, profiles, 1)
 
@@ -9778,8 +9792,8 @@ func testHostDetailsMDMProfilesIOSIPadOS(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-mdm-profiles",
 		Hostname:        "hostname0",
 		Platform:        "ios",
@@ -9790,8 +9804,8 @@ func testHostDetailsMDMProfilesIOSIPadOS(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id-2"),
-		NodeKey:         ptr.String("host0-node-key-2"),
+		OsqueryHostID:   new("host0-osquery-id-2"),
+		NodeKey:         new("host0-node-key-2"),
 		UUID:            "host0-test-mdm-profiles-2",
 		Hostname:        "hostname0-2",
 		Platform:        "ipados",
@@ -9834,7 +9848,7 @@ func testHostDetailsMDMProfilesIOSIPadOS(t *testing.T, ds *Datastore) {
 		},
 	}
 
-	var args []interface{}
+	var args []any
 	i := 0
 	for _, p := range expectedProfilesIOS {
 		args = append(
@@ -10161,7 +10175,7 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 
 	tokCount, err := ds.GetABMTokenCount(ctx)
 	require.NoError(t, err)
-	assert.EqualValues(t, 0, tokCount)
+	assert.Equal(t, 0, tokCount)
 
 	// create a token with an empty name and no team set, and another that will be unused
 	encTok := uuid.NewString()
@@ -10179,7 +10193,7 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 
 	tokCount, err = ds.GetABMTokenCount(ctx)
 	require.NoError(t, err)
-	assert.EqualValues(t, 2, tokCount)
+	assert.Equal(t, 2, tokCount)
 
 	// get that token
 	tok, err = ds.GetABMTokenByOrgName(ctx, "")
@@ -10283,13 +10297,13 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	require.Equal(t, fleet.DisplayNameNoTeam, expTok.MacOSTeamName)
 	require.Equal(t, fleet.DisplayNameNoTeam, expTok.MacOSTeam.Name)
 	require.Equal(t, uint(0), expTok.MacOSTeam.ID)
-	require.Equal(t, tm2.Name, expTok.IOSTeamName)
-	require.Equal(t, tm3.Name, expTok.IPadOSTeamName)
-	require.Equal(t, tm4.Name, expTok.BYODTeamName) // nolint:testifylint // tm4 is the actual value.
+	require.Equal(t, tm2.Name, expTok.IOSTeamName)    // nolint:testifylint // tm2 is the expected value.
+	require.Equal(t, tm3.Name, expTok.IPadOSTeamName) // nolint:testifylint // tm3 is the expected value.
+	require.Equal(t, tm4.Name, expTok.BYODTeamName)   // nolint:testifylint // tm4 is the expected value.
 
 	tokCount, err = ds.GetABMTokenCount(ctx)
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, tokCount)
+	assert.Equal(t, 1, tokCount)
 }
 
 func testMDMAppleABMTokensTermsExpired(t *testing.T, ds *Datastore) {
@@ -10338,7 +10352,7 @@ func testMDMAppleABMTokensTermsExpired(t *testing.T, ds *Datastore) {
 	// count is now 2
 	count, err = ds.CountABMTokensWithTermsExpired(ctx)
 	require.NoError(t, err)
-	require.EqualValues(t, 2, count)
+	require.Equal(t, 2, count)
 
 	// set t1 terms not expired
 	was, err = ds.SetABMTokenTermsExpiredForOrgName(ctx, t1.OrganizationName, false)
@@ -10353,7 +10367,7 @@ func testMDMAppleABMTokensTermsExpired(t *testing.T, ds *Datastore) {
 	// count is now 1
 	count, err = ds.CountABMTokensWithTermsExpired(ctx)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
+	require.Equal(t, 1, count)
 
 	// setting the expired flag of a non-existing token always returns as if it
 	// did not update (which is fine, it will only be called after a DEP API call
@@ -10369,7 +10383,7 @@ func testMDMAppleABMTokensTermsExpired(t *testing.T, ds *Datastore) {
 	// count is unaffected
 	count, err = ds.CountABMTokensWithTermsExpired(ctx)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
+	require.Equal(t, 1, count)
 }
 
 func testMDMAppleABMTokensTokenInvalid(t *testing.T, ds *Datastore) {
@@ -10478,8 +10492,8 @@ func testMDMGetABMTokenOrgNamesAssociatedWithTeam(t *testing.T, ds *Datastore) {
 	// Create some hosts and add to teams (and one for no team)
 	h1, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1"),
-		NodeKey:       ptr.String("1"),
+		OsqueryHostID: new("1"),
+		NodeKey:       new("1"),
 		UUID:          "test-uuid-1",
 		TeamID:        &tm1.ID,
 		Platform:      "darwin",
@@ -10488,8 +10502,8 @@ func testMDMGetABMTokenOrgNamesAssociatedWithTeam(t *testing.T, ds *Datastore) {
 
 	h2, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host2-name",
-		OsqueryHostID: ptr.String("2"),
-		NodeKey:       ptr.String("2"),
+		OsqueryHostID: new("2"),
+		NodeKey:       new("2"),
 		UUID:          "test-uuid-2",
 		TeamID:        &tm1.ID,
 		Platform:      "darwin",
@@ -10498,8 +10512,8 @@ func testMDMGetABMTokenOrgNamesAssociatedWithTeam(t *testing.T, ds *Datastore) {
 
 	h3, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host3-name",
-		OsqueryHostID: ptr.String("3"),
-		NodeKey:       ptr.String("3"),
+		OsqueryHostID: new("3"),
+		NodeKey:       new("3"),
 		UUID:          "test-uuid-3",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -10508,8 +10522,8 @@ func testMDMGetABMTokenOrgNamesAssociatedWithTeam(t *testing.T, ds *Datastore) {
 
 	h4, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host4-name",
-		OsqueryHostID: ptr.String("4"),
-		NodeKey:       ptr.String("4"),
+		OsqueryHostID: new("4"),
+		NodeKey:       new("4"),
 		UUID:          "test-uuid-4",
 		TeamID:        &tm1.ID,
 		Platform:      "darwin",
@@ -10526,24 +10540,24 @@ func testMDMGetABMTokenOrgNamesAssociatedWithTeam(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	sort.Strings(orgNames)
 	require.Len(t, orgNames, 2)
-	require.Equal(t, orgNames[0], "org1")
-	require.Equal(t, orgNames[1], "org3")
+	require.Equal(t, "org1", orgNames[0])
+	require.Equal(t, "org3", orgNames[1])
 
 	// all tokens default to no team in one way or another
 	orgNames, err = ds.GetABMTokenOrgNamesAssociatedWithTeam(ctx, nil)
 	require.NoError(t, err)
 	sort.Strings(orgNames)
 	require.Len(t, orgNames, 3)
-	require.Equal(t, orgNames[0], "org1")
-	require.Equal(t, orgNames[1], "org2")
-	require.Equal(t, orgNames[2], "org3")
+	require.Equal(t, "org1", orgNames[0])
+	require.Equal(t, "org2", orgNames[1])
+	require.Equal(t, "org3", orgNames[2])
 
 	// No orgs for this team except org3 which uses it as a default team
 	orgNames, err = ds.GetABMTokenOrgNamesAssociatedWithTeam(ctx, &tm2.ID)
 	require.NoError(t, err)
 	sort.Strings(orgNames)
 	require.Len(t, orgNames, 1)
-	require.Equal(t, orgNames[0], "org3")
+	require.Equal(t, "org3", orgNames[0])
 }
 
 func testCleanupHostMDMCommandsQueueAware(t *testing.T, ds *Datastore) {
@@ -10707,8 +10721,8 @@ func testHostMDMCommands(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-mdm-profiles",
 		Hostname:        "hostname0",
 	})
@@ -10836,15 +10850,15 @@ func testIngestMDMAppleDeviceFromOTAEnrollment(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	createBuiltinLabels(t, ds)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:        fmt.Sprintf("hostname_%d", i),
 			DetailUpdatedAt: time.Now(),
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
 			SeenTime:        time.Now().Add(-time.Duration(i) * time.Minute),
-			OsqueryHostID:   ptr.String(fmt.Sprintf("osquery-host-id_%d", i)),
-			NodeKey:         ptr.String(fmt.Sprintf("node-key_%d", i)),
+			OsqueryHostID:   new(fmt.Sprintf("osquery-host-id_%d", i)),
+			NodeKey:         new(fmt.Sprintf("node-key_%d", i)),
 			UUID:            fmt.Sprintf("uuid_%d", i),
 			HardwareSerial:  fmt.Sprintf("serial_%d", i),
 		})
@@ -11298,8 +11312,8 @@ func TestGetMDMAppleOSUpdatesSettingsByHostSerial(t *testing.T) {
 
 	// create a non-DEP host
 	_, err = ds.NewHost(context.Background(), &fleet.Host{
-		OsqueryHostID:  ptr.String("non-dep-osquery-id"),
-		NodeKey:        ptr.String("non-dep-node-key"),
+		OsqueryHostID:  new("non-dep-osquery-id"),
+		NodeKey:        new("non-dep-node-key"),
 		UUID:           "non-dep-uuid",
 		Hostname:       "non-dep-hostname",
 		Platform:       "macos",
@@ -11354,7 +11368,7 @@ func testMDMManagedSCEPCertificates(t *testing.T, ds *Datastore) {
 			name:                 "NDES",
 			caName:               "ndes",
 			caType:               fleet.CAConfigNDES,
-			challengeRetrievedAt: ptr.Time(time.Now().Add(-time.Hour).UTC().Round(time.Microsecond)),
+			challengeRetrievedAt: new(time.Now().Add(-time.Hour).UTC().Round(time.Microsecond)),
 		},
 		{
 			name:                 "Custom SCEP",
@@ -11392,8 +11406,8 @@ func testMDMManagedSCEPCertificates(t *testing.T, ds *Datastore) {
 				LabelUpdatedAt:  time.Now(),
 				PolicyUpdatedAt: time.Now(),
 				SeenTime:        time.Now(),
-				OsqueryHostID:   ptr.String("host0-osquery-id" + tc.caName),
-				NodeKey:         ptr.String("host0-node-key" + tc.caName),
+				OsqueryHostID:   new("host0-osquery-id" + tc.caName),
+				NodeKey:         new("host0-node-key" + tc.caName),
 				UUID:            "host0-test-mdm-profiles" + tc.caName,
 				Hostname:        "hostname0",
 			})
@@ -11718,8 +11732,8 @@ func testMDMManagedDigicertCertificates(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-mdm-profiles",
 		Hostname:        "hostname0",
 	})
@@ -11788,6 +11802,7 @@ func testMDMManagedDigicertCertificates(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	profile, err = ds.GetAppleHostMDMCertificateProfile(ctx, host.UUID, initialCP.ProfileUUID, "test-ca")
 	require.NoError(t, err)
+	require.NotNil(t, profile)
 	require.NotNil(t, profile.Status)
 	assert.Equal(t, fleet.MDMDeliveryVerified, *profile.Status)
 
@@ -12023,11 +12038,11 @@ func testAppleMDMSetBatchAsyncLastSeenAt(t *testing.T, ds *Datastore) {
 
 	// create some hosts, all enrolled
 	enrolledHosts := make([]*fleet.Host, 2)
-	for i := 0; i < len(enrolledHosts); i++ {
+	for i := range enrolledHosts {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:      fmt.Sprintf("test-host%d-name", i),
-			OsqueryHostID: ptr.String(fmt.Sprintf("osquery-%d", i)),
-			NodeKey:       ptr.String(fmt.Sprintf("nodekey-%d", i)),
+			OsqueryHostID: new(fmt.Sprintf("osquery-%d", i)),
+			NodeKey:       new(fmt.Sprintf("nodekey-%d", i)),
 			UUID:          fmt.Sprintf("test-uuid-%d", i),
 			Platform:      "darwin",
 		})
@@ -12093,8 +12108,8 @@ func testGetNanoMDMEnrollmentDetails(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -12118,8 +12133,8 @@ func testGetNanoMDMEnrollmentDetails(t *testing.T, ds *Datastore) {
 	// Add a BYOD host
 	byodHost, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-byod-host1-name",
-		OsqueryHostID: ptr.String("1338"),
-		NodeKey:       ptr.String("1338"),
+		OsqueryHostID: new("1338"),
+		NodeKey:       new("1338"),
 		UUID:          "test-byod-uuid-2",
 		TeamID:        nil,
 		Platform:      "ios",
@@ -12233,8 +12248,8 @@ func testGetNanoMDMUserEnrollment(t *testing.T, ds *Datastore) {
 
 	host, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "test-host1-name",
-		OsqueryHostID: ptr.String("1337"),
-		NodeKey:       ptr.String("1337"),
+		OsqueryHostID: new("1337"),
+		NodeKey:       new("1337"),
 		UUID:          "test-uuid-1",
 		TeamID:        nil,
 		Platform:      "darwin",
@@ -12283,8 +12298,8 @@ func testAggregateMacOSSettingsAllPlatforms(t *testing.T, ds *Datastore) {
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
 			SeenTime:        time.Now().Add(-time.Duration(i) * time.Minute),
-			OsqueryHostID:   ptr.String(fmt.Sprintf("osquery-host-id_%d", i)),
-			NodeKey:         ptr.String(fmt.Sprintf("node-key_%d", i)),
+			OsqueryHostID:   new(fmt.Sprintf("osquery-host-id_%d", i)),
+			NodeKey:         new(fmt.Sprintf("node-key_%d", i)),
 			UUID:            fmt.Sprintf("uuid_%d", i),
 			HardwareSerial:  fmt.Sprintf("serial_%d", i),
 			Platform:        platform,
@@ -12346,8 +12361,8 @@ func testGetMDMAppleEnrolledDeviceDeletedFromFleet(t *testing.T, ds *Datastore) 
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
 			SeenTime:        time.Now().Add(-time.Duration(i) * time.Minute),
-			OsqueryHostID:   ptr.String(fmt.Sprintf("osquery-host-id_%d", i)),
-			NodeKey:         ptr.String(fmt.Sprintf("node-key_%d", i)),
+			OsqueryHostID:   new(fmt.Sprintf("osquery-host-id_%d", i)),
+			NodeKey:         new(fmt.Sprintf("node-key_%d", i)),
 			UUID:            fmt.Sprintf("uuid_%d", i),
 			HardwareSerial:  fmt.Sprintf("serial_%d", i),
 			Platform:        platform,
@@ -12368,8 +12383,8 @@ func testGetMDMAppleEnrolledDeviceDeletedFromFleet(t *testing.T, ds *Datastore) 
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
 			SeenTime:        time.Now().Add(-time.Duration(i) * time.Minute),
-			OsqueryHostID:   ptr.String(fmt.Sprintf("osquery-host-id-byod_%d", i)),
-			NodeKey:         ptr.String(fmt.Sprintf("node-key-byod_%d", i)),
+			OsqueryHostID:   new(fmt.Sprintf("osquery-host-id-byod_%d", i)),
+			NodeKey:         new(fmt.Sprintf("node-key-byod_%d", i)),
 			UUID:            fmt.Sprintf("byod_uuid_%d", i),
 			HardwareSerial:  fmt.Sprintf("byod_uuid_%d", i),
 			Platform:        platform,
@@ -12384,12 +12399,13 @@ func testGetMDMAppleEnrolledDeviceDeletedFromFleet(t *testing.T, ds *Datastore) 
 	for _, h := range hosts {
 		_, err := ds.GetMDMAppleEnrolledDeviceDeletedFromFleet(ctx, h.UUID)
 		require.Error(t, err)
-		require.True(t, errors.Is(err, sql.ErrNoRows))
+		require.ErrorIs(t, err, sql.ErrNoRows)
 	}
 	ids, err := ds.ListMDMAppleEnrolledIPhoneIpadDeletedFromFleet(ctx, 10)
 	require.NoError(t, err)
-	require.Len(t, ids, 0)
+	require.Empty(t, ids)
 
+	require.NotEmpty(t, hosts)
 	// delete the darwin and ios hosts
 	err = ds.DeleteHost(ctx, hosts[0].ID)
 	require.NoError(t, err)
@@ -12416,7 +12432,7 @@ func testGetMDMAppleEnrolledDeviceDeletedFromFleet(t *testing.T, ds *Datastore) 
 	for _, huuid := range []string{hosts[2].UUID, hosts[3].UUID, hosts[4].UUID, hosts[5].UUID, uuid.NewString()} {
 		_, err := ds.GetMDMAppleEnrolledDeviceDeletedFromFleet(ctx, huuid)
 		require.Error(t, err)
-		require.True(t, errors.Is(err, sql.ErrNoRows))
+		require.ErrorIs(t, err, sql.ErrNoRows)
 	}
 
 	// list returns only 1 because it ignores macOS
@@ -12585,8 +12601,8 @@ func testUpdateNanoMDMUserEnrollmentUsername(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host0-osquery-id"),
-		NodeKey:         ptr.String("host0-node-key"),
+		OsqueryHostID:   new("host0-osquery-id"),
+		NodeKey:         new("host0-node-key"),
 		UUID:            "host0-test-uuid",
 		Hostname:        "hostname0",
 	})
@@ -12598,8 +12614,8 @@ func testUpdateNanoMDMUserEnrollmentUsername(t *testing.T, ds *Datastore) {
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("host1-osquery-id"),
-		NodeKey:         ptr.String("host1-node-key"),
+		OsqueryHostID:   new("host1-osquery-id"),
+		NodeKey:         new("host1-node-key"),
 		UUID:            "host1-test-uuid",
 		Hostname:        "hostname1",
 	})
@@ -12636,7 +12652,7 @@ func testGetLatestAppleMDMCommandOfType(t *testing.T, ds *Datastore) {
 	// Fails if host does not have a record
 	_, err := ds.GetLatestAppleMDMCommandOfType(ctx, "non-existing-uuid", "DeviceLock")
 	require.Error(t, err)
-	require.True(t, errors.Is(err, sql.ErrNoRows))
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// Nano enroll a single device
 	realHostUUID := uuid.NewString()
@@ -12656,7 +12672,7 @@ func testGetLatestAppleMDMCommandOfType(t *testing.T, ds *Datastore) {
 	// Fails if host does exist but not request type
 	_, err = ds.GetLatestAppleMDMCommandOfType(ctx, host.UUID, "EnableLostMode")
 	require.Error(t, err)
-	require.True(t, errors.Is(err, sql.ErrNoRows))
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// Succeeds if host and request type exist
 	cmd, err := ds.GetLatestAppleMDMCommandOfType(ctx, host.UUID, requestType)
@@ -12740,7 +12756,7 @@ func testGetDEPAssignProfileExpiredCooldowns(t *testing.T, ds *Datastore) {
 
 	cooldowns, err := ds.GetDEPAssignProfileExpiredCooldowns(ctx)
 	require.NoError(t, err)
-	require.Len(t, cooldowns, 0, "no failed assign response")
+	require.Empty(t, cooldowns, "no failed assign response")
 
 	// Set failed and assigned response within the last minute
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -12749,7 +12765,7 @@ func testGetDEPAssignProfileExpiredCooldowns(t *testing.T, ds *Datastore) {
 	})
 	cooldowns, err = ds.GetDEPAssignProfileExpiredCooldowns(ctx)
 	require.NoError(t, err)
-	require.Len(t, cooldowns, 0, "failed but still in cooldown")
+	require.Empty(t, cooldowns, "failed but still in cooldown")
 
 	// Set response_updated_at to be dep cooldown + 10 seconds to avoid timing issues
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -12879,7 +12895,7 @@ func testMDMAppleHostsDiskEncryption(t *testing.T, ds *Datastore) {
 	hostCountEncryptionStatus := func(status fleet.DiskEncryptionStatus, teamID *uint) int {
 		gotHosts, err := ds.ListHosts(
 			ctx,
-			fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}},
+			fleet.TeamFilter{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}},
 			fleet.HostListOptions{OSSettingsDiskEncryptionFilter: status, TeamFilter: teamID},
 		)
 		require.NoError(t, err)
@@ -13845,7 +13861,7 @@ func testAppleOSUpdatesReconcile(t *testing.T, ds *Datastore) {
 	t.Run("ListForReconcile returns hosts with an existing target even without a latest team", func(t *testing.T) {
 		deadline := time.Now().UTC().Truncate(time.Microsecond)
 		require.NoError(t, ds.SetAppleOSUpdateTargetsAndResend(ctx, []*fleet.ComputedAppleSoftwareUpdateHost{{
-			AppleSoftwareUpdateHost: fleet.AppleSoftwareUpdateHost{HostUUID: hIOSNoTeam.UUID, TargetOSVersion: "18.1", TargetDeadline: &deadline},
+			HostUUID: hIOSNoTeam.UUID, TargetOSVersion: "18.1", TargetDeadline: &deadline,
 		}}))
 		// No teams have latest configured, but the iOS host now has a target set,
 		// so the reconciler must still revisit it (to potentially clear it).
@@ -13889,9 +13905,7 @@ func testAppleOSUpdatesReconcile(t *testing.T, ds *Datastore) {
 		resolvedAt := time.Now().UTC().Truncate(time.Microsecond)
 		deadline := resolvedAt.Add(48 * time.Hour)
 		require.NoError(t, ds.SetAppleOSUpdateTargetsAndResend(ctx, []*fleet.ComputedAppleSoftwareUpdateHost{{
-			AppleSoftwareUpdateHost: fleet.AppleSoftwareUpdateHost{
-				HostUUID: hMacTeam.UUID, TargetOSVersion: "15.1", TargetDeadline: &deadline, ResolvedAt: &resolvedAt,
-			},
+			HostUUID: hMacTeam.UUID, TargetOSVersion: "15.1", TargetDeadline: &deadline, ResolvedAt: &resolvedAt,
 			Resend: true,
 		}}))
 
