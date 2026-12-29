@@ -7171,7 +7171,7 @@ Requirements:
 
 Retrieves the Recovery Lock password for a host.
 
-The host will return a password after its Recovery Lock password status is "Verified." While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
+Fleet returns a password once the host accepts it. While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
 
 `GET /api/v1/fleet/hosts/:id/recovery_lock_password`
 
@@ -8168,7 +8168,7 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 Retrieves the managed account password for a macOS or Windows host.
 
-On macOS, a password is returned only while its managed account password status is "Verified". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
+On macOS, a password is returned unless its managed account password status is "Failed". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
 
 `GET /api/v1/fleet/hosts/:id/managed_account_password`
 
