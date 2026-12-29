@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -158,7 +158,7 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			answer := `"%TARGET%:\Windows\Panther\Unattend\` + windowsZeroTouchAnswerFile + `"`
 			assert.Equal(t, []string{
 				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
-				`if %COPYING_ANSWER%==0 find "<Description>` + unattend.SetupAccountDescription + `</Description>" ` + answer +
+				`if %COPYING_ANSWER%==0 find "<Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description>" ` + answer +
 					` >nul 2>&1 || goto copy_failed_log`,
 				"del /f /q " + answer + " >nul 2>&1",
 				":copy_failed_log",

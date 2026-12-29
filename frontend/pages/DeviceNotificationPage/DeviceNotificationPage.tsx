@@ -13,6 +13,56 @@ import { isDarkMode } from "utilities/theme";
 import DeviceNotificationCard from "./DeviceNotificationCard";
 import { postBridgeMessage } from "./fleetDesktopBridge";
 
+const MAX_ASSET_WAIT_MS = 3000;
+
+/** Resolves once no app icon is still a placeholder. Icons uploaded to Fleet have no
+ * `img` until they download. */
+const waitForUploadedIcons = (node: HTMLElement) =>
+  new Promise<void>((resolve) => {
+    const isDownloading = () =>
+      node.querySelector(".software-icon.loading-placeholder") !== null;
+    if (!isDownloading()) {
+      resolve();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!isDownloading()) {
+        observer.disconnect();
+        resolve();
+      }
+    });
+    observer.observe(node, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["class"],
+    });
+  });
+
+const waitForImages = (node: HTMLElement) =>
+  Promise.all(
+    Array.from(node.querySelectorAll("img"))
+      .filter((img) => !img.complete)
+      .map(
+        (img) =>
+          new Promise((resolve) => {
+            img.addEventListener("load", resolve, { once: true });
+            img.addEventListener("error", resolve, { once: true });
+          })
+      )
+  );
+
+/** Resolves once the card's fonts and images are in, or after a short cap. */
+const waitForAssets = (node: HTMLElement) =>
+  Promise.race([
+    Promise.all([
+      document.fonts?.ready,
+      waitForUploadedIcons(node).then(() => waitForImages(node)),
+    ]),
+    new Promise((resolve) => {
+      setTimeout(resolve, MAX_ASSET_WAIT_MS);
+    }),
+  ]);
+
 interface IDeviceNotificationPageParams {
   device_auth_token: string;
   notification_uuid: string;
@@ -94,11 +144,7 @@ const DeviceNotificationPage = ({
     mutate: postAction,
     isError: isPostError,
     isLoading: isPosting,
-  } = useMutation<
-    INotificationView,
-    Error,
-    { action: INotificationAction; isPrimary: boolean }
-  >(
+  } = useMutation<INotificationView, Error, { action: INotificationAction }>(
     ({ action }) =>
       deviceNotificationsAPI.postNotificationAction({
         deviceToken: device_auth_token,
@@ -106,30 +152,54 @@ const DeviceNotificationPage = ({
         action: action.id,
       }),
     {
-      onSuccess: (updatedView, { action, isPrimary }) => {
+      onSuccess: (updatedView) => {
         // Server returns the post-action view; write it back so we re-render
         // without a follow-up GET.
         queryClient.setQueryData(queryKey, updatedView);
-        // Swift's `case "primary"` fades the toast out, so ANY close-intent
-        // action posts `dismiss`. `update_now` (primary, non-dismiss id) stays
-        // open — ResizeObserver posts `resize` when the Installing view lands.
-        const shouldClose = action.id === "dismiss" || !isPrimary;
-        if (shouldClose) {
-          postBridgeMessage("dismiss");
-        }
       },
     }
   );
 
+  const onPostAction = (action: INotificationAction, isPrimary: boolean) => {
+    // Swift's `case "primary"` fades the toast out, so ANY close-intent
+    // action posts `dismiss`. `update_now` (primary, non-dismiss id) stays
+    // open — ResizeObserver posts `resize` when the Installing view lands.
+    const shouldClose = action.id === "dismiss" || !isPrimary;
+    if (!shouldClose) {
+      postAction({ action });
+      return;
+    }
+    // Close without waiting: Fleet changes nothing for these actions, and
+    // sends the reminder either way. Skip the mutation so the card doesn't
+    // change while the window fades out.
+    postBridgeMessage("dismiss");
+    deviceNotificationsAPI
+      .postNotificationAction({
+        deviceToken: device_auth_token,
+        notificationUuid: notification_uuid,
+        action: action.id,
+      })
+      .catch(() => undefined);
+  };
+
   useEffect(() => {
-    if (isSuccess && !readyPostedRef.current) {
+    const node = cardRef.current;
+    if (isSuccess && node && !readyPostedRef.current) {
       readyPostedRef.current = true;
-      postBridgeMessage("ready");
+      // Send the height too: ResizeObserver doesn't fire until the window is
+      // on screen, and the app needs the size before it shows the window.
+      waitForAssets(node).then(() =>
+        postBridgeMessage("ready", { height: node.offsetHeight })
+      );
     }
   }, [isSuccess]);
 
+  // Fleet Desktop closes the window on `error`, so only report a failed first
+  // load. After a failed poll, keep the last view and let the next poll retry.
+  const isLoadError = isError && !data;
+
   useEffect(() => {
-    if (isError) {
+    if (isLoadError) {
       // Fleet Desktop records this message as the notification script's output,
       // so name the status or a failure there can't be told apart from another.
       const status = typeof error === "object" ? error?.status : undefined;
@@ -139,7 +209,7 @@ const DeviceNotificationPage = ({
           : "Fleet couldn't load the notification.",
       });
     }
-  }, [isError, error]);
+  }, [isLoadError, error]);
 
   useEffect(() => {
     const node = cardRef.current;
@@ -153,7 +223,7 @@ const DeviceNotificationPage = ({
     return () => observer.disconnect();
   }, [data]);
 
-  if (isError || !data) {
+  if (!data) {
     return null;
   }
 
@@ -166,7 +236,7 @@ const DeviceNotificationPage = ({
     <DeviceNotificationCard
       view={view}
       orgLogoURL={orgLogoURL}
-      onPostAction={(action, isPrimary) => postAction({ action, isPrimary })}
+      onPostAction={onPostAction}
       isPosting={isPosting}
       isPostError={isPostError}
       cardRef={cardRef}
