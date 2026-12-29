@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 
 import Button from "components/buttons/Button";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
+import { AppContext } from "context/app";
 import { getErrorReason } from "interfaces/errors";
 import { isMacOS } from "interfaces/platform";
 import {
@@ -26,6 +27,9 @@ import softwareAPI from "services/entities/software";
 
 const baseClass = "deploy-modal";
 
+const SOFTWARE_EXCEPTION_TIP =
+  "Deploy options create or update policies, which are managed in GitOps even when the software exception is on.";
+
 interface IDeployModalProps {
   softwareTitle: ISoftwareTitleDetails;
   teamId: number;
@@ -39,6 +43,10 @@ const DeployModal = ({
   onExit,
   onSuccess,
 }: IDeployModalProps) => {
+  const { config } = useContext(AppContext);
+  const exceptionTip = config?.gitops?.exceptions?.software
+    ? SOFTWARE_EXCEPTION_TIP
+    : undefined;
   const softwarePackage = softwareTitle.packages?.[0];
   const automaticInstallPolicies =
     softwarePackage?.automatic_install_policies ?? [];
@@ -218,6 +226,7 @@ const DeployModal = ({
       <>
         {/* No entityType: Deploy writes policies, which the software exception doesn't cover. */}
         <GitOpsModeTooltipWrapper
+          additionalTipContent={exceptionTip}
           renderChildren={(disableChildren) => (
             <SoftwareDeploySelector
               forceInstall={forceInstall}
@@ -245,6 +254,7 @@ const DeployModal = ({
           <GitOpsModeTooltipWrapper
             position="top"
             tipOffset={8}
+            additionalTipContent={exceptionTip}
             renderChildren={(disableChildren) => (
               <Button
                 onClick={onSave}

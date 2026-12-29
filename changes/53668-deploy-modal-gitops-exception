@@ -1,1 +1,1 @@
-* Fixed the Deploy modal on the software details page staying editable in GitOps mode when the software exception was on. Deploy changes policies, which GitOps mode always manages.
+* Fixed the Deploy modal on the software details page staying editable in GitOps mode when the software exception was on. Deploy changes policies, which GitOps mode always manages, and its tooltip now explains this when the software exception is on.

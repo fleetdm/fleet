@@ -10,6 +10,12 @@
     align-items: center;
   }
 
+  &__additional-tip-content {
+    margin-top: $pad-small;
+    max-width: 280px;
+    text-align: center;
+  }
+
   &__tip-text {
     @include tooltip-text;
     cursor: default;

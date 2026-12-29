@@ -34,6 +34,7 @@ const renderModal = ({
         config: {
           gitops: {
             gitops_mode_enabled: gitOpsModeEnabled,
+            repository_url: "https://example.com/repo",
             exceptions: { software: softwareExcepted },
           },
         },
@@ -557,5 +558,33 @@ describe("DeployModal", () => {
       "true"
     );
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("explains the software exception in the GitOps tooltip when it's on", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwareExcepted: true,
+    });
+
+    await user.hover(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        "Deploy options create or update policies, which are managed in GitOps even when the software exception is on."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("shows only the standard GitOps tooltip when the software exception is off", async () => {
+    const { user } = renderModal({ gitOpsModeEnabled: true });
+
+    await user.hover(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "(GitOps mode enabled)"
+    );
+    expect(
+      screen.queryByText(/even when the software exception is on/)
+    ).not.toBeInTheDocument();
   });
 });

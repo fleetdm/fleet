@@ -27,6 +27,8 @@ interface IGitOpsModeTooltipWrapper {
   /** Same as TooltipWrapper's: positions the tooltip against the first descendant matching
    *  this selector, while hovering anywhere in the wrapped content opens it. */
   anchorChildSelector?: string;
+  /** Rendered below the standard GitOps mode tip content. */
+  additionalTipContent?: React.ReactNode;
 }
 
 const baseClass = "gitops-mode-tooltip-wrapper";
@@ -47,6 +49,7 @@ const GitOpsModeTooltipWrapper = ({
   isInputField = false,
   disableTooltip = false,
   anchorChildSelector,
+  additionalTipContent,
 }: IGitOpsModeTooltipWrapper) => {
   const { gitOpsModeEnabled, repoURL } = useGitOpsMode(entityType);
 
@@ -81,6 +84,11 @@ const GitOpsModeTooltipWrapper = ({
   const tipContent = (
     <div className={`${baseClass}__tooltip-content`}>
       {repoURL && getGitOpsModeTipContent(repoURL)}
+      {additionalTipContent && (
+        <span className={`${baseClass}__additional-tip-content`}>
+          {additionalTipContent}
+        </span>
+      )}
     </div>
   );
 
