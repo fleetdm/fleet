@@ -6516,7 +6516,7 @@ Same as [Refetch host](#refetch-host) except with the Fleet Desktop token instea
 
 _Available in Fleet Premium_
 
-Starts the single sign-on (SSO) flow for the **My device** page when `fleet_desktop.sso_enabled` is `true`. Returns the URL of the identity provider (IdP) to send the end user to.
+Starts single sign-on (SSO) for the **My device** page. When `fleet_desktop.sso_enabled` is `true` and the end user isn't signed in, the page calls this endpoint to get the identity provider (IdP) URL. In a browser, the page then goes to that URL.
 
 `POST /api/v1/fleet/device/:token/sso`
 
@@ -6549,11 +6549,12 @@ Both cookies use the `__Host-` prefix, so the **My device** page and the callbac
 
 ##### Native callback
 
-The Fleet Desktop macOS app runs the IdP sign-in in the system's web authentication session, so security keys (like YubiKeys) and passkeys work. That session doesn't share cookies with the app. With `native_callback=true`:
+The Fleet Desktop macOS app shows the **My device** page in a web view, where security keys (like YubiKeys) and passkeys don't work. Instead, the app opens the IdP in the system's web authentication session:
 
-- Fleet sets no cookie. The IdP URL's `RelayState` identifies the sign-in instead.
-- After the end user signs in, the callback redirects to `fleet://sso-callback?code=<code>`. If the sign-in fails, it redirects to `fleet://sso-callback?error=<reason>`, where `reason` is `session_expired`, `error`, `sso_disabled`, or `server_error`.
-- The app sends the code to [Exchange Fleet Desktop single sign-on code](#exchange-fleet-desktop-single-sign-on-code), which sets the `__Host-FLEET_DESKTOP_SESSION` cookie.
+1. The **My device** page calls this endpoint with `native_callback=true` and passes the IdP URL to the app. Fleet sets no cookie. The IdP URL's `RelayState` identifies the sign-in instead.
+2. The app opens the URL, and the end user signs in.
+3. Fleet redirects to `fleet://sso-callback?code=<code>`, and the app passes the code to the page. If the sign-in fails, Fleet redirects to `fleet://sso-callback?error=<reason>`, where `reason` is `session_expired`, `error`, `sso_disabled`, or `server_error`.
+4. The page sends the code to [Exchange Fleet Desktop single sign-on code](#exchange-fleet-desktop-single-sign-on-code), which sets the `__Host-FLEET_DESKTOP_SESSION` cookie. The page then reloads.
 
 ##### Error responses
 
@@ -6570,7 +6571,7 @@ The Fleet Desktop macOS app runs the IdP sign-in in the system's web authenticat
 
 _Available in Fleet Premium_
 
-Finishes a single sign-on flow started with `native_callback=true`. Trades the one-time code from the `fleet://sso-callback` redirect for the `__Host-FLEET_DESKTOP_SESSION` cookie.
+Finishes a sign-in started with `native_callback=true`. The **My device** page in the Fleet Desktop macOS app calls this endpoint to trade the one-time code for the `__Host-FLEET_DESKTOP_SESSION` cookie. Browsers don't use this endpoint, because the IdP callback sets the cookie.
 
 `POST /api/v1/fleet/device/:token/sso/exchange`
 
