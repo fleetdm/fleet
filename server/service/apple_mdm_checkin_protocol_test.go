@@ -355,6 +355,11 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 			b.EnrollmentID = new(udid)
 		})), msg: device(udid, "other"), storedType: mdm.Device, storedSerial: serial},
 		{name: "unbound associated claiming another serial than stored", cert: newBindingCert(t, nil), msg: device(udid, "other"), associated: true, storedType: mdm.Device, storedSerial: serial},
+		{name: "associated with a bound serial before its authenticate is stored, claiming another", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, "other"), associated: true},
+		{name: "associated with a bound serial before its authenticate is stored", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, allowed: true},
+		{name: "associated acme certificate claiming another serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACME, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.Serial = new(serial)
+		})), msg: device(udid, "other"), associated: true},
 		{name: "stored authenticate without a serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), associated: true, storedType: mdm.Device, allowed: true},
 
 		{name: "unknown purpose", cert: newBindingCert(t, bind("future", deviceIdentity)), msg: device(udid, serial)},

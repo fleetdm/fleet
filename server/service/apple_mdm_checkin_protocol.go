@@ -224,6 +224,11 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 	// a new certificate, and scep_renewal doesn't pin it at all. The stored Authenticate is checked as well as the
 	// host, as the host's serial comes from the agent and the host can be deleted.
 	if resolved.Type == mdm.Device {
+		// The certificate is associated before its Authenticate is stored, so a concurrent request can find it
+		// associated with no stored serial yet.
+		if data != nil && data.Serial != nil && !boundMatches(data.Serial, m.SerialNumber) {
+			return s.reject(r, m, data, "serial does not match certificate binding")
+		}
 		if storedSerial != "" && storedSerial != m.SerialNumber {
 			return s.reject(r, m, nil, "serial does not match the enrolled device")
 		}
