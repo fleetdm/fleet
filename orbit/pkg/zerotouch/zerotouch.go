@@ -933,6 +933,10 @@ func (r *Runner) prepare(now time.Time) error {
 		if kept, err := r.sys.KeptUser(); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
 		} else if kept {
+			// The setup account is deleted once zero-touch stops, so an MDM enrollment running as it is moved to SYSTEM first.
+			if r.mdmEnrollment != nil {
+				return nil
+			}
 			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
 			st := r.state
 			st.Phase, st.KeptUser = PhaseInactive, true
@@ -948,7 +952,8 @@ func (r *Runner) prepare(now time.Time) error {
 		}
 	}
 	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts until
-	// fleetd installed one. No time limit: Ctrl+Shift+X is the way out. Before the steps that can keep failing.
+	// fleetd installed one. No time limit: Ctrl+Shift+X ends the wait once an account can sign in. Before the steps that can
+	// keep failing.
 	usable := r.webViewUsable()
 	if !usable {
 		r.installWebView(now)

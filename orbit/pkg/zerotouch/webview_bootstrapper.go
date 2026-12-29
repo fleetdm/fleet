@@ -19,7 +19,7 @@ const (
 	webViewDir          = "webview2"
 	// webViewBootstrapperMaxSize is far above the bootstrapper's size, about 2 MB.
 	webViewBootstrapperMaxSize = 16 << 20
-	// webViewDownloadTimeout leaves room in webViewWaitLimit to retry a download that stalled.
+	// webViewDownloadTimeout leaves time to retry a download that stalled.
 	webViewDownloadTimeout = 5 * time.Minute
 	microsoftCorporation   = "Microsoft Corporation"
 )

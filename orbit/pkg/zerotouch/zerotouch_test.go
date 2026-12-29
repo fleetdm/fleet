@@ -1207,6 +1207,21 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, 2, h.sys.webViewStarts, "also before Fleet answers: it held the host")
 	})
 
+	t.Run("no install once Fleet no longer holds the host", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		require.Equal(t, 1, h.sys.webViewStarts)
+		h.sys.webViewStarted.exited = true
+		h.runner.FleetWontHold()
+		h.now = h.now.Add(webViewInstallRetry)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, 1, h.sys.webViewStarts)
+	})
+
 	t.Run("an install that doesn't start is tried again later", func(t *testing.T) {
 		h := newHarness(t)
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
@@ -1399,6 +1414,34 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		h.sys.inSetup = false
 		require.True(t, h.step())
 		require.False(t, h.sys.setupAccount)
+	})
+
+	t.Run("seen while the setup account's MDM enrollment runs", func(t *testing.T) {
+		h := newHarness(t)
+		st := h.runner.state
+		st.AfterReset = true
+		require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+		h.runner = h.mustNewRunner()
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		h.sys.mdmEnrollErr = fmt.Errorf("RegisterDeviceWithManagement failed: %w", windowsmdm.ErrNoSignedInUser)
+		args := windowsmdm.EnrollmentArgs{DiscoveryURL: "https://fleet.example.com/api/mdm/microsoft/discovery"}
+		require.Error(t, h.runner.EnrollInMDM(args))
+		h.step()
+		require.Len(t, h.sys.mdmEnrollments, 1)
+
+		h.sys.keptUser = true
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "not while the enrollment runs as the setup account")
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.sys.mdmEnrollments[0].exited = true
+		h.step()
+		require.Equal(t, PhaseInactive, h.phase())
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
+		h.step()
+		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})
 }
 
@@ -2203,6 +2246,8 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.sys.noWebView = true
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.held()
+		h.step()
+		require.Zero(t, h.sys.bindCalls, "not during Windows setup, before the sign-in screen is up")
 		h.sys.inSetup, h.sys.signInScreenUp = false, true
 		h.step()
 		h.sys.mdmEnrollErr = noUser
