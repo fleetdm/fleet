@@ -160,6 +160,18 @@ func TestExpandEnv(t *testing.T) {
 	}{
 		{map[string]string{"foo": "1"}, `$foo`, `1`, nil},
 		{map[string]string{"foo": "1"}, `$foo $FLEET_VAR_BAR ${FLEET_VAR_BAR}x ${foo}`, `1 $FLEET_VAR_BAR ${FLEET_VAR_BAR}x 1`, nil},
+		{
+			map[string]string{"LABEL_NAME": "Windows"},
+			"- description: Machines with $ProgramData\\Foo\n  name: $LABEL_NAME",
+			"- description: Machines with $ProgramData\\Foo\n  name: Windows",
+			nil,
+		},
+		{
+			map[string]string{"LABEL_NAME": "Windows"},
+			"- description: $ProgramData\n- name: $LABEL_NAME",
+			"- description: $ProgramData\n- name: Windows",
+			nil,
+		},
 		{map[string]string{"foo": ""}, `$foo`, ``, nil},
 		{map[string]string{"foo": "", "bar": "", "zoo": ""}, `$foo${bar}$zoo`, ``, nil},
 		{map[string]string{}, `$foo`, ``, checkMultiErrors(t, `environment variable "foo" not set; if you intended the literal string $foo then please escape it as \$foo.`)},

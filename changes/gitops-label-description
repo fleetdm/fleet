@@ -1,0 +1,1 @@
+- Fixed `fleetctl gitops` failing on labels from `fleetctl generate-gitops` when the first key is `description` and its value contains text like `$ProgramData`.

@@ -564,6 +564,14 @@ func getExclusionZones(s string) [][2]int {
 			zones = append(zones, [2]int{r[0], r[1]})
 		}
 	}
+
+	// A list item can end before the next indented key.
+	listKey := regexp.MustCompile(`(?m)^[ \t]*-[ \t]+(?:` + strings.Join(toExclude, "|") + `):`)
+	nextKey := regexp.MustCompile(`\n(?:\s+|[ \t]*-[ \t]+)\w+:|\z`)
+	for _, r := range listKey.FindAllStringIndex(s, -1) {
+		end := nextKey.FindStringIndex(s[r[1]:])
+		zones = append(zones, [2]int{r[0], r[1] + end[1]})
+	}
 	return zones
 }
 
