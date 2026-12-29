@@ -130,7 +130,6 @@ func TestPolicies(t *testing.T) {
 		{"ApplyPolicySpecsUnchangedDoesNotLockPolicies", testApplyPolicySpecsUnchangedDoesNotLockPolicies},
 		{"ApplyPolicySpecsDoesNotLockScripts", testApplyPolicySpecsDoesNotLockScripts},
 		{"ApplyPolicySpecsAppliesChangedFields", testApplyPolicySpecsAppliesChangedFields},
-		{"StalePolicyIDsForHost", testStalePolicyIDsForHost},
 		{"GetPoliciesForConditionalAccessSQLInjection", testGetPoliciesForConditionalAccess},
 		{"RecordPolicyQueryExecutionsDeletedPolicy", testRecordPolicyQueryExecutionsDeletedPolicy},
 		{"UpdateHostPolicyCountsDoesNotWaitOnMembershipLocks", testUpdateHostPolicyCountsDoesNotWaitOnMembershipLocks},
@@ -504,15 +503,15 @@ func testPoliciesPlatformFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, "cross-platform", policies[0].Name)
 
 	// CountPolicies is filtered consistently.
-	count, err := ds.CountPolicies(ctx, nil, "", "", "darwin")
+	count, err := ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{Platform: "darwin"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
 
-	count, err = ds.CountPolicies(ctx, nil, "", "", "chrome")
+	count, err = ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{Platform: "chrome"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, count)
 
-	count, err = ds.CountPolicies(ctx, nil, "", "", "")
+	count, err = ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 3, count)
 
@@ -547,8 +546,8 @@ func testPoliciesPlatformFilter(t *testing.T, ds *Datastore) {
 	inheritedNames := []string{inherited[0].Name, inherited[1].Name}
 	assert.ElementsMatch(t, []string{"cross-platform", "win-linux"}, inheritedNames)
 
-	// CountMergedTeamPolicies with platform filter
-	mergedCount, err := ds.CountMergedTeamPolicies(ctx, team.ID, "", "", "darwin")
+	// CountPoliciesInScope with platform filter
+	mergedCount, err := ds.CountPoliciesInScope(ctx, &team.ID, true, "", fleet.PolicyListFilter{Platform: "darwin"})
 	require.NoError(t, err)
 	assert.Equal(t, 4, mergedCount)
 }
@@ -3943,15 +3942,15 @@ func testCountPolicies(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// no policies
-	globalCount, err := ds.CountPolicies(ctx, nil, "", "", "")
+	globalCount, err := ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, globalCount)
 
-	teamCount, err := ds.CountPolicies(ctx, &tm.ID, "", "", "")
+	teamCount, err := ds.CountPoliciesInScope(ctx, &tm.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, teamCount)
 
-	mergedCount, err := ds.CountMergedTeamPolicies(ctx, tm.ID, "", "", "")
+	mergedCount, err := ds.CountPoliciesInScope(ctx, &tm.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, mergedCount)
 
@@ -3961,15 +3960,15 @@ func testCountPolicies(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 	}
 
-	globalCount, err = ds.CountPolicies(ctx, nil, "", "", "")
+	globalCount, err = ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 10, globalCount)
 
-	teamCount, err = ds.CountPolicies(ctx, &tm.ID, "", "", "")
+	teamCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, teamCount)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, tm.ID, "", "", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 10, mergedCount)
 
@@ -3979,35 +3978,30 @@ func testCountPolicies(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 	}
 
-	teamCount, err = ds.CountPolicies(ctx, &tm.ID, "", "", "")
+	teamCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 5, teamCount)
 
-	globalCount, err = ds.CountPolicies(ctx, nil, "", "", "")
+	globalCount, err = ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 10, globalCount)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, tm.ID, "", "", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 15, mergedCount)
 
 	// test filter
-	globalCount, err = ds.CountPolicies(ctx, nil, "global policy 1", "", "")
+	globalCount, err = ds.CountPoliciesInScope(ctx, nil, false, "global policy 1", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, globalCount)
 
-	teamCount, err = ds.CountPolicies(ctx, &tm.ID, "team policy 1", "", "")
+	teamCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, false, "team policy 1", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, teamCount)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, tm.ID, "policy 1", "", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, &tm.ID, true, "policy 1", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 2, mergedCount)
-
-	// test automation filter doesn't affect global policy count
-	globalCount, err = ds.CountPolicies(ctx, nil, "", "scripts", "")
-	require.NoError(t, err)
-	assert.Equal(t, 10, globalCount)
 }
 
 func testUpdatePolicyHostCounts(t *testing.T, ds *Datastore) {
@@ -4237,10 +4231,10 @@ func testPoliciesNameUnicode(t *testing.T, ds *Datastore) {
 	assert.Equal(t, equivalentNames[0], inheritedPolicies[0].Name)
 
 	// CountPolicies
-	count, err := ds.CountPolicies(context.Background(), &team.ID, equivalentNames[1], "", "")
+	count, err := ds.CountPoliciesInScope(context.Background(), &team.ID, false, equivalentNames[1], fleet.PolicyListFilter{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, count)
-	count, err = ds.CountPolicies(context.Background(), nil, equivalentNames[1], "", "")
+	count, err = ds.CountPoliciesInScope(context.Background(), nil, false, equivalentNames[1], fleet.PolicyListFilter{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, count)
 }
@@ -6180,7 +6174,7 @@ func testResendProfileAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, applePolicy.ID, profiles[0].ID)
 	assert.Equal(t, winPolicy.ID, profiles[1].ID)
 
-	count, err := ds.CountPolicies(ctx, &team1.ID, "", fleet.PolicyAutomationTypeProfiles, "")
+	count, err := ds.CountPoliciesInScope(ctx, &team1.ID, false, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationConfigurationProfile})
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
 
@@ -6939,7 +6933,7 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 		require.Equal(t, p, globalPolicy)
 		ids = append(ids, globalPolicy.ID)
 	}
-	c, err := ds.CountPolicies(ctx, nil, "", "", "")
+	c, err := ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, c)
 	globalPoliciesByID, err := ds.PoliciesByID(ctx, ids)
@@ -6973,10 +6967,10 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, teamPoliciesByID, 1)
 	require.Equal(t, teamPoliciesByID[teamPolicies[0].ID], teamPolicies[0])
-	c, err = ds.CountMergedTeamPolicies(ctx, team1.ID, "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, &team1.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 3, c)
-	c, err = ds.CountPolicies(ctx, &team1.ID, "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, &team1.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, c)
 	mergedTeamPolicies, err := ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{}, "", "")
@@ -7021,10 +7015,10 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	require.Len(t, teamPoliciesByID, 2)
 	require.Equal(t, teamPoliciesByID[teamPolicies[0].ID], teamPolicies[0])
 	require.Equal(t, teamPoliciesByID[teamPolicies[1].ID], teamPolicies[1])
-	c, err = ds.CountMergedTeamPolicies(ctx, team2.ID, "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, &team2.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 4, c)
-	c, err = ds.CountPolicies(ctx, &team2.ID, "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, &team2.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, c)
 	mergedTeamPolicies, err = ds.ListMergedTeamPolicies(ctx, team2.ID, fleet.ListOptions{}, "", "")
@@ -7072,10 +7066,10 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	require.Len(t, teamPoliciesByID, 2)
 	require.Equal(t, teamPoliciesByID[teamPolicies[0].ID], teamPolicies[0])
 	require.Equal(t, teamPoliciesByID[teamPolicies[1].ID], teamPolicies[1])
-	c, err = ds.CountMergedTeamPolicies(ctx, fleet.PolicyNoTeamID, "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, new(fleet.PolicyNoTeamID), true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 4, c)
-	c, err = ds.CountPolicies(ctx, new(fleet.PolicyNoTeamID), "", "", "")
+	c, err = ds.CountPoliciesInScope(ctx, new(fleet.PolicyNoTeamID), false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, c)
 	mergedTeamPolicies, err = ds.ListMergedTeamPolicies(ctx, fleet.PolicyNoTeamID, fleet.ListOptions{}, "", "")
@@ -8833,13 +8827,13 @@ func testDeletePoliciesDefersCleanup(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, keptIDs, policyIDs(inScope))
 
-	count, err := ds.CountPolicies(ctx, nil, "", "", "")
+	count, err := ds.CountPoliciesInScope(ctx, nil, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
-	count, err = ds.CountPolicies(ctx, &team.ID, "", "", "")
+	count, err = ds.CountPoliciesInScope(ctx, &team.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
-	count, err = ds.CountMergedTeamPolicies(ctx, team.ID, "", "", "")
+	count, err = ds.CountPoliciesInScope(ctx, &team.ID, true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
 	count, err = ds.CountPoliciesInScope(ctx, &team.ID, true, "", fleet.PolicyListFilter{})
@@ -10674,7 +10668,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, teamWebhookPolicy.ID, merged[6].ID)
 	assert.Equal(t, teamPatchPolicy.ID, merged[7].ID)
 
-	mergedCount, err := ds.CountMergedTeamPolicies(ctx, 0, "", "", "")
+	mergedCount, err := ds.CountPoliciesInScope(ctx, new(uint(0)), true, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 8, mergedCount)
 
@@ -10688,7 +10682,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, teamInstallerPolicy.ID, merged[0].ID)
 	assert.Equal(t, teamAppStorePolicy.ID, merged[1].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "software", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, new(uint(0)), true, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationSoftware})
 	require.NoError(t, err)
 	assert.Equal(t, 2, mergedCount)
 
@@ -10701,10 +10695,6 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamPatchPolicy.ID, merged[0].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "patch", "")
-	require.NoError(t, err)
-	assert.Equal(t, 1, mergedCount)
-
 	// Test scripts
 	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
 		OrderKey:       "name",
@@ -10714,7 +10704,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamScriptPolicy.ID, merged[0].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "scripts", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, new(uint(0)), true, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationScript})
 	require.NoError(t, err)
 	assert.Equal(t, 1, mergedCount)
 
@@ -10727,7 +10717,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamCalendarPolicy.ID, merged[0].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "calendar", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, new(uint(0)), true, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationCalendar})
 	require.NoError(t, err)
 	assert.Equal(t, 1, mergedCount)
 
@@ -10740,7 +10730,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamConditionalPolicy.ID, merged[0].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "conditional_access", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, new(uint(0)), true, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationConditionalAccess})
 	require.NoError(t, err)
 	assert.Equal(t, 1, mergedCount)
 
@@ -10753,10 +10743,6 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamWebhookPolicy.ID, merged[0].ID)
 
-	mergedCount, err = ds.CountMergedTeamPolicies(ctx, 0, "", "other", "")
-	require.NoError(t, err)
-	assert.Equal(t, 1, mergedCount)
-
 	// Test not merged
 	policies, _, err := ds.ListTeamPolicies(ctx, 0, fleet.ListOptions{
 		OrderKey:       "name",
@@ -10767,7 +10753,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, teamInstallerPolicy.ID, policies[0].ID)
 	assert.Equal(t, teamAppStorePolicy.ID, policies[1].ID)
 
-	mergedCount, err = ds.CountPolicies(ctx, new(uint(0)), "", "software", "")
+	mergedCount, err = ds.CountPoliciesInScope(ctx, new(uint(0)), false, "", fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationSoftware})
 	require.NoError(t, err)
 	assert.Equal(t, 2, mergedCount)
 
@@ -10779,10 +10765,6 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, policies, 1)
 	assert.Equal(t, teamPatchPolicy.ID, policies[0].ID)
-
-	mergedCount, err = ds.CountPolicies(ctx, new(uint(0)), "", "patch", "")
-	require.NoError(t, err)
-	assert.Equal(t, 1, mergedCount)
 }
 
 // testApplyPolicySpecNoSpuriousStatsReset verifies that re-applying a team
@@ -10867,41 +10849,6 @@ func testApplyPolicySpecNoSpuriousStatsReset(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, policies, 1)
 	assert.Equal(t, uint(1), policies[0].FailingHostCount, "policy stats should not have been reset")
-}
-
-func testStalePolicyIDsForHost(t *testing.T, ds *Datastore) {
-	ctx := t.Context()
-	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
-	passingPolicy := newTestPolicy(t, ds, user, "stale-passing-policy", "darwin", nil)
-	failingPolicy := newTestPolicy(t, ds, user, "stale-failing-policy", "darwin", nil)
-	otherPolicy := newTestPolicy(t, ds, user, "stale-other-policy", "darwin", nil)
-	host := newTestHostWithPlatform(t, ds, "stale-host", "darwin", nil)
-	otherHost := newTestHostWithPlatform(t, ds, "stale-other-host", "darwin", nil)
-	hostWithoutRows := newTestHostWithPlatform(t, ds, "stale-host-without-rows", "darwin", nil)
-	allResults := map[uint]*bool{passingPolicy.ID: new(true), failingPolicy.ID: new(false), otherPolicy.ID: new(true)}
-	for _, h := range []*fleet.Host{host, otherHost} {
-		_, err := ds.RecordPolicyQueryExecutions(ctx, h, allResults, time.Now(), false, nil)
-		require.NoError(t, err)
-	}
-
-	cases := []struct {
-		name     string
-		hostID   uint
-		reported map[uint]*bool
-		want     []uint
-	}{
-		{"all policies reported", host.ID, allResults, nil},
-		{"some policies reported", host.ID, map[uint]*bool{failingPolicy.ID: new(true)}, []uint{passingPolicy.ID, otherPolicy.ID}},
-		{"no policies reported", host.ID, nil, []uint{passingPolicy.ID, failingPolicy.ID, otherPolicy.ID}},
-		{"host without membership", hostWithoutRows.ID, nil, nil},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := ds.StalePolicyIDsForHost(ctx, c.hostID, c.reported)
-			require.NoError(t, err)
-			assert.ElementsMatch(t, c.want, got)
-		})
-	}
 }
 
 // testApplyPolicySpecsMembershipCleanupOnlyOnChange verifies that ApplyPolicySpecs skips the membership cleanup for

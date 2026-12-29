@@ -226,12 +226,15 @@ func useRouteMiddleware(r *endpointer.Router, cfg config.FleetConfig, ipStrategy
 }
 
 func publicIPMiddleware(ipStrategy realclientip.Strategy, next http.Handler) http.Handler {
+	rateLimitStrategy := endpointer.RateLimitIPStrategy(ipStrategy)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		rateLimitIP := rateLimitStrategy.ClientIP(req.Header, req.RemoteAddr)
 		ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
 		if ip != "" {
 			req.RemoteAddr = ip
 		}
-		next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
+		ctx := ratelimit.WithClientIP(publicip.NewContext(req.Context(), ip), rateLimitIP)
+		next.ServeHTTP(w, req.WithContext(ctx))
 	})
 }
 
@@ -778,13 +781,18 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// By default, MDM SSO shares the login rate limit bucket; if MDM SSO limit is overridden, MDM SSO gets its
 	// own rate limit bucket.
 	loginRateLimit := throttled.PerMin(10)
+	// Looser than the per-IP quota, so one client staying within its own limit can't keep an account locked out.
+	loginAccountRateLimit := throttled.PerMin(30)
 	if extra.loginRateLimit != nil {
 		loginRateLimit = *extra.loginRateLimit
+		loginAccountRateLimit = *extra.loginRateLimit
 	}
-	loginLimiter := limiter.Limit("login", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9})
+	loginLimiter := limiter.Limit("login", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9},
+		ratelimit.PerClientIP(),
+		ratelimit.PerAccount(throttled.RateQuota{MaxRate: loginAccountRateLimit, MaxBurst: 29}, loginRequestEmail))
 	mdmSsoLimiter := loginLimiter
 	if extra.mdmSsoRateLimit != nil {
-		mdmSsoLimiter = limiter.Limit("mdm_sso", throttled.RateQuota{MaxRate: *extra.mdmSsoRateLimit, MaxBurst: 9})
+		mdmSsoLimiter = limiter.Limit("mdm_sso", throttled.RateQuota{MaxRate: *extra.mdmSsoRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())
 	}
 	// The SSO callback gets its own dedicated bucket (separate from the login
 	// bucket) so a flood on the unauthenticated callback can't exhaust the
@@ -794,7 +802,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	if extra.ssoRateLimit != nil {
 		ssoRateLimit = *extra.ssoRateLimit
 	}
-	ssoLimiter := limiter.Limit("sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
+	ssoLimiter := limiter.Limit("sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())
 
 	// Device-authenticated endpoints.
 	de := newDeviceAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
@@ -1121,12 +1129,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	quota := throttled.RateQuota{MaxRate: throttled.PerHour(10), MaxBurst: forgotPasswordRateLimitMaxBurst}
 	ne.
-		WithCustomMiddleware(limiter.Limit("forgot_password", quota)).
+		WithCustomMiddleware(limiter.Limit("forgot_password", quota, ratelimit.PerClientIP(), ratelimit.PerAccount(quota, forgotPasswordRequestEmail))).
 		POST("/api/_version_/fleet/forgot_password", forgotPasswordEndpoint, forgotPasswordRequest{})
 
 	ne.WithCustomMiddleware(loginLimiter).
 		POST("/api/_version_/fleet/login", loginEndpoint, fleet.LoginRequest{})
-	ne.WithCustomMiddleware(limiter.Limit("mfa", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9})).
+	ne.WithCustomMiddleware(limiter.Limit("mfa", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())).
 		POST("/api/_version_/fleet/sessions", sessionCreateEndpoint, sessionCreateRequest{})
 
 	ne.HEAD("/api/fleet/device/ping", devicePingEndpoint, devicePingRequest{})

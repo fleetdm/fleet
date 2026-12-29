@@ -136,8 +136,8 @@ type windowsMDMEnrollmentConfigReceiver struct {
 	// OrbitNodeKey is the current host's orbit node key.
 	nodeKeyGetter OrbitNodeKeyGetter
 
-	// for tests, to be able to mock API commands. If nil, will use
-	// windowsmdm.Enroll and windowsmdm.Unenroll respectively.
+	// to be able to replace API commands, in tests and for Windows zero-touch. If nil,
+	// will use windowsmdm.Enroll and windowsmdm.Unenroll respectively.
 	execEnrollFn   execWinAPIFunc
 	execUnenrollFn execWinAPIFunc
 
@@ -153,15 +153,18 @@ type OrbitNodeKeyGetter interface {
 	GetNodeKey() (string, error)
 }
 
+// ApplyWindowsMDMEnrollmentFetcherMiddleware enrolls with enroll, or with windowsmdm.Enroll if it's nil.
 func ApplyWindowsMDMEnrollmentFetcherMiddleware(
 	frequency time.Duration,
 	hostUUID string,
 	nodeKeyGetter OrbitNodeKeyGetter,
+	enroll func(windowsmdm.EnrollmentArgs) error,
 ) fleet.OrbitConfigReceiver {
 	return &windowsMDMEnrollmentConfigReceiver{
 		Frequency:     frequency,
 		HostUUID:      hostUUID,
 		nodeKeyGetter: nodeKeyGetter,
+		execEnrollFn:  enroll,
 	}
 }
 
