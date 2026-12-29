@@ -29,7 +29,7 @@ func TestFleetNameForPackage(t *testing.T) {
 		return []*fleet.Team{
 			{ID: 1, Name: "Servers", Secrets: []*fleet.EnrollSecret{{Secret: "servers-secret"}}},
 			{ID: 2, Name: "\U0001F4BB Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "old-secret"}, {Secret: "workstations-secret"}}},
-			{ID: 3, Name: "Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "other-workstations-secret"}}},
+			{ID: 3, Name: "Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "other-workstations-secret  "}}},
 		}, nil
 	}
 	mockObserverAndExpiredTokens(ds)
@@ -56,6 +56,12 @@ func TestFleetNameForPackage(t *testing.T) {
 			contexts: []fleetctlContext{{"default", premium.URL, "admin-token"}},
 			fleetURL: premium.URL, secret: "workstations-secret",
 			want: packageFleet{Name: "\U0001F4BB Workstations", ID: 2, Others: []packaging.Fleet{{ID: 1, Name: "Servers"}, {ID: 3, Name: "Workstations"}}},
+		},
+		{
+			name:     "stored secret with trailing spaces",
+			contexts: []fleetctlContext{{"default", premium.URL, "admin-token"}},
+			fleetURL: premium.URL, secret: "other-workstations-secret",
+			want: packageFleet{Name: "Workstations", ID: 3, Others: []packaging.Fleet{{ID: 1, Name: "Servers"}, {ID: 2, Name: "\U0001F4BB Workstations"}}},
 		},
 		{
 			name:     "URL spelled differently from the context address",
