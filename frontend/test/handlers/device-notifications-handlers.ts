@@ -135,6 +135,23 @@ export const installingThenSettledDeviceNotificationHandler = () => {
   return { handler, state };
 };
 
+/** Answers "Updating..." first, then fails once, then answers terminal statuses. Also counts the requests it served. */
+export const installingThenFailedPollDeviceNotificationHandler = () => {
+  const state = { requestCount: 0 };
+  const handler = http.get(notificationUrl, () => {
+    state.requestCount += 1;
+    if (state.requestCount === 2) {
+      return HttpResponse.error();
+    }
+    return HttpResponse.json(
+      state.requestCount === 1
+        ? createMockInstallingNotificationView()
+        : createMockSettledNotificationView()
+    );
+  });
+  return { handler, state };
+};
+
 /** Answers the 5 minute reminder with an install_at 65 seconds away for the first two requests, then "Updating..." for every app as Fleet does once it queues the installs at that deadline. Also counts the requests it served. */
 export const reminderThenInstallingDeviceNotificationHandler = () => {
   const state = { requestCount: 0 };
@@ -200,3 +217,23 @@ export const errorDeviceNotificationActionHandler = http.post(
       { status: 500 }
     )
 );
+
+/** Fails the POST like `errorDeviceNotificationActionHandler`, and reports the action it was sent. */
+export const failedDeviceNotificationActionHandler = (
+  onAction: (action: string) => void
+) =>
+  http.post(notificationActionsUrl, async ({ request }) => {
+    const body = (await request.json()) as { action: string };
+    onAction(body.action);
+    return HttpResponse.json(
+      { errors: [{ name: "base", reason: "Internal Server Error" }] },
+      { status: 500 }
+    );
+  });
+
+/** Holds an uploaded icon's download until `released`, then fails it so the page falls back to the matched icon. */
+export const heldSoftwareIconHandler = (released: Promise<void>) =>
+  http.get(baseUrl("/device/:token/software/titles/:id/icon"), async () => {
+    await released;
+    return new HttpResponse(null, { status: 404 });
+  });

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import {
@@ -7,6 +7,9 @@ import {
   defaultDeviceNotificationActionHandler,
   errorDeviceNotificationActionHandler,
   errorDeviceNotificationHandler,
+  failedDeviceNotificationActionHandler,
+  heldSoftwareIconHandler,
+  installingThenFailedPollDeviceNotificationHandler,
   installingThenSettledDeviceNotificationHandler,
   networkErrorDeviceNotificationHandler,
   notFoundDeviceNotificationHandler,
@@ -86,15 +89,62 @@ describe("DeviceNotificationPage", () => {
       screen.getByRole("button", { name: "Update now" })
     ).toBeInTheDocument();
 
+    // jsdom doesn't load images, and `ready` waits for them.
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "ready" })
+    );
+    document.querySelectorAll("img").forEach((img) => fireEvent.load(img));
+
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "ready" })
+        expect.objectContaining({
+          action: "ready",
+          payload: { height: expect.any(Number) },
+        })
       );
     });
     const readyCalls = postMessage.mock.calls.filter(
       ([msg]) => msg.action === "ready"
     );
     expect(readyCalls).toHaveLength(1);
+  });
+
+  it("waits for icons uploaded to Fleet before posting `ready`", async () => {
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockServer.use(
+      customDeviceNotificationHandler({
+        items: [
+          {
+            software_title_id: 1,
+            name: "1Password 8",
+            display_name: "1Password",
+            icon_url:
+              "/api/latest/fleet/device/test-token/software/titles/1/icon",
+          },
+        ],
+      }),
+      heldSoftwareIconHandler(released)
+    );
+    const { container } = renderPage();
+    await screen.findByText("1Password");
+    const loadImages = () =>
+      container.querySelectorAll("img").forEach((img) => fireEvent.load(img));
+    const ready = expect.objectContaining({ action: "ready" });
+
+    loadImages();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+    expect(postMessage).not.toHaveBeenCalledWith(ready);
+
+    release();
+    await waitFor(() => {
+      loadImages();
+      expect(postMessage).toHaveBeenCalledWith(ready);
+    });
   });
 
   it("posts `error` and renders nothing on a 404", async () => {
@@ -256,6 +306,29 @@ describe("DeviceNotificationPage", () => {
     });
   });
 
+  it("stays open when a poll fails, and shows the statuses from the next one", async () => {
+    jest.useFakeTimers();
+    const {
+      handler,
+      state,
+    } = installingThenFailedPollDeviceNotificationHandler();
+    mockServer.use(handler);
+    const errorCalls = () =>
+      postMessage.mock.calls.filter(([msg]) => msg.action === "error");
+
+    renderPage();
+    expect((await screen.findAllByText("Updating...")).length).toBe(3);
+
+    jest.advanceTimersByTime(5000);
+    await waitFor(() => {
+      expect(state.requestCount).toBe(2);
+    });
+
+    jest.advanceTimersByTime(5000);
+    expect((await screen.findAllByText("Updated")).length).toBe(2);
+    expect(errorCalls()).toHaveLength(0);
+  });
+
   it("a 5 minute reminder left open refetches at install_at and every 30 seconds after, and shows its queued installs as Updating...", async () => {
     jest.useFakeTimers();
     const {
@@ -368,6 +441,47 @@ describe("DeviceNotificationPage", () => {
       ([msg]) => msg.action === "primary"
     );
     expect(primaryCalls).toHaveLength(0);
+  });
+
+  it.each([
+    { id: "remind", label: "Remind me in 1 hour" },
+    { id: "dismiss", label: "Hide" },
+  ])(
+    "closes on $label right away without changing the card, and still tells Fleet",
+    async (secondaryAction) => {
+      const onAction = jest.fn();
+      mockServer.use(
+        customDeviceNotificationHandler({
+          actions: [secondaryAction, { id: "update_now", label: "Update now" }],
+        }),
+        failedDeviceNotificationActionHandler(onAction)
+      );
+
+      const { user } = renderPage();
+
+      await user.click(
+        await screen.findByRole("button", { name: secondaryAction.label })
+      );
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "dismiss" })
+      );
+      expect(screen.getByRole("button", { name: "Update now" })).toBeEnabled();
+      await waitFor(() => {
+        expect(onAction).toHaveBeenCalledWith(secondaryAction.id);
+      });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    }
+  );
+
+  it("doesn't open the web view's right-click menu", async () => {
+    mockServer.use(customDeviceNotificationHandler());
+    renderPage();
+
+    // fireEvent returns false when the event's default was prevented.
+    expect(fireEvent.contextMenu(await screen.findByText("1Password"))).toBe(
+      false
+    );
   });
 
   it("surfaces an inline error when the action POST fails", async () => {
