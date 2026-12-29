@@ -3027,6 +3027,45 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &team.ID)
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
+
+	// Linux hosts only count .deb/.rpm packages their distro can install
+	teamLinux, err := ds.NewTeam(ctx, &fleet.Team{Name: "team linux package types"})
+	require.NoError(t, err)
+	addLinuxSelfService := func(title, filename, ext string) {
+		_, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			Title:           title,
+			Source:          ext + "_packages",
+			InstallScript:   "echo install",
+			TeamID:          &teamLinux.ID,
+			Filename:        filename,
+			Platform:        "linux",
+			Extension:       ext,
+			SelfService:     true,
+			UserID:          user1.ID,
+			ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+	}
+	assertLinux := func(platform string, want bool) {
+		got, err := ds.HasSelfServiceSoftwareInstallers(ctx, platform, &teamLinux.ID)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, platform)
+	}
+
+	addLinuxSelfService("deb only", "app.deb", "deb")
+	assertLinux("ubuntu", true)
+	assertLinux("linux", true)
+	assertLinux("arch", false)
+	assertLinux("omarchy", false)
+	assertLinux("rhel", false)
+
+	addLinuxSelfService("rpm too", "app.rpm", "rpm")
+	assertLinux("rhel", true)
+	assertLinux("arch", false)
+
+	addLinuxSelfService("tarball", "app.tar.gz", "tar.gz")
+	assertLinux("arch", true)
+	assertLinux("omarchy", true)
 }
 
 func testDeleteSoftwareInstallers(t *testing.T, ds *Datastore) {

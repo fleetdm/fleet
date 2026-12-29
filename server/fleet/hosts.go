@@ -1538,6 +1538,22 @@ func (h *Host) PlatformSupportsDebPackages() bool {
 	return ok
 }
 
+// IncompatibleLinuxInstallerExtensions returns the package extensions a Linux host can't install, beyond what
+// the installer's platform already rules out. Always non-empty so it's safe to use in a SQL NOT IN.
+func IncompatibleLinuxInstallerExtensions(hostPlatform string) []string {
+	exts := []string{"noop"}
+	if !IsLinux(hostPlatform) {
+		return exts
+	}
+	if _, ok := HostDebPackageOSs[hostPlatform]; !ok {
+		exts = append(exts, "deb")
+	}
+	if _, ok := HostRpmPackageOSs[hostPlatform]; !ok {
+		exts = append(exts, "rpm")
+	}
+	return exts
+}
+
 // SupportsOsquery returns whether the device runs osquery.
 func (h *Host) SupportsOsquery() bool {
 	return PlatformSupportsOsquery(h.Platform)

@@ -1,0 +1,1 @@
+- Fixed the **My device** Self service tab showing on Linux hosts (e.g. Arch-based) when the fleet's only self-service packages are `.deb` or `.rpm` files the host can't install.

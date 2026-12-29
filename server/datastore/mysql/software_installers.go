@@ -4566,6 +4566,8 @@ SELECT
 }
 
 func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostPlatform string, hostTeamID *uint) (bool, error) {
+	// Must match the extension filtering in ListHostSoftware, or the tab shows with an empty list.
+	incompatibleExtensions := fleet.IncompatibleLinuxInstallerExtensions(hostPlatform)
 	if fleet.IsLinux(hostPlatform) {
 		hostPlatform = "linux"
 	}
@@ -4575,6 +4577,7 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 			FROM software_installers
 			WHERE self_service = 1
 			  AND (platform = ? OR (extension IN ('sh', 'py') AND platform = 'linux' AND ? = 'darwin'))
+			  AND extension NOT IN (?)
 			  AND global_or_team_id = ?
 		) OR EXISTS (
 			SELECT 1
@@ -4585,9 +4588,12 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	if hostTeamID != nil {
 		globalOrTeamID = *hostTeamID
 	}
-	args := []any{hostPlatform, hostPlatform, globalOrTeamID, hostPlatform, globalOrTeamID}
+	stmt, args, err := sqlx.In(stmt, hostPlatform, hostPlatform, incompatibleExtensions, globalOrTeamID, hostPlatform, globalOrTeamID)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "build self-service software installers query")
+	}
 	var hasInstallers bool
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &hasInstallers, stmt, args...)
+	err = sqlx.GetContext(ctx, ds.reader(ctx), &hasInstallers, stmt, args...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, ctxerr.Wrap(ctx, err, "check for self-service software installers")
 	}
