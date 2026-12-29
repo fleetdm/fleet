@@ -282,7 +282,7 @@ policies:
   description: Outdated software might introduce security vulnerabilities or compatibility issues.
   resolution: Install the latest version from self-service.
   type: patch
-  fleet_maintained_app_slug: google-chrome/darwin
+  fleet_maintained_app_slug: google-chrome/windows
   patch_deadline: true
 ```
 
