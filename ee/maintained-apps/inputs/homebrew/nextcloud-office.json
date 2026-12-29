@@ -1,0 +1,10 @@
+{
+  "name": "Nextcloud Office",
+  "unique_identifier": "asc.nextcloud-office.Nextcloud-Office",
+  "token": "nextcloud-office",
+  "installer_format": "dmg",
+  "slug": "nextcloud-office/darwin",
+  "default_categories": [
+    "Productivity"
+  ]
+}

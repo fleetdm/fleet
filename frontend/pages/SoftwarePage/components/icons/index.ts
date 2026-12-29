@@ -785,6 +785,7 @@ import Netspot from "./png/Netspot.png";
 import Networkmanager from "./png/Networkmanager.png";
 import NewRelicInfrastructureAgent from "./png/NewRelicInfrastructureAgent.png";
 import Nextcloud from "./png/Nextcloud.png";
+import NextcloudOffice from "./png/NextcloudOffice.png";
 import NextcloudTalk from "./png/NextcloudTalk.png";
 import Nightfall from "./png/Nightfall.png";
 import NitroPdfPro from "./png/NitroPdfPro.png";
@@ -2145,6 +2146,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   networkmanager: Networkmanager,
   "new relic infrastructure agent": NewRelicInfrastructureAgent,
   nextcloud: Nextcloud,
+  "nextcloud office": NextcloudOffice,
   "nextcloud talk": NextcloudTalk,
   "nextcloud talk desktop": NextcloudTalk,
   nightfall: Nightfall,

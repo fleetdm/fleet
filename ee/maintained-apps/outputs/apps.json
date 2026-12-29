@@ -6862,6 +6862,13 @@
       "description": "New Relic Infrastructure Agent is a service that collects host metrics, inventory, and logs and reports them to New Relic."
     },
     {
+      "name": "Nextcloud Office",
+      "slug": "nextcloud-office/darwin",
+      "platform": "darwin",
+      "unique_identifier": "asc.nextcloud-office.Nextcloud-Office",
+      "description": "Nextcloud Office is a desktop editor for documents, spreadsheets, and presentations."
+    },
+    {
       "name": "Nextcloud Talk Desktop",
       "slug": "nextcloud-talk/darwin",
       "platform": "darwin",
