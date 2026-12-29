@@ -28,18 +28,18 @@ You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://f
 
 1. Head to the **Controls** > **OS updates** tab.
 
-2. To enforce OS updates for enrolled Apple hosts, select the **macOS**, **iOS**, or **iPadOS** tab and choose an enforcement policy:
+2. To enforce OS updates for enrolled Apple hosts, select the **macOS**, **iOS**, or **iPadOS** tab and choose an option:
 
    - **Custom version** — Set a specific **Minimum version** (e.g., `15.4.1`) and an absolute **Deadline** (date). Hosts below this version will be prompted to update by the deadline.
    - **Latest version** — Fleet automatically enforces the latest macOS version available for each host's hardware. Set **Days after release** to control how long hosts have to update after Apple publishes a new version.
 
 3. For Windows, select **Windows** and set **Days after release** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
 
-4. *macOS only*: To update new hosts during automatic (ADE) enrollment, check **Update new hosts to latest**. The enforcement policy you chose in step 2 decides which new hosts update to the latest macOS version:
+4. *macOS only*: To update new hosts to the latest macOS version during automatic (ADE) enrollment, check **Update new hosts to latest**. Which hosts update depends on what you chose in step 2:
 
    - **No updates enforced**: All new hosts.
    - **Custom version**: Only new hosts below the **Minimum version**.
-   - **Latest version**: All new hosts. Fleet checks this option for you, and you can't turn it off.
+   - **Latest version**: All new hosts. The checkbox is always on.
 
 Use the [update fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#update-fleet) to turn on minimum OS version enforcement. The relevant payload keys in the `mdm` object are:
 + `macos_updates`
@@ -278,6 +278,6 @@ Fleet sets all of these on every Windows host that gets the profile. To change a
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">
 <meta name="authorFullName" value="Noah Talerman">
-<meta name="publishedOn" value="2024-08-10">
+<meta name="publishedOn" value="2026-12-29">
 <meta name="articleTitle" value="Enforce OS updates">
 <meta name="description" value="Learn how to manage OS updates on macOS, Windows, iOS, iPadOS, Android, and Linux hosts.">
