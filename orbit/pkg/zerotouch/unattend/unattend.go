@@ -9,15 +9,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-)
 
-// SetupAccountName and SetupAccountDescription identify the local account that the zero-touch unattend.xml creates, because
-// Windows setup skips its account page only when the answer file creates one. fleetd retires it: it changes its password
-// during Windows setup and deletes it once Windows setup ends. An account with the name and another description is IT's own,
-// and fleetd leaves it alone. Windows' own tools allow at most 48 characters in a description.
-const (
-	SetupAccountName        = "_fleetsetup"
-	SetupAccountDescription = "Temporary account for Fleet zero-touch setup"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 )
 
 var passwordCharacters = regexp.MustCompile(`^[A-Za-z0-9_!-]+$`)
@@ -80,7 +73,7 @@ const oobeSystem = `  <settings pass="oobeSystem">
       </OOBE>
       <UserAccounts>
         <LocalAccounts>
-          <LocalAccount wcm:action="add"><Name>` + SetupAccountName + `</Name><Description>` + SetupAccountDescription + `</Description><Group>{{group}}</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
+          <LocalAccount wcm:action="add"><Name>` + constant.WindowsZeroTouchSetupAccountName + `</Name><Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description><Group>{{group}}</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
         </LocalAccounts>
       </UserAccounts>
     </component>

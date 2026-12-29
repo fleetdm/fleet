@@ -84,6 +84,10 @@ function dexReady(draw) {
   });
 }
 
+// Scores show as whole numbers, so cutoffs use that number too: a score shown as 90 gets
+// the grade for 90. build.py's meets() counts the overview's good scores the same way.
+const meets = (score, cutoff) => Math.round(score) >= cutoff;
+
 const fmt = {
   n: (x) => (x == null || Number.isNaN(x) ? "---" : Number(x).toLocaleString("en-US")),
   pct: (x) => (x == null || Number.isNaN(x) ? "---" : `${Math.round(x)}%`),
