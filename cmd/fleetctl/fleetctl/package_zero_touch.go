@@ -22,12 +22,13 @@ const (
 		"in for troubleshooting during enrollment. Learn how: https://fleetdm.com/learn-more-about/windows-managed-local-account"
 )
 
-// checkZeroTouchServer checks the Fleet server at fleetURL through the fleetctl config contexts logged in to it, until one
+// checkZeroTouchServer checks the Fleet server through contexts, the fleetctl config contexts logged in to it, until one
 // can read its settings. It fails on Fleet Free, Windows MDM off or no end user SSO, and warns when the managed local
 // account is off for the enroll secret's fleet, asking the next contexts when this one's user can't see that fleet.
-// Without such a context, on any error or at deadline, it checks nothing: only what the server says fails the build.
-func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, deadline time.Time, errWriter io.Writer) error {
-	for _, cc := range packageContexts(configPath, fleetURL) {
+// Without such a context, on any error or at deadline, it checks nothing: only what the server says fails the build. It
+// returns the enroll secret's fleet when it found it, for the package file name.
+func checkZeroTouchServer(contexts []namedContext, enrollSecret string, deadline time.Time, errWriter io.Writer) (packageFleet, error) {
+	for _, cc := range contexts {
 		timeout := time.Until(deadline)
 		if timeout <= 0 {
 			break
@@ -49,13 +50,13 @@ func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, deadline ti
 		}
 		switch {
 		case !appConfig.License.IsPremium():
-			return errors.New(zeroTouchPremiumMessage)
+			return packageFleet{}, errors.New(zeroTouchPremiumMessage)
 		case !appConfig.MDM.WindowsEnabledAndConfigured:
-			return errors.New(zeroTouchMDMMessage)
+			return packageFleet{}, errors.New(zeroTouchMDMMessage)
 		case appConfig.MDM.EndUserAuthentication.IsEmpty():
-			return errors.New(zeroTouchSSOMessage)
+			return packageFleet{}, errors.New(zeroTouchSSOMessage)
 		}
-		enabled, ok := managedLocalAccountWindows(client, deadline, appConfig, enrollSecret)
+		f, enabled, ok := managedLocalAccountWindows(client, deadline, appConfig, enrollSecret)
 		if !ok {
 			// Another context's user may be able to see the enroll secret's fleet.
 			continue
@@ -63,32 +64,32 @@ func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, deadline ti
 		if !enabled {
 			fmt.Fprintln(errWriter, zeroTouchLocalAccountWarning)
 		}
-		return nil
+		return f, nil
 	}
-	return nil
+	return packageFleet{}, nil
 }
 
-// managedLocalAccountWindows reports whether the Windows managed local account is on for the enroll secret's fleet, or
-// for Unassigned when it's a global secret. ok is false when the user can't see which fleet the secret belongs to, or the
-// checks ran out of time.
+// managedLocalAccountWindows reports whether the Windows managed local account is on for the enroll secret's fleet, returned
+// as f, or for Unassigned when it's a global secret. ok is false when the user can't see which fleet the secret belongs to,
+// or the checks ran out of time.
 func managedLocalAccountWindows(client *service.Client, deadline time.Time, appConfig *fleet.EnrichedAppConfig,
 	enrollSecret string,
-) (enabled, ok bool) {
+) (f packageFleet, enabled, ok bool) {
 	if !timeLeft(client, deadline) {
-		return false, false
+		return packageFleet{}, false, false
 	}
 	if fleets, err := client.ListTeams(""); err == nil {
-		if f := fleetWithSecret(fleets, enrollSecret); f != nil {
-			return f.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
+		if t := fleetWithSecret(fleets, enrollSecret); t != nil {
+			return newPackageFleet(t, fleets), t.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
 		}
 	}
 	if !timeLeft(client, deadline) {
-		return false, false
+		return packageFleet{}, false, false
 	}
 	if spec, err := client.GetEnrollSecretSpec(); err == nil && spec != nil && hasSecret(spec.Secrets, enrollSecret) {
-		return appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
+		return packageFleet{}, appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
 	}
-	return false, false
+	return packageFleet{}, false, false
 }
 
 // timeLeft gives the client's next request what's left of the checks' time, and reports false once there's none.

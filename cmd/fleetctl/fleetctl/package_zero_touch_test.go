@@ -96,10 +96,20 @@ func TestCheckZeroTouchServer(t *testing.T) {
 		mdm         fleet.MDM
 		err         string
 		wantWarning bool
+		wantFleet   string
 	}{
-		{name: "fleet with the managed local account on", server: premium.URL, secret: "workstations-secret", mdm: ready},
-		{name: "fleet with the managed local account off", server: premium.URL, secret: "servers-secret", mdm: unassignedOn, wantWarning: true},
-		{name: "enroll secret with a trailing newline", server: premium.URL, secret: "servers-secret\n", mdm: unassignedOn, wantWarning: true},
+		{
+			name: "fleet with the managed local account on", server: premium.URL, secret: "workstations-secret", mdm: ready,
+			wantFleet: "Workstations",
+		},
+		{
+			name: "fleet with the managed local account off", server: premium.URL, secret: "servers-secret", mdm: unassignedOn,
+			wantWarning: true, wantFleet: "Servers",
+		},
+		{
+			name: "enroll secret with a trailing newline", server: premium.URL, secret: "servers-secret\n", mdm: unassignedOn,
+			wantWarning: true, wantFleet: "Servers",
+		},
 		{name: "global secret with it off for Unassigned", server: premium.URL, secret: "global-secret", mdm: ready, wantWarning: true},
 		{name: "global secret with it on for Unassigned", server: premium.URL, secret: "global-secret", mdm: unassignedOn},
 		{name: "Fleet Free", server: free.URL, secret: "global-secret", mdm: ready, err: zeroTouchPremiumMessage},
@@ -116,6 +126,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 		{
 			name: "role that can't read enroll secrets in one context and admin in another", server: premium.URL,
 			tokens: []string{"observer-token", "admin-token"}, secret: "servers-secret", mdm: ready, wantWarning: true,
+			wantFleet: "Servers",
 		},
 		{name: "expired token", server: premium.URL, tokens: []string{"expired-token"}, secret: "servers-secret", mdm: withoutMDM},
 		{
@@ -158,7 +169,8 @@ func TestCheckZeroTouchServer(t *testing.T) {
 
 			var errOut bytes.Buffer
 			start := time.Now()
-			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, time.Now().Add(fleetNameLookupTimeout), &errOut)
+			contexts := packageContexts(configPath, tc.fleetURL)
+			f, err := checkZeroTouchServer(contexts, tc.secret, time.Now().Add(fleetNameLookupTimeout), &errOut)
 			assert.Less(t, time.Since(start), fleetNameLookupTimeout*14/10, "all the requests share the time")
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
@@ -170,6 +182,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			} else {
 				assert.Empty(t, strings.TrimSpace(errOut.String()))
 			}
+			assert.Equal(t, tc.wantFleet, f.Name)
 			if tc.server == settingsOnly.URL {
 				assert.Positive(t, afterSettings.Load(), "the settings came in time, so the next request was sent")
 			}
@@ -202,8 +215,10 @@ func TestCheckZeroTouchServer(t *testing.T) {
 		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))
 
 		var errOut bytes.Buffer
-		require.NoError(t, checkZeroTouchServer(configPath, redirecting.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut))
-		require.Zero(t, fleetForPackage(configPath, redirecting.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut))
+		contexts := packageContexts(configPath, redirecting.URL)
+		_, err := checkZeroTouchServer(contexts, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut)
+		require.NoError(t, err)
+		require.Zero(t, fleetForPackage(contexts, redirecting.URL, "servers-secret", time.Now().Add(fleetNameLookupTimeout), &errOut))
 		assert.Zero(t, elsewhereRequests.Load(), "nothing is sent to where the redirect points")
 		assert.Empty(t, strings.TrimSpace(errOut.String()))
 	})
@@ -224,5 +239,29 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			"package", "--type=msi", "--zero-touch", "--fleet-url=" + hung.URL, "--enroll-secret=servers-secret", "--config=" + configPath,
 		}, "fleet-windows-amd64 already exists and isn't a folder")
 		assert.Less(t, time.Since(start), fleetNameLookupTimeout*3/2, "the checks and the fleet name lookup share the time")
+	})
+
+	t.Run("fleetctl package names the folder after the fleet the checks found on a slow server", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		mdm.Store(&unassignedOn)
+		// Files where the folders would go fail the build right after the requests; the error names the one it picked.
+		require.NoError(t, os.WriteFile("fleet-windows-amd64", nil, 0o600))
+		require.NoError(t, os.WriteFile("fleet-windows-amd64-servers", nil, 0o600))
+		slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(700 * time.Millisecond)
+			httputil.NewSingleHostReverseProxy(premiumURL).ServeHTTP(w, r)
+		}))
+		t.Cleanup(slow.Close)
+		config := fmt.Sprintf("contexts:\n  default:\n    address: %s\n    token: admin-token\n    tls-skip-verify: true\n", slow.URL)
+		configPath := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))
+		oldTimeout := fleetNameLookupTimeout
+		// The settings and the fleets take 1.4 s, which leaves less than one more request's time.
+		fleetNameLookupTimeout = 2 * time.Second
+		t.Cleanup(func() { fleetNameLookupTimeout = oldTimeout })
+
+		runAppCheckErr(t, []string{
+			"package", "--type=msi", "--zero-touch", "--fleet-url=" + slow.URL, "--enroll-secret=servers-secret", "--config=" + configPath,
+		}, "fleet-windows-amd64-servers already exists and isn't a folder")
 	})
 }

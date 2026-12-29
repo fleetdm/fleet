@@ -31,16 +31,16 @@ type packageFleet struct {
 	Others []packaging.Fleet
 }
 
-// fleetForPackage finds the fleet that enrollSecret belongs to, asking the server through the fleetctl config contexts
-// logged in to fleetURL. It returns the zero value whenever the fleet can't be found, which never fails the build: Fleet
+// fleetForPackage finds the fleet that enrollSecret belongs to, asking the server through contexts, the fleetctl config
+// contexts logged in to fleetURL. It returns the zero value whenever the fleet can't be found, which never fails the build: Fleet
 // Free, a global (Unassigned) secret, a role that can't read enroll secrets (Fleet masks them), no matching context, or
 // any error. Only an invalid or expired token prints a note, to errWriter. It gives up at deadline.
-func fleetForPackage(configPath, fleetURL, enrollSecret string, deadline time.Time, errWriter io.Writer) packageFleet {
+func fleetForPackage(contexts []namedContext, fleetURL, enrollSecret string, deadline time.Time, errWriter io.Writer) packageFleet {
 	if enrollSecret == "" {
 		return packageFleet{}
 	}
 	listed, unauthenticated := false, false
-	for _, cc := range packageContexts(configPath, fleetURL) {
+	for _, cc := range contexts {
 		timeout := time.Until(deadline)
 		if timeout <= 0 {
 			break
@@ -143,13 +143,18 @@ func fleetFromServer(cc Context, enrollSecret string, timeout time.Duration) (pa
 	if f == nil {
 		return packageFleet{}, nil
 	}
+	return newPackageFleet(f, fleets), nil
+}
+
+// newPackageFleet returns f as the package file name needs it, among the fleets listed with it.
+func newPackageFleet(f *fleet.Team, fleets []fleet.Team) packageFleet {
 	match := packageFleet{Name: f.Name, ID: f.ID}
 	for _, other := range fleets {
 		if other.ID != f.ID {
 			match.Others = append(match.Others, packaging.Fleet{ID: other.ID, Name: other.Name})
 		}
 	}
-	return match, nil
+	return match
 }
 
 // fleetWithSecret returns the fleet with enrollSecret, or nil.
