@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -278,6 +279,16 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		assert.Contains(t, branch, removal)
 		assert.Equal(t, 1, strings.Count(fn, removal), removal)
 	}
+
+	// Only the hiding entry of fleetd's own setup account goes. Before the view account, whose failed removal skips the rest.
+	assert.Equal(t, zerotouch.SetupAccountName, zeroTouchSetupAccountName)
+	assert.Equal(t, zerotouch.SetupAccountDescription, zeroTouchSetupAccountDescription)
+	unhide := `Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` +
+		zerotouch.SetupAccountName + `'`
+	assert.Contains(t, block, `if ($setupAccount -and $setupAccount.Description -ceq '`+zerotouch.SetupAccountDescription+"') {\n          "+unhide)
+	assert.Equal(t, 1, strings.Count(fn, unhide))
+	assert.Equal(t, 1, strings.Count(fn, "Remove-LocalUser"))
+	assert.Less(t, strings.Index(block, "$setupAccount = "), strings.Index(block, "$viewAccount = "))
 
 	// The reset files: the answer file only if it's fleetd's, and it goes before the MSI it installs.
 	assert.NotContains(t, constant.WindowsZeroTouchResetMarker, "'", "single-quoted in the script")

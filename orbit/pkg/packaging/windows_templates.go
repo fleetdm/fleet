@@ -6,6 +6,12 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 )
 
+// The same as the zerotouch package's SetupAccountName and SetupAccountDescription, which fleetctl doesn't import.
+const (
+	zeroTouchSetupAccountName        = "_fleetsetup"
+	zeroTouchSetupAccountDescription = "Temporary account for Fleet zero-touch setup"
+)
+
 // Adapted from
 // https://github.com/josephspurrier/goversioninfo/blob/master/testdata/resource/goversioninfo.exe.manifest
 var ManifestXMLTemplate = template.Must(template.New("").Option("missingkey=error").Parse(
@@ -645,6 +651,11 @@ function Force-Remove-Orbit {
     #on every supported Windows version, and the uninstall mustn't fail over it. An account that stays also stays hidden.
     if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
       try {
+        #The setup account's hiding entry, if the account is fleetd's own.
+        $setupAccount = Get-LocalUser -Name '` + zeroTouchSetupAccountName + `' -ErrorAction "SilentlyContinue"
+        if ($setupAccount -and $setupAccount.Description -ceq '` + zeroTouchSetupAccountDescription + `') {
+          Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + zeroTouchSetupAccountName + `' -ErrorAction "SilentlyContinue"
+        }
         $viewAccount = Get-LocalUser -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
         if ($viewAccount -and $viewAccount.Description -ceq '` + constant.WindowsSignInViewAccountComment + `') {
           Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
