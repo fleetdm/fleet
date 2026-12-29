@@ -57,6 +57,12 @@ export interface SelectionProps<TData> {
   };
   primaryAction?: BulkAction<TData>;
   secondaryActions?: BulkAction<TData>[];
+  /** String key derived from the consumer's filter state (e.g.
+   *  `` `${platform}-${automationFilter ?? ""}` ``). When the key changes,
+   *  Table clears selection. Catches URL-driven filter changes (browser
+   *  Back/Forward) that don't fire the consumer's filter handlers. Omit
+   *  when the table has no URL-synced filters. */
+  resetKey?: string;
 }
 
 export interface TableProps<TData extends RowData> {

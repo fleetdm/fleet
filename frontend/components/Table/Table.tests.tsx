@@ -474,6 +474,48 @@ describe("Table", () => {
       await user.click(screen.getByText("new-search"));
       expect(onSelectionChange).toHaveBeenLastCalledWith({});
     });
+
+    it("clears selection when selection.resetKey changes (e.g. URL-driven filter change)", async () => {
+      // Regression: filter changes via browser Back/Forward don't fire the
+      // consumer's handler. Reconcile only prunes vanished IDs, so rows that
+      // still match the new filter keep their stale checkboxes. The resetKey
+      // prop lets the consumer signal "treat the selection as invalidated"
+      // on URL-driven changes.
+      const onSelectionChange = jest.fn();
+      const Wrapper = () => {
+        const [key, setKey] = React.useState("darwin-");
+        const [sel, setSel] = React.useState<Record<string, true>>({
+          "1": true,
+          "2": true,
+        });
+        return (
+          <>
+            <button type="button" onClick={() => setKey("windows-")}>
+              change-key
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              selection={{
+                mode: "multi",
+                value: sel,
+                onChange: (next) => {
+                  setSel(next);
+                  onSelectionChange(next);
+                },
+                resetKey: key,
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("change-key"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith({});
+    });
   });
 
   describe("search", () => {

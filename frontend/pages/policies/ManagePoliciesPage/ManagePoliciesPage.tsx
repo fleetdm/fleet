@@ -487,21 +487,6 @@ const ManagePolicyPage = ({
     setTableSelection({});
   }, [teamIdForApi]);
 
-  // Clear tableSelection when a filter changes via any path (user handler
-  // OR browser back/forward). The handler-level clears in
-  // onTablePlatformChange + onChangeAutomationFilter cover user-initiated
-  // changes; this effect catches URL-driven changes that don't fire those
-  // handlers. Skips initial mount so an initial selection (today always
-  // empty, but keep the pattern tolerant) isn't wiped.
-  const firstFilterEffectRef = useRef(true);
-  useEffect(() => {
-    if (firstFilterEffectRef.current) {
-      firstFilterEffectRef.current = false;
-      return;
-    }
-    setTableSelection({});
-  }, [targetedPlatformParam, automationFilter]);
-
   const onTeamChange = useCallback(
     (teamId: number) => {
       setSelectedPolicyIds([]);
@@ -588,10 +573,6 @@ const ManagePolicyPage = ({
   };
 
   const onTablePlatformChange = (next: string) => {
-    // Table's reconcile effect skips while isLoading is true; a filter change
-    // that completes the list before the count leaves ghost selection in
-    // place. Clear here so Delete can't fire against a stale set.
-    setTableSelection({});
     router?.push(
       getNextLocationPath({
         pathPrefix: PATHS.MANAGE_POLICIES,
@@ -632,9 +613,6 @@ const ManagePolicyPage = ({
   const onChangeAutomationFilter = (val: SingleValue<CustomOptionType>) => {
     const automationType = val?.value;
 
-    // See onTablePlatformChange: filter changes bypass Table's reconcile,
-    // so clear selection explicitly.
-    setTableSelection({});
     const locationPath = getNextLocationPath({
       pathPrefix: PATHS.MANAGE_POLICIES,
       queryParams: {
@@ -895,6 +873,9 @@ const ManagePolicyPage = ({
           }
           selection={tableSelection}
           onSelectionChange={setTableSelection}
+          selectionResetKey={`${targetedPlatformParam ?? ""}-${
+            automationFilter ?? ""
+          }`}
         />
       );
     }
@@ -942,6 +923,9 @@ const ManagePolicyPage = ({
           }
           selection={tableSelection}
           onSelectionChange={setTableSelection}
+          selectionResetKey={`${targetedPlatformParam ?? ""}-${
+            automationFilter ?? ""
+          }`}
         />
       </div>
     );
