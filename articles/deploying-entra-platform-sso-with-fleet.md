@@ -14,7 +14,6 @@ This guide details how to deploy Microsoft Entra ID's macOS Platform SSO extensi
 - Microsoft Entra ID
 - A Fleet server with Apple MDM turned on
 - Microsoft’s [Company Portal app](https://go.microsoft.com/fwlink/?linkid=853070) (version 5.2404.0 or greater)
-- An AI tool, like Copilot or Claude, or iMazing Profile Editor (optional)
 - If using Google Chrome, [Microsoft’s Single Sign On Extension](https://chromewebstore.google.com/detail/microsoft-single-sign-on/ppnbnpeolgkicgegkbkbjmhlideopiji)
 
 ## Deploy the Company Portal app
@@ -30,13 +29,11 @@ Next, let’s build the configuration profile that enables the Company Portal Pl
 ## Building the Platform SSO configuration profile
 Once your hosts have the Company Portal app installed, you’ll need to deploy a configuration profile that enables the Microsoft Enterprise SSO plug-in.
 
-Have your AI tool, like Copilot or Claude, generate the profile from the values and the finalized profile below. Learn how in [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai). Fleet's AI-native profile builder doesn't generate Platform SSO profiles.
-
-If you prefer a GUI, open [iMazing Profile Editor](https://imazing.com/profile-editor), select only macOS in the toolbar at the top of the window, and add an **Extensible Single Sign-On** payload.
+Start from the finalized profile below. Fleet's AI-native profile builder doesn't generate Platform SSO profiles.
 
 >Note: This profile uses the `SecureEnclaveKey` authentication method, which uses a Secure Enclave-backed key to authenticate with the IdP instead of the user’s local account password. Secure Enclave is the default key storage for all new device registrations [since august 2025](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin#upcoming-changes-to-device-identity-key-storage) .
 
-Use the following values for the specified keys:\
+The profile uses these values:\
 **Extension identifier:** com.microsoft.CompanyPortalMac.ssoextension \
 **Type:** Redirect \
 **Team identifier:** UBF8T346G9 \

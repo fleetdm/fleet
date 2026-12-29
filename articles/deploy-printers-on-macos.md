@@ -66,8 +66,6 @@ Use this when every host on a fleet needs the same printer, with no end user cho
 3. In **Instructions**, describe the printer, including its PPD if it needs one, and select the arrow to generate the profile. For example: "Add a printer named Floor 2 LaserJet to our Macs. Its URI is ipp://192.0.2.10/ipp/print and its location is Floor 2."
 4. Review the generated profile, and select **Add profile**.
 
-If you use GitOps or your own AI tool, like Copilot or Claude, have it generate the Printing (`com.apple.mcxprinting`) payload from this [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/printer.mobileconfig). See [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
-
 > **Warning:** [Apple allows only one Printing payload](https://support.apple.com/guide/deployment/printing-payload-settings-dep9514788c/web) per host. If you need more than one printer, add every printer to the same profile rather than uploading separate profiles, or the second upload replaces the first.
 
 > **Note:** To let end users opt in to the printer instead of pushing it, expand **Advanced options** when you add the profile and set **Deploy** to **End user initiated (manual)**. In GitOps, add `self_service: true` to the profile. End users then install it from **Fleet Desktop > Controls**. Because Apple allows only one Printing payload per host, use the self-service script above if end users need to choose among several printers.

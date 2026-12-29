@@ -84,9 +84,9 @@ org_settings:
 
 #### Step 3: Create the SCEP certificate profile
 
-Have your AI tool, like Copilot or Claude, generate a profile with a **SCEP** payload from the values below and this [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/okta-device-access-scep-dynamic-example.mobileconfig). Learn how in [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai). If you prefer a GUI, use [iMazing Profile Editor](https://imazing.com/profile-editor).
+Start from the example profile below. Fleet's AI-native profile builder doesn't generate SCEP or Platform SSO profiles.
 
-> Fleet's AI-native profile builder doesn't generate SCEP or Platform SSO profiles.
+Set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -157,9 +157,7 @@ If you prefer to use a static challenge without Fleet acting as a SCEP proxy, fo
 
 #### Step 2: Create the SCEP certificate profile
 
-Have your AI tool, like Copilot or Claude, generate a profile with a **SCEP** payload from the values below and this [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/okta-device-access-scep-example.mobileconfig). Learn how in [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai). If you prefer a GUI, use [iMazing Profile Editor](https://imazing.com/profile-editor).
-
-> Don't share the secret key with your AI tool. Add it to the profile yourself.
+Start from the example profile below, and set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -213,7 +211,7 @@ Turn on **Deploy** to have Fleet create a policy that installs Okta Verify on ho
 
 Desktop Password Sync requires multiple configuration profiles to work properly. You'll need to create separate profiles for each component.
 
-Have your AI tool, like Copilot or Claude, generate each profile from the values and example profiles below. Learn how in [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai). If you prefer a GUI, use [iMazing Profile Editor](https://imazing.com/profile-editor). Support for third-party apps, like Okta Verify, in Fleet's AI-native profile builder is [coming soon](https://github.com/fleetdm/fleet/issues/57412).
+Start from the example profile for each one.
 
 ### 1. Associated Domains Profile
 
@@ -489,8 +487,6 @@ If the Okta SCEP certificate enrollment fails or the Okta Verify installation fa
 For more detailed information about configuring Okta Desktop Password Sync, see the [official Okta documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/configure-macos-password-sync.htm).
 
 To see a full list of properites for the Extensible Single Sign-On configuration profile, see the [Apple documentation](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon).
-
-To learn more about creating profiles, see [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
 
 For Device Access SCEP certificate configuration details, see [Use Okta as a CA for Device Access](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep-okta-ca.htm) and [Okta's Device Access certificates documentation](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep.htm).
 
