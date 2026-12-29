@@ -144,7 +144,7 @@ func (svc Service) ResetPolicy(ctx context.Context, policyID uint, hostID *uint)
 
 func listPolicyAutomationActivitiesEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.ListPolicyAutomationActivitiesRequest)
-	activities, meta, err := svc.ListPolicyAutomationActivities(ctx, req.PolicyID, req.Opts, req.Status)
+	activities, meta, err := svc.ListPolicyAutomationActivities(ctx, req.PolicyID, req.Opts, req.Status, req.HostID)
 	if err != nil {
 		return fleet.ListPolicyAutomationActivitiesResponse{Err: err}, nil
 	}
@@ -158,7 +158,7 @@ func listPolicyAutomationActivitiesEndpoint(ctx context.Context, request any, sv
 	return resp, nil
 }
 
-func (svc Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (svc Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	policy, err := svc.ds.Policy(ctx, policyID)
 	if err != nil {
 		svc.SkipAuth(ctx)
@@ -194,7 +194,7 @@ func (svc Service) ListPolicyAutomationActivities(ctx context.Context, policyID 
 	}
 	opts.IncludeMetadata = true
 
-	activities, meta, err := svc.ds.ListPolicyAutomationActivities(ctx, policyID, filter, opts, status)
+	activities, meta, err := svc.ds.ListPolicyAutomationActivities(ctx, policyID, filter, opts, status, hostID)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "list policy automation activities")
 	}

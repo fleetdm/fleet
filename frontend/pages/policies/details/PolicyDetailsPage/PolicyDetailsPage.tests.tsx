@@ -47,9 +47,11 @@ jest.mock("../components/PolicyAutomationsActivitiesTable", () => ({
   default: function MockActivitiesTable({
     initialSearchQuery,
     onSearchQueryChange,
+    hostId,
   }: {
     initialSearchQuery?: string;
     onSearchQueryChange?: (query: string) => void;
+    hostId?: number;
   }) {
     const [search] = jest
       .requireActual("react")
@@ -57,6 +59,7 @@ jest.mock("../components/PolicyAutomationsActivitiesTable", () => ({
     return (
       <div>
         <div data-testid="activities-table">{search}</div>
+        <div data-testid="activities-host-id">{hostId ?? ""}</div>
         <button
           type="button"
           onClick={() => onSearchQueryChange?.("Other host")}
@@ -234,6 +237,7 @@ describe("getLabelModalData", () => {
 });
 
 const POLICY_ID = 8;
+const OTHER_POLICY_ID = 9;
 
 const createProps = () => ({
   router: createMockRouter(),
@@ -333,8 +337,9 @@ describe("PolicyDetailsPage - renders fresh policy data (regression #43310)", ()
 
 describe("PolicyDetailsPage - host search", () => {
   type TestLocation = {
+    policyId?: number;
     query: Record<string, string>;
-    state?: { hostSearch?: string };
+    state?: { hostSearch?: string; hostId?: number };
   };
 
   const renderPage = ({
@@ -345,7 +350,7 @@ describe("PolicyDetailsPage - host search", () => {
   }: {
     automationType: PolicyAutomationType | null;
     query?: Record<string, string>;
-    state?: { hostSearch?: string };
+    state?: { hostSearch?: string; hostId?: number };
     isFreeTier?: boolean;
   }) => {
     mockServer.use(
@@ -355,6 +360,15 @@ describe("PolicyDetailsPage - host search", () => {
             id: POLICY_ID,
             fleet_id: null,
             automation_type: automationType,
+          }),
+        })
+      ),
+      http.get(baseUrl(`/policies/${OTHER_POLICY_ID}`), () =>
+        HttpResponse.json({
+          policy: createMockPolicy({
+            id: OTHER_POLICY_ID,
+            fleet_id: null,
+            automation_type: "script",
           }),
         })
       )
@@ -386,8 +400,10 @@ describe("PolicyDetailsPage - host search", () => {
       <PolicyDetailsPage
         {...(({
           ...props,
+          params: { id: String(location.policyId ?? POLICY_ID) },
           location: {
             ...props.location,
+            pathname: `/policies/${location.policyId ?? POLICY_ID}`,
             query: location.query,
             state: location.state,
           },
@@ -410,15 +426,16 @@ describe("PolicyDetailsPage - host search", () => {
     async (automationType) => {
       const { router } = renderPage({
         automationType,
-        state: { hostSearch: "Workstation 1" },
+        state: { hostSearch: "Workstation 1", hostId: 42 },
       });
 
       expect(await screen.findByTestId("activities-table")).toHaveTextContent(
         "Workstation 1"
       );
+      expect(screen.getByTestId("activities-host-id")).toHaveTextContent("42");
       expect(router.replace).toHaveBeenCalledWith({
         pathname: `/policies/${POLICY_ID}`,
-        query: { fleet_id: "2", query: "Workstation 1" },
+        query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
       });
     }
   );
@@ -427,12 +444,13 @@ describe("PolicyDetailsPage - host search", () => {
     const { router } = renderPage({
       automationType: null,
       query: { fleet_id: "2" },
-      state: { hostSearch: "Workstation 1" },
+      state: { hostSearch: "Workstation 1", hostId: 42 },
     });
 
     expect(await screen.findByTestId("activities-table")).toHaveTextContent(
       /^$/
     );
+    expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/);
     expect(router.replace).toHaveBeenCalledWith({
       pathname: `/policies/${POLICY_ID}`,
       query: { fleet_id: "2" },
@@ -493,6 +511,103 @@ describe("PolicyDetailsPage - host search", () => {
       pathname: `/policies/${POLICY_ID}`,
       query: { fleet_id: "2" },
     });
+  });
+
+  it("keeps the host id from the URL on reload", async () => {
+    const { router } = renderPage({
+      automationType: "script",
+      query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
+    });
+
+    expect(await screen.findByTestId("activities-host-id")).toHaveTextContent(
+      "42"
+    );
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("drops the host id once the search is edited", async () => {
+    const { user, router, setLocation } = renderPage({
+      automationType: "script",
+      state: { hostSearch: "Workstation 1", hostId: 42 },
+    });
+    await screen.findByTestId("activities-table");
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenLastCalledWith({
+        pathname: `/policies/${POLICY_ID}`,
+        query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
+      })
+    );
+    setLocation({
+      query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
+    });
+
+    await user.click(screen.getByText("Search other host"));
+    expect(router.replace).toHaveBeenLastCalledWith({
+      pathname: `/policies/${POLICY_ID}`,
+      query: { fleet_id: "2", query: "Other host" },
+    });
+    setLocation({ query: { fleet_id: "2", query: "Other host" } });
+
+    expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/);
+  });
+
+  it("doesn't carry the host to another policy opened on the page", async () => {
+    const { router, setLocation } = renderPage({
+      automationType: "script",
+      state: { hostSearch: "Workstation 1", hostId: 42 },
+    });
+    await screen.findByTestId("activities-table");
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    setLocation({
+      query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
+    });
+
+    // The command palette opens a policy without a host in its URL.
+    setLocation({ policyId: OTHER_POLICY_ID, query: { fleet_id: "2" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/)
+    );
+    expect(screen.getByTestId("activities-table")).toHaveTextContent(/^$/);
+
+    // Back on the first policy without the host in its URL.
+    setLocation({ query: { fleet_id: "2" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/)
+    );
+  });
+
+  it("doesn't move the host into a policy opened before the first one loads", async () => {
+    const { router, setLocation } = renderPage({
+      automationType: "script",
+      state: { hostSearch: "Workstation 1", hostId: 42 },
+    });
+    setLocation({ policyId: OTHER_POLICY_ID, query: { fleet_id: "2" } });
+
+    await screen.findByTestId("activities-table");
+    expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/);
+    expect(screen.getByTestId("activities-table")).toHaveTextContent(/^$/);
+    expect(router.replace).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({ host_id: "42" }),
+      })
+    );
+  });
+
+  it("keeps the host id for a host without a name", async () => {
+    const { router } = renderPage({
+      automationType: "script",
+      state: { hostSearch: "", hostId: 42 },
+    });
+
+    expect(await screen.findByTestId("activities-host-id")).toHaveTextContent(
+      "42"
+    );
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith({
+        pathname: `/policies/${POLICY_ID}`,
+        query: { fleet_id: "2", host_id: "42" },
+      })
+    );
   });
 
   it("keeps the URL in sync with the search", async () => {

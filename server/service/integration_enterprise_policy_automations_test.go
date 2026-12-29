@@ -1704,6 +1704,18 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationScriptActivitiesAcr
 		seen[a.ID] = struct{}{}
 	}
 	require.Len(t, seen, fleet.MaxPolicyAutomationRetries, "each retry attempt is a distinct activity")
+
+	var hostResp fleet.ListPolicyAutomationActivitiesResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d/automation_activities", policy.ID),
+		nil, http.StatusOK, &hostResp, "host_id", fmt.Sprint(host.ID))
+	require.Equal(t, listResp.Count, hostResp.Count)
+	require.Len(t, hostResp.Activities, len(listResp.Activities))
+
+	var otherHostResp fleet.ListPolicyAutomationActivitiesResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d/automation_activities", policy.ID),
+		nil, http.StatusOK, &otherHostResp, "host_id", fmt.Sprint(host.ID+1000))
+	require.Zero(t, otherHostResp.Count)
+	require.Empty(t, otherHostResp.Activities)
 }
 
 func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsSoftwareInstallersLabelScoping() {

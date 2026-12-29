@@ -728,6 +728,49 @@ describe("PolicyAutomationsActivitiesTable", () => {
     );
   });
 
+  it("fetches the given host's runs by id only, showing its name in the search", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity()], 1)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        initialSearchQuery="Anna's MacBook Pro"
+        hostId={42}
+      />
+    );
+
+    await waitFor(() =>
+      expect(policiesAPI.getAutomationActivities).toHaveBeenCalledWith(
+        expect.objectContaining({ query: undefined, hostId: 42 })
+      )
+    );
+    expect(screen.getByPlaceholderText("Search hosts")).toHaveValue(
+      "Anna's MacBook Pro"
+    );
+  });
+
+  it("keeps the search and filtered empty state for a host with no runs", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([], 0)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        hostId={42}
+      />
+    );
+
+    expect(
+      await screen.findByText("No automation runs match your filters")
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search hosts")).toBeInTheDocument();
+  });
+
   it("reports search changes", async () => {
     (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
       mockResponse([mockActivity()], 1)

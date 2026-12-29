@@ -35,13 +35,13 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 	}
 	returnedMeta := &fleet.PaginationMetadata{HasNextResults: false}
 
-	ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+	ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 		return returnedActivities, returnedMeta, nil
 	}
 
 	t.Run("global admin sees global policy", func(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		activities, meta, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "")
+		activities, meta, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, returnedActivities, activities)
 		require.Equal(t, returnedMeta, meta)
@@ -51,7 +51,7 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 
 	t.Run("global observer sees global policy", func(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("observer")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		ds.ListPolicyAutomationActivitiesFuncInvoked = false
 	})
@@ -60,7 +60,7 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{
 			Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 42}, Role: fleet.RoleObserver}},
 		}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		ds.ListPolicyAutomationActivitiesFuncInvoked = false
 	})
@@ -73,7 +73,7 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{
 			Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 42}, Role: fleet.RoleObserver}},
 		}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		require.True(t, ds.ListPolicyAutomationActivitiesFuncInvoked)
 		ds.ListPolicyAutomationActivitiesFuncInvoked = false
@@ -83,7 +83,7 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{
 			Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 99}, Role: fleet.RoleObserver}},
 		}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "", nil)
 		require.Error(t, err)
 		var forbidden *authz.Forbidden
 		require.ErrorAs(t, err, &forbidden)
@@ -92,14 +92,14 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 
 	t.Run("policy not found returns 404", func(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 999, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 999, fleet.ListOptions{}, "", nil)
 		require.Error(t, err)
 		require.True(t, fleet.IsNotFound(err))
 	})
 
 	t.Run("invalid status returns 422", func(t *testing.T) {
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "invalid")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "invalid", nil)
 		require.Error(t, err)
 		var invErr *fleet.InvalidArgumentError
 		require.ErrorAs(t, err, &invErr)
@@ -107,24 +107,24 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 
 	t.Run("status=error passes through to datastore", func(t *testing.T) {
 		var capturedStatus string
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, status string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedStatus = status
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "error")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "error", nil)
 		require.NoError(t, err)
 		require.Equal(t, "error", capturedStatus)
 	})
 
 	t.Run("status=success passes through to datastore", func(t *testing.T) {
 		var capturedStatus string
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, status string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedStatus = status
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "success")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "success", nil)
 		require.NoError(t, err)
 		require.Equal(t, "success", capturedStatus)
 	})
@@ -132,7 +132,7 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 	t.Run("per_page exceeds max returns 422", func(t *testing.T) {
 		ds.ListPolicyAutomationActivitiesFuncInvoked = false
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{PerPage: maxPolicyAutomationActivitiesPerPage + 1}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{PerPage: maxPolicyAutomationActivitiesPerPage + 1}, "", nil)
 		require.Error(t, err)
 		var invErr *fleet.InvalidArgumentError
 		require.ErrorAs(t, err, &invErr)
@@ -141,48 +141,60 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 
 	t.Run("per_page defaults to 50 when unset", func(t *testing.T) {
 		var capturedOpts fleet.ListOptions
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedOpts = opts
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, uint(50), capturedOpts.PerPage)
 	})
 
 	t.Run("per_page at max is accepted", func(t *testing.T) {
 		var capturedOpts fleet.ListOptions
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedOpts = opts
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{PerPage: maxPolicyAutomationActivitiesPerPage}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{PerPage: maxPolicyAutomationActivitiesPerPage}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, uint(maxPolicyAutomationActivitiesPerPage), capturedOpts.PerPage)
 	})
 
 	t.Run("match_query passes through to datastore via opts", func(t *testing.T) {
 		var capturedOpts fleet.ListOptions
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedOpts = opts
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{MatchQuery: "my-host"}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{MatchQuery: "my-host"}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, "my-host", capturedOpts.MatchQuery)
 	})
 
+	t.Run("host_id passes through to datastore", func(t *testing.T) {
+		var capturedHostID *uint
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, _ string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+			capturedHostID = hostID
+			return nil, &fleet.PaginationMetadata{}, nil
+		}
+		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", new(uint(7)))
+		require.NoError(t, err)
+		require.Equal(t, new(uint(7)), capturedHostID)
+	})
+
 	t.Run("order defaults to created_at descending when omitted", func(t *testing.T) {
 		var capturedOpts fleet.ListOptions
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, opts fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedOpts = opts
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 1, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, "created_at", capturedOpts.OrderKey)
 		require.Equal(t, fleet.OrderDescending, capturedOpts.OrderDirection)
@@ -193,19 +205,19 @@ func TestListPolicyAutomationActivities(t *testing.T) {
 			Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 42}, Role: fleet.RoleObserver}},
 		}
 		var capturedFilter fleet.TeamFilter
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, filter fleet.TeamFilter, _ fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, filter fleet.TeamFilter, _ fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			capturedFilter = filter
 			return nil, &fleet.PaginationMetadata{}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: user})
-		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "")
+		_, _, err := svc.ListPolicyAutomationActivities(userCtx, 2, fleet.ListOptions{}, "", nil)
 		require.NoError(t, err)
 		require.Equal(t, user, capturedFilter.User)
 		require.True(t, capturedFilter.IncludeObserver)
 	})
 
 	t.Run("endpoint surfaces total count from meta", func(t *testing.T) {
-		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, _ string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+		ds.ListPolicyAutomationActivitiesFunc = func(_ context.Context, _ uint, _ fleet.TeamFilter, _ fleet.ListOptions, _ string, _ *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 			return returnedActivities, &fleet.PaginationMetadata{TotalResults: 123, HasNextResults: true}, nil
 		}
 		userCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new("admin")}})

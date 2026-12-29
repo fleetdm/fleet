@@ -3088,7 +3088,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 
 	t.Run("returns all types by default", func(t *testing.T) {
 		// 8 single-host activities + 2 rows from the dual-host one = 10 rows.
-		activities, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		activities, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		require.NotNil(t, meta)
 		require.Len(t, activities, 10)
@@ -3103,7 +3103,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("status=error returns only failed types", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 4)
 		for _, a := range activities {
@@ -3112,7 +3112,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("status=success returns only positive types", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success", nil)
 		require.NoError(t, err)
 		// 4 single-host success activities + 2 rows from dual-host = 6
 		require.Len(t, activities, 6)
@@ -3152,7 +3152,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 			hostIDs: []uint{h1.ID},
 		}))
 
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 1, "the manual resend must not be attributed to a policy")
 		require.Equal(t, fleet.ActivityTypeResentConfigurationProfile{}.ActivityName(), activities[0].Type)
@@ -3160,24 +3160,24 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		require.Equal(t, "success", activities[0].Status)
 
 		// It is a success, so it is absent from the error-filtered feed.
-		activities, _, err = ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "error")
+		activities, _, err = ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "error", nil)
 		require.NoError(t, err)
 		require.Empty(t, activities)
 
-		activities, _, err = ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "success")
+		activities, _, err = ds.ListPolicyAutomationActivities(ctx, resendPolicy.ID, adminFilter, listOpts(), "success", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 1)
 	})
 
 	t.Run("pagination", func(t *testing.T) {
-		activities, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{PerPage: 3}), "")
+		activities, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{PerPage: 3}), "", nil)
 		require.NoError(t, err)
 		require.NotNil(t, meta)
 		require.Len(t, activities, 3)
 		require.True(t, meta.HasNextResults)
 		require.False(t, meta.HasPreviousResults)
 
-		page2, meta2, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{PerPage: 3, Page: 1}), "")
+		page2, meta2, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{PerPage: 3, Page: 1}), "", nil)
 		require.NoError(t, err)
 		require.NotNil(t, meta2)
 		require.Len(t, page2, 3)
@@ -3186,7 +3186,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 
 	t.Run("host name query filters rows", func(t *testing.T) {
 		// "host-alpha" matches h1 only: 4 error + 4 success + 1 dual-host row = 9.
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-alpha"}), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-alpha"}), "", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 9)
 		for _, a := range activities {
@@ -3194,7 +3194,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 			require.Equal(t, "host-alpha", a.HostDisplayName)
 		}
 		// "host-b" matches h2 only, which appears in just the dual-host activity.
-		activities, _, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-b"}), "")
+		activities, _, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-b"}), "", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 1)
 		for _, a := range activities {
@@ -3202,21 +3202,59 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		}
 	})
 
+	t.Run("host id filters rows to that host only", func(t *testing.T) {
+		hostIDPolicy, err := ds.NewGlobalPolicy(ctx, nil, fleet.PolicyPayload{Name: "host-id-policy", Query: "SELECT 4"})
+		require.NoError(t, err)
+		prefixedHost := test.NewHost(t, ds, "host-alpha.local", "3.3.3.3", "key3", "uuid3", time.Now())
+		require.NoError(t, activitySvc.NewActivity(ctx, nil, dummyActivity{
+			name:    "ran_automation_webhook",
+			details: makeDetails(hostIDPolicy.ID),
+			hostIDs: []uint{h1.ID},
+		}))
+		require.NoError(t, activitySvc.NewActivity(ctx, nil, dummyActivity{
+			name:    "failed_automation_webhook",
+			details: makeDetails(hostIDPolicy.ID),
+			hostIDs: []uint{prefixedHost.ID},
+		}))
+
+		// The name search matches by prefix, so it can't tell h1 from prefixedHost.
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, hostIDPolicy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-alpha"}), "", nil)
+		require.NoError(t, err)
+		require.Len(t, activities, 2)
+
+		activities, meta, err := ds.ListPolicyAutomationActivities(ctx, hostIDPolicy.ID, adminFilter, listOpts(), "", &h1.ID)
+		require.NoError(t, err)
+		require.Len(t, activities, 1)
+		require.Equal(t, h1.ID, activities[0].HostID)
+		require.Equal(t, "ran_automation_webhook", activities[0].Type)
+		require.Equal(t, uint(1), meta.TotalResults)
+
+		activities, meta, err = ds.ListPolicyAutomationActivities(ctx, hostIDPolicy.ID, adminFilter, listOpts(), "", &h2.ID)
+		require.NoError(t, err)
+		require.Empty(t, activities)
+		require.Zero(t, meta.TotalResults)
+
+		// Combined with a search, both must match.
+		activities, _, err = ds.ListPolicyAutomationActivities(ctx, hostIDPolicy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host-beta"}), "", &h1.ID)
+		require.NoError(t, err)
+		require.Empty(t, activities)
+	})
+
 	t.Run("other policy activities excluded", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, otherPolicy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, otherPolicy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		require.Len(t, activities, 1)
 		require.Equal(t, h1.ID, activities[0].HostID)
 	})
 
 	t.Run("invalid order_key returns error", func(t *testing.T) {
-		_, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, fleet.ListOptions{OrderKey: "invalid_column"}, "")
+		_, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, fleet.ListOptions{OrderKey: "invalid_column"}, "", nil)
 		require.Error(t, err)
 	})
 
 	t.Run("include_metadata false returns nil meta", func(t *testing.T) {
 		opts := fleet.ListOptions{OrderKey: "id", IncludeMetadata: false}
-		_, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, opts, "")
+		_, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, opts, "", nil)
 		require.NoError(t, err)
 		require.Nil(t, meta)
 	})
@@ -3224,7 +3262,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	t.Run("query with wildcard characters matches literally", func(t *testing.T) {
 		// host-alpha has no '_' in its name; a query of "host_alpha" must NOT match
 		// it (the underscore is a literal character, not a SQL wildcard).
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host_alpha"}), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(fleet.ListOptions{MatchQuery: "host_alpha"}), "", nil)
 		require.NoError(t, err)
 		require.Empty(t, activities)
 		// An empty result set must be a non-nil slice so it marshals as [] (not null).
@@ -3268,7 +3306,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 			},
 			IncludeObserver: true,
 		}
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, teamScopePolicy.ID, filterA, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, teamScopePolicy.ID, filterA, listOpts(), "", nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, activities)
 		for _, a := range activities {
@@ -3387,7 +3425,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	}))
 
 	t.Run("script_software_vpp appear in all", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		types := make(map[string]int)
 		for _, a := range activities {
@@ -3399,7 +3437,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("status=error includes script_software_vpp failures", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error", nil)
 		require.NoError(t, err)
 		types := make(map[string]int)
 		for _, a := range activities {
@@ -3417,7 +3455,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("status=success includes script_software_vpp successes", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success", nil)
 		require.NoError(t, err)
 		types := make(map[string]int)
 		for _, a := range activities {
@@ -3441,7 +3479,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		_, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM policy_membership WHERE policy_id = ?`, policy.ID)
 		require.NoError(t, err)
 
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		types := make(map[string]int)
 		for _, a := range activities {
@@ -3453,7 +3491,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("removed install row is categorized by recorded status", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 
 		// hasRemovedInstall reports whether the removed install activity appears in
@@ -3479,17 +3517,17 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		// is a success, so it appears under status=success and not status=error.
 		// This guards errorCond/successCond, which the unfiltered query above does
 		// not exercise.
-		success, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success")
+		success, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success", nil)
 		require.NoError(t, err)
 		require.True(t, hasRemovedInstall(success), "removed install should appear under status=success")
 
-		errored, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error")
+		errored, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error", nil)
 		require.NoError(t, err)
 		require.False(t, hasRemovedInstall(errored), "removed install must not appear under status=error")
 	})
 
 	t.Run("status and output are populated per activity", func(t *testing.T) {
-		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 
 		var sawScriptSuccess, sawScriptFailure bool
@@ -3619,17 +3657,17 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 			return nil
 		}
 
-		all, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "")
+		all, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "", nil)
 		require.NoError(t, err)
 		got := find(all)
 		require.NotNil(t, got, "unrecorded-status install must appear under All")
 		require.Equal(t, "success", got.Status, "a non-failed_install status is reported as a success")
 
-		success, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success")
+		success, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "success", nil)
 		require.NoError(t, err)
 		require.NotNil(t, find(success), "a success shown under All must also appear under status=success")
 
-		errored, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error")
+		errored, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts(), "error", nil)
 		require.NoError(t, err)
 		require.Nil(t, find(errored), "a success must not appear under status=error")
 	})
@@ -3642,7 +3680,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		}
 		fetch := func(status string) map[string]*fleet.PolicyAutomationActivity {
 			acts, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter,
-				listOpts(fleet.ListOptions{PerPage: 1000}), status)
+				listOpts(fleet.ListOptions{PerPage: 1000}), status, nil)
 			require.NoError(t, err)
 			m := make(map[string]*fleet.PolicyAutomationActivity, len(acts))
 			for _, a := range acts {
@@ -3774,12 +3812,12 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 
 	t.Run("a notification with an app from two policies shows in both Automation runs tables", func(t *testing.T) {
 		// the first policy has an app on both notifications
-		first, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "")
+		first, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "", nil)
 		require.NoError(t, err)
 		require.Len(t, first, 2)
 
 		// the second policy only has an app on the notification that lists both policies
-		second, _, err := ds.ListPolicyAutomationActivities(ctx, secondPolicy.ID, adminFilter, listOpts, "")
+		second, _, err := ds.ListPolicyAutomationActivities(ctx, secondPolicy.ID, adminFilter, listOpts, "", nil)
 		require.NoError(t, err)
 		require.Len(t, second, 1)
 		require.Equal(t, "notified_end_user_before_patching", second[0].Type)
@@ -3789,12 +3827,12 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 
 	// the activity's status field is what the error and success filters read
 	t.Run("status filters split displayed from failed", func(t *testing.T) {
-		failed, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "error")
+		failed, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "error", nil)
 		require.NoError(t, err)
 		require.Len(t, failed, 1)
 		require.Contains(t, string(*failed[0].Details), failedOnFirst)
 
-		displayed, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "success")
+		displayed, _, err := ds.ListPolicyAutomationActivities(ctx, firstPolicy.ID, adminFilter, listOpts, "success", nil)
 		require.NoError(t, err)
 		require.Len(t, displayed, 1)
 		require.Contains(t, string(*displayed[0].Details), bothPolicies)
@@ -3857,35 +3895,41 @@ func testPolicyAutomationRunCounts(t *testing.T, ds *Datastore) {
 	countOpts := fleet.ListOptions{IncludeMetadata: true, PerPage: 10}
 
 	// list the policy's runs as an admin, the total should sum the script, install and VPP counts of both hosts
-	_, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "")
+	_, meta, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "", nil)
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Equal(t, uint(7), meta.TotalResults)
 
 	// list only failed runs, the total should sum only the fail counts
-	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "error")
+	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "error", nil)
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Equal(t, uint(3), meta.TotalResults)
 
 	// list only successful runs, the total should sum only the success counts
-	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "success")
+	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "success", nil)
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Equal(t, uint(4), meta.TotalResults)
 
 	// list as an observer of the fleet, the total should leave out the Unassigned host
-	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, teamFilter, countOpts, "")
+	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, teamFilter, countOpts, "", nil)
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Equal(t, uint(4), meta.TotalResults)
 
 	// search for the Unassigned host by name, the total should only count its runs
 	searchOpts := fleet.ListOptions{IncludeMetadata: true, PerPage: 10, MatchQuery: "run-counts-no-team"}
-	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, searchOpts, "")
+	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, searchOpts, "", nil)
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Equal(t, uint(3), meta.TotalResults)
+
+	// filter to the fleet host by id, the total should only count its runs
+	_, meta, err = ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, countOpts, "", &teamHost.ID)
+	require.NoError(t, err)
+	require.NotNil(t, meta)
+	require.Equal(t, uint(4), meta.TotalResults)
 
 	// delete the policy, its count rows are deleted by the cleanup that removes it
 	_, err = ds.DeleteGlobalPolicies(ctx, []uint{policy.ID})

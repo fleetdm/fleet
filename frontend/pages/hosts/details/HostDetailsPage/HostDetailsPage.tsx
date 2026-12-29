@@ -1009,10 +1009,10 @@ const HostDetailsPage = ({
             ? policy.fleet_id ?? host?.fleet_id ?? 0
             : undefined,
         },
-        state: { hostSearch: host?.display_name },
+        state: { hostSearch: host?.display_name, hostId: host?.id },
       });
     },
-    [router, isPremiumTier, host?.fleet_id, host?.display_name]
+    [router, isPremiumTier, host?.fleet_id, host?.display_name, host?.id]
   );
 
   const toggleBootstrapPackageModal = useCallback(() => {
