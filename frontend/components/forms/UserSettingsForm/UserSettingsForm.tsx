@@ -23,6 +23,7 @@ interface IUserSettingsFormProps {
   pendingEmail?: string;
   serverErrors?: IFormErrors | null;
   smtpConfigured?: boolean;
+  sesConfigured?: boolean;
 }
 
 const UserSettingsForm = ({
@@ -32,8 +33,9 @@ const UserSettingsForm = ({
   pendingEmail,
   serverErrors,
   smtpConfigured,
+  sesConfigured,
 }: IUserSettingsFormProps): JSX.Element => {
-  const isEmailReadOnly = !smtpConfigured;
+  const isEmailReadOnly = !(smtpConfigured || sesConfigured);
 
   const validate = (data: IUserSettingsFormData): IFormErrors => {
     const errors: IFormErrors = {};

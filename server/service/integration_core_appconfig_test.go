@@ -2170,3 +2170,44 @@ func (s *integrationTestSuite) TestRemovedOrgLogoConfigKeys() {
 	require.NotContains(t, deviceResp, "org_logo_url")
 	require.NotContains(t, deviceResp, "org_logo_url_light_background")
 }
+
+// Non-admin users need smtp_settings.configured so the UI can decide whether to
+// allow them to edit their own email. They must not see the host, port, or
+// credentials.
+func (s *integrationTestSuite) TestAppConfigSMTPVisibilityForNonAdmin() {
+	t := s.T()
+
+	s.setSMTPConfigured(t)
+	ctx := context.Background()
+	appCfg, err := s.ds.AppConfig(ctx)
+	require.NoError(t, err)
+	appCfg.SMTPSettings.SMTPSenderAddress = "test@example.com"
+	appCfg.SMTPSettings.SMTPServer = "smtp.example.com"
+	appCfg.SMTPSettings.SMTPPort = 587
+	appCfg.SMTPSettings.SMTPUserName = "smtpuser"
+	appCfg.SMTPSettings.SMTPPassword = "smtpsecretpassword"
+	require.NoError(t, s.ds.SaveAppConfig(ctx, appCfg))
+	t.Cleanup(func() {
+		cfg, err := s.ds.AppConfig(context.Background())
+		require.NoError(t, err)
+		cfg.SMTPSettings.SMTPSenderAddress = ""
+		cfg.SMTPSettings.SMTPServer = ""
+		cfg.SMTPSettings.SMTPPort = 0
+		cfg.SMTPSettings.SMTPUserName = ""
+		cfg.SMTPSettings.SMTPPassword = ""
+		require.NoError(t, s.ds.SaveAppConfig(context.Background(), cfg))
+	})
+
+	s.setTokenForTest(t, TestObserverUserEmail, test.GoodPassword)
+
+	var acResp appConfigResponse
+	s.DoJSON("GET", "/api/latest/fleet/config", nil, http.StatusOK, &acResp)
+
+	require.NotNil(t, acResp.SMTPSettings, "non-admin should see smtp_settings so the My account email gate can read it")
+	assert.True(t, acResp.SMTPSettings.SMTPConfigured)
+	assert.Empty(t, acResp.SMTPSettings.SMTPSenderAddress)
+	assert.Empty(t, acResp.SMTPSettings.SMTPServer)
+	assert.Zero(t, acResp.SMTPSettings.SMTPPort)
+	assert.Empty(t, acResp.SMTPSettings.SMTPUserName)
+	assert.Empty(t, acResp.SMTPSettings.SMTPPassword)
+}

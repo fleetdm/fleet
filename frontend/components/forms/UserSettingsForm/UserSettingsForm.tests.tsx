@@ -109,7 +109,7 @@ describe("UserSettingsForm - component", () => {
     );
   });
 
-  it("skips email validation when SMTP is not configured", async () => {
+  it("skips email validation when no email backend is configured", async () => {
     const { user } = renderWithSetup(
       <UserSettingsForm
         {...defaultProps}
@@ -122,5 +122,23 @@ describe("UserSettingsForm - component", () => {
 
     expect(screen.queryByText("Enter your email")).not.toBeInTheDocument();
     expect(defaultProps.handleSubmit).toHaveBeenCalled();
+  });
+
+  it("allows editing email when only SES is configured", async () => {
+    const { user } = renderWithSetup(
+      <UserSettingsForm
+        {...defaultProps}
+        smtpConfigured={false}
+        sesConfigured
+        defaultData={{ email: "existing@example.com", name: "Jim" }}
+      />
+    );
+
+    const emailInput = screen.getByRole("textbox", { name: /email/i });
+    expect(emailInput).not.toHaveAttribute("readonly");
+
+    await user.clear(emailInput);
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    expect(await screen.findByText("Enter your email")).toBeInTheDocument();
   });
 });

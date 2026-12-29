@@ -246,6 +246,7 @@ const AccountPage = ({ router }: IAccountPageProps): JSX.Element | null => {
                 pendingEmail={pendingEmail}
                 serverErrors={errors}
                 smtpConfigured={config?.smtp_settings?.configured || false}
+                sesConfigured={config?.email?.backend === "ses" || false}
               />
             </div>
             {renderEmailModal()}
