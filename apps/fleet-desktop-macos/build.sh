@@ -30,6 +30,9 @@ echo "Building Fleet Desktop..."
 rm -rf "$BUILD_DIR"
 mkdir -p "$MACOS_DIR"
 
+# build-pkg.sh packages any app it finds here, so don't leave a partial one behind.
+trap '[ $? -eq 0 ] || rm -rf "$APP_DIR"' EXIT
+
 SDK="$(xcrun --show-sdk-path)"
 
 # --- Host app -------------------------------------------------------------
@@ -77,9 +80,23 @@ rm "$BUILD_DIR/FleetDesktop-arm64" "$BUILD_DIR/FleetDesktop-x86_64"
 cp "$SRC_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $APP_BUNDLE_ID" "$CONTENTS_DIR/Info.plist"
 
-# Copy app icon and Fleet logo into Resources
+# Compile the app icon: Assets.car has every theme for macOS 26+, AppIcon.icns is the
+# fallback for older versions. Check for both, since actool can fail without an error.
 mkdir -p "$CONTENTS_DIR/Resources"
-cp "$SRC_DIR/AppIcon.icns" "$CONTENTS_DIR/Resources/AppIcon.icns"
+xcrun actool "$SRC_DIR/AppIcon.icon" --compile "$CONTENTS_DIR/Resources" \
+    --app-icon AppIcon --platform macosx --target-device mac \
+    --minimum-deployment-target 13.0 --errors --warnings \
+    --output-partial-info-plist "$BUILD_DIR/icon-partial.plist"
+rm -f "$BUILD_DIR/icon-partial.plist"
+for icon_file in Assets.car AppIcon.icns; do
+    if [ ! -f "$CONTENTS_DIR/Resources/$icon_file" ]; then
+        echo "ERROR: the app icon didn't compile ($icon_file is missing). This needs Xcode 26 or later." >&2
+        echo "If Xcode is installed, try: sudo xcodebuild -runFirstLaunch" >&2
+        exit 1
+    fi
+done
+
+# Copy Fleet logo into Resources
 if [ -f "$SRC_DIR/fleet-logo.png" ]; then
     cp "$SRC_DIR/fleet-logo.png" "$CONTENTS_DIR/Resources/fleet-logo.png"
 fi

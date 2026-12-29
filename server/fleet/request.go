@@ -6,8 +6,11 @@ import "github.com/docker/go-units"
 // The only outlier is the MaxSoftwareInstallerSize which is in the installersize context package, as it's used in multiple places outside of request handling, and to avoid circular imports.
 
 const (
-	MaxSpecSize              int64 = 25 * units.MiB
-	MaxFleetdErrorReportSize int64 = 5 * units.MiB
+	MaxSpecSize int64 = 25 * units.MiB
+	// MaxFleetdErrorReportSize bounds the body of
+	// /api/_version_/fleet/device/{token}/debug/errors. fleetd sends one error
+	// message and a few short fields (a few KiB).
+	MaxFleetdErrorReportSize int64 = 64 * units.KiB
 	MaxScriptSize            int64 = 1.5 * units.MiB // 1.5 to allow for roughly 1MB content, and B64 encoding
 	MaxBatchScriptSize       int64 = 25 * units.MiB
 	MaxProfileSize           int64 = 1.5 * units.MiB // 1.5 to allow for roughly 1MB content, and B64 encoding

@@ -555,3 +555,34 @@ func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
 	assert.NotContains(t, DefaultUninstallScript, "SessionId", "uninstall closes background processes too")
 	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
 }
+
+func TestDefaultInstallScriptClearsFailedQueueItemBeforeInstall(t *testing.T) {
+	cancelIdx := strings.Index(DefaultInstallScript, "$manager.Cancel($storeId)")
+	startIdx := strings.Index(DefaultInstallScript, "StartProductInstallAsync")
+	require.NotEqual(t, -1, cancelIdx)
+	require.NotEqual(t, -1, startIdx)
+	assert.Less(t, cancelIdx, startIdx)
+	// Only the item for this app, and only in a failed state; an install in progress must be left alone.
+	assert.Contains(t, DefaultInstallScript, "$manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId }")
+	assert.Contains(t, DefaultInstallScript, "InstallState -in @('Error', 'Canceled')")
+	assert.NotContains(t, DefaultInstallScript[:startIdx], "'Paused")
+}
+
+func TestDefaultInstallScriptExplainsMissingStoreApp(t *testing.T) {
+	// 0x803FB01A as a signed int32.
+	assert.Contains(t, DefaultInstallScript, "$STORE_APP_MISSING    = -2143309798 ")
+
+	const msg = `Write-Output "The Microsoft Store app isn't installed on this host. Reinstall it, then try again. To block end users from the Microsoft Store, turn it off with a configuration profile instead of removing it."`
+	branch := `elseif ($code -eq $STORE_APP_MISSING -and -not (Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore)) {`
+	assert.Contains(t, DefaultInstallScript, msg)
+
+	// The message is only written when the Store app is gone, so installs that still work aren't refused up front.
+	fnIdx := strings.Index(DefaultInstallScript, "function Write-ErrorMessage")
+	branchIdx := strings.Index(DefaultInstallScript, branch)
+	msgIdx := strings.Index(DefaultInstallScript, msg)
+	require.NotEqual(t, -1, fnIdx)
+	require.NotEqual(t, -1, branchIdx)
+	assert.Less(t, fnIdx, branchIdx)
+	assert.Less(t, branchIdx, msgIdx)
+	assert.Equal(t, 1, strings.Count(DefaultInstallScript, "Microsoft.WindowsStore"))
+}

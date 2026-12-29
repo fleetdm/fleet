@@ -2078,6 +2078,9 @@ scan:
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsHostOwnedByOtherHardware(ctx, enrolledDevice, host.ID, host.UUID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if osquery_utils.IsWindowsMDMLinkRefused(err) {
@@ -2153,6 +2156,31 @@ func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevi
 	return enrolled
 }
 
+// windowsHostOwnedByOtherHardware reports whether linking the enrollment to the host, which no agent is enrolled as, by an identifier
+// the device asserts must be refused because the host was last linked to an enrollment from other hardware, failing closed when that
+// cannot be determined. Such a host is back from a wipe or reset, and its device enrolls again with the MDM hardware ID Fleet recorded
+// for it, while any device can report the host's serial or Autopilot device ID. A refused enrollment is linked by the host's agent once
+// fleetd is on the device, like one an agent enrolled as.
+func (svc *Service) windowsHostOwnedByOtherHardware(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
+	hostUUID string, logAttrs ...any,
+) bool {
+	// The replica is enough: the hardware ID was recorded when the host was last linked, before the wipe that left it without an agent.
+	hardwareID, err := svc.ds.GetWindowsMDMUUIDOwnerHardwareID(ctx, hostID, hostUUID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: host hardware id lookup failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return true
+	}
+	if hardwareID != "" && strings.EqualFold(hardwareID, enrolledDevice.MDMHardwareID) {
+		return false
+	}
+	// Debug, since an unlinked enrollment comes through here on every message until fleetd links it.
+	svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host linked from other hardware",
+		append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID, "host_hardware_id_known", hardwareID != ""}, logAttrs...)...)
+	return true
+}
+
 // requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
 // every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
 // its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
@@ -2194,6 +2222,9 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
+		return false
+	}
+	if svc.windowsHostOwnedByOtherHardware(ctx, enrolledDevice, hostID, host.UUID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
@@ -4281,15 +4312,6 @@ func createSyncMLMessage(sessionID string, msgID string, deviceID string, source
 	return &msg, nil
 }
 
-// newSyncMLCmdWithNoItem creates a new SyncML command
-func newSyncMLCmdWithNoItem(cmdVerb *string, cmdData *string) *mdm_types.SyncMLCmd {
-	return &mdm_types.SyncMLCmd{
-		XMLName: xml.Name{Local: *cmdVerb},
-		Data:    cmdData,
-		Items:   nil,
-	}
-}
-
 // newSyncMLCmdWithItem creates a new SyncML command
 func newSyncMLCmdWithItem(cmdVerb *string, cmdData *string, cmdItem *mdm_types.CmdItem) *mdm_types.SyncMLCmd {
 	return &mdm_types.SyncMLCmd{
@@ -4341,128 +4363,8 @@ func newSyncMLItem(cmdSource *string, cmdTarget *string, cmdDataType *string, cm
 	}
 }
 
-// NewSyncMLCmd creates a new SyncML command
-func NewSyncMLCmd(cmdVerb string, cmdSource string, cmdTarget string, cmdDataType string, cmdDataFormat string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	var workCmdVerb *string
-	var workCmdSource *string
-	var workCmdTarget *string
-	var workCmdDataType *string
-	var workCmdDataFormat *string
-	var workCmdDataValue *string
-
-	if len(cmdVerb) > 0 {
-		workCmdVerb = &cmdVerb
-	}
-
-	if len(cmdSource) > 0 {
-		workCmdSource = &cmdSource
-	}
-
-	if len(cmdTarget) > 0 {
-		workCmdTarget = &cmdTarget
-	}
-
-	if len(cmdDataType) > 0 {
-		workCmdDataType = &cmdDataType
-	}
-
-	if len(cmdDataFormat) > 0 {
-		workCmdDataFormat = &cmdDataFormat
-	}
-
-	if len(cmdDataValue) > 0 {
-		workCmdDataValue = &cmdDataValue
-	}
-
-	item := newSyncMLItem(workCmdSource, workCmdTarget, workCmdDataType, workCmdDataFormat, workCmdDataValue)
-	return newSyncMLCmdWithItem(workCmdVerb, nil, item)
-}
-
-func NewTypedSyncMLCmd(dataType mdm_types.SyncMLDataType, cmdVerb string, cmdTarget string, cmdData string) (*mdm_types.SyncMLCmd, error) {
-	errInvalidParameters := errors.New("invalid parameters")
-
-	// Checking if command verb is present
-	if cmdVerb == "" {
-		return nil, errInvalidParameters
-	}
-
-	// Returning command based on input command data type
-	switch dataType {
-	case mdm_types.SFEmpty:
-		if len(cmdData) > 0 {
-			rawCmd := newSyncMLNoItem(cmdVerb, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFNoFormat:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLNoFormat(cmdVerb, cmdTarget)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFText:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdText(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFXml:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdXml(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFInteger:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdInt(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFBase64:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdBase64(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFBoolean:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdBool(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-	}
-
-	return nil, errInvalidParameters
-}
-
-// newSyncMLNoItem creates a new SyncML command with no item
-// This is used for commands that do not have any items such as Alerts
-func newSyncMLNoItem(cmdVerb string, cmdData string) *mdm_types.SyncMLCmd {
-	return newSyncMLCmdWithNoItem(&cmdVerb, &cmdData)
-}
-
-// newSyncMLNoFormat creates a new SyncML command with no format
-// This is used for commands that do not have any data such as Get
-func newSyncMLNoFormat(cmdVerb string, cmdTarget string) *mdm_types.SyncMLCmd {
-	item := newSyncMLItem(nil, &cmdTarget, nil, nil, nil)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdText creates a new SyncML command with text data. The value is XML-escaped (matching
-// newSyncMLCmdXml/newSyncMLCmdBase64) because SyncML <Data> is serialized as innerxml (written raw); without
+// newSyncMLCmdText creates a new SyncML command with text data. The value is XML-escaped
+// because SyncML <Data> is serialized as innerxml (written raw); without
 // escaping, a value containing &, <, or > -- e.g. a software title like "AT&T" surfaced in CustomErrorText --
 // would produce malformed SyncML that the device rejects.
 func newSyncMLCmdText(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
@@ -4470,23 +4372,6 @@ func newSyncMLCmdText(cmdVerb string, cmdTarget string, cmdDataValue string) *md
 	cmdFormat := "chr"
 	escapedData := html.EscapeString(cmdDataValue)
 	item := newSyncMLItem(nil, &cmdTarget, &cmdType, &cmdFormat, &escapedData)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdXml creates a new SyncML command with XML data
-func newSyncMLCmdXml(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	cmdType := "text/plain"
-	cmdFormat := "xml"
-	escapedXML := html.EscapeString(cmdDataValue)
-	item := newSyncMLItem(nil, &cmdTarget, &cmdType, &cmdFormat, &escapedXML)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdBase64 creates a new SyncML command with Base64 encoded data
-func newSyncMLCmdBase64(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	cmdFormat := "b64"
-	escapedXML := html.EscapeString(cmdDataValue)
-	item := newSyncMLItem(nil, &cmdTarget, nil, &cmdFormat, &escapedXML)
 	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
 }
 

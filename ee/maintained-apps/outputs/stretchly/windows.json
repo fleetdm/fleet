@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.22.1",
+      "version": "1.23.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Stretchly %' AND publisher = 'Jan Hovancik';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Stretchly %' AND publisher = 'Jan Hovancik' AND version_compare(version, '1.22.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Stretchly %' AND publisher = 'Jan Hovancik' AND version_compare(version, '1.23.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'stretchly.exe');"
       },
-      "installer_url": "https://github.com/hovancik/stretchly/releases/download/v1.22.1/Stretchly-Setup-1.22.1.exe",
+      "installer_url": "https://github.com/hovancik/stretchly/releases/download/v1.23.0/Stretchly-Setup-1.23.0.exe",
       "install_script_ref": "98714a0e",
       "uninstall_script_ref": "3523df52",
-      "sha256": "1aae9d7e65df1e3d46df8ce05018544a43f41f996094a64c201a80d0be621d05",
+      "sha256": "5a0850120f3f69cedb89d0ba927be7e7a6967c852cfd0e1891b5b4593020a55e",
       "default_categories": [
         "Productivity"
       ]

@@ -399,14 +399,6 @@ func (s *integrationMDMTestSuite) TestMDMEnabledAndConfigured() {
 				http.StatusOK,
 			},
 			{
-				"enable disk encryption",
-				&fleet.TeamPayloadMDM{
-					EnableDiskEncryption: optjson.SetBool(true),
-				},
-				// disk encryption requires mdm enabled and configured
-				http.StatusUnprocessableEntity,
-			},
-			{
 				"enable end user auth",
 				&fleet.TeamPayloadMDM{
 					MacOSSetup: &fleet.TeamPayloadMacOSSetup{
@@ -415,6 +407,15 @@ func (s *integrationMDMTestSuite) TestMDMEnabledAndConfigured() {
 				},
 				// disk encryption requires mdm enabled and configured
 				http.StatusUnprocessableEntity,
+			},
+			{
+				// last, since the cases above expect disk encryption off
+				"enable disk encryption",
+				&fleet.TeamPayloadMDM{
+					EnableDiskEncryption: optjson.SetBool(true),
+				},
+				// saved with mdm off, like PATCH /config; takes effect once mdm is on
+				http.StatusOK,
 			},
 		}
 

@@ -930,17 +930,12 @@ export default {
   getSoftwarePackageToken: (
     softwareTitleId: number,
     teamId: number,
-    /** Pins the token to a specific package on a multi-package title. Omit for
-     * single-package titles to fall back to the first-added package. */
-    packageId?: number
+    packageId: number
   ): Promise<ISoftwareInstallTokenResponse> => {
-    const path = `${endpoints.SOFTWARE_PACKAGE_TOKEN(
-      softwareTitleId
-    )}?${buildQueryStringFromParams({
-      alt: "media",
-      fleet_id: teamId,
-      package_id: packageId,
-    })}`;
+    const path = getPathWithQueryParams(
+      endpoints.SOFTWARE_TITLE_PACKAGE_TOKEN(softwareTitleId, packageId),
+      { alt: "media", fleet_id: teamId }
+    );
 
     return sendRequest("POST", path);
   },

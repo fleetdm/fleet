@@ -471,8 +471,9 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				return func() (fleet.CronSchedule, error) {
 					const name = string(fleet.CronWorkerIntegrations)
 					logger := cronLog
+					// Long enough to never tick mid-suite, tests rely on their own triggers being the only runs.
 					integrationsSchedule = schedule.New(
-						ctx, name, s.T().Name(), 1*time.Minute, ds, ds,
+						ctx, name, s.T().Name(), 1*time.Hour, ds, ds,
 						schedule.WithLogger(logger),
 						schedule.WithJob("integrations_worker", func(ctx context.Context) error {
 							if s.skipWorkerJobs.Load() {

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.2.9",
+      "version": "1.2.10",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.blip.macos';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.blip.macos' AND version_compare(bundle_short_version, '1.2.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.blip.macos' AND version_compare(bundle_short_version, '1.2.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.blip.macos' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://f000.backblazeb2.com/file/push-mac/Blip-20261203141723.zip",
+      "installer_url": "https://f000.backblazeb2.com/file/push-mac/Blip-20261225144557.zip",
       "install_script_ref": "8e835629",
       "uninstall_script_ref": "d3b09b1e",
-      "sha256": "da9ea995a621f0aeec38c99e388eeb87f4177e335ed4c014d5ab49dbf987a6d3",
+      "sha256": "caa157be84a32d5bec1a43fecc70cf16e426ab082b63f39f7b3ac2d19ce6c1a4",
       "default_categories": [
         "Productivity"
       ]
