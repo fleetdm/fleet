@@ -28,7 +28,9 @@ func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
 type fakeSystem struct {
 	// nameTakenHook runs at each NameTaken call, before the answer.
 	nameTakenHook func(name string)
-	noWebView     bool
+	// webViewHook runs at each WebViewRuntimeVersion call, before the answer.
+	webViewHook func()
+	noWebView   bool
 	// webViewVersion is the WebView2 runtime's version, a current one if empty.
 	webViewVersion   string
 	inSetup          bool
@@ -302,6 +304,9 @@ type harness struct {
 }
 
 func (s *fakeSystem) WebViewRuntimeVersion() string {
+	if s.webViewHook != nil {
+		s.webViewHook()
+	}
 	switch {
 	case s.noWebView:
 		return ""
@@ -1376,6 +1381,11 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, PhasePreparing, h.phase(), "no time limit while Fleet doesn't hold the host")
 		require.Equal(t, 1, h.sys.webViewStarts)
 		h.sys.webViewStarted.exited = true
+		h.runner = h.mustNewRunner()
+		h.step()
+		h.now = h.now.Add(2 * webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "nor after a restart before Fleet answers")
 		h.held()
 		require.Equal(t, 2, h.sys.webViewStarts, "the new hold installs right away")
 		h.now = h.now.Add(webViewWaitLimit - time.Minute)
@@ -1384,6 +1394,24 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		h.now = h.now.Add(time.Minute)
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
+	})
+
+	t.Run("Fleet's first answer after a restart in the middle of a step", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit / 2)
+		h.step()
+		h.runner = h.mustNewRunner()
+		h.sys.webViewHook = func() {
+			h.sys.webViewHook = nil
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+		}
+		h.step()
+		h.now = h.now.Add(webViewWaitLimit / 2)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "the hold isn't read as Fleet no longer holding the host")
 	})
 
 	t.Run("the limit holds while installing the credential provider keeps failing", func(t *testing.T) {

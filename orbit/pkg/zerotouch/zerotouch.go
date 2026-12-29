@@ -140,7 +140,8 @@ type State struct {
 	// SetupElapsed is how long setup had run when last saved. Each run counts on its monotonic clock, not the wall clock,
 	// which can jump on a new device, for example at its first time sync after a restart.
 	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
-	// WebViewWait is how long the sign-in page had waited for a usable WebView2 runtime, counted like SetupElapsed.
+	// WebViewWait is how long the sign-in page had waited for a usable WebView2 runtime under Fleet's hold, counted like
+	// SetupElapsed. Fleet no longer holding the host resets it.
 	WebViewWait time.Duration `json:"webview_wait,omitempty"`
 	// WebViewInstalls is how many WebView2 install attempts started during the wait, and WebViewInstallAt how long the wait
 	// had lasted at the last one.
@@ -779,7 +780,8 @@ func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, received bool,
 		}
 		return nil
 	}
-	if cfg == nil && !r.state.FleetHeld {
+	// Before Fleet answers, only a wait counted under a hold goes on: Fleet may have stopped holding the host since.
+	if cfg == nil && r.state.WebViewWait == 0 {
 		return nil
 	}
 	if r.webViewClock.IsZero() {
@@ -951,7 +953,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	switch r.state.Phase {
 	case PhasePreparing:
-		return false, r.prepare(cfg, now)
+		return false, r.prepare(cfg, received, now)
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
@@ -979,7 +981,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 }
 
-func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
+func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) error {
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
@@ -1004,7 +1006,6 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 	// (password fields hidden, Ctrl+Shift+X working), but no view starts.
 	usable := r.webViewUsable()
 	if !usable {
-		_, received := r.currentConfig()
 		if err := r.waitForWebView(cfg, received, now); err != nil || r.state.Phase != PhasePreparing {
 			return err
 		}
