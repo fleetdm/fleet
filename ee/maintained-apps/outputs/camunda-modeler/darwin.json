@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.54.0",
+      "version": "5.55.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.camunda.CamundaModeler';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.camunda.CamundaModeler' AND version_compare(bundle_short_version, '5.54.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.camunda.CamundaModeler' AND version_compare(bundle_short_version, '5.55.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.camunda.CamundaModeler' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.camunda.cloud/release/camunda-modeler/5.54.0/camunda-modeler-5.54.0-mac-arm64.dmg",
+      "installer_url": "https://downloads.camunda.cloud/release/camunda-modeler/5.55.0/camunda-modeler-5.55.0-mac-arm64.dmg",
       "install_script_ref": "63bcece9",
       "uninstall_script_ref": "27f598a7",
-      "sha256": "3f5922dbd2851227cd66125d911be213ae76917262a796d8d4893cfd7f08f3cf",
+      "sha256": "2575d17f204be48b06d9f812b02f912fb4fd93f96ef4debd97e2bbbecfbfe486",
       "default_categories": [
         "Productivity"
       ]

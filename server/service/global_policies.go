@@ -103,23 +103,6 @@ func (svc Service) ListGlobalPolicies(ctx context.Context, opts fleet.ListOption
 // Count
 // ///////////////////////////////////////////////////////////////////////////////
 
-func (svc Service) CountGlobalPolicies(ctx context.Context, matchQuery string, platform string) (int, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.Policy{}, fleet.ActionRead); err != nil {
-		return 0, err
-	}
-
-	if err := fleet.ValidatePolicyPlatformFilter(platform); err != nil {
-		return 0, ctxerr.Wrap(ctx, err)
-	}
-
-	count, err := svc.ds.CountPolicies(ctx, nil, matchQuery, fleet.PolicyAutomationTypeNone, platform)
-	if err != nil {
-		return 0, err
-	}
-
-	return count, nil
-}
-
 /////////////////////////////////////////////////////////////////////////////////
 // Delete
 /////////////////////////////////////////////////////////////////////////////////

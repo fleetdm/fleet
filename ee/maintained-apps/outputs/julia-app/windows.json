@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.5",
+      "version": "1.13.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Julia %' AND publisher = 'Julia Language';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Julia %' AND publisher = 'Julia Language' AND version_compare(version, '1.13.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Julia %' AND publisher = 'Julia Language' AND version_compare(version, '1.13.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'julia.exe');"
       },
-      "installer_url": "https://julialang-s3.julialang.org/bin/winnt/x64/1.13/julia-1.13.5-win64.exe",
+      "installer_url": "https://julialang-s3.julialang.org/bin/winnt/x64/1.13/julia-1.13.6-win64.exe",
       "install_script_ref": "8e29c74d",
       "uninstall_script_ref": "69908c21",
-      "sha256": "5be4c264a4e0da3602907d4981602acb16fec03708224411e1a3699762b99df8",
+      "sha256": "d8530ae1832a1bc6411b4352ec44cd00418e3fb8ac48ff7381e2dfa41afe1804",
       "default_categories": [
         "Productivity"
       ]
