@@ -5,8 +5,8 @@
 //! provider creates their local account (named by fleetd from their IdP account) and hands Windows the credentials.
 //!
 //! The same class is a credential provider filter: while setup runs, LogonUI offers no other provider, so the sign-in
-//! screen has no "Other user" tile and no other way past it. Once the phase is "done", `sign-in.json` is gone, or fleetd
-//! unregistered the class, the sign-in screen is normal Windows again.
+//! screen has no "Other user" tile and no other way past it. Once the phase is "done", `sign-in.json` is gone, fleetd
+//! unregistered the class, or the end user already has a password, the sign-in screen is normal Windows again.
 //!
 //! LogonUI calls everything on its UI thread (apartment model), so state lives in thread-locals and RefCells.
 #![allow(non_snake_case)]
@@ -21,6 +21,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::NetworkManagement::NetManagement::*;
 use windows::Win32::Security::Authentication::Identity::*;
+use windows::Win32::Security::Credentials::STATUS_LOGON_TYPE_NOT_GRANTED;
 use windows::Win32::Security::{
     CreateWellKnownSid, GetLengthSid, IsValidSid, LookupAccountSidW, PSID, SECURITY_MAX_SID_SIZE, SID_NAME_USE, WinBuiltinUsersSid,
 };
@@ -36,6 +37,8 @@ use windows_core::{BOOL, GUID, HRESULT, IUnknown, IUnknownImpl, Interface, PCWST
 
 /// The class of the provider and its filter. fleetd registers this CLSID (orbit/pkg/zerotouch).
 pub const CLSID_FLEET_SIGN_IN: GUID = GUID::from_u128(0x1432f3c6_8a31_4495_b9cb_18ff99ebc971);
+/// Windows' own password provider.
+const CLSID_WINDOWS_PASSWORD: GUID = GUID::from_u128(0x60b78e88_ead8_445c_9cfd_0b87f74ea6cd);
 
 const STATE_FILE: &str = "sign-in.json";
 const ACCOUNT_FILE: &str = "account.json";
@@ -172,15 +175,25 @@ fn valid_username(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' || c == '_')
 }
 
+/// What Windows records about an account's sign-ins. A sign-in it refuses for a right the account doesn't have counts too.
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct SignIns {
+    last: u32,
+    count: u32,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct CreatedAccount {
     username: String,
     /// The account's SID, in hex: another account given the same name later isn't this one.
     #[serde(default)]
     sid: String,
-    /// Set once the end user signed in with it: from then on the password is theirs.
+    /// Set before Windows gets the password, and cleared only if Windows refuses the sign-in. While it's set, the password is
+    /// the end user's. A record without it doesn't parse.
+    submitted: bool,
+    /// The account's sign-ins once Windows refused the last one, as on a host locked in Fleet. Zero if none was refused.
     #[serde(default)]
-    signed_in: bool,
+    refused: SignIns,
 }
 
 /// The account this provider created, if any.
@@ -190,26 +203,56 @@ fn created_account() -> Option<CreatedAccount> {
 }
 
 fn save_created_account(account: &CreatedAccount) -> bool {
-    serde_json::to_vec(account)
-        .ok()
-        .zip(shared_file(ACCOUNT_FILE))
-        .is_some_and(|(record, path)| std::fs::write(path, record).is_ok())
+    let Some((record, path)) = serde_json::to_vec(account).ok().zip(shared_file(ACCOUNT_FILE)) else {
+        return false;
+    };
+    let saved = replace_file(&path, &record);
+    if let Err(e) = &saved {
+        log(&format!("couldn't save {ACCOUNT_FILE}: {e}"));
+    }
+    saved.is_ok()
 }
 
-/// The only existing account whose password this provider may set: the one it created, until the end user signed in with it.
-/// `account` is the existing account's SID and whether anyone ever signed in to it, which Windows records even if saving
-/// signed_in failed.
-fn may_set_password(record: Option<&CreatedAccount>, username: &str, account: Option<(&str, bool)>) -> bool {
+/// Replaces a file so that a power loss leaves the old content or the new one, and the new one once this returned.
+fn replace_file(path: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
+    // Another sign-in screen, as over RDP, saves through its own file.
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let replace = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(content)?;
+        f.sync_all()?;
+        let mut tries = 0;
+        // A process that has the old file open can block this for a moment.
+        while let Err(e) = std::fs::rename(&tmp, path) {
+            tries += 1;
+            if tries == 5 {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // The new name is flushed too: without this the old content could come back.
+        f.sync_all()
+    };
+    let replaced = replace();
+    if replaced.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    replaced
+}
+
+/// The only existing account whose password this provider may set: the one it created, unless Windows has its password.
+/// `account` is the existing account's SID and sign-ins. Any sign-in since the refused one closes it too.
+fn may_set_password(record: Option<&CreatedAccount>, username: &str, account: Option<(&str, SignIns)>) -> bool {
     record.is_some_and(|a| {
         a.username == username
-            && !a.signed_in
+            && !a.submitted
             && !a.sid.is_empty()
-            && account.is_some_and(|(sid, signed_in_before)| sid == a.sid && !signed_in_before)
+            && account.is_some_and(|(sid, sign_ins)| sid == a.sid && sign_ins == a.refused)
     })
 }
 
-/// The account's SID in hex, and whether anyone ever signed in to it; None if it can't be read.
-fn existing_account(username: &str) -> Option<(String, bool)> {
+/// The account's SID in hex and its sign-ins; None if it can't be read.
+fn existing_account(username: &str) -> Option<(String, SignIns)> {
     let name = wide(username);
     let read = |level: u32| -> Option<*mut u8> {
         let mut buf: *mut u8 = std::ptr::null_mut();
@@ -229,22 +272,47 @@ fn existing_account(username: &str) -> Option<(String, bool)> {
         sid
     }?;
     let buf = read(2)?;
-    let signed_in_before = unsafe {
+    let sign_ins = unsafe {
         let info = &*(buf as *const USER_INFO_2);
-        let used = info.usri2_last_logon != 0 || info.usri2_num_logons != 0;
+        let sign_ins = SignIns {
+            last: info.usri2_last_logon,
+            count: info.usri2_num_logons,
+        };
         NetApiBufferFree(Some(buf as *const c_void));
-        used
+        sign_ins
     };
-    Some((sid, signed_in_before))
+    Some((sid, sign_ins))
 }
 
-fn record_sign_in(username: &str) {
-    if let Some(mut account) = created_account().filter(|a| a.username == username && !a.signed_in) {
-        account.signed_in = true;
-        if !save_created_account(&account) {
-            log(&format!("couldn't record the sign-in of account {username}"));
-        }
-    }
+/// Whether the end user's account exists and its password can't be chosen anymore: a restart came between the password step
+/// and fleetd finishing setup, so they sign in at Windows' own tile. False if the account can't be read.
+fn has_password(state: &State, record: Option<&CreatedAccount>, account: Option<(&str, SignIns)>) -> bool {
+    state.ready() && account.is_some() && !may_set_password(record, &state.username, account)
+}
+
+/// The record that lets the end user try again after a refused sign-in, or None if nothing changes. Windows checks the right
+/// to sign in here after the password, so it counts this refusal as a sign-in although the account is still unused. Any other
+/// change is another sign-in.
+fn after_refusal(record: CreatedAccount, username: &str, result: NTSTATUS, account: Option<(&str, SignIns)>) -> Option<CreatedAccount> {
+    let (sid, sign_ins) = account?;
+    let ours = record.username == username && record.sid == sid && record.submitted;
+    let only_this_refusal =
+        sign_ins == record.refused || result == STATUS_LOGON_TYPE_NOT_GRANTED && sign_ins.count == record.refused.count.wrapping_add(1);
+    (ours && result.is_err() && only_this_refusal).then_some(CreatedAccount {
+        submitted: false,
+        refused: sign_ins,
+        ..record
+    })
+}
+
+fn record_refused_sign_in(username: &str, result: NTSTATUS) {
+    let account = existing_account(username);
+    let account = account.as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins));
+    let Some(record) = created_account().and_then(|a| after_refusal(a, username, result, account)) else {
+        log("the password can't be chosen again after this refusal");
+        return;
+    };
+    save_created_account(&record);
 }
 
 // The credential LogonUI currently advises, so the UI-thread timer can update its fields.
@@ -409,32 +477,22 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
         usri1_script_path: PWSTR::null(),
     };
     let rc = unsafe { NetUserAdd(PCWSTR::null(), 1, &info as *const _ as *const u8, None) };
-    match rc {
-        0 => {
-            // Without the record a retry would refuse this account as someone else's, so an unrecorded account goes.
-            let saved = existing_account(username).is_some_and(|(sid, _)| {
-                save_created_account(&CreatedAccount {
-                    username: username.to_string(),
-                    sid,
-                    signed_in: false,
-                })
-            });
-            if !saved {
-                match unsafe { NetUserDel(PCWSTR::null(), PCWSTR(name.as_ptr())) } {
-                    0 => log(&format!("couldn't record account {username}, removed it")),
-                    rc => log(&format!("couldn't record account {username}, and couldn't remove it (error {rc})")),
-                }
-                return Err("Couldn't set up your account. Try again, or contact your IT team.".into());
-            }
-            log(&format!("account created: {username}"));
-        }
-        NERR_USER_EXISTS
-            if may_set_password(
-                created_account().as_ref(),
-                username,
-                existing_account(username).as_ref().map(|(sid, used)| (sid.as_str(), *used)),
-            ) =>
-        {
+    let record = match rc {
+        0 => existing_account(username).map(|(sid, _)| CreatedAccount {
+            username: username.to_string(),
+            sid,
+            submitted: true,
+            ..Default::default()
+        }),
+        NERR_USER_EXISTS => {
+            let account = existing_account(username);
+            let account = account.as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins));
+            let Some(record) = created_account().filter(|a| may_set_password(Some(a), username, account)) else {
+                log(&format!("refusing to use existing account {username}"));
+                return Err(
+                    "An account with this name already exists on this computer. Try restarting. If that doesn't help, contact your IT team.".into(),
+                );
+            };
             let pw = USER_INFO_1003 {
                 usri1003_password: PWSTR(pass.0.as_ptr() as *mut u16),
             };
@@ -442,14 +500,10 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
             if rc != 0 {
                 return Err(password_error(rc));
             }
-            log(&format!("account password set again: {username}"));
-        }
-        NERR_USER_EXISTS => {
-            log(&format!("refusing to use existing account {username}"));
-            return Err("An account with this name already exists on this computer. Contact your IT team.".into());
+            Some(CreatedAccount { submitted: true, ..record })
         }
         rc => return Err(password_error(rc)),
-    }
+    };
     add_to_users_group(username);
     if !fullname.is_empty() {
         let full = wide(fullname);
@@ -457,6 +511,22 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
             usri1011_full_name: PWSTR(full.as_ptr() as *mut u16),
         };
         unsafe { NetUserSetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), 1011, &fi as *const _ as *const u8, None) };
+    }
+    // Saved before Windows gets the password, so that a power loss can't come in between. Unsaved, the password isn't submitted.
+    if !record.is_some_and(|a| save_created_account(&a)) {
+        // Without the record a retry would refuse this account as someone else's, so an unrecorded account goes.
+        if rc == 0 {
+            match unsafe { NetUserDel(PCWSTR::null(), PCWSTR(name.as_ptr())) } {
+                0 => log(&format!("couldn't record account {username}, removed it")),
+                rc => log(&format!("couldn't record account {username}, and couldn't remove it (error {rc})")),
+            }
+        }
+        return Err("Couldn't set up your account. Try again, or contact your IT team.".into());
+    }
+    if rc == 0 {
+        log(&format!("account created: {username}"));
+    } else {
+        log(&format!("account password set again: {username}"));
     }
     Ok(())
 }
@@ -729,8 +799,8 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             if *password != *confirm {
                 return Err("The passwords don't match.".into());
             }
-            create_account(&state.username, &state.name, &password)?;
             let pkg = negotiate_package()?;
+            create_account(&state.username, &state.name, &password)?;
             let domain = computer_name();
             let user: Vec<u16> = state.username.encode_utf16().collect();
             let mut pass: Vec<u16> = password.encode_utf16().collect();
@@ -782,9 +852,8 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             .try_borrow_mut()
             .map(|mut s| std::mem::take(&mut *s))
             .unwrap_or_default();
-        if ntsstatus.0 == 0 && !username.is_empty() {
-            record_sign_in(&username);
-        } else if ntsstatus.0 != 0 {
+        if ntsstatus.0 != 0 {
+            record_refused_sign_in(&username, ntsstatus);
             // GetSerialization already cleared what it submitted, so boxes left filled would submit nothing.
             self.clear_password_fields();
         }
@@ -810,8 +879,12 @@ impl ICredentialProvider_Impl for Provider_Impl {
     fn SetUsageScenario(&self, cpus: CREDENTIAL_PROVIDER_USAGE_SCENARIO, _: u32) -> windows_core::Result<()> {
         // LogonUI reads field text before it advises the credential, so the first state is loaded here.
         let state = State::read();
-        // Offered whenever the filter just hid the other tiles, even if setup ended in between: the screen keeps one.
-        let offered = cpus == CPUS_LOGON && (!state.done() || FILTER_HID_OTHERS.load(Ordering::SeqCst));
+        let decided = Decision {
+            hid_others: FILTER_HID_OTHERS.load(Ordering::SeqCst),
+            left_to_windows: FILTER_LEFT_TO_WINDOWS.load(Ordering::SeqCst),
+        };
+        let offered = offers_tile(cpus, state.done(), decided);
+        log(&format!("tile: scenario {} phase {} offered {offered}", cpus.0, state.phase));
         SHOWN.with(|s| *s.borrow_mut() = state);
         if offered { Ok(()) } else { Err(E_NOTIMPL.into()) }
     }
@@ -957,8 +1030,55 @@ fn hide_others(providers: &[GUID], allow: &mut [BOOL]) -> usize {
     hidden
 }
 
-/// What the last Filter call decided, for SetUsageScenario, which LogonUI calls right after it in the same process.
+/// Whether Windows' own password tile is listed and allowed, for an end user who already has a password.
+fn windows_password_allowed(providers: &[GUID], allow: &[BOOL]) -> bool {
+    providers
+        .iter()
+        .zip(allow)
+        .any(|(clsid, a)| *clsid == CLSID_WINDOWS_PASSWORD && a.as_bool())
+}
+
+/// What the filter decides for the sign-in screen. Neither is set once the sign-in screen is normal Windows again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Decision {
+    hid_others: bool,
+    left_to_windows: bool,
+}
+
+/// Hides the other providers while the gate is up, unless the end user has a password and Windows' own tile can take it. None
+/// for other scenarios: LogonUI asks for them too, right after the sign-in screen's, and what's decided for that one stays.
+fn decide(
+    cpus: CREDENTIAL_PROVIDER_USAGE_SCENARIO,
+    gate: bool,
+    has_password: bool,
+    providers: &[GUID],
+    allow: &mut [BOOL],
+) -> Option<Decision> {
+    if cpus != CPUS_LOGON {
+        return None;
+    }
+    let left_to_windows = gate && has_password && windows_password_allowed(providers, allow);
+    Some(Decision {
+        hid_others: gate && !left_to_windows && hide_others(providers, allow) > 0,
+        left_to_windows,
+    })
+}
+
+/// Whether Fleet's tile is offered. Always when the filter just hid the other tiles, even if setup ended in between: the screen
+/// keeps one.
+fn offers_tile(cpus: CREDENTIAL_PROVIDER_USAGE_SCENARIO, done: bool, decided: Decision) -> bool {
+    cpus == CPUS_LOGON && (decided.hid_others || !(done || decided.left_to_windows))
+}
+
+/// The record once the sign-in is left to Windows, or None if nothing changes. A sign-in at Windows' own tile doesn't reach this
+/// provider, so the password counts as submitted from then on.
+fn after_decision(record: CreatedAccount, username: &str, decided: Decision) -> Option<CreatedAccount> {
+    (decided.left_to_windows && record.username == username && !record.submitted).then_some(CreatedAccount { submitted: true, ..record })
+}
+
+/// The last decision, for SetUsageScenario, which LogonUI calls after Filter in the same process.
 static FILTER_HID_OTHERS: AtomicBool = AtomicBool::new(false);
+static FILTER_LEFT_TO_WINDOWS: AtomicBool = AtomicBool::new(false);
 
 #[implement(ICredentialProviderFilter)]
 struct Filter;
@@ -982,13 +1102,28 @@ impl ICredentialProviderFilter_Impl for Filter_Impl {
                 )
             }
         };
-        // Only the sign-in screen, and only between the end of Windows setup and the end of zero-touch setup. Safe Mode
-        // stays a way in for IT.
+        // Only between the end of Windows setup and the end of zero-touch setup. Safe Mode stays a way in for IT.
         let safe_mode = unsafe { GetSystemMetrics(SM_CLEANBOOT) } != 0;
-        let gate = cpus == CPUS_LOGON && !safe_mode && !setup_in_progress() && !State::read().done();
-        let hidden = if gate { hide_others(providers, allow) } else { 0 };
-        FILTER_HID_OTHERS.store(hidden > 0, Ordering::SeqCst);
-        log(&format!("filter: scenario {} providers {} hidden {}", cpus.0, cproviders, hidden));
+        let state = State::read();
+        let gate = !safe_mode && !setup_in_progress() && !state.done();
+        let account = state.ready().then(|| existing_account(&state.username)).flatten();
+        let account = account.as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins));
+        let record = created_account();
+        let has_password = has_password(&state, record.as_ref(), account);
+        let Some(decided) = decide(cpus, gate, has_password, providers, allow) else {
+            return Ok(());
+        };
+        log(&format!(
+            "filter: {cproviders} providers, phase {}, gate {gate}, account {}, record {}, has password {has_password}: {decided:?}",
+            state.phase,
+            account.is_some(),
+            record.is_some()
+        ));
+        if let Some(record) = record.and_then(|a| after_decision(a, &state.username, decided)) {
+            save_created_account(&record);
+        }
+        FILTER_HID_OTHERS.store(decided.hid_others, Ordering::SeqCst);
+        FILTER_LEFT_TO_WINDOWS.store(decided.left_to_windows, Ordering::SeqCst);
         Ok(())
     }
 
@@ -1053,6 +1188,7 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Security::Credentials::{STATUS_ACCOUNT_DISABLED, STATUS_LOGON_FAILURE};
 
     #[test]
     fn usernames() {
@@ -1196,29 +1332,225 @@ mod tests {
         let created = CreatedAccount {
             username: "jane.doe".into(),
             sid: "0105".into(),
-            signed_in: false,
+            ..Default::default()
         };
-        let unused = Some(("0105", false));
+        let unused = Some(("0105", SignIns::default()));
         assert!(may_set_password(Some(&created), "jane.doe", unused));
         assert!(!may_set_password(Some(&created), "john.doe", unused));
         assert!(!may_set_password(None, "jane.doe", unused));
         assert!(
-            !may_set_password(Some(&created), "jane.doe", Some(("0106", false))),
+            !may_set_password(Some(&created), "jane.doe", Some(("0106", SignIns::default()))),
+            "another account with the name"
+        );
+        let at = |last, count| Some(("0105", SignIns { last, count }));
+        for sign_ins in [at(1000, 1), at(1000, 0), at(0, 1)] {
+            assert!(
+                !may_set_password(Some(&created), "jane.doe", sign_ins),
+                "signed in to, though not recorded"
+            );
+        }
+        assert!(!may_set_password(Some(&created), "jane.doe", None), "the account can't be read");
+        let submitted = CreatedAccount {
+            submitted: true,
+            ..created
+        };
+        assert!(!may_set_password(Some(&submitted), "jane.doe", unused), "Windows has the password");
+
+        let mut refused = CreatedAccount {
+            submitted: false,
+            refused: SignIns { last: 1000, count: 1 },
+            ..submitted
+        };
+        assert!(
+            may_set_password(Some(&refused), "jane.doe", at(1000, 1)),
+            "Windows refused the only sign-in"
+        );
+        for sign_ins in [at(2000, 2), at(2000, 1), at(1000, 2), at(0, 0)] {
+            assert!(!may_set_password(Some(&refused), "jane.doe", sign_ins), "not the refused sign-in");
+        }
+        assert!(
+            !may_set_password(Some(&refused), "jane.doe", Some(("0106", refused.refused))),
+            "another account with the name"
+        );
+        refused.submitted = true;
+        assert!(!may_set_password(Some(&refused), "jane.doe", at(1000, 1)), "submitted again");
+
+        let no_sid: CreatedAccount = serde_json::from_str(r#"{"username":"jane.doe","submitted":false}"#).unwrap();
+        assert!(!may_set_password(Some(&no_sid), "jane.doe", unused), "a record without a SID");
+        assert!(serde_json::from_str::<CreatedAccount>(r#"{"username":"jane.doe","sid":"0105"}"#).is_err());
+    }
+
+    #[test]
+    fn left_to_windows_once_the_end_user_has_a_password() {
+        let ready = State {
+            phase: "ready".into(),
+            username: "jane.doe".into(),
+            ..Default::default()
+        };
+        let mut record = CreatedAccount {
+            username: "jane.doe".into(),
+            sid: "0105".into(),
+            submitted: true,
+            ..Default::default()
+        };
+        let account = Some(("0105", SignIns::default()));
+        assert!(has_password(&ready, Some(&record), account));
+        assert!(has_password(&ready, None, account), "no record");
+        assert!(!has_password(&ready, Some(&record), None), "no account, or it can't be read");
+        let setup = State {
+            phase: "setup".into(),
+            ..ready.clone()
+        };
+        assert!(!has_password(&setup, Some(&record), account), "only at the password step");
+        record.submitted = false;
+        assert!(!has_password(&ready, Some(&record), account), "the password can still be chosen");
+    }
+
+    #[test]
+    fn sign_in_screen_offers_fleet_or_windows() {
+        let providers = [CLSID_WINDOWS_PASSWORD, CLSID_FLEET_SIGN_IN];
+        let (on, off) = (BOOL(1), BOOL(0));
+        // The gate, whether the end user has a password, and what's allowed. Then what's allowed after it, and whether Fleet's
+        // tile is offered, also if setup is done by then.
+        for (gate, password, allowed, after, offered, offered_when_done) in [
+            (true, false, [on, on], [off, on], true, true),
+            (true, true, [on, on], [on, on], false, false),
+            (true, true, [off, on], [off, on], true, false),
+            (false, false, [on, on], [on, on], true, false),
+            (false, true, [on, on], [on, on], true, false),
+        ] {
+            let mut allow = allowed;
+            let decided = decide(CPUS_LOGON, gate, password, &providers, &mut allow).unwrap();
+            let case = format!("gate {gate}, password {password}, allowed {allowed:?}: {decided:?}");
+            assert_eq!(allow, after, "{case}");
+            assert_eq!(offers_tile(CPUS_LOGON, false, decided), offered, "{case}");
+            assert_eq!(offers_tile(CPUS_LOGON, true, decided), offered_when_done, "{case}");
+            assert!(!offers_tile(CPUS_UNLOCK_WORKSTATION, false, decided), "{case}");
+        }
+
+        let mut allow = [on, on];
+        assert_eq!(
+            decide(CPUS_PLAP, true, false, &providers, &mut allow),
+            None,
+            "the sign-in screen's decision stays"
+        );
+        assert_eq!(allow, [on, on]);
+
+        let refused = || CreatedAccount {
+            username: "jane.doe".into(),
+            sid: "0105".into(),
+            refused: SignIns { last: 1000, count: 1 },
+            ..Default::default()
+        };
+        let windows = Decision {
+            hid_others: false,
+            left_to_windows: true,
+        };
+        let fleet = Decision {
+            hid_others: true,
+            left_to_windows: false,
+        };
+        assert!(after_decision(refused(), "jane.doe", windows).unwrap().submitted);
+        assert!(
+            after_decision(refused(), "jane.doe", fleet).is_none(),
+            "the end user can still choose again"
+        );
+        assert!(after_decision(refused(), "john.doe", windows).is_none());
+        let submitted = CreatedAccount {
+            submitted: true,
+            ..refused()
+        };
+        assert!(after_decision(submitted, "jane.doe", windows).is_none(), "saved already");
+    }
+
+    #[test]
+    fn replaces_a_file_another_process_has_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("fleet-sign-in-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(ACCOUNT_FILE);
+        replace_file(&path, b"first").unwrap();
+        replace_file(&path, b"2nd").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"2nd");
+
+        const FILE_SHARE_READ: u32 = 1;
+        let open = || {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(&path)
+                .unwrap()
+        };
+        let reader = open();
+        assert!(replace_file(&path, b"third").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"2nd", "a failed save leaves the old content");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "and no other file");
+        drop(reader);
+
+        let reader = open();
+        let closes = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(75));
+            drop(reader);
+        });
+        replace_file(&path, b"third").unwrap();
+        closes.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"third");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn records_only_a_refused_sign_in_of_the_created_account() {
+        let submitted = || CreatedAccount {
+            username: "jane.doe".into(),
+            sid: "0105".into(),
+            submitted: true,
+            refused: SignIns { last: 1000, count: 1 },
+        };
+        let before = SignIns { last: 1000, count: 1 };
+        let now = SignIns { last: 2000, count: 2 };
+        let refused = STATUS_LOGON_TYPE_NOT_GRANTED;
+
+        let again = after_refusal(submitted(), "jane.doe", refused, Some(("0105", now))).unwrap();
+        assert_eq!(again.refused, now, "the last refusal counts");
+        assert!(may_set_password(Some(&again), "jane.doe", Some(("0105", now))));
+        assert!(
+            after_refusal(submitted(), "jane.doe", refused, Some(("0105", before))).is_some(),
+            "a Windows that doesn't count this refusal"
+        );
+        for count in [1, 3] {
+            assert!(
+                after_refusal(submitted(), "jane.doe", refused, Some(("0105", SignIns { last: 2000, count }))).is_none(),
+                "not this refusal alone, count {count}"
+            );
+        }
+
+        for result in [STATUS_LOGON_FAILURE, STATUS_ACCOUNT_DISABLED] {
+            let again = after_refusal(submitted(), "jane.doe", result, Some(("0105", before))).unwrap();
+            assert!(may_set_password(Some(&again), "jane.doe", Some(("0105", before))), "{result:?}");
+            for sign_ins in [now, SignIns { last: 2000, count: 1 }] {
+                assert!(
+                    after_refusal(submitted(), "jane.doe", result, Some(("0105", sign_ins))).is_none(),
+                    "{result:?} doesn't count as a sign-in"
+                );
+            }
+        }
+        for sign_ins in [before, now] {
+            assert!(after_refusal(submitted(), "jane.doe", NTSTATUS(0), Some(("0105", sign_ins))).is_none());
+        }
+        assert!(after_refusal(submitted(), "john.doe", refused, Some(("0105", now))).is_none());
+        assert!(
+            after_refusal(submitted(), "jane.doe", refused, Some(("0106", now))).is_none(),
             "another account with the name"
         );
         assert!(
-            !may_set_password(Some(&created), "jane.doe", Some(("0105", true))),
-            "signed in to, though not recorded"
+            after_refusal(submitted(), "jane.doe", refused, None).is_none(),
+            "the account can't be read"
         );
-        assert!(!may_set_password(Some(&created), "jane.doe", None), "the account can't be read");
-        let used = CreatedAccount {
-            signed_in: true,
-            ..created
+        let not_submitted = CreatedAccount {
+            submitted: false,
+            ..submitted()
         };
-        assert!(!may_set_password(Some(&used), "jane.doe", unused));
-
-        let old: CreatedAccount = serde_json::from_str(r#"{"username":"jane.doe","signed_in":false}"#).unwrap();
-        assert!(!may_set_password(Some(&old), "jane.doe", unused), "a record without a SID");
+        assert!(after_refusal(not_submitted, "jane.doe", refused, Some(("0105", now))).is_none());
     }
 
     #[test]

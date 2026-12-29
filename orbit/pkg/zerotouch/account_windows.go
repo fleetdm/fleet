@@ -6,6 +6,7 @@ package zerotouch
 import (
 	"errors"
 	"fmt"
+	"io"
 	"unicode/utf16"
 	"unsafe"
 
@@ -23,6 +24,7 @@ var (
 	procLogonUserW              = modadvapi32.NewProc("LogonUserW")
 	procLsaOpenPolicy           = modadvapi32.NewProc("LsaOpenPolicy")
 	procLsaAddAccountRights     = modadvapi32.NewProc("LsaAddAccountRights")
+	procLsaRemoveAccountRights  = modadvapi32.NewProc("LsaRemoveAccountRights")
 	procLsaClose                = modadvapi32.NewProc("LsaClose")
 	procLsaQueryInformation     = modadvapi32.NewProc("LsaQueryInformationPolicy")
 	procLsaFreeMemory           = modadvapi32.NewProc("LsaFreeMemory")
@@ -38,7 +40,6 @@ var (
 const (
 	ufScript           = 0x1
 	ufAccountDisable   = 0x2
-	ufPasswdCantChange = 0x40
 	ufDontExpirePasswd = 0x10000
 
 	nerrSuccess      = 0
@@ -48,6 +49,7 @@ const (
 
 	logon32LogonBatch    = 4
 	logon32ProviderDflt  = 0
+	batchLogonRight      = "SeBatchLogonRight"
 	piNoUI               = 1
 	userPrivUser         = 1
 	specialAccountsKey   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
@@ -61,6 +63,12 @@ type userInfo1 struct {
 	homeDir, comment  *uint16
 	flags             uint32
 	scriptPath        *uint16
+}
+
+// userInfo20 mirrors USER_INFO_20 (lmaccess.h).
+type userInfo20 struct {
+	name, fullName, comment *uint16
+	flags, userID           uint32
 }
 
 func utf16Ptr(s string) *uint16 {
@@ -172,6 +180,70 @@ func keptUser(logAll bool) (bool, error) {
 	return kept > 0, nil
 }
 
+// signInAccountExists reports whether someone could sign in to Windows without zero-touch: with a local account (see
+// signInAccount), with an Entra ID or domain account that signed in here before, or on a device joined to either.
+func signInAccountExists() (bool, error) {
+	const (
+		filterNormalAccount = 0x2
+		maxPreferredLength  = 0xFFFFFFFF
+	)
+	var resume uint32
+	for {
+		var buf *byte
+		var read, total uint32
+		err := windows.NetUserEnum(nil, 20, filterNormalAccount, &buf, maxPreferredLength, &read, &total, &resume)
+		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return false, fmt.Errorf("NetUserEnum: %w", err)
+		}
+		var found bool
+		if buf != nil {
+			for _, u := range unsafe.Slice((*userInfo20)(unsafe.Pointer(buf)), read) {
+				found = found || signInAccount(windows.UTF16PtrToString(u.name), u.userID, u.flags&ufAccountDisable == 0)
+			}
+			_ = windows.NetApiBufferFree(buf)
+		}
+		if found {
+			return true, nil
+		}
+		if err == nil {
+			break
+		}
+	}
+	if joined, err := joinedToDirectory(); err != nil || joined {
+		return joined, err
+	}
+	return keptUser(false)
+}
+
+// joinedToDirectory reports whether the device is joined to a domain or to Entra ID, whose accounts can sign in at Windows' own
+// sign-in screen. Fleet's zero-touch flow never joins a device: this is in case something Fleet doesn't control did.
+func joinedToDirectory() (bool, error) {
+	var name *uint16
+	var status uint32
+	if err := windows.NetGetJoinInformation(nil, &name, &status); err != nil {
+		return false, fmt.Errorf("NetGetJoinInformation: %w", err)
+	}
+	_ = windows.NetApiBufferFree((*byte)(unsafe.Pointer(name)))
+	if status == windows.NetSetupDomainName {
+		return true, nil
+	}
+	// Windows keeps one subkey per Entra ID join.
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo`,
+		registry.ENUMERATE_SUB_KEYS)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open the Entra ID join information: %w", err)
+	}
+	defer k.Close()
+	joins, err := k.ReadSubKeyNames(1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read the Entra ID join information: %w", err)
+	}
+	return len(joins) > 0, nil
+}
+
 // localAccountBySID returns a local account's name, "" if it's gone, and whether it's enabled.
 func localAccountBySID(s string) (string, bool, error) {
 	sid, err := windows.StringToSid(s)
@@ -205,7 +277,8 @@ func localAccountEnabled(name string) (bool, error) {
 // ensureViewAccount creates the view's account, or resets its password if fleetd created it before. The account is a member of Users,
 // hidden from the sign-in screen, and can only log on as a batch job: not at the console, over RDP or over the network.
 func ensureViewAccount(password string) error {
-	flags := uint32(ufScript | ufPasswdCantChange | ufDontExpirePasswd)
+	// Windows refuses password policies from MDM while a standard user can't change their password, so this one can.
+	flags := uint32(ufScript | ufDontExpirePasswd)
 	info := userInfo1{
 		name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
 		comment: utf16Ptr(constant.WindowsSignInViewAccountComment), flags: flags,
@@ -246,13 +319,8 @@ func ensureViewAccount(password string) error {
 		return fmt.Errorf("add view account to Users: %d", r)
 	}
 
-	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, specialAccountsKey, registry.SET_VALUE)
-	if err != nil {
-		return fmt.Errorf("hide view account: %w", err)
-	}
-	defer k.Close()
-	if err := k.SetDWordValue(ViewAccountName, 0); err != nil {
-		return fmt.Errorf("hide view account: %w", err)
+	if err := hideFromSignInScreen(ViewAccountName); err != nil {
+		return err
 	}
 
 	sid, _, _, err := windows.LookupSID("", ViewAccountName)
@@ -274,6 +342,12 @@ func newLsaUnicodeString(s string) lsaUnicodeString {
 
 // restrictLogonRights denies the account every interactive way in. The broker logs it on as a batch job.
 func restrictLogonRights(sid *windows.SID) error {
+	return changeAccountRights(sid, true,
+		"SeDenyRemoteInteractiveLogonRight", "SeDenyNetworkLogonRight", "SeDenyInteractiveLogonRight", batchLogonRight)
+}
+
+// changeAccountRights gives an account rights in the local security policy, or takes them from it.
+func changeAccountRights(sid *windows.SID, grant bool, names ...string) error {
 	var attrs [48]byte // LSA_OBJECT_ATTRIBUTES, zeroed except its length
 	*(*uint32)(unsafe.Pointer(&attrs[0])) = uint32(len(attrs))
 	var policy uintptr
@@ -282,10 +356,17 @@ func restrictLogonRights(sid *windows.SID) error {
 		return fmt.Errorf("LsaOpenPolicy: 0x%x", st)
 	}
 	defer procLsaClose.Call(policy) //nolint:errcheck
-	names := []string{"SeDenyRemoteInteractiveLogonRight", "SeDenyNetworkLogonRight", "SeDenyInteractiveLogonRight", "SeBatchLogonRight"}
 	rights := make([]lsaUnicodeString, len(names))
 	for i, n := range names {
 		rights[i] = newLsaUnicodeString(n)
+	}
+	if !grant {
+		st, _, _ := procLsaRemoveAccountRights.Call(
+			policy, uintptr(unsafe.Pointer(sid)), 0, uintptr(unsafe.Pointer(&rights[0])), uintptr(len(rights)))
+		if st != 0 {
+			return fmt.Errorf("LsaRemoveAccountRights: 0x%x", st)
+		}
+		return nil
 	}
 	if st, _, _ := procLsaAddAccountRights.Call(policy, uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&rights[0])), uintptr(len(rights))); st != 0 {
 		return fmt.Errorf("LsaAddAccountRights: 0x%x", st)
@@ -294,13 +375,35 @@ func restrictLogonRights(sid *windows.SID) error {
 }
 
 func logonViewAccount(password string) (windows.Token, error) {
+	return logonAsBatchJob(ViewAccountName, password)
+}
+
+// logonAsBatchJob logs a local account on without a session or a desktop.
+func logonAsBatchJob(name, password string) (windows.Token, error) {
 	var t windows.Token
-	r, _, e := procLogonUserW.Call(uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), uintptr(unsafe.Pointer(utf16Ptr("."))),
+	r, _, e := procLogonUserW.Call(uintptr(unsafe.Pointer(utf16Ptr(name))), uintptr(unsafe.Pointer(utf16Ptr("."))),
 		uintptr(unsafe.Pointer(utf16Ptr(password))), logon32LogonBatch, logon32ProviderDflt, uintptr(unsafe.Pointer(&t)))
 	if r == 0 {
 		return 0, fmt.Errorf("LogonUser: %w", e)
 	}
 	return t, nil
+}
+
+// logonSetupAccountAsBatchJob holds the batch logon right only for the logon: an image may take that right from Administrators.
+func logonSetupAccountAsBatchJob(password string) (windows.Token, error) {
+	sid, _, _, err := windows.LookupSID("", SetupAccountName)
+	if err != nil {
+		return 0, fmt.Errorf("look up %s: %w", SetupAccountName, err)
+	}
+	if err := changeAccountRights(sid, true, batchLogonRight); err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err := changeAccountRights(sid, false, batchLogonRight); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: take the batch logon right from the setup account")
+		}
+	}()
+	return logonAsBatchJob(SetupAccountName, password)
 }
 
 type profileInfo struct {
@@ -352,25 +455,48 @@ func deleteViewAccount() error {
 	return deleteOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 }
 
+// hideFromSignInScreen keeps a local account off Windows' sign-in screen. deleteOwnAccount removes the entry.
+func hideFromSignInScreen(name string) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, specialAccountsKey, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("hide %s: %w", name, err)
+	}
+	defer k.Close()
+	if err := k.SetDWordValue(name, 0); err != nil {
+		return fmt.Errorf("hide %s: %w", name, err)
+	}
+	return nil
+}
+
 // changeSetupAccountPassword sets a random password on the account from unattend.xml that nobody knows. It reports false
 // if there's no such account yet, or the account with its name isn't the one from unattend.xml.
 func changeSetupAccountPassword() (bool, error) {
+	_, changed, err := newSetupAccountPassword()
+	return changed, err
+}
+
+// newSetupAccountPassword is changeSetupAccountPassword for a caller that logs the account on: it also returns the password.
+func newSetupAccountPassword() (string, bool, error) {
 	exists, err := localAccountExists(SetupAccountName)
 	if err != nil || !exists {
-		return false, err
+		return "", false, err
 	}
 	ours, err := isOwnAccount(SetupAccountName, SetupAccountDescription)
 	if err != nil || !ours {
-		return false, err
+		return "", false, err
+	}
+	// Nobody signs in with this account. MDM enrollment as this account works without the entry, so a failure is only logged.
+	if err := hideFromSignInScreen(SetupAccountName); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: hide the setup account")
 	}
 	password, err := newRandomPassword()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if err := setPassword(SetupAccountName, password); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return password, true, nil
 }
 
 // deleteOwnAccount deletes a local account Fleet created, its profile and its hiding entry. A missing account is fine, and
