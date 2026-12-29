@@ -171,6 +171,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - run: go run ./cmd/profile-generator eval
         env:
@@ -200,6 +201,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol
         env:
@@ -227,6 +229,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - env:
           PROVIDER: ${{ inputs.provider }}
