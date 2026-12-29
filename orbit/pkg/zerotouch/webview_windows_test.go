@@ -85,6 +85,46 @@ func TestHeldFileStillStarts(t *testing.T) {
 	require.Error(t, os.WriteFile(exe, []byte("MZ"), 0o600), "nobody can change it while it's held")
 }
 
+// TestWebViewInstallWhileOneRuns checks what keeps two bootstrappers from running at once across fleetd restarts: the folder
+// of one that still runs can't be removed, so a new attempt fails and leaves it alone.
+func TestWebViewInstallWhileOneRuns(t *testing.T) {
+	if os.Getenv("ZEROTOUCH_TEST_BOOTSTRAPPER") != "" {
+		time.Sleep(time.Minute)
+		return
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, dirName, webViewDir)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	self, err := os.Executable()
+	require.NoError(t, err)
+	data, err := os.ReadFile(self)
+	require.NoError(t, err)
+	exe := filepath.Join(dir, webViewBootstrapper)
+	require.NoError(t, os.WriteFile(exe, data, 0o600))
+	cmd := exec.Command(exe, "-test.run=^TestWebViewInstallWhileOneRuns$")
+	cmd.Env = append(os.Environ(), "ZEROTOUCH_TEST_BOOTSTRAPPER=1")
+	require.NoError(t, cmd.Start())
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-exited })
+
+	s := &WindowsSystem{RootDir: root}
+	_, err = s.StartWebViewInstall()
+	require.ErrorIs(t, err, windows.ERROR_ACCESS_DENIED)
+	removeWebViewDir(filepath.Join(root, dirName))
+	require.FileExists(t, exe)
+	select {
+	case <-exited:
+		t.Fatal("the running bootstrapper was stopped")
+	default:
+	}
+
+	require.NoError(t, cmd.Process.Kill())
+	<-exited
+	removeWebViewDir(filepath.Join(root, dirName))
+	require.NoDirExists(t, dir, "a later fleetd start removes it")
+}
+
 // TestMicrosoftChainOtherRoot checks the root pin alone: a Microsoft Corporation leaf under any other root fails.
 func TestMicrosoftChainOtherRoot(t *testing.T) {
 	// A root this machine trusts, as one added for TLS inspection would be, with a "Microsoft Corporation" signer under it: the
