@@ -5,6 +5,7 @@ import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
+import useGitOpsMode from "hooks/useGitOpsMode";
 import { getErrorReason } from "interfaces/errors";
 import { isMacOS } from "interfaces/platform";
 import {
@@ -44,6 +45,8 @@ const DeployModal = ({
   onSuccess,
 }: IDeployModalProps) => {
   const { config } = useContext(AppContext);
+  // No entity: Deploy writes policies, which the software exception doesn't cover.
+  const { gitOpsModeEnabled } = useGitOpsMode();
   const exceptionTip = config?.gitops?.exceptions?.software
     ? SOFTWARE_EXCEPTION_TIP
     : undefined;
@@ -224,31 +227,25 @@ const DeployModal = ({
       isContentDisabled={isSaving}
     >
       <>
-        {/* No entityType: Deploy writes policies, which the software exception doesn't cover. */}
-        <GitOpsModeTooltipWrapper
-          customTipContent={exceptionTip}
-          renderChildren={(disableChildren) => (
-            <SoftwareDeploySelector
-              forceInstall={forceInstall}
-              patch={patch}
-              patchOption={patchOption}
-              platform={platform}
-              endUserExperience={endUserExperience}
-              fleetId={teamId}
-              onToggleForceInstall={setForceInstall}
-              onTogglePatch={setPatch}
-              onSelectPatchOption={(next) => {
-                setPatchOption(next);
-                setEndUserExperience(
-                  getNextEndUserExperience(next, endUserExperience, platform)
-                );
-              }}
-              onSelectEndUserExperience={setEndUserExperience}
-              disabled={disableChildren}
-              showPatchWhenClosedNotice
-              hideLabel
-            />
-          )}
+        <SoftwareDeploySelector
+          forceInstall={forceInstall}
+          patch={patch}
+          patchOption={patchOption}
+          platform={platform}
+          endUserExperience={endUserExperience}
+          fleetId={teamId}
+          onToggleForceInstall={setForceInstall}
+          onTogglePatch={setPatch}
+          onSelectPatchOption={(next) => {
+            setPatchOption(next);
+            setEndUserExperience(
+              getNextEndUserExperience(next, endUserExperience, platform)
+            );
+          }}
+          onSelectEndUserExperience={setEndUserExperience}
+          disabled={gitOpsModeEnabled}
+          showPatchWhenClosedNotice
+          hideLabel
         />
         <div className="modal-cta-wrap">
           <GitOpsModeTooltipWrapper
