@@ -115,6 +115,12 @@ While this check is blocked, the host's details may stop updating in Fleet, a re
 
 If your fleet runs scripts, add the script exclusion above as well. The two exclusions match different command lines, so one doesn't cover the other.
 
+### osquery keychain copies (macOS)
+
+osquery 5.23.0 and later copies keychain files from `/Library/Keychains` and `~/Library/Keychains` to a temporary `osquery-kc-*` folder to read them for the `certificates` table. Some EDRs flag this as credential collection.
+
+The flagged process is `osqueryd`, so the [osquery publisher exclusion](#option-1-allowlist-by-publisher-or-binary-path) may resolve it. If alerts continue, ask your EDR vendor for a behavioral exclusion scoped to `osqueryd` and the `osquery-kc-*` folder.
+
 ## Contact Fleet and your EDR vendor
 
 Your EDR vendor can tell you which allowlisting method they recommend and where to configure it. If you notice a new flag against the orbit binary, please contact your EDR vendor support team to report the false positive; they will let you know the best path forward to address any exceptions you may want to make.
