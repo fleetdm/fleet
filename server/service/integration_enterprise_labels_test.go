@@ -688,6 +688,11 @@ func (s *integrationEnterpriseTestSuite) TestModifyLabelHostIDsAreTeamFiltered()
 	require.Equal(t, 1, modifyLbl.Label.Count)
 	require.Equal(t, []uint{hosts[0].ID}, modifyLbl.Label.HostIDs)
 
+	modifyLbl = fleet.ModifyLabelResponse{}
+	s.DoJSON("PATCH", labelPath, fleet.ModifyLabelPayload{HostIDs: []uint{hosts[0].ID}}, http.StatusOK, &modifyLbl)
+	require.Equal(t, 1, modifyLbl.Label.Count)
+	require.Equal(t, []uint{hosts[0].ID}, modifyLbl.Label.HostIDs)
+
 	// the hidden host is still a member
 	s.token = s.getTestAdminToken()
 	var getLbl fleet.GetLabelResponse
