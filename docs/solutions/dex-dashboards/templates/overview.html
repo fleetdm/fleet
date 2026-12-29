@@ -122,7 +122,7 @@ const offMac = () => PLATFORM && PLATFORM !== "macos";
 // others by title; and Analytics across the bottom, since it checks the data behind the rest.
 // key: the card's main number for today's row. spark: the same measure per day.
 const expPage = DATA.pages.experience || { categories: [], grades: [], target: 75 };
-const expGrade = (x) => (Number.isFinite(x) ? (expPage.grades.find(([, lo]) => x >= lo) || ["F"])[0] : null);
+const expGrade = (x) => (Number.isFinite(x) ? (expPage.grades.find(([, lo]) => meets(x, lo)) || ["F"])[0] : null);
 // The lowest of today's scored categories, averaged over the selected computers.
 function expLowest(r) {
   const cats = expPage.categories.filter(([c, , w]) => w > 0 && r[`n_${c}`]).map(([c, label]) => [label, r[`c_${c}`] / r[`n_${c}`] / 10]);

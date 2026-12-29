@@ -265,7 +265,7 @@ function computeAll(cfg) {
       const row = (trend.get(date)[key] ||= {});
       row.scored = (row.scored || 0) + 1;
       row.score = (row.score || 0) + COMP[at];
-      if (COMP[at] >= cfg.target) row.good = (row.good || 0) + 1;
+      if (meets(COMP[at], cfg.target)) row.good = (row.good || 0) + 1;
       for (let c = 0; c < C; c++) {
         if (!Number.isFinite(tmp[c])) continue;
         row[`c_${CATS[c].id}`] = (row[`c_${CATS[c].id}`] || 0) + tmp[c];
@@ -316,7 +316,7 @@ const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
 const scoreFmt = (x) => (Number.isFinite(x) ? String(Math.round(x)) : "---");
 function gradeOf(x, cfg = active()) {
   if (!Number.isFinite(x)) return null;
-  return (cfg.grades.find(([, lo]) => x >= lo) || ["F"])[0];
+  return (cfg.grades.find(([, lo]) => meets(x, lo)) || ["F"])[0];
 }
 function gradeTone(g, cfg = active()) {
   if (!g) return "neutral";
@@ -431,7 +431,7 @@ function renderFleet() {
   const sc = now.filter((x) => scored(x));
   const stale = now.filter((x) => STALE[x.i * DAYS + TODAY]).length;
   const avg = mean(sc.map((x) => comp(x)));
-  const good = sc.filter((x) => comp(x) >= cfg.target).length;
+  const good = sc.filter((x) => meets(comp(x), cfg.target)).length;
   const lastGrade = cfg.grades.length ? cfg.grades[cfg.grades.length - 1][0] : null;
   const low = sc.filter((x) => { const g = gradeOf(comp(x)); return g === "F" || g === lastGrade; }).length;
   const prevPairs = sc.map((x) => [x, weekAgo(x)]).filter(([, d]) => d !== null);
@@ -586,7 +586,7 @@ function cohortSection(cfg, sc) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(comp(x));
   }
-  const all = [...groups.entries()].map(([k, v]) => ({ k, n: v.length, avg: mean(v), good: v.filter((s) => s >= cfg.target).length }));
+  const all = [...groups.entries()].map(([k, v]) => ({ k, n: v.length, avg: mean(v), good: v.filter((s) => meets(s, cfg.target)).length }));
   const shown = all.filter((g) => g.n >= cfg.min_cohort).sort((a, b) => a.avg - b.avg);
   const hidden = all.length - shown.length;
   return h("section", { class: "sec", "aria-labelledby": "coh-h" },
@@ -694,7 +694,7 @@ function methodSection(cfg) {
   return h("details", { class: "method" }, h("summary", {}, "How it's scored"),
     h("p", {}, `Each computer's score is the weighted average of its category scores: ${scoredCats.map(([cid, c]) => `${catLabel(cid)} ${fmt.pct(pct(c.weight, totalW))}`).join(", ")}.`
       + (context.length ? ` ${context.map(([cid]) => catLabel(cid)).join(" and ")} ${context.length === 1 ? "is" : "are"} shown but ${context.length === 1 ? "doesn't" : "don't"} count.` : "")
-      + ` Grades: ${grades}, and F is anything lower. A good experience is ${cfg.target} or more.`),
+      + ` Grades: ${grades}, and F is anything lower. A good experience is ${cfg.target} or more. Both use the score rounded to a whole number.`),
     h("p", {}, `A category's score is the weighted average of its signals' points, from 0 to 100. A signal that doesn't apply to a computer's platform, or that the computer doesn't report, is left out unless its settings say otherwise, and the rest share its weight. Computers that haven't checked in for more than ${fmt.plural(cfg.stale_days, "day")} aren't scored, since their data is old.`),
     h("div", { class: "cols" }, Object.entries(cfg.categories).map(([cid, cat]) => h("div", {},
       h("p", {}, h("span", { class: "term" }, `${catLabel(cid)}${cat.weight > 0 ? "" : " (not scored)"}`)),
@@ -1124,7 +1124,7 @@ function renderImpact() {
     moves.push([x, after.get(x) - before.get(x)]);
   }
   const avg0 = mean(both.map((x) => before.get(x))), avg1 = mean(both.map((x) => after.get(x)));
-  const good0 = both.filter((x) => before.get(x) >= SAVED.target).length, good1 = both.filter((x) => after.get(x) >= next.target).length;
+  const good0 = both.filter((x) => meets(before.get(x), SAVED.target)).length, good1 = both.filter((x) => meets(after.get(x), next.target)).length;
   moves.sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]));
   el.replaceChildren(h("div", { class: "impact" },
     stat("Average score", `${scoreFmt(avg0)} → ${scoreFmt(avg1)}`, Number.isFinite(avg1 - avg0) ? `${avg1 - avg0 >= 0 ? "+" : "−"}${r1(Math.abs(avg1 - avg0))} points` : ""),
