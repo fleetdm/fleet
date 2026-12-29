@@ -159,7 +159,7 @@ func (c *bedrockClient) Prompt(ctx context.Context, req Request) (*Response, err
 
 	// Bedrock has no Anthropic model metadata endpoint. Use the same
 	// per-model defaults as the direct client but preserve the invocation ID.
-	client := anthropicClient{apiKey: c.apiKey, baseURL: baseURL, httpClient: c.httpClient}
+	client := anthropicClient{apiKey: c.apiKey, baseURL: baseURL, httpClient: c.httpClient, bedrock: true}
 	settings := req
 	_, settings.Model, _ = strings.Cut(req.Model, "anthropic.")
 	body, headers := client.buildRequest(settings, nil)

@@ -1148,7 +1148,7 @@ Supply the key through your GitOps secret environment on every run. Fleet encryp
 
 Use a [model](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) that supports Anthropic Messages or OpenAI Responses on the selected endpoint. Use IDs, not ARNs. A geographic or global inference profile can route data across regions. Fleet sends policy SQL or profile requests to the configured service, and generation incurs inference charges.
 
-Saving a change or running a GitOps dry run checks model metadata without generating text. Model access for generation is checked when you use the feature. The key needs [bearer token permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) for the chosen service.
+Saving a change or running a GitOps dry run checks model metadata without generating text. Model access for generation is checked when you use the feature. Fleet requires a completed assistant answer and rejects a token-limited reply even if it contains valid JSON. The key needs [bearer token permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) for the chosen service.
 
 - Runtime uses the regional Bedrock control plane with `bedrock:GetInferenceProfile` for profile IDs or `bedrock:GetFoundationModel` for direct models. Grant `bedrock:InvokeModel` for inference, including the target profile and destination models.
 - Mantle uses `bedrock-mantle:GetModel` for lookups and `bedrock-mantle:CreateInference` for generation.

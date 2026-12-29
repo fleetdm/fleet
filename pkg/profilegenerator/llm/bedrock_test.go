@@ -66,7 +66,7 @@ func TestBedrockModelRoutes(t *testing.T) {
 						if strings.Contains(tc.model, "haiku-4-5") {
 							assert.NotContains(t, body, "output_config")
 						}
-						reply = `{"stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":55,"output_tokens":2}}`
+						reply = `{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":55,"output_tokens":2}}`
 					} else {
 						assert.Equal(t, "Bearer "+testAPIKey, r.Header.Get("Authorization"))
 						assert.Equal(t, false, body["store"])
@@ -87,7 +87,7 @@ func TestBedrockModelRoutes(t *testing.T) {
 						} else {
 							assert.Equal(t, "shared\n\nprivate", body["instructions"])
 						}
-						reply = `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}],"usage":{"input_tokens":55,"output_tokens":2}}`
+						reply = `{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{}"}]}],"usage":{"input_tokens":55,"output_tokens":2}}`
 					}
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
@@ -132,6 +132,50 @@ func TestBedrockRejectsIncompleteResponse(t *testing.T) {
 	answer, err := client.Prompt(t.Context(), Request{Model: "openai.gpt-oss-20b", Prompt: testPrompt})
 	require.Error(t, err)
 	assert.Nil(t, answer)
+}
+
+func TestBedrockMissingTextAnswer(t *testing.T) {
+	client, err := NewWithBaseURL(ProviderOpenAI, testAPIKey, mantleURL)
+	require.NoError(t, err)
+	client.(*bedrockClient).httpClient.Transport = bedrockTransport(func(r *http.Request) (*http.Response, error) {
+		reply := `{"status":"completed","output":[{"type":"reasoning","status":"completed"}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	})
+	answer, err := client.Prompt(t.Context(), Request{Model: "openai.gpt-oss-20b", Prompt: testPrompt, TextAnswer: true})
+	require.Error(t, err)
+	assert.Nil(t, answer)
+}
+
+func TestBedrockAnswerBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider Provider
+		model    string
+		reply    string
+		want     string
+	}{
+		{"Claude token limit", ProviderAnthropic, testClaude, `{"type":"message","role":"assistant","stop_reason":"max_tokens","content":[{"type":"text","text":"{}"}]}`, ""},
+		{"Claude user input", ProviderAnthropic, testClaude, `{"type":"message","role":"user","stop_reason":"end_turn","content":[{"type":"text","text":"{}"}]}`, ""},
+		{"Claude multiple blocks", ProviderAnthropic, testClaude, `{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"thinking","thinking":"private"},{"type":"text","text":"first "},{"type":"text","text":"second"}]}`, "first second"},
+		{"GPT incomplete message", ProviderOpenAI, "us.openai.gpt-5.4", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"{}"}]}]}`, ""},
+		{"GPT user input", ProviderOpenAI, "us.openai.gpt-5.4", `{"status":"completed","output":[{"type":"message","role":"user","status":"completed","content":[{"type":"output_text","text":"{}"}]}]}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := NewWithBaseURL(tc.provider, testAPIKey, runtimeURL)
+			require.NoError(t, err)
+			client.(*bedrockClient).httpClient.Transport = bedrockTransport(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.reply)), Request: r}, nil
+			})
+			answer, err := client.Prompt(t.Context(), Request{Model: tc.model, Prompt: testPrompt, TextAnswer: tc.want != ""})
+			if tc.want == "" {
+				require.Error(t, err)
+				assert.Nil(t, answer)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, answer.Text)
+		})
+	}
 }
 
 func TestBedrockDestinations(t *testing.T) {

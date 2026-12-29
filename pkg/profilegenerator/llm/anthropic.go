@@ -21,6 +21,7 @@ type anthropicClient struct {
 	apiKey     string
 	baseURL    string
 	httpClient *http.Client
+	bedrock    bool
 }
 
 // anthropicModelInfos caches what each model supports, for the life of the process, so a model that doesn't support
@@ -189,6 +190,8 @@ type anthropicThinking struct {
 }
 
 type anthropicResponse struct {
+	Type    string `json:"type"`
+	Role    string `json:"role"`
 	Content []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -311,19 +314,31 @@ func (c *anthropicClient) prompt(ctx context.Context, req Request, body anthropi
 	if answer.StopReason == "refusal" {
 		return nil, &Error{Category: CategoryRefused, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
-	// With thinking on, the first block can be a thinking block rather than the answer.
+	usage := Usage{
+		InputTokens:      answer.Usage.InputTokens,
+		OutputTokens:     answer.Usage.OutputTokens,
+		CacheReadTokens:  answer.Usage.CacheReadInputTokens,
+		CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
+	}
+	if c.bedrock && (answer.Type != "message" || answer.Role != "assistant" ||
+		(answer.StopReason != "end_turn" && answer.StopReason != "stop_sequence")) {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	}
+	// Bedrock may split a single answer across text blocks interspersed with thinking.
+	var text strings.Builder
 	for _, block := range answer.Content {
 		if block.Type != "text" {
 			continue
 		}
-		return answerFrom(req, block.Text, Usage{
-			InputTokens:      answer.Usage.InputTokens,
-			OutputTokens:     answer.Usage.OutputTokens,
-			CacheReadTokens:  answer.Usage.CacheReadInputTokens,
-			CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
-		}, resp.statusCode)
+		if !c.bedrock {
+			return answerFrom(req, block.Text, usage, resp.statusCode)
+		}
+		text.WriteString(block.Text)
 	}
-	return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	if text.Len() == 0 {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	}
+	return answerFrom(req, text.String(), usage, resp.statusCode)
 }
 
 type anthropicErrorBody struct {

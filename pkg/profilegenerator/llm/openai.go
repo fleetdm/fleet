@@ -171,7 +171,9 @@ type openAIResponse struct {
 }
 
 type openAIOutputItem struct {
-	Type string `json:"type"`
+	Type   string `json:"type"`
+	Role   string `json:"role"`
+	Status string `json:"status"`
 	// Phase is "commentary" for an interim message and "final_answer" for the answer, on models that send it.
 	Phase   string `json:"phase"`
 	Content []struct {
@@ -382,6 +384,9 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 	// The answer's text can come in more than one part.
 	var text strings.Builder
 	if message := answerMessage(answer.Output); message != nil {
+		if c.bedrock && (message.Role != "assistant" || message.Status != "completed") {
+			return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+		}
 		for _, content := range message.Content {
 			switch content.Type {
 			case "refusal":
@@ -390,6 +395,9 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 				text.WriteString(content.Text)
 			}
 		}
+	}
+	if c.bedrock && text.Len() == 0 {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
 	response, err := answerFrom(req, text.String(), Usage{
 		InputTokens:      answer.Usage.InputTokens,
