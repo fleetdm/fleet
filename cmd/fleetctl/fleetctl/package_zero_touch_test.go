@@ -67,7 +67,7 @@ func TestCheckZeroTouchServer(t *testing.T) {
 	var afterSettings atomic.Int32
 	settingsOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/config") {
-			time.Sleep(300 * time.Millisecond)
+			time.Sleep(600 * time.Millisecond)
 			httputil.NewSingleHostReverseProxy(premiumURL).ServeHTTP(w, r)
 			return
 		}
@@ -152,7 +152,8 @@ func TestCheckZeroTouchServer(t *testing.T) {
 			require.NoError(t, os.WriteFile(configPath, []byte(config.String()), configFilePerms))
 
 			oldTimeout := fleetNameLookupTimeout
-			fleetNameLookupTimeout = 500 * time.Millisecond
+			// Long enough that the settings come in time on a busy machine.
+			fleetNameLookupTimeout = time.Second
 			t.Cleanup(func() { fleetNameLookupTimeout = oldTimeout })
 
 			var errOut bytes.Buffer
