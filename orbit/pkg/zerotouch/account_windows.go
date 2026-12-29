@@ -485,16 +485,16 @@ func newSetupAccountPassword() (string, bool, error) {
 	if err != nil || !ours {
 		return "", false, err
 	}
+	// Nobody signs in with this account. MDM enrollment as this account works without the entry, so a failure is only logged.
+	if err := hideFromSignInScreen(SetupAccountName); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: hide the setup account")
+	}
 	password, err := newRandomPassword()
 	if err != nil {
 		return "", false, err
 	}
 	if err := setPassword(SetupAccountName, password); err != nil {
 		return "", false, err
-	}
-	// Nobody signs in with this account. MDM enrollment as this account works without the entry, so a failure is only logged.
-	if err := hideFromSignInScreen(SetupAccountName); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: hide the setup account")
 	}
 	return password, true, nil
 }

@@ -280,7 +280,8 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		assert.Equal(t, 1, strings.Count(fn, removal), removal)
 	}
 
-	// Only the hiding entry of fleetd's own setup account goes. Before the view account, whose failed removal skips the rest.
+	// Only the hiding entry of fleetd's own setup account goes. Before the view account, whose failed removal
+	// skips the rest.
 	assert.Equal(t, zerotouch.SetupAccountName, zeroTouchSetupAccountName)
 	assert.Equal(t, zerotouch.SetupAccountDescription, zeroTouchSetupAccountDescription)
 	unhide := `Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` +

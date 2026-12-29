@@ -648,7 +648,7 @@ function Force-Remove-Orbit {
     Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
 
     #Remove the hidden account that shows the zero-touch sign-in page, if fleetd created it. Best effort: Get-LocalUser isn't
-    #on every supported Windows version, and the uninstall mustn't fail over it. An account that stays also stays hidden.
+    #on every supported Windows version, and the uninstall mustn't fail over it. If that account stays, it also stays hidden.
     if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
       try {
         #The setup account's hiding entry, if the account is fleetd's own.
