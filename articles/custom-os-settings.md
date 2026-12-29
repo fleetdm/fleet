@@ -4,11 +4,15 @@ In Fleet you can use configuration profiles to enforce OS settings like security
 
 ## Create configuration profile
 
-For Apple and Windows hosts, the quickest way to start is to describe the setting you want and let Fleet generate the profile with AI. Learn how in [Enforce](#enforce).
+Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for Android is [coming soon](https://github.com/fleetdm/fleet/issues/54801).
 
-To build a profile yourself, for macOS, iOS, and iPadOS hosts, Fleet recommends the [iMazing Profile Creator](https://imazing.com/profile-editor) tool for creating and exporting macOS configuration profiles. Fleet signs these profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
+By default, the builder uses Fleet's AI. To use your company's approved LLM instead, see [Bring your own (BYO) AI](https://fleetdm.com/guides/byo-ai).
 
-For Windows hosts, copy this [Windows configuration profile template](https://fleetdm.com/example-windows-profile) and update the profile using any [configuration service providers (CSPs)](https://fleetdm.com/guides/creating-windows-csps) from [Microsoft's MDM protocol](https://learn.microsoft.com/en-us/windows/client-management/mdm/). For local testing on Windows, [SyncMLViewer](https://github.com/okieselbach/SyncMLViewer/releases) is a useful GUI tool for inspecting MDM traffic.
+You can also [use your own AI tool](https://fleetdm.com/guides/build-configuration-profiles-with-ai), like Copilot or Claude.
+
+For third-party macOS apps, like Google Chrome or Zoom, use [iMazing Profile Editor](https://imazing.com/profile-editor). Builder support is [coming soon](https://github.com/fleetdm/fleet/issues/57412).
+
+Fleet signs Apple profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
 
 For Android hosts, copy this [Android configuration profile template](https://fleetdm.com/learn-more-about/example-android-profile) and update the profile using the options available in [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#resource:-policy). To learn how, watch [this video](https://youtu.be/Jk4Zcb2sR1w). To learn more about the different settings availabe for fully managed vs. BYOD Android devices, see [Google's documentation](https://support.google.com/work/android/topic/9621435?hl=en&ref_topic=6151012,6090502,6090491,&sjid=13375704519136380831-NA).
 
@@ -131,7 +135,7 @@ Some requests are declined, for example a certificate (SCEP) request or Platform
 
 ### What Fleet sends to the LLM
 
-When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
+When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. If you [bring your own AI](https://fleetdm.com/guides/byo-ai), Fleet sends them to your provider instead. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
 
 To turn off AI profile generation, turn off **Generative AI** in **Settings > Organization settings > Advanced options**. This also turns off [AI-assisted policy descriptions and resolutions](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions). In GitOps, set `server_settings.ai_features_disabled: true`.
 
@@ -196,9 +200,7 @@ How to deliver user-scoped configuration profiles:
 
 For `.mobileconfig` configuration profiles:
 
-1. If you use iMazing Profile Creator, open your configuration profile in iMazing, select the **General** tab and update the **Payoad Scope** to **User**.
-
-2. If you edit your configuration profiles in a text editor, open the configuraiton profile in your text editor, find or add the `PayloadScope` key, and set the value to `User`. Here's an example `.mobileconfig` snippet:
+Open the configuration profile in a text editor, find or add the `PayloadScope` key, and set the value to `User`. If you use iMazing Profile Editor, select the **General** tab and set **Payload Scope** to **User** instead. Here's an example `.mobileconfig` snippet:
 
 ```
 <?xml version="1.0" encoding="UTF-8"?>
