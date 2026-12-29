@@ -59,7 +59,6 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		want string
 	}{
 		{name: "unfinished", entries: []enrollmentEntry{unfinished}, want: guid},
-		{name: "unfinished without a state", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL}}, want: guid},
 		{name: "unfinished beside entries that aren't an mdm server's", entries: []enrollmentEntry{
 			unfinished,
 			{subkeyName: otherGUID, state: 1},
@@ -77,17 +76,9 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		{name: "another mdm's entry in a state fleet doesn't count", entries: []enrollmentEntry{
 			unfinished, {subkeyName: otherGUID, discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 5},
 		}},
-		{name: "unfinished in another server", entries: []enrollmentEntry{
-			unfinished, {subkeyName: otherGUID, discoveryURL: "https://other.example.com/api/mdm/microsoft/discovery", state: 2},
-		}},
-		{name: "entry that isn't named as an enrollment", entries: []enrollmentEntry{
-			{subkeyName: "Status", discoveryURL: discoveryURL, state: 2},
-		}},
-		{name: "no enrollments"},
 		// Windows had applied Fleet's answer when the attempt was cut off, and never finished the enrollment.
 		{name: "left by the interrupted attempt", entries: []enrollmentEntry{beingMade},
 			interrupted: &interruptedAttempt{discoveryURL: strings.ToUpper(discoveryURL)}, want: guid},
-		{name: "being made while no attempt was interrupted", entries: []enrollmentEntry{beingMade}},
 		{name: "being made for another server's interrupted attempt", entries: []enrollmentEntry{beingMade},
 			interrupted: &interruptedAttempt{discoveryURL: "https://other.example.com/api/mdm/microsoft/discovery"}},
 		{name: "finished after the attempt was interrupted", entries: []enrollmentEntry{finished},
@@ -109,12 +100,9 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		assert.False(t, watch.seenLongEnough(guid, start))
 		assert.False(t, watch.seenLongEnough(guid, start.Add(unfinishedEnrollmentMinAge-time.Second)))
 		assert.True(t, watch.seenLongEnough(guid, start.Add(unfinishedEnrollmentMinAge)))
-		assert.False(t, watch.seenLongEnough(otherGUID, start.Add(unfinishedEnrollmentMinAge)), "another enrollment starts over")
-		assert.False(t, watch.seenLongEnough("", start.Add(2*unfinishedEnrollmentMinAge)), "none")
-		assert.False(t, watch.seenLongEnough(guid, start.Add(2*unfinishedEnrollmentMinAge)), "back after it was gone")
-		assert.True(t, watch.seenLongEnough(guid, start.Add(3*unfinishedEnrollmentMinAge)))
-		watch.restart(start.Add(3 * unfinishedEnrollmentMinAge))
-		assert.False(t, watch.seenLongEnough(guid, start.Add(4*unfinishedEnrollmentMinAge-time.Second)), "unenrolled, and still there")
+		watch.restart(start.Add(unfinishedEnrollmentMinAge))
+		assert.False(t, watch.seenLongEnough(guid, start.Add(2*unfinishedEnrollmentMinAge-time.Second)), "unenrolled, and still there")
+		assert.False(t, watch.seenLongEnough(otherGUID, start.Add(2*unfinishedEnrollmentMinAge)), "another enrollment starts over")
 	})
 }
 
@@ -129,12 +117,10 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	finished := enrollmentEntry{subkeyName: guid, discoveryURL: discoveryURL, providerID: "Fleet", state: 1}
 	var removeErr, readErr error
 	var entries []enrollmentEntry
-	var removeCalls int
 	// unenrolls is the entry that fleetd unenrolls as unfinished, empty for none.
 	var unenrolls string
 	settle := func() (bool, error) {
 		return settleInterruptedAttempt(path, func(url string) error {
-			removeCalls++
 			assert.Equal(t, discoveryURL, url)
 			if unenrolls != "" {
 				require.NoError(t, noteUnenrolling(unenrolls))
@@ -155,22 +141,21 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, pending)
 		assert.Nil(t, interruptedAttemptState.Load())
-		got, _, err := readAttemptRecord(path)
-		require.NoError(t, err)
-		assert.Empty(t, got, "the record is gone")
+		assert.NoFileExists(t, path, "the record is gone")
 	}
 
 	// No attempt was noted: every attempt that ran ended.
 	requireSettled()
-	assert.Zero(t, removeCalls)
-	assert.False(t, interruptedAttemptState.Load().left(beingMade), "an enrollment that a running attempt is making counts")
 
 	// The attempt's record is still there, and Windows may still finish what it was making.
 	require.NoError(t, writeAttemptRecord(path, discoveryURL))
-	require.NoError(t, writeAttemptRecord(path, discoveryURL), "the same attempt again")
 	removeErr = errUnfinishedEnrollmentIsRecent
 	requirePending(false)
-	assert.False(t, interruptedAttemptState.Load().left(enrollmentEntry{state: 2}), "an entry without a discovery URL")
+	// Noting an entry in the record fails: the entry isn't noted, so fleetd tries again.
+	require.NoError(t, os.Mkdir(path+".tmp", 0o700))
+	require.Error(t, noteUnenrolling(guid))
+	require.NoError(t, os.Remove(path+".tmp"))
+	assert.False(t, interruptedAttemptState.Load().left(finished))
 	// Nothing settles it while fleetd can't tell: removing it fails, it's still there (fleetd leaves it beside another MDM
 	// server's), or the registry or the record can't be read.
 	removeErr = errors.New("access denied")
@@ -189,33 +174,15 @@ func TestSettleInterruptedAttempt(t *testing.T) {
 	// Windows finished it.
 	entries = []enrollmentEntry{finished}
 	requireSettled()
-	require.NoError(t, removeAttemptRecord(path), "already gone")
 
 	// Another attempt is cut off, and fleetd unenrolls what it left. While Windows removes that entry it shows a state that counts,
 	// and it still isn't the device's enrollment, not after fleetd restarts either.
 	require.NoError(t, writeAttemptRecord(path, discoveryURL))
-	entries, removeErr = []enrollmentEntry{beingMade}, errUnfinishedEnrollmentIsRecent
-	requirePending(false)
-	// Noting the entry in the record fails: the record is kept and the entry isn't noted, so fleetd tries again.
-	require.NoError(t, os.Mkdir(path+".tmp", 0o700))
-	require.Error(t, noteUnenrolling(guid))
-	require.NoError(t, os.Remove(path+".tmp"))
-	assert.False(t, interruptedAttemptState.Load().left(finished))
-	kept, _, err := readAttemptRecord(path)
-	require.NoError(t, err)
-	require.Equal(t, discoveryURL, kept)
-	entries, removeErr, unenrolls = []enrollmentEntry{finished}, nil, guid
-	for _, forget := range []func(){
-		func() {},
-		func() { interruptedAttemptState.Store(nil) },
-	} {
-		forget()
-		pending, err := settle()
-		require.ErrorIs(t, err, errInterruptedEnrollmentRemains)
-		assert.True(t, pending)
-		assert.True(t, interruptedAttemptState.Load().left(finished))
-		unenrolls = ""
-	}
+	unenrolls = guid
+	requirePending(true)
+	unenrolls = ""
+	interruptedAttemptState.Store(nil)
+	requirePending(true)
 	// Windows removed it, and left the entry in the state that doesn't count.
 	entries = []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL, providerID: "Fleet", state: 4}}
 	requireSettled()

@@ -25,7 +25,3 @@ func HasActiveFleetEnrollment() bool {
 func BindFleetEnrollmentToSystem() (string, error) {
 	return "", nil
 }
-
-func SettleInterruptedAttempt(string) (pending bool, err error) {
-	return false, nil
-}
