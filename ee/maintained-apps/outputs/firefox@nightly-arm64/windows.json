@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "164.2612.1109.0",
+      "version": "164.2612.2121.0",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation' AND version_compare(version, '164.2612.1109.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation' AND version_compare(version, '164.2612.2121.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'firefox.exe');"
       },
-      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/12/2026-12-11-09-58-20-mozilla-central/firefox-164.0a1.multi.win64-aarch64.installer.msix",
+      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/12/2026-12-21-21-51-06-mozilla-central/firefox-164.0a1.multi.win64-aarch64.installer.msix",
       "install_script_ref": "55154fb6",
       "uninstall_script_ref": "f0d0fed1",
-      "sha256": "6a8c516d9c6b16f728fa2a97717907efc69b47663f35700111f77769d10c9b13",
+      "sha256": "ed1eb9b5eee9020f8a10aefe242ac223fd5f3c88adf338982533937591889a39",
       "default_categories": [
         "Browsers"
       ]

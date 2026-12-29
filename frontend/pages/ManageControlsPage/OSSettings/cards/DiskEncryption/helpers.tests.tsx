@@ -15,6 +15,12 @@ describe("getErrorMessage", () => {
     );
   });
 
+  it("returns the server's custom profile conflict as is", () => {
+    const reason =
+      "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first.";
+    expect(getErrorMessage(createApiError(reason))).toBe(reason);
+  });
+
   it("falls back to a generic message when there is no reason", () => {
     expect(getErrorMessage(new Error("network"))).toBe(
       "Could not update the disk encryption settings. Please try again."

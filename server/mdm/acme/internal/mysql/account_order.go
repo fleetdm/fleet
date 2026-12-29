@@ -197,12 +197,26 @@ func (ds *Datastore) CreateOrder(ctx context.Context, order *types.Order, author
 }
 
 func (ds *Datastore) FinalizeOrder(ctx context.Context, orderID uint, csrPEM string, certSerial int64) error {
-	const stmt = `UPDATE acme_orders SET status = ?, finalized=1, certificate_signing_request = ?, issued_certificate_serial = ? WHERE id = ?`
-	_, err := ds.writer(ctx).ExecContext(ctx, stmt, types.OrderStatusValid, csrPEM, certSerial, orderID)
+	const stmt = `UPDATE acme_orders SET status = ?, finalized = 1, certificate_signing_request = ?, issued_certificate_serial = ?
+		WHERE id = ? AND status = ? AND finalized = 0`
+	res, err := ds.writer(ctx).ExecContext(ctx, stmt, types.OrderStatusValid, csrPEM, certSerial, orderID, types.OrderStatusReady)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "update acme order with signed certificate")
 	}
-	return nil
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "count updated acme orders")
+	}
+	if updated > 0 {
+		return nil
+	}
+
+	// The order did not take this certificate, so nothing will ever serve it.
+	const revokeStmt = `UPDATE identity_certificates SET revoked = 1 WHERE serial = ?`
+	if _, err := ds.writer(ctx).ExecContext(ctx, revokeStmt, certSerial); err != nil {
+		return ctxerr.Wrap(ctx, err, "revoke certificate signed for acme order")
+	}
+	return ctxerr.Wrap(ctx, types.OrderNotReadyError(fmt.Sprintf("Order %d is not ready to be finalized.", orderID)))
 }
 
 func (ds *Datastore) GetOrderByID(ctx context.Context, accountID, orderID uint) (*types.Order, []*types.Authorization, error) {

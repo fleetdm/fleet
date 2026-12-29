@@ -196,7 +196,7 @@ fi
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
 rm -rf "$APPDIR/.Loom.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Loom.app" "$APPDIR/.Loom.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Loom.app.fleet-new" || ! cp -R "$TMPDIR/Loom.app" "$APPDIR/.Loom.app.fleet-new/Loom.app"; then
 	rm -rf "$APPDIR/.Loom.app.fleet-new"
 	exit 1
 fi
@@ -211,13 +211,16 @@ if [ -d "$APPDIR/Loom.app" ] && ! mv "$APPDIR/Loom.app" "$TMPDIR/Loom.app.bkp"; 
 	rm -rf "$APPDIR/.Loom.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Loom.app.fleet-new" "$APPDIR/Loom.app"; then
+if ! mv "$APPDIR/.Loom.app.fleet-new/Loom.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Loom.app.fleet-new"
-	if [ -d "$TMPDIR/Loom.app.bkp" ]; then
+	if [ -e "$APPDIR/Loom.app" ]; then
+		echo "Loom.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Loom.app.bkp" ]; then
 		mv "$TMPDIR/Loom.app.bkp" "$APPDIR/Loom.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Loom.app.fleet-new"
 # If Loom 0.x was running, open Loom 2 in its place.
 if [[ "${APP_WAS_RUNNING_com_loom_desktop:-0}" == "1" ]]; then
 	export APP_WAS_RUNNING_com_loom_desktop_native=1

@@ -498,6 +498,8 @@ data class EnrollResponse(
 
 @Serializable
 private data class GetConfigRequest(
+    // ⚠️ Must stay the first field. The server reads the node key before the rest of the body and rejects the
+    // request otherwise, which makes the agent re-enroll.
     @SerialName("orbit_node_key")
     val orbitNodeKey: String,
 )
@@ -661,7 +663,7 @@ data class GetCertificateTemplateResponse(
     val fleetChallenge: String? = null,
 
     @Transient
-    val keyLength: Int = 2048,
+    val keyLength: Int = 4096,
 
     @Transient
     val signatureAlgorithm: String = "SHA256withRSA",

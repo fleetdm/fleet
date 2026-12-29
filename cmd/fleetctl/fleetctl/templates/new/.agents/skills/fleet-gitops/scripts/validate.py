@@ -3,7 +3,7 @@
 
 Usage:
   validate.py [ROOT] [--offline] [--ddf-dir DIR]
-  validate.py --table NAME
+  validate.py --table NAME [--offline]
 
 ROOT is the directory containing default.yml (default: found from the current
 directory). Exit status is 1 when anything FAILs.
@@ -68,6 +68,8 @@ LABEL_RULES = {
 AUTOMATION_KEYS = ("install_software", "run_script", "resend_configuration_profile", "calendar_events_enabled",
                    "conditional_access_enabled", "webhooks_and_tickets_enabled")
 PATCH_OPTIONS = ("force_patch", "patch_when_closed", "notify_before_patching", "patch_deadline")
+SOFTWARE_KEYS = ("packages", "app_store_apps", "fleet_maintained_apps", "patch_deadline_settings")
+PATCH_DEADLINE_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PATH_KEYS = {"path", "package_path", "apple_setup_assistant", "end_user_license_agreement", "activation"}
 GLOB_CHARS = set("*?[{")
 SCRIPT_EXTS = {".sh", ".ps1", ".py"}
@@ -95,6 +97,9 @@ ANDROID_PREMIUM = {"systemUpdate"}
 SQL_ALIAS_STOPWORDS = {"where", "on", "join", "left", "right", "inner", "cross", "natural", "outer", "group", "order",
                        "limit", "union", "using", "having", "and", "or", "not", "as", "set", "when", "then", "else",
                        "end", "select", "from", "values", "intersect", "except", "with"}
+# osquery bundles SQLite 3.42 (no jsonb_*), and its authorizer only allows these pragmas.
+SQLITE_TABLE_FUNCTIONS = {"json_each", "json_tree", "pragma_table_info", "pragma_table_xinfo", "pragma_function_list",
+                          "pragma_collation_list"}
 
 
 # ---------------------------------------------------------------- reporting
@@ -104,10 +109,11 @@ class Ctx:
         self.root = root
         self.offline = offline
         self.ddf_dir = ddf_dir
-        self.findings = []  # (level, relpath, message)
+        self.findings = set()  # (level, relpath, message); a file referenced from several fleet files is checked once per reference
         self.yaml_cache = {}
         self.yaml_backend = detect_yaml_backend()
         self._schema = None
+        self.schema_data = None
         self._catalog = None
         self._android = None
         self._ddf_text = None
@@ -125,7 +131,7 @@ class Ctx:
             return str(p)
 
     def add(self, level, path, msg):
-        self.findings.append((level, self.rel(path) if path else "", msg))
+        self.findings.add((level, self.rel(path) if path else "", msg))
 
     def fail(self, path, msg):
         self.add("FAIL", path, msg)
@@ -140,6 +146,7 @@ class Ctx:
     def schema(self):
         if self._schema is None:
             data = load_reference(self, "osquery_fleet_schema.json", ["schema/osquery_fleet_schema.json"], OSQUERY_SCHEMA_URL)
+            self.schema_data = data
             self._schema = {}
             for t in data or []:
                 self._schema[t["name"]] = {
@@ -207,12 +214,17 @@ def load_reference(ctx, cache_name, local_candidates, url):
         cache.write_bytes(body)
         return data
     except Exception as e:  # noqa: BLE001 - any network or parse failure just disables the check
-        ctx.info("", f"couldn't download {url}: {e}")
         if cache.is_file():
             try:
-                return json.loads(cache.read_text())
+                data = json.loads(cache.read_text())
+                mtime = cache.stat().st_mtime
+                date = time.strftime("%Y-%m-%d", time.localtime(mtime))
+                days = int((time.time() - mtime) // 86400)
+                ctx.warn("", f"using cached {cache_name} from {date} ({days} days old); download failed: {e}")
+                return data
             except ValueError as e2:
                 ctx.info("", f"stale cache file {cache} is unreadable too ({e2})")
+        ctx.info("", f"couldn't download {url}: {e}")
         return None
 
 
@@ -438,23 +450,47 @@ def strip_sql(sql):
     return sql
 
 
+def move_table_function_args(s):
+    """Move SQLite table-valued function arguments to the end of s.
+
+    A call's parentheses would end the comma-separated source list, hiding the sources after it. Keeping the
+    arguments means a subquery inside them is still checked. The ";" separators keep an argument from reading as an
+    alias of the query's last source."""
+    call = re.compile(r"(?i)\b(?:" + "|".join(SQLITE_TABLE_FUNCTIONS) + r")\s*\(")
+    args = []
+    while True:
+        m = call.search(s)
+        if not m:
+            return s + "".join(" ; " + a for a in args)
+        depth = 0
+        for end in range(m.end() - 1, len(s)):
+            depth += {"(": 1, ")": -1}.get(s[end], 0)
+            if depth == 0:
+                break
+        args.append(s[m.end():end])
+        s = s[:m.end() - 1] + " " + s[end + 1:]
+
+
 def extract_tables(sql):
-    """Return {table_name: {aliases}} for every FROM/JOIN source that isn't a CTE or subquery."""
-    s = strip_sql(sql)
-    ctes = {m.group(1).lower() for m in re.finditer(r"(?i)\b([a-z_][a-z0-9_]*)\s+AS\s*\(\s*SELECT", s)}
+    """Return {table_name: {aliases}} for every FROM/JOIN source that isn't a CTE, subquery, or SQLite table-valued function."""
+    s = move_table_function_args(strip_sql(sql))
+    # A CTE may have a column list and a VALUES body: setting(name, guid) AS (VALUES ...). Requiring the body keyword
+    # keeps named windows (WINDOW w AS (PARTITION BY ...)) out.
+    ctes = {m.group(1).lower() for m in re.finditer(
+        r"(?i)\b([a-z_][a-z0-9_]*)(?:\s*\([^()]*\))?\s+AS\s*(?:NOT\s+)?(?:MATERIALIZED\s*)?\(\s*(?:SELECT|VALUES|WITH)\b", s)}
     tables = {}
-    pattern = re.compile(r"(?i)\b(FROM|JOIN)\s+([a-z_][a-z0-9_]*)(?:\s+(?:AS\s+)?([a-z_][a-z0-9_]*))?"
-                         r"((?:\s*,\s*[a-z_][a-z0-9_]*(?:\s+(?:AS\s+)?[a-z_][a-z0-9_]*)?)*)")
+    # A keyword can't be an alias, or the JOIN in "FROM a JOIN b" would be consumed and b never checked.
+    alias_re = r"(?:\s+(?:AS\s+)?(?!(?:" + "|".join(sorted(SQL_ALIAS_STOPWORDS)) + r")\b)([a-z_][a-z0-9_]*))?"
+    pattern = re.compile(r"(?i)\b(FROM|JOIN)\s+([a-z_][a-z0-9_]*)" + alias_re
+                         + r"((?:\s*,\s*[a-z_][a-z0-9_]*" + alias_re + r")*)")
     for m in pattern.finditer(s):
         sources = [(m.group(2), m.group(3))]
-        for extra in re.finditer(r",\s*([a-z_][a-z0-9_]*)(?:\s+(?:AS\s+)?([a-z_][a-z0-9_]*))?", m.group(4) or "", re.I):
+        for extra in re.finditer(r",\s*([a-z_][a-z0-9_]*)" + alias_re, m.group(4) or "", re.I):
             sources.append((extra.group(1), extra.group(2)))
         for name, alias in sources:
             name = name.lower()
-            if name in ctes:
+            if name in ctes or name in SQLITE_TABLE_FUNCTIONS:
                 continue
-            if alias and alias.lower() in SQL_ALIAS_STOPWORDS:
-                alias = None
             tables.setdefault(name, set())
             if alias:
                 tables[name].add(alias.lower())
@@ -797,9 +833,10 @@ def check_software(ctx, fs, software):
     if not isinstance(software, dict):
         ctx.fail(src, "'software' must be a mapping")
         return
-    unknown = set(software) - {"packages", "app_store_apps", "fleet_maintained_apps"}
+    unknown = set(software) - set(SOFTWARE_KEYS)
     if unknown:
-        ctx.fail(src, f"unknown software key(s) {sorted(unknown)}; allowed: packages, app_store_apps, fleet_maintained_apps")
+        ctx.fail(src, f"unknown software key(s) {sorted(unknown)}; allowed: {', '.join(SOFTWARE_KEYS)}")
+    check_patch_deadline_settings(ctx, src, software.get("patch_deadline_settings"))
 
     packages = software.get("packages")
     if isinstance(packages, list):
@@ -893,6 +930,61 @@ def check_software(ctx, fs, software):
         check_bool(ctx, isrc, merged, "setup_experience", what)
         check_categories(ctx, isrc, merged, what)
         walk_paths(ctx, isrc, {k: v for k, v in item.items() if k in ("install_script", "uninstall_script", "post_install_script", "pre_install_query", "icon")}, what)
+
+
+def unquoted_hhmm(value, backend):
+    """fleetctl reads an unquoted 17:00 as a string, but YAML 1.1 reads it as a base-60 int: 17*60 in PyYAML (only
+    with a nonzero first digit) and 17*3600 in Ruby. Return the H:MM it came from, or None for a plain number."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return None
+    if backend == "ruby":
+        if value % 60:
+            return None
+        value //= 60
+    elif value < 60:
+        return None
+    h, m = divmod(value, 60)
+    return f"{h}:{m:02d}" if h <= 23 else None
+
+
+def patch_deadline_error(days, tm, backend):
+    """Return the first error fleet.ValidatePatchDeadlineSettings would report, or None."""
+    if days is None or days == []:
+        return '"days" must include at least one day.'
+    if not isinstance(days, list):
+        return '"days" must be a list of days, for example ["monday", "wednesday"].'
+    seen = set()
+    for day in days:
+        if not isinstance(day, str) or day not in PATCH_DEADLINE_DAYS:
+            options = ", ".join(f'"{d}"' for d in PATCH_DEADLINE_DAYS[:-1])
+            return (f'"days" includes an invalid value "{"null" if day is None else day}". '
+                    f'Options are {options}, and "{PATCH_DEADLINE_DAYS[-1]}".')
+        if day in seen:
+            return f'"days" includes "{day}" more than once.'
+        seen.add(day)
+    tm = unquoted_hhmm(tm, backend) or tm
+    if tm is None or tm == "":
+        return '"time" is required.'
+    if not isinstance(tm, str):
+        return '"time" must be wrapped in quotes, for example "17:00".'
+    hm = re.fullmatch(r"(\d{1,2}):(\d{2})", tm)
+    if not hm or int(hm.group(1)) > 23 or int(hm.group(2)) > 59:
+        return '"time" must be in HH:MM (24-hour) format, for example "17:00".'
+    return None
+
+
+def check_patch_deadline_settings(ctx, src, settings):
+    what = "software.patch_deadline_settings"
+    if settings is None:  # fleetctl reads null as unset
+        return
+    if not isinstance(settings, dict):
+        ctx.fail(src, f"{what} must be a mapping with 'days' and 'time'")
+        return
+    for k in sorted(set(settings) - {"days", "time"}):
+        ctx.fail(src, f"{what}: unknown key '{k}'")
+    err = patch_deadline_error(settings.get("days"), settings.get("time"), ctx.yaml_backend)
+    if err:
+        ctx.fail(src, f"{what}: {err}")
 
 
 def check_package(ctx, f, pkg, fs):
@@ -1329,17 +1421,18 @@ def regex_only_checks(ctx, src):
         ctx.fail(src, f"'{m.group(1)}: {m.group(2)}' must be quoted so YAML keeps it a string")
 
 
-def print_table(name):
-    ctx = Ctx(Path.cwd())
+def print_table(name, offline=False):
+    ctx = Ctx(Path.cwd(), offline=offline)
     schema = ctx.schema()
+    for level, _, msg in ctx.findings:
+        print(f"{level:4} {msg}", file=sys.stderr)
     if not schema:
         sys.exit("osquery schema unavailable")
     t = schema.get(name)
     if not t:
         hint = difflib.get_close_matches(name, schema.keys(), n=5)
         sys.exit(f"no table named {name!r}" + (f"; close matches: {', '.join(hint)}" if hint else ""))
-    data = load_reference(ctx, "osquery_fleet_schema.json", ["schema/osquery_fleet_schema.json"], OSQUERY_SCHEMA_URL)
-    entry = next(x for x in data if x["name"] == name)
+    entry = next(x for x in ctx.schema_data if x["name"] == name)
     print(f"{name}  platforms: {', '.join(sorted(t['platforms']))}  evented: {t['evented']}")
     print(f"  {entry.get('description', '').strip()}")
     print(f"  https://fleetdm.com/tables/{name}")
@@ -1360,7 +1453,7 @@ def main():
     ap.add_argument("--table", help="print an osquery table's platforms and columns, then exit")
     args = ap.parse_args()
     if args.table:
-        print_table(args.table)
+        print_table(args.table, offline=args.offline)
         return 0
     root = find_root(args.root)
     ctx = Ctx(root, offline=args.offline, ddf_dir=args.ddf_dir)

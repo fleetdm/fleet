@@ -1,0 +1,1 @@
+- Added a `query` URL parameter to the host details **Controls** tab so a search can be shared as a link, and made the search match profile UUIDs as well as names.

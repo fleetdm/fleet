@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -25,25 +26,29 @@ var preInstalled = []string{
 	"firefox/darwin",
 }
 
-func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, appPath string) error {
-	if appPath == "" {
-		return nil
-	}
+// Every new entry is registered, not only the app's own: osquery's apps table
+// lists only bundles LaunchServices knows, and a bundle copied into place isn't
+// registered right away. When a cask installs several apps (YACReader.app and
+// YACReaderLibrary.app), the one the exists query looks for can be any of them.
+func postApplicationInstall(ctx context.Context, appLogger *slog.Logger, appPaths []string) error {
+	var errs []error
+	for _, appPath := range appPaths {
+		appLogger.InfoContext(ctx, fmt.Sprintf("Forcing LaunchServices refresh for: '%s'", appPath))
+		if err := forceLaunchServicesRefresh(appPath); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", appPath, err))
+			continue
+		}
 
-	appLogger.InfoContext(ctx, fmt.Sprintf("Forcing LaunchServices refresh for: '%s'", appPath))
-	err := forceLaunchServicesRefresh(appPath)
-	if err != nil {
-		return fmt.Errorf("Error forcing LaunchServices refresh: %v. Attempting to continue", err)
+		removed, err := removeAppQuarantine(appPath)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", appPath, err))
+			continue
+		}
+		if removed {
+			appLogger.InfoContext(ctx, fmt.Sprintf("Removed quarantine attribute from: '%s'", appPath))
+		}
 	}
-
-	removed, err := removeAppQuarantine(appPath)
-	if err != nil {
-		return fmt.Errorf("Error removing app quarantine: %v. Attempting to continue", err)
-	}
-	if removed {
-		appLogger.InfoContext(ctx, fmt.Sprintf("Removed quarantine attribute from: '%s'", appPath))
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Installers are downloaded with Go's HTTP client, which doesn't set

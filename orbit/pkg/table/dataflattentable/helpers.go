@@ -31,6 +31,39 @@ func ToMap(rows []dataflatten.Row, query string, rowData map[string]string) []ma
 	return results
 }
 
+// rowOverheadBytes is the measured heap of one ToMap row besides its strings:
+// the map and its entries.
+const rowOverheadBytes = 340
+
+// outputSize estimates the heap ToMap would use for rows, without building
+// them: every row repeats its full path, so a small input can flatten to a huge
+// output.
+func outputSize(rows []dataflatten.Row, query string, rowData map[string]string) int {
+	perRow := rowOverheadBytes + len(query)
+	for _, v := range rowData {
+		perRow += len(v)
+	}
+
+	size := 0
+	for _, row := range rows {
+		size += perRow + len(row.Value)
+		if len(row.Path) == 0 {
+			continue
+		}
+		pathLen := len(row.Path) - 1 // separators
+		for _, p := range row.Path {
+			pathLen += len(p)
+		}
+		key := len(row.Path[len(row.Path)-1])
+		parent := 0
+		if len(row.Path) > 1 {
+			parent = pathLen - key - 1
+		}
+		size += pathLen + parent + key // fullkey, parent, key
+	}
+	return size
+}
+
 // Columns returns the standard data flatten columns, plus whatever
 // ones have been provided as additional. This is syntantic sugar for
 // dataflatten based tables.

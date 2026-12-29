@@ -2893,10 +2893,13 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
+			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
+			// It's assigned first, so it's compared with the old orbit node key.
 			sqlUpdate := `
       UPDATE
         hosts
       SET
+        node_key = IF(node_key = orbit_node_key, ?, node_key),
         orbit_node_key = ?,
         uuid = COALESCE(NULLIF(uuid, ''), ?),
         osquery_host_id = COALESCE(NULLIF(osquery_host_id, ''), ?),
@@ -2906,6 +2909,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
         refetch_requested = ?
       WHERE id = ?`
 			args := []any{
+				orbitNodeKey,
 				orbitNodeKey,
 				hostInfo.HardwareUUID,
 				osqueryIdentifier,
@@ -2928,8 +2932,19 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again
+			// keeps a pending lock, and a reset or wipe the device hasn't answered: its answer lets the next install in.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
+				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
+				if err != nil {
+					return err
+				}
+				if sameInstall {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
 			}
 
@@ -3032,8 +3047,15 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 		}
 
-		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
+		askedForHold := enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone
+		if askedForHold {
 			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
+				return err
+			}
+		}
+		if askedForHold || enrolledHostInfo != nil {
+			installKey := windowsZeroTouchInstallKeyOf(hostInfo)
+			if err := saveWindowsZeroTouchInstallKeyDB(ctx, tx, host.ID, installKey, askedForHold); err != nil {
 				return err
 			}
 		}
@@ -3242,8 +3264,19 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock, and a
+			// reset or wipe the device hasn't answered: its orbit enrollment already cleared older actions.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if enrolledHostInfo.Platform == "windows" {
+				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
+				if err != nil {
+					return err
+				}
+				if held {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "error clearing host_mdm_actions")
 			}
 
@@ -7500,35 +7533,6 @@ func (ds *Datastore) CountAllHosts(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (ds *Datastore) HostIDsByOSID(
-	ctx context.Context,
-	osID uint,
-	offset int,
-	limit int,
-) ([]uint, error) {
-	var ids []uint
-
-	stmt := dialect.From("host_operating_system").
-		Select("host_id").
-		Where(
-			goqu.C("os_id").Eq(osID),
-		).
-		Order(goqu.I("host_id").Desc()).
-		Offset(uint(offset)).
-		Limit(uint(limit))
-
-	sql, args, err := stmt.ToSQL()
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get host IDs")
-	}
-
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &ids, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get host IDs")
-	}
-
-	return ids, nil
-}
-
 // TODO Refactor this: We should be using the operating system type for this
 func (ds *Datastore) HostIDsByOSVersion(
 	ctx context.Context,
@@ -7970,38 +7974,6 @@ func (ds *Datastore) loadHostLite(ctx context.Context, id *uint, identifier *str
 	return host, nil
 }
 
-// HostnamesByIdentifiers returns a list of hostnames (exactly the
-// "hosts.hostname" column) for the given identifiers as understood by
-// HostByIdentifier.
-func (ds *Datastore) HostnamesByIdentifiers(ctx context.Context, identifiers []string) ([]string, error) {
-	const selectStmt = `
-		SELECT
-			DISTINCT h.hostname
-		FROM hosts h,
-		(%s) ids
-		WHERE ids.identifier IN (h.hostname, h.uuid, h.hardware_serial)
-`
-	if len(identifiers) == 0 {
-		return nil, nil
-	}
-
-	var sb strings.Builder
-	args := make([]any, len(identifiers))
-	for i, id := range identifiers {
-		if i > 0 {
-			sb.WriteString(` UNION `)
-		}
-		sb.WriteString(`SELECT ? AS identifier`)
-		args[i] = id
-	}
-	var hostnames []string
-	stmt := fmt.Sprintf(selectStmt, sb.String())
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &hostnames, stmt, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get hostnames by identifiers")
-	}
-	return hostnames, nil
-}
-
 func (ds *Datastore) GetHostIssuesLastUpdated(ctx context.Context, hostId uint) (time.Time, error) {
 	// Selecting from hosts returns not found for a missing host, so its caller doesn't add a host_issues row for it.
 	stmt := `SELECT hi.updated_at FROM hosts h LEFT JOIN host_issues hi ON hi.host_id = h.id WHERE h.id = ?`
@@ -8013,12 +7985,6 @@ func (ds *Datastore) GetHostIssuesLastUpdated(ctx context.Context, hostId uint) 
 		return time.Time{}, ctxerr.Wrap(ctx, err, "checking host_issues last updated")
 	}
 	return updatedAt.Time, nil
-}
-
-func (ds *Datastore) UpdateHostIssuesFailingPolicies(ctx context.Context, hostIDs []uint) error {
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return updateHostIssuesFailingPolicies(ctx, tx, hostIDs)
-	})
 }
 
 func (ds *Datastore) UpdateHostIssuesFailingPoliciesForSingleHost(ctx context.Context, hostID uint) error {

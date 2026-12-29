@@ -32,7 +32,7 @@ The following details each stage in our new sale process and what is needed to m
 
 ***Probability***: 10%
 
-***Definition***: We've confirmed the prospect meeting, we're actively identifing thier pain, and working to confirm that Fleet is the best possible solution.
+***Definition***: We've confirmed the prospect meeting, we're actively identifying their pain, and working to confirm that Fleet is the best possible solution.
 
 ***Timeline***: TODO
 
@@ -43,8 +43,8 @@ The following details each stage in our new sale process and what is needed to m
   - Initial budget range discussed.
   - Mutual agreement that Fleet is worth further evaluation  
 - Approximate Timeline understood.
-- The AE has identified KPIs/SLAs/desired outcomes/key business metrics that would signify success for the individual prospect and thier organization. 
-- The SC has delivered Fleet's “gold standard" product demo and understands the prospect's pain enough to qualify/disqualify thier usecase as a technical fit for Fleet's current or very near-term feature set.
+- The AE has identified KPIs/SLAs/desired outcomes/key business metrics that would signify success for the individual prospect and their organization. 
+- The SC has delivered Fleet's “gold standard" product demo and understands the prospect's pain enough to qualify/disqualify their usecase as a technical fit for Fleet's current or very near-term feature set.
 - ARR ≥ $75K
 - A meaningful "Next step", with a due date, has been identified and recorded on the oppty.
 
@@ -53,7 +53,7 @@ The following details each stage in our new sale process and what is needed to m
 
 ***Probability***: 20%
 
-***Definition***: We've confirmed that Fleet can solve the prospect's pain, and we're identifing what needs to be tested and verified for Fleet to obtain the "technical win".
+***Definition***: We've confirmed that Fleet can solve the prospect's pain, and we're identifying what needs to be tested and verified for Fleet to obtain the "technical win".
 
 ***Timeline***: TODO
 

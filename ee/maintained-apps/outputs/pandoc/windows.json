@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.14",
+      "version": "3.15",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Pandoc %' AND publisher = 'John MacFarlane';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pandoc %' AND publisher = 'John MacFarlane' AND version_compare(version, '3.14') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pandoc %' AND publisher = 'John MacFarlane' AND version_compare(version, '3.15') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'pandoc.exe');"
       },
-      "installer_url": "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-windows-x86_64.msi",
+      "installer_url": "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.msi",
       "install_script_ref": "69efdd47",
       "uninstall_script_ref": "8275a4ad",
-      "sha256": "7794998679a6afa1d7c3f7adee689aa17ed75e8a06faf2ed7c60a303bccfcf23",
+      "sha256": "ee057ff19edd83e57af263ec9cc3bfe4a788571f0d90640ce7069ec14ab051a1",
       "default_categories": [
         "Productivity"
       ],

@@ -245,7 +245,7 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 rm -rf "$APPDIR/.Firefox.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR/.Firefox.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Firefox.app.fleet-new" || ! cp -R "$TMPDIR/Firefox.app" "$APPDIR/.Firefox.app.fleet-new/Firefox.app"; then
 	rm -rf "$APPDIR/.Firefox.app.fleet-new"
 	exit 1
 fi
@@ -256,13 +256,16 @@ if [ -d "$APPDIR/Firefox.app" ] && ! mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.a
 	rm -rf "$APPDIR/.Firefox.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Firefox.app.fleet-new" "$APPDIR/Firefox.app"; then
+if ! mv "$APPDIR/.Firefox.app.fleet-new/Firefox.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Firefox.app.fleet-new"
-	if [ -d "$TMPDIR/Firefox.app.bkp" ]; then
+	if [ -e "$APPDIR/Firefox.app" ]; then
+		echo "Firefox.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Firefox.app.bkp" ]; then
 		mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Firefox.app.fleet-new"
 if ! chown -R root:admin "$APPDIR/Firefox.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox.app"; then
 	echo "Failed to set ownership and permissions on Firefox.app; Firefox will prompt for its helper tool before it can update."
 fi

@@ -47,30 +47,55 @@ func TestArtifactURLs(t *testing.T) {
 }
 
 func TestFindRun(t *testing.T) {
-	const tag, commit = "windows-sign-in-v1.2.3", "1111111111111111111111111111111111111111"
-	run := func(id int64, branch, event, sha string) *github.WorkflowRun {
-		return &github.WorkflowRun{ID: new(id), HeadBranch: new(branch), Event: new(event), HeadSHA: new(sha)}
+	const (
+		tag         = "orbit-v1.2.3"
+		branch      = "release-osqueryd-v1.2.3"
+		commit      = "1111111111111111111111111111111111111111"
+		otherCommit = "2222222222222222222222222222222222222222"
+		oldCommit   = "3333333333333333333333333333333333333333"
+		fleetRepo   = "fleetdm/fleet"
+		otherRepo   = "someone/fleet"
+	)
+	run := func(id int64, repo, branch, event, sha string) *github.WorkflowRun {
+		return &github.WorkflowRun{
+			ID: new(id), HeadBranch: new(branch), Event: new(event), HeadSHA: new(sha),
+			HeadRepository: &github.Repository{FullName: new(repo)},
+		}
 	}
+	noRepo := run(12, fleetRepo, tag, "push", commit)
+	noRepo.HeadRepository = nil
 	// Newest first, as the API lists them.
 	runs := []*github.WorkflowRun{
-		run(5, tag, "pull_request", commit),
-		run(4, tag, "pull_request", "2222222222222222222222222222222222222222"),
-		run(3, "main", "push", commit),
-		run(2, tag, "push", commit),
-		run(1, tag, "push", "3333333333333333333333333333333333333333"),
+		noRepo,
+		run(11, otherRepo, tag, "push", commit),
+		run(10, otherRepo, tag, "pull_request", commit),
+		run(9, otherRepo, branch, "pull_request", commit),
+		run(8, otherRepo, branch, "pull_request", otherCommit),
+		run(7, fleetRepo, branch, "push", commit),
+		run(6, fleetRepo, branch, "pull_request", commit),
+		run(5, fleetRepo, branch, "pull_request", oldCommit),
+		run(4, fleetRepo, tag, "pull_request", commit),
+		run(3, fleetRepo, "main", "push", commit),
+		run(2, fleetRepo, tag, "push", commit),
+		run(1, fleetRepo, tag, "push", oldCommit),
 	}
 	for _, tc := range []struct {
-		name   string
-		filter runFilter
-		want   int64
+		name       string
+		headBranch string
+		filter     runFilter
+		want       int64
 	}{
-		{"the tag's push run for its commit", runFilter{event: "push", headSHA: commit}, 2},
-		{"an older tag's push run", runFilter{event: "push", headSHA: "3333333333333333333333333333333333333333"}, 1},
-		{"no push run for the commit", runFilter{event: "push", headSHA: "2222222222222222222222222222222222222222"}, 0},
-		{"no filter takes the newest run for the name", runFilter{}, 5},
+		{"the tag's push run for its commit", tag, runFilter{event: "push", headSHA: commit}, 2},
+		{"an older tag's push run", tag, runFilter{event: "push", headSHA: oldCommit}, 1},
+		{"no push run for the commit", tag, runFilter{event: "push", headSHA: otherCommit}, 0},
+		{"the branch's pull request run for its commit", branch, runFilter{event: "pull_request", headSHA: commit}, 6},
+		{"no pull request run for the commit", branch, runFilter{event: "pull_request", headSHA: otherCommit}, 0},
+		{"no filter matches nothing", tag, runFilter{}, 0},
+		{"no commit matches nothing", tag, runFilter{event: "push"}, 0},
+		{"no event matches nothing", tag, runFilter{headSHA: commit}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := findRun(runs, tag, tc.filter)
+			got := findRun(runs, tc.headBranch, tc.filter)
 			if tc.want == 0 {
 				require.Nil(t, got)
 				return
@@ -78,5 +103,12 @@ func TestFindRun(t *testing.T) {
 			require.NotNil(t, got)
 			require.Equal(t, tc.want, got.GetID())
 		})
+	}
+}
+
+func TestDownloadComponentsRequiresFilter(t *testing.T) {
+	for _, filter := range []runFilter{{}, {event: "push"}, {headSHA: "1111111111111111111111111111111111111111"}} {
+		err := downloadComponents("workflow.yml", "orbit-v1.2.3", nil, filter, t.TempDir(), "", "", false)
+		require.ErrorContains(t, err, "event and commit are required")
 	}
 }

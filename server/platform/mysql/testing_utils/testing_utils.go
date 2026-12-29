@@ -204,16 +204,6 @@ func LoadDefaultSchema(t testing.TB, testName string, opts *DatastoreTestOptions
 	loadSchemaSQL(t, testName, opts, sb.String())
 }
 
-// LoadSchema loads a database schema from the specified path for testing.
-func LoadSchema(t testing.TB, testName string, opts *DatastoreTestOptions, schemaPath string) {
-	schema, err := os.ReadFile(schemaPath)
-	if err != nil {
-		t.Error(err)
-		t.FailNow()
-	}
-	loadSchemaSQL(t, testName, opts, string(schema))
-}
-
 func loadSchemaSQL(t testing.TB, testName string, opts *DatastoreTestOptions, schema string) {
 	// execute the schema for the test db, and once more for the replica db if
 	// that option is set.

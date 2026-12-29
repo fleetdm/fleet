@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Beaver Notes.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Beaver Notes.app.fleet-new" || ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new/Beaver Notes.app"; then
 	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	exit 1
 fi
@@ -233,13 +233,16 @@ if [ -d "$APPDIR/Beaver Notes.app" ] && ! mv "$APPDIR/Beaver Notes.app" "$TMPDIR
 	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Beaver Notes.app.fleet-new" "$APPDIR/Beaver Notes.app"; then
+if ! mv "$APPDIR/.Beaver Notes.app.fleet-new/Beaver Notes.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
-	if [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
+	if [ -e "$APPDIR/Beaver Notes.app" ]; then
+		echo "Beaver Notes.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
 		mv "$TMPDIR/Beaver Notes.app.bkp" "$APPDIR/Beaver Notes.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Beaver Notes.app.fleet-new"
 # If 4.x was running, open 5.x in its place.
 if [[ "${APP_WAS_RUNNING_com_danielerolli_beaver_notes:-0}" == "1" ]]; then
 	export APP_WAS_RUNNING_com_beavernotes_beaver_notes=1

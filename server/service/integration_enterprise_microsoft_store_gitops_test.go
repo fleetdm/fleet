@@ -265,6 +265,69 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsBatchStoreErrors(
 	assert.Zero(t, s.msVPPAppCount(env.fleetA.ID))
 }
 
+// An app already added skips the Store lookup, so a Store outage doesn't fail the apply. A new app still needs the Store.
+func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsBatchExistingSkipsStore() {
+	t := s.T()
+	env := s.msStoreSetup(t)
+
+	resp, _ := s.msBatch(env.fleetA.Name, []fleet.VPPBatchPayload{msWindows(msChatGPTID)}, false, http.StatusOK)
+	titleID := *resp.Apps[0].TitleID
+	before := s.msRowCounts()
+	app, err := s.ds.GetVPPAppByAdamIDPlatform(t.Context(), msChatGPTID, fleet.WindowsPlatform)
+	require.NoError(t, err)
+
+	env.store.setForcedCode(http.StatusInternalServerError)
+	for _, dryRun := range []bool{true, false} {
+		resp, _ = s.msBatch(env.fleetA.Name, []fleet.VPPBatchPayload{msWindows(msChatGPTID)}, dryRun, http.StatusOK)
+		assert.Equal(t, before, s.msRowCounts(), "dry_run=%v", dryRun)
+	}
+	got, err := s.ds.GetVPPAppByAdamIDPlatform(t.Context(), msChatGPTID, fleet.WindowsPlatform)
+	require.NoError(t, err)
+	assert.Equal(t, app.TitleID, got.TitleID)
+	assert.Equal(t, app.Name, got.Name)
+	assert.Equal(t, app.IconURL, got.IconURL)
+	assert.Equal(t, app.LatestVersion, got.LatestVersion)
+	require.Len(t, resp.Apps, 1)
+	assert.Equal(t, titleID, *resp.Apps[0].TitleID)
+
+	// Changed fields are saved, in the same fleet and in another one that doesn't have the app yet.
+	for _, f := range []*fleet.Team{env.fleetA, env.fleetB} {
+		_, _ = s.msBatch(f.Name, []fleet.VPPBatchPayload{
+			msWindows(msChatGPTID, func(p *fleet.VPPBatchPayload) {
+				p.SelfService = true
+				p.InstallScript = new("changed install")
+			}),
+		}, false, http.StatusOK)
+		versions := s.msVersions(titleID, f.ID)
+		require.Len(t, versions, 1)
+		assert.True(t, versions[0].SelfService)
+		assert.Equal(t, "changed install", *versions[0].InstallScript)
+	}
+
+	// A version with no scripts gets the defaults and the Store's uppercase ID, whatever case the ID is written in.
+	lower := strings.ToLower(msChatGPTID)
+	resp, _ = s.msBatch(env.fleetA.Name, []fleet.VPPBatchPayload{
+		msWindows(lower, func(p *fleet.VPPBatchPayload) { p.VersionName = "defaults" }),
+	}, false, http.StatusOK)
+	require.Len(t, resp.Apps, 1)
+	assert.Equal(t, msChatGPTID, resp.Apps[0].AppStoreID)
+	versions := s.msVersions(titleID, env.fleetA.ID)
+	require.Len(t, versions, 1)
+	assert.Equal(t, "defaults", versions[0].VersionName)
+	assert.Equal(t, msChatGPTID, versions[0].AdamID)
+	assert.Equal(t, msstore.DefaultInstallScript, *versions[0].InstallScript)
+	assert.Equal(t, msstore.DefaultUninstallScript, *versions[0].UninstallScript)
+
+	// A dry run for a fleet that doesn't exist yet.
+	before = s.msRowCounts()
+	_, _ = s.msBatch("ms-no-such-fleet-"+t.Name(), []fleet.VPPBatchPayload{msWindows(lower)}, true, http.StatusOK)
+	assert.Equal(t, before, s.msRowCounts())
+
+	// A new app still needs the Store.
+	_, msg := s.msBatch(env.fleetA.Name, []fleet.VPPBatchPayload{msWindows(msChatGPTID), msWindows("9NBLGGH4NNS1")}, false, http.StatusBadGateway)
+	assert.Contains(t, msg, msNoAddPrefix(fleet.MicrosoftStoreUnreachableMessage))
+}
+
 // The four fields on an Apple or Android App Store app fail with the GitOps copy, naming the app.
 func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsBatchScriptFieldsOtherPlatforms() {
 	t := s.T()

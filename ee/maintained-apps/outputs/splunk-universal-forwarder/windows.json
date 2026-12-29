@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.6.2.5",
+      "version": "10.9.0.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'UniversalForwarder' AND publisher = 'Splunk, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'UniversalForwarder' AND publisher = 'Splunk, Inc.' AND version_compare(version, '10.6.2.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'UniversalForwarder' AND publisher = 'Splunk, Inc.' AND version_compare(version, '10.9.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'splunk universal forwarder.exe');"
       },
-      "installer_url": "https://download.splunk.com/products/universalforwarder/releases/10.6.2.5/windows/splunkforwarder-10.6.2.5-b07ce3b48d58-windows-x64.msi",
+      "installer_url": "https://download.splunk.com/products/universalforwarder/releases/10.9.0.3/windows/splunkforwarder-10.9.0.3-ea9017c935fa-windows-x64.msi",
       "install_script_ref": "8bb08b61",
       "uninstall_script_ref": "bd4a78b4",
-      "sha256": "711f56b2dedbc7ef3e517fca25fb29df1390efd8c0cfc17a40592414881b268d",
+      "sha256": "f11e07bdc2bb2d23f653c4b0c5906ae4e7d1a90b0b82d33c52ee0f41cf22abb3",
       "default_categories": [
         "Utilities"
       ],

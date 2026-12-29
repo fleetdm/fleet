@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	authzctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -328,8 +329,8 @@ func updateSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 	installerID := req.PackageID
 	if installerID == nil {
 		installerID = req.InstallerID
-		logDeprecatedSoftwarePath(ctx, "PATCH /api/v1/fleet/software/titles/:id/package",
-			"PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id")
+		logDeprecatedSoftwarePath(ctx, "PATCH /software/titles/:id/package",
+			"PATCH /software/titles/:software_title_id/packages/:package_id")
 	}
 	payload := &fleet.UpdateSoftwareInstallerPayload{
 		TitleID:              req.TitleID,
@@ -656,11 +657,12 @@ func deleteSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 	case req.AppStoreAppVersionID != nil:
 		installerID, versionID = nil, req.AppStoreAppVersionID
 	case versionID != nil:
-		logDeprecatedSoftwarePath(ctx, "DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install",
-			"DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id")
+		logDeprecatedSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	default:
-		logDeprecatedSoftwarePath(ctx, "DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install",
-			"DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id")
+		logDeprecatedAmbiguousSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/packages/:package_id",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	}
 	err := svc.DeleteSoftwareInstaller(ctx, req.TitleID, req.TeamID, installerID, versionID)
 	if err != nil {
@@ -675,7 +677,18 @@ func logDeprecatedSoftwarePath(ctx context.Context, deprecatedPath, path string)
 		logging.WithLevel(ctx, slog.LevelWarn)
 		logging.WithExtras(ctx,
 			"deprecated_path", deprecatedPath,
-			"deprecation_warning", fmt.Sprintf("API `%s` is deprecated, use `%s` instead", deprecatedPath, path),
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q instead.", deprecatedPath, path),
+		)
+	}
+}
+
+func logDeprecatedAmbiguousSoftwarePath(ctx context.Context, deprecatedPath string, packagePath string, appStoreAppPath string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_path", deprecatedPath,
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q for Fleet-maintained apps, custom packages, and in-house apps, or %q for App Store apps.",
+				deprecatedPath, packagePath, appStoreAppPath),
 		)
 	}
 }
@@ -737,9 +750,17 @@ type downloadSoftwareInstallerRequest struct {
 	Token   string `url:"token"`
 }
 
+type getSoftwarePackageRequest struct {
+	Alt       string `query:"alt,optional"`
+	TeamID    *uint  `query:"fleet_id"`
+	TitleID   uint   `url:"title_id"`
+	PackageID uint   `url:"package_id"`
+}
+
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
+	logDeprecatedSoftwarePath(ctx, "GET /software/titles/:id/package", "GET /software/titles/:software_title_id/packages/:package_id")
 	installerID, err := req.resolvePackageID(ctx)
 	if err != nil {
 		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
@@ -759,6 +780,8 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
+	logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token",
+		"POST /software/titles/:software_title_id/packages/:package_id/token")
 	installerID, err := req.resolvePackageID(ctx)
 	if err != nil {
 		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
@@ -768,6 +791,24 @@ func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{},
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
 	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, installerID)
+	if err != nil {
+		return getSoftwareInstallerTokenResponse{Err: err}, nil
+	}
+	return getSoftwareInstallerTokenResponse{Token: token}, nil
+}
+
+func getSoftwarePackageEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*getSoftwarePackageRequest)
+	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
+	if err != nil {
+		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
+	}
+	return orbitDownloadSoftwareInstallerResponse{payload: payload}, nil
+}
+
+func getSoftwarePackageTokenEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*getSoftwarePackageRequest)
+	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
 	if err != nil {
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
@@ -851,6 +892,12 @@ func (r orbitDownloadSoftwareInstallerResponse) HijackRender(ctx context.Context
 	w.Header().Set("Content-Length", strconv.Itoa(int(r.payload.Size)))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment;filename="%s"`, r.payload.Filename))
+
+	// Lifted here, not in the server's timeout middleware, so it only happens once the
+	// request is authorized: error responses are encoded before HijackRender is reached.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+		logging.WithExtras(ctx, "write_deadline_err", err)
+	}
 
 	// OK to just log the error here as writing anything on
 	// `http.ResponseWriter` sets the status code to 200 (and it can't be

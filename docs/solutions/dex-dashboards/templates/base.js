@@ -41,29 +41,46 @@ async function dexFetch(path) {
   return dexDecode((await r.text()).trim());
 }
 
+// Each page's script gets a signal that aborts when the viewer moves to another page.
+// Pages share one document (see goTo), so anything that outlives a page has to stop on it.
+let PAGE_GONE = new AbortController();
+function onLeave(leave, undo) {
+  if (typeof undo !== "function") return;
+  if (leave.aborted) undo();
+  else leave.addEventListener("abort", undo, { once: true });
+}
+
 // A dashboard's data lives in files under data/, which build.py lists in __parts__; a
-// large overview keeps its data in the page, compressed, as __gz__. build.py wraps the
+// large overview keeps its data in the page, compressed, as __gz__. build.py wraps every
 // page script in dexReady() so it draws after they load.
+const dexParts = (data, base) => Promise.all([
+  ...(data.__gz__ ? [dexDecode(data.__gz__).then((value) => ({ merge: "head", value }))] : []),
+  ...(data.__parts__ || []).map((p) => dexFetch(new URL(p, base).href)),
+]);
+let dexLoaded = null; // the next page's parts, when goTo already has them
+let dexDrawn = null; // settles once the page's script has drawn
 function dexReady(draw) {
-  const parts = DATA.__parts__ || [];
-  const inline = DATA.__gz__ ? [dexDecode(DATA.__gz__).then((value) => ({ merge: "head", value }))] : [];
-  const wrap = document.querySelector(".wrap");
+  const data = DATA, leave = PAGE_GONE.signal, wrap = document.querySelector(".wrap");
   const note = h("p", { class: "hint", role: "status" }, "Loading data…");
-  wrap.prepend(note);
-  Promise.all([...inline, ...parts.map(dexFetch)]).then((loaded) => {
-    for (const part of loaded) {
-      const { key, merge, value } = part;
-      if (merge === "head") Object.assign(DATA, value);
-      else if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
-      else if (merge === "dict") DATA[key] = Object.assign(DATA[key] || {}, value);
-      else DATA[key] = value;
+  if (!dexLoaded) wrap.prepend(note);
+  const parts = dexLoaded ? Promise.resolve(dexLoaded) : dexParts(data, document.baseURI);
+  dexLoaded = null;
+  dexDrawn = parts.then((loaded) => {
+    if (leave.aborted) return;
+    for (const { key, merge, value } of loaded) {
+      if (merge === "head") Object.assign(data, value);
+      else if (merge === "list") data[key] = (data[key] || []).concat(value);
+      else if (merge === "dict") data[key] = Object.assign(data[key] || {}, value);
+      else data[key] = value;
     }
-    delete DATA.__parts__;
-    delete DATA.__gz__;
+    delete data.__parts__;
+    delete data.__gz__;
     note.remove();
-    draw();
+    draw(leave);
   }).catch((e) => {
-    note.replaceWith(empty("This dashboard's data didn't load", `${e.message}. Reload the page; if it keeps happening, check that the last run published every file under data/.`));
+    if (leave.aborted) return;
+    note.remove();
+    wrap.prepend(empty("This dashboard's data didn't load", `${e.message}. Reload the page; if it keeps happening, check that the last run published every file under data/.`));
   });
 }
 
@@ -122,18 +139,28 @@ function pageLink(href, attrs, ...kids) {
   return h("a", { href, ...(/^https?:/i.test(href || "") ? { target: "_top" } : {}), ...attrs }, ...kids);
 }
 // [page, tab label, page title when the label is shorter]. Short labels keep all ten tabs on one row from about 900px.
-// Same order as the overview's cards.
-const NAV = [["overview", "Overview"], ["ai", "AI", "AI governance"], ["connectivity", "Connectivity"],
-  ["lifecycle", "Hardware", "Hardware lifecycle"], ["patch", "Patching", "Patch velocity"], ["software", "Software", "Software usage"],
-  ["sustainability", "Sustainability"], ["experience", "Experience", "Experience score"], ["policies", "Policies"], ["analytics", "Analytics"]];
+// Overview and Experience score first, the rest by label, and Analytics last, like the overview's cards.
+const NAV = [["overview", "Overview"], ["experience", "Experience", "Experience score"], ["ai", "AI", "AI governance"],
+  ["connectivity", "Connectivity"], ["lifecycle", "Hardware", "Hardware lifecycle"], ["patch", "Patching", "Patch velocity"],
+  ["policies", "Policies"], ["software", "Software", "Software usage"], ["sustainability", "Sustainability"], ["analytics", "Analytics"]];
+// The organization's logo from Fleet, light and dark, as Fleet's top nav shows it; Fleet's mark
+// when a mode has none. CSS shows the one for the current theme.
+const FLEET_MARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAACXBIWXMAABYlAAAWJQFJUiTwAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAPXSURBVHgB7ZnPaxtHFMe/b1ZaO8EFCfIHrKHHQqpblUC9+x+0l9AfFDY55VK8pVDannJqS6F09xJ8ihdCfpB/QutAkG/2IceA9w8ISKfEUbwzebOy5Riy4zEMsRz0AWNJ7/m77zHjN/oyhEPinbAj9rFOQIjpD0DYVRWye9eLHJZ8s7nXWVnBOt7XUdiVqLKHNz7PbXV2kqTjH1zmeig80lFQu0oi++LuX/lRHtXFD8NAAAN+E3xITAGlBKK8X5Smh373aC/wPNahBh2FsqoQPf5+tYSx+N+DpUoMoCjAh4XKN5WMehv/lEK/NxWv0TGdo1cJBkzF1zoc0zkxr5JJx1j8VChY8sRAr5K49SyMTcXP/kY38QpJU/yHJy9iU/HHz0ZwcFk26jz/+c/YWPyxUMBbLBHk1fvVChJYa4qxkLUOhGjWUWRfD2hN8Ab/EvaEhti56AhccHQDhXU2j0NDtIA9znQEj8gt22xFyBqD0l6HVLMOz3prHSlVJuQyUn5dWuSX9/rNB1rLR8oTpsQp6Jz7N1bzpvik5aew0OFOS32gibxXjNt8SMHcRHmY00j+7eqYZ3xkakLHdI5Jp5feGZPXjoxNcPFUtWsdev/zW8Mw5l8Jf3i1zlPYEoRihVcp5UZhyU9P9mLeCglXfHX6QN4WREWrhVQ3aqujzwRSNKuHhbYURDFptVLdKBYsWLDg3JmN0Z07o87kM6zz6Ax5Xof1h9pJySrr/3YlhyVqM+lM/P31qQbNdCqo7NKPGzkcUzcw/HsUCB8DNPuCUk4Q9f/oliax15u3A2+JGnVqZ/dGRZdubpRwxNSRmYvX1A3u/D8yOzJD8ZraFHGOXiU4Qgz/fRnDwpHpnP2DZic1eXA7hqWz4y2WwBHCE/ZOyvOanRTbNXsnRbQGR7CDs3dA+h/cEHXlyM7ExXdkPO4K62z6KI7sTIiqkvYOyOSklL2TqpTK4Aix3BJ2Dohz+r9286awP1m2cnb6LHB5oIneL92xJJgdEMfqHAN0Mx1XpIzOrj7IpjnOOOHIhv+NYqGdFGjmgPh14QukulFYMj0TiB3ZkZPCllKsM/FT3SgWLFiw4JNhNkbD0aCzD5/vpFRIx1+2dmUls+0rX+eYU+oGvhoN+AqpbXRSCm+j7W5UYs44vCNrn+qkiHP0KmHOENdePo1h66Rky5mTcoWAZ++klHDnpFyht5C1kyKHTsoVF9+RqXNyUq4QJM9wJwVy5qRcIXxxwE6KytMSFedsd6/nmDNE0Y3GEiIyNaGLV3XO/HHCkV0bPeM7KZmoE3dbKHyspEW3N5dO6h0s4Wvf9LgeAAAAAABJRU5ErkJggg==";
+// Full addresses, because the nav outlives the page whose relative links it was drawn from.
+const navLink = (p, attrs, ...kids) => (PAGE_URLS[p] ? h("a", { href: PAGE_URLS[p].href, ...attrs }, ...kids) : pageLink(DATA.links[p], attrs, ...kids));
+function brand() {
+  const logo = DATA.logo || {};
+  const kids = ["light", "dark"].map((m) => h("img", { class: `brand-logo ${m}${logo[m] ? "" : " fleet"}`, src: logo[m] || FLEET_MARK, alt: "" }));
+  const home = (DATA.links || {}).overview;
+  return home ? navLink("overview", { class: "brand", "aria-label": "Overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
+}
 function dashNav() {
   const links = DATA.links || {};
   const items = NAV.filter(([p]) => p === DATA.page || links[p]);
   if (items.length < 2) return null;
   // data-text reserves the bold width, so the current tab doesn't shift its neighbors.
   const nav = h("nav", { class: "dash-nav", "aria-label": "Dashboards" }, items.map(([p, label, title]) => {
-    const attrs = { "data-text": label, title };
-    return p === DATA.page ? h("a", { "aria-current": "page", ...attrs }, label) : pageLink(links[p], attrs, label);
+    return navLink(p, { "data-text": label, "data-page": p, title, "aria-current": p === DATA.page ? "page" : null }, label);
   }));
   // A row that doesn't fit slides sideways; the arrows are for mice, so keyboard and screen readers skip them.
   const arrow = (dir) => h("button", {
@@ -146,11 +173,13 @@ function dashNav() {
     wrap.classList.toggle("more-r", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
   };
   nav.addEventListener("scroll", edges, { passive: true });
-  new ResizeObserver(() => {
+  const center = () => {
     const cur = nav.querySelector("[aria-current]");
     if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
     edges();
-  }).observe(nav);
+  };
+  nav.addEventListener("dex-tab", center);
+  new ResizeObserver(center).observe(nav);
   return wrap;
 }
 
@@ -165,7 +194,8 @@ let FLEET = "";
 // A select-only combobox in the style of Fleet's DropdownWrapper. A native <select> opens the
 // OS menu (on macOS, a pop-up over the control), not a list below it.
 let ddCount = 0;
-function dropdown(label, options, value, onChange) {
+// options: [[value, text, disabledReason|null, count|null]]. variant "fleet" is Fleet's heading-size fleet picker.
+function dropdown(label, options, value, onChange, variant) {
   const id = `dd-${++ddCount}`;
   let active = Math.max(0, options.findIndex(([v]) => v === value));
   const text = h("span", { class: "dd-value" }, options[active][1]);
@@ -173,13 +203,14 @@ function dropdown(label, options, value, onChange) {
     svg("path", { d: "M12 6l-4 4-4-4", fill: "none", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
   const control = h("button", { type: "button", class: "dd-control", role: "combobox", "aria-label": label,
     "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": `${id}-list` }, text, chevron);
-  const items = options.map(([v, t], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
-    "aria-selected": v === value ? "true" : "false",
-    onmousemove: () => setActive(i), onmousedown: (e) => e.preventDefault(), onclick: () => choose(i) }, t));
+  const items = options.map(([v, t, off, n], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
+    "aria-selected": v === value ? "true" : "false", "aria-disabled": off ? "true" : null, title: off || null,
+    onmousemove: () => setActive(i), onmousedown: (e) => e.preventDefault(), onclick: () => choose(i) },
+    h("span", {}, t), n == null ? null : h("b", { class: "num" }, fmt.n(n))));
   const menu = h("ul", { id: `${id}-list`, role: "listbox", class: "dd-menu", "aria-label": label, hidden: true }, items);
   // Like a native select, size the control to the longest option so it doesn't jump on change.
-  control.style.minWidth = `min(220px, calc(${Math.max(...options.map(([, t]) => [...t].length))}ch + 40px))`;
-  const wrap = h("div", { class: "dd" }, control, menu);
+  if (!variant) control.style.minWidth = `min(220px, calc(${Math.max(...options.map(([, t]) => [...t].length))}ch + 40px))`;
+  const wrap = h("div", { class: variant ? `dd dd-${variant}` : "dd" }, control, menu);
   const isOpen = () => !menu.hidden;
   function setActive(i) {
     active = Math.min(options.length - 1, Math.max(0, i));
@@ -205,6 +236,7 @@ function dropdown(label, options, value, onChange) {
   }
   function outside(e) { if (!wrap.contains(e.target)) close(); }
   function choose(i) {
+    if (options[i][2]) return;
     close();
     control.focus();
     if (options[i][0] === value) return;
@@ -244,31 +276,27 @@ function dropdown(label, options, value, onChange) {
 
 let PLATFORM = "";
 // counts: {macos: n, ...}. unsupported: {linux: "why"} greys a platform out.
+// Laid out like Fleet: the fleet picker on the left, the platform filter on the right before the theme.
 function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
   const saved = store.get("dex-fleet");
   FLEET = fleets.includes(saved) ? saved : "";
   const savedP = store.get("dex-platform") || "";
   PLATFORM = savedP && counts[savedP] && !unsupported[savedP] ? savedP : "";
-  const toggle = h("div", { class: "seg-toggle", role: "group", "aria-label": "Platform" });
-  const drawToggle = () => toggle.replaceChildren(...[["", "All platforms"], ...PLATFORMS].map(([k, label]) => {
-    const why = unsupported[k];
-    const n = k ? counts[k] || 0 : Object.entries(counts).filter(([pk]) => !unsupported[pk]).reduce((a, [, c]) => a + c, 0);
-    const btn = h("button", { type: "button", "aria-pressed": PLATFORM === k ? "true" : "false", disabled: Boolean(why || (k && !n)),
-      title: why || (k && !n ? `No ${label} hosts` : null) || null,
-      onclick: () => { PLATFORM = k; store.set("dex-platform", k); drawToggle(); onChange(); } },
-      label, why ? "" : h("b", {}, fmt.n(n)));
-    return why ? tip(btn, why) : btn;
-  }));
-  drawToggle();
-  const sel = dropdown("Filter by fleet", [["", "All fleets"], ...fleets.map((f) => [f, f])], FLEET, (v) => {
-    FLEET = v; store.set("dex-fleet", FLEET); onChange();
-  });
+  const total = Object.entries(counts).filter(([pk]) => !unsupported[pk]).reduce((a, [, c]) => a + c, 0);
+  const fleetPick = dropdown("Fleet", [["", "All fleets"], ...fleets.map((f) => [f, f])], FLEET, (v) => {
+    FLEET = v; store.set("dex-fleet", v); onChange();
+  }, "fleet");
+  const platformPick = dropdown("Platform", [["", "All platforms", null, total], ...PLATFORMS.map(([k, label]) => {
+    const n = counts[k] || 0;
+    return [k, label, unsupported[k] || (n ? null : `No ${label} hosts`), unsupported[k] ? null : n];
+  })], PLATFORM, (v) => { PLATFORM = v; store.set("dex-platform", v); onChange(); });
   const host = DATA.fleet_url.replace(/^https?:\/\//, "");
-  mount("top",
-    dashNav(),
-    h("div", { class: "top-row" }, toggle, h("div", { class: "controls" }, sel, themeToggle())),
-    h("div", { class: "meta" },
-      h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host))));
+  const wrap = document.getElementById("top").closest(".wrap");
+  mount("top", h("div", { class: "top-row" }, fleetPick, h("div", { class: "controls" }, platformPick, themeToggle())));
+  // Freshness and the Fleet link close the page, centered under everything else.
+  document.querySelector(".page-meta")?.remove();
+  wrap.append(h("p", { class: "page-meta" },
+    `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host)));
 }
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
 
@@ -427,8 +455,12 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
           end = [r.date, v];
         }
         if (!end) continue;
+        if (series.length === 1) {
+          const first = rows.find((r) => Number.isFinite(s.value(r)));
+          if (first) marks.push(svg("path", { d: `${d}L${x(end[0]).toFixed(1)},${y(0).toFixed(1)}L${x(first.date).toFixed(1)},${y(0).toFixed(1)}Z`, style: `fill:${s.color};fill-opacity:0.1;stroke:none` }));
+        }
         marks.push(svg("path", { class: "halo", d }), svg("path", { class: "series", style: `stroke:${s.color}`, d }));
-        marks.push(svg("circle", { class: "marker", cx: x(end[0]), cy: y(end[1]), r: 4, style: `fill:${s.color}` }));
+        marks.push(svg("circle", { class: "marker", cx: x(end[0]), cy: y(end[1]), r: 5, style: `fill:${s.color}` }));
         ends.push({ s, y: y(end[1]) });
       }
       // Direct labels at the line ends, nudged apart so close values don't overlap.
@@ -452,7 +484,7 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
       cross.setAttribute("visibility", "visible"); dots.setAttribute("visibility", "visible");
       dots.replaceChildren(...(kind === "line" ? series.map((s) => {
         const v = s.value(r);
-        return Number.isFinite(v) ? svg("circle", { class: "marker", cx, cy: y(v), r: 4, style: `fill:${s.color}` }) : null;
+        return Number.isFinite(v) ? svg("circle", { class: "marker", cx, cy: y(v), r: 5, style: `fill:${s.color}` }) : null;
       }) : []));
       const box = g.getBoundingClientRect();
       showTip([fmt.date(r.date), ...series.map((s) => `${s.label}: ${yFmt(s.value(r))}`)].join("\n"),
@@ -473,9 +505,12 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
     const g = svg("svg", { width: "100%", height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": summary },
       yTicks.map((v) => [svg("line", { class: v ? "grid-line" : "axis", x1: L, x2: W - R, y1: y(v), y2: y(v) }),
         svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, yFmt(v))]),
-      xTicks.map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
+      // A date centered on its tick needs about 62px before the right-aligned label for the last day.
+      xTicks.filter((t) => x(last.date) - x(new Date(t).toISOString().slice(0, 10)) > 64)
+        .map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
+      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, last.date === new Date().toISOString().slice(0, 10) ? "Today" : shortDate(last.date)),
       marks, cross, dots, hit);
-    el.replaceChildren(...[g, series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null].filter(Boolean));
+    el.replaceChildren(...[series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null, g].filter(Boolean));
     el._drawn = true;
   };
   for (const c of trendCharts) if (c._drawn && !c.isConnected) { trendRO.unobserve(c); trendCharts.delete(c); }
@@ -501,6 +536,42 @@ function renderTrend(fields, panels) {
 
 // One row per item; each row is a track of colored segments. An item with onclick is a
 // toggle button, pressed when item.pressed is true.
+// ---- Paper components -------------------------------------------------------
+// One function per component in the Paper file (DEX-Overhaul), named after it in camelCase
+// and taking the same props. Pages compose these; their look lives in base.css as classes,
+// so light and dark come from the tokens.
+
+// Paper Stat: label, big value, small note. statStrip() is Paper StatStrip, a row of them.
+function stat(k, v, s) {
+  return h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
+}
+const statStrip = (...stats) => h("div", { class: "stats" }, stats);
+// Paper RailRow: a label and its number. tone "bad" turns the number red. rail() stacks them.
+function railRow(label, value, tone) {
+  return h("div", { class: "rail-row" }, h("span", {}, label), h("b", { class: tone === "bad" ? "hl-bad" : null }, value));
+}
+const rail = (...rows) => h("div", { class: "rail" }, rows);
+// Paper Tile: a rounded panel with a title.
+const tile = (title, ...children) => h("div", { class: "panel" }, title ? h("h3", {}, title) : null, children);
+// Paper CategoryCard: a pressable card; the pressed one fills with the accent.
+function categoryCard({ name, score, lines, pressed, title, onclick }) {
+  return h("button", { type: "button", class: "cat", "aria-pressed": pressed ? "true" : "false", title, onclick },
+    h("span", { class: "cat-name" }, name), h("b", { class: "cat-score" }, score), lines.map((l) => h("span", { class: "s" }, l)));
+}
+// Paper RingGauge: score 0 to 100 on a track, the number, grade and caption in the middle.
+// grade is the letter; tone (good, info, warn, bad) colors its chip.
+function ringGauge(score, grade, caption, tone) {
+  const R = 120, C = 2 * Math.PI * R;
+  const ok = Number.isFinite(score);
+  return h("div", { class: "ring", role: "img", "aria-label": `${ok ? `Average score ${Math.round(score)} of 100${grade ? `, grade ${grade}` : ""}` : "No score yet"}${caption ? `, ${caption}` : ""}` },
+    svg("svg", { viewBox: "0 0 260 260", "aria-hidden": "true" },
+      svg("circle", { class: "ring-track", cx: 130, cy: 130, r: R }),
+      ok ? svg("circle", { class: "ring-arc", cx: 130, cy: 130, r: R, transform: "rotate(-90 130 130)",
+        "stroke-dasharray": `${(C * Math.max(0, Math.min(100, score))) / 100} ${C}` }) : null),
+    h("div", { class: "ring-mid", "aria-hidden": "true" }, h("b", {}, ok ? String(Math.round(score)) : "---"),
+      grade ? h("span", { class: "ring-grade" }, "Grade", h("span", { class: "grade", style: `--tone:var(--${tone || "neutral"})` }, grade)) : null, caption ? h("span", {}, caption) : null));
+}
+
 function barRows(items, max) {
   const top = max || Math.max(1, ...items.map((it) => it.segs.reduce((a, s) => a + s.value, 0)));
   return h("div", { class: "bars" }, items.map((it) => {
@@ -523,12 +594,14 @@ function barRows(items, max) {
 function legend(entries) {
   return h("div", { class: "legend" }, entries.map(([label, color]) => h("span", {}, h("i", { style: `background:${color}` }), label)));
 }
-function pill(label, tone) {
-  return h("span", { class: "pill", style: `--tone:var(--${tone})` }, label);
+// Paper Pill. tint: a capsule for a Decision-type value; leave it off for the dot version used in group headers and chips.
+function pill(label, tone, tint) {
+  return h("span", { class: tint ? `pill tint${tone === "good" || tone === "bad" || tone === "warn" ? ` ${tone}` : ""}` : "pill", style: `--tone:var(--${tone})` }, label);
 }
 function mini(p, tone) {
   return h("span", { class: "mini", style: `--tone:var(--${tone})`, "aria-hidden": "true" }, h("span", { style: `width:${Math.max(0, Math.min(100, p))}%` }));
 }
+// Paper EmptyState.
 function empty(title, body) {
   return h("div", { class: "empty" }, h("b", {}, title), body);
 }
@@ -607,3 +680,119 @@ function copyButton(label, text) {
   return btn;
 }
 const csv = (rows) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+
+// ---- moving between pages ----
+// Like Fleet, the top nav stays put and only the page under it changes. Each page is still
+// its own file, so links, bookmarks, and new tabs work. A click fetches that file and its
+// data, then swaps in its styles, content, and script. If anything about that fails, or
+// the dashboards were rebuilt with different code, the browser opens the link as usual.
+const samePlace = (url) => url.origin + url.pathname.replace(/index\.html$/, "");
+const PAGE_URLS = {};
+for (const [p, link] of Object.entries(DATA.links || {})) {
+  try {
+    const url = new URL(link, document.baseURI);
+    if (url.origin === location.origin) PAGE_URLS[p] = url;
+  } catch { /* no usable base address: plain links */ }
+}
+function pageAt(href) {
+  let at;
+  try { at = samePlace(new URL(href, document.baseURI)); } catch { return null; }
+  return Object.keys(PAGE_URLS).find((p) => samePlace(PAGE_URLS[p]) === at) || null;
+}
+// False on a host that serves pages at other addresses than their links; those get full loads.
+const CAN_SWAP = pageAt(location.href) === DATA.page;
+const onThisPage = () => !CAN_SWAP || pageAt(location.href) === DATA.page;
+
+function markTab(page) {
+  const nav = document.querySelector(".dash-nav");
+  if (!nav) return;
+  for (const a of nav.children) {
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  nav.dispatchEvent(new Event("dex-tab"));
+}
+
+let trip = null; // the page change in progress
+function cancelTrip() {
+  if (!trip) return;
+  trip.abort();
+  trip = null;
+  document.querySelector(".wrap").removeAttribute("aria-busy");
+  markTab(DATA.page);
+}
+async function goTo(href, { push = true, y = 0 } = {}) {
+  cancelTrip();
+  const mine = (trip = new AbortController());
+  const url = new URL(href, document.baseURI);
+  markTab(pageAt(href));
+  document.querySelector(".wrap").setAttribute("aria-busy", "true");
+  let next, data, parts;
+  try {
+    const r = await fetch(url.origin + url.pathname + url.search, { signal: mine.signal });
+    if (!r.ok) throw new Error(`${url.pathname} returned ${r.status}`);
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    next = { title: doc.title, wrap: doc.querySelector(".wrap") };
+    for (const id of ["style", "base", "data", "page"]) next[id] = doc.getElementById(`dex-${id}`).textContent;
+    if (next.base !== document.getElementById("dex-base").textContent) throw new Error("rebuilt with different code");
+    data = JSON.parse(next.data.slice(next.data.indexOf("=") + 1).replace(/;\s*$/, ""));
+    parts = await dexParts(data, url);
+  } catch {
+    if (mine.signal.aborted) return;
+    if (push) location.assign(url.href);
+    else location.reload();
+    return;
+  }
+  if (mine.signal.aborted) return;
+  trip = null;
+  if (push) {
+    history.replaceState({ ...history.state, y: scrollY }, "");
+    history.pushState(null, "", url.href);
+  }
+  PAGE_GONE.abort();
+  PAGE_GONE = new AbortController();
+  hideTip();
+  DATA = data;
+  dexLoaded = parts;
+  dexDrawn = null;
+  document.title = next.title;
+  document.getElementById("dex-style").textContent = next.style;
+  document.querySelector(".wrap").replaceWith(document.importNode(next.wrap, true));
+  // A <script> from a parsed document never runs, so run its text in a new one.
+  const script = h("script", {}, next.page);
+  document.body.append(script);
+  script.remove();
+  if (!dexDrawn) { location.reload(); return; } // the host doesn't allow added scripts
+  await dexDrawn;
+  if (PAGE_GONE.signal.aborted || trip) return;
+  scrollTo(0, y);
+  // A link inside the old page is gone, and keyboard focus with it.
+  if (document.activeElement === document.body) document.querySelector(".dash-nav [aria-current]")?.focus({ preventScroll: true });
+}
+
+if (CAN_SWAP) {
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("download")) return;
+    const page = pageAt(a.href);
+    if (page && page !== DATA.page) {
+      e.preventDefault();
+      goTo(a.href);
+    } else if (page && a.closest(".site-nav")) {
+      // The current tab: back to the page's main view, at the top.
+      e.preventDefault();
+      cancelTrip();
+      if (location.hash.length > 1) location.hash = "";
+      scrollTo(0, 0);
+    }
+  });
+  // Back and forward. A change of #fragment within a page is that page's to handle.
+  addEventListener("popstate", (e) => {
+    if (onThisPage()) cancelTrip();
+    else goTo(location.href, { push: false, y: (e.state && e.state.y) || 0 });
+  });
+}
+
+// The nav spans the window above the page column, like Fleet's.
+document.querySelector(".wrap").before(h("div", { class: "site-nav" }, brand(), dashNav()));

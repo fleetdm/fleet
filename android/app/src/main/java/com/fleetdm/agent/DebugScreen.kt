@@ -158,7 +158,7 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
                             delegatedScopes = delegatedScopes,
                             serverUrl = baseUrl,
                             hostUuidMasked = enrollmentSpecificID,
-                            certificateStatus = installedCerts,
+                            certificateStatus = installedCerts.withoutDistinguishedNames(),
                             permissionList = permissionsList,
                             lastError = lastError,
                             vitalsReport = vitalsStatus,
@@ -250,6 +250,11 @@ fun LastErrorSection(modifier: Modifier = Modifier, lastError: LastError?) {
     }
 }
 
+// Copied debug info gets pasted into tickets and chat. Subject and issuer names often carry the host UUID
+// (masked above) or the end user's email, so they stay on screen only.
+internal fun CertificateStateMap.withoutDistinguishedNames(): CertificateStateMap =
+    mapValues { (_, state) -> state.copy(subject = null, issuer = null) }
+
 @Composable
 fun DebugCertificateList(modifier: Modifier = Modifier, certificates: CertificateStateMap) {
     Column(modifier = modifier) {
@@ -269,6 +274,12 @@ fun DebugCertificateList(modifier: Modifier = Modifier, certificates: Certificat
                     Text(text = "notBefore: ${value.notBefore}")
                     Text(text = "notAfter: ${value.notAfter}")
                     Text(text = "serial: ${value.serialNumber}")
+                    Text(text = "keyAlgorithm: ${value.keyAlgorithm}")
+                    Text(text = "keySize: ${value.keySize}")
+                    Text(text = "csrSignatureAlgorithm: ${value.csrSignatureAlgorithm}")
+                    Text(text = "signatureAlgorithm: ${value.signatureAlgorithm}")
+                    Text(text = "subject: ${value.subject}")
+                    Text(text = "issuer: ${value.issuer}")
                 }
             }
         }
@@ -310,7 +321,16 @@ fun DebugCertificateListPreview() {
     MyApplicationTheme {
         DebugCertificateList(
             certificates = mapOf(
-                1 to CertificateState(alias = "WIFI-1", status = CertificateStatus.INSTALLED),
+                1 to CertificateState(
+                    alias = "WIFI-1",
+                    status = CertificateStatus.INSTALLED,
+                    keyAlgorithm = "RSA",
+                    keySize = 4096,
+                    csrSignatureAlgorithm = "SHA256withRSA",
+                    signatureAlgorithm = "SHA256WITHRSA",
+                    subject = "CN=host-123,O=Acme",
+                    issuer = "CN=Acme Issuing CA",
+                ),
                 2 to CertificateState(alias = "VPN-3", status = CertificateStatus.FAILED),
             ),
         )
