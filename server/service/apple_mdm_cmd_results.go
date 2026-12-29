@@ -266,11 +266,11 @@ func NewInstalledApplicationListResultsHandler(
 					return ctxerr.Wrap(ctx, err, "request refetch for host after vpp install verification")
 				}
 			default:
-				hostMDM, err := ds.GetHostMDMCheckinInfo(ctx, installedAppResult.HostUUID())
+				hostMDM, err := ds.GetHostMDM(ctx, hostID)
 				if err != nil {
-					return ctxerr.Wrap(ctx, err, "get host mdm checkin info to refetch apps")
+					return ctxerr.Wrap(ctx, err, "get host mdm to refetch apps")
 				}
-				managedOnly := apple_mdm.RefetchAppsManagedOnly(installedAppResult.HostPlatform(), hostMDM.InstalledFromDEP, hostMDM.IsPersonalEnrollment)
+				managedOnly := apple_mdm.RefetchAppsManagedOnly(installedAppResult.HostPlatform(), hostMDM.InstalledFromDep, hostMDM.IsPersonalEnrollment)
 
 				// Track before enqueueing so a fast device ack can't race the
 				// insert and leave an orphaned row; on enqueue failure nothing
