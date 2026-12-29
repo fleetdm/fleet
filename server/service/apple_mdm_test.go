@@ -50,6 +50,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	nanomdm_push "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	nanomdm_pushsvc "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/service"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mdmmock "github.com/fleetdm/fleet/v4/server/mock/mdm"
 	nanodep_mock "github.com/fleetdm/fleet/v4/server/mock/nanodep"
@@ -805,6 +806,30 @@ func TestNewMDMAppleConfigProfile(t *testing.T) {
 	mcBytes = mcBytesForTest("Profile $FLEET_SECRET_PASSWORD", "test.identifier", "UUID")
 	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
 	assert.ErrorContains(t, err, "PayloadDisplayName cannot contain FLEET_SECRET variables")
+
+	// Signed profiles are rejected as such
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	crtBytes, err := depot.NewCACert().SelfSign(rand.Reader, key.Public(), key)
+	require.NoError(t, err)
+	crt, err := x509.ParseCertificate(crtBytes)
+	require.NoError(t, err)
+	signedData, err := pkcs7.NewSignedData(mcBytesForTest("Foo", identifier, "UUID"))
+	require.NoError(t, err)
+	require.NoError(t, signedData.AddSigner(crt, key, pkcs7.SignerInfoConfig{}))
+	signedBytes, err := signedData.Finish()
+	require.NoError(t, err)
+	_, err = svc.NewMDMAppleConfigProfile(ctx, 0, signedBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+	require.ErrorContains(t, err, "Configuration profiles can't be signed")
+
+	// Unsigned profiles without an XML declaration, or with a byte order mark, are rejected as such
+	for _, mcBytes := range [][]byte{
+		bytes.TrimPrefix(mcBytesForTest("Foo", identifier, "UUID"), []byte(`<?xml version="1.0" encoding="UTF-8"?>`+"\n")),
+		append([]byte("\xEF\xBB\xBF"), mcBytesForTest("Foo", identifier, "UUID")...),
+	} {
+		_, err = svc.NewMDMAppleConfigProfile(ctx, 0, mcBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "Couldn't add. "+mobileconfig.NoXMLDeclarationErrMsg)
+	}
 
 	// Fails on free license with labels
 	mcBytes = mcBytesForTest("Foo", "identifier", "UUID")
