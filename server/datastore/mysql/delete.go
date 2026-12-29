@@ -23,24 +23,6 @@ func (ds *Datastore) deleteEntity(ctx context.Context, dbTable entity, id uint) 
 	return nil
 }
 
-// deleteEntityByName deletes an entity with the given name from the given DB
-// table, returning a notFound error if appropriate.
-func (ds *Datastore) deleteEntityByName(ctx context.Context, dbTable entity, name string) error {
-	deleteStmt := fmt.Sprintf("DELETE FROM %s WHERE name = ?", dbTable.name)
-	result, err := ds.writer(ctx).ExecContext(ctx, deleteStmt, name)
-	if err != nil {
-		if isMySQLForeignKey(err) {
-			return ctxerr.Wrap(ctx, foreignKey(dbTable.name, name))
-		}
-		return ctxerr.Wrapf(ctx, err, "delete %s", dbTable)
-	}
-	rows, _ := result.RowsAffected()
-	if rows != 1 {
-		return ctxerr.Wrap(ctx, notFound(dbTable.name).WithName(name))
-	}
-	return nil
-}
-
 // deleteEntities deletes the existing entity objects with the provided IDs.
 // The number of deleted entities is returned along with any error.
 func (ds *Datastore) deleteEntities(ctx context.Context, dbTable entity, ids []uint) (uint, error) {

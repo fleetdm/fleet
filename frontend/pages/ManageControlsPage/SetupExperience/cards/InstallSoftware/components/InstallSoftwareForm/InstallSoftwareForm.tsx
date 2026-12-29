@@ -345,7 +345,7 @@ const InstallSoftwareForm = ({
                     onChange={handleChangeRequireAllWindows}
                   >
                     <TooltipWrapper
-                      tipContent="For hosts that automatically enroll, if any software fails, the end user will be prompted to restart setup. Remaining software installs will be canceled."
+                      tipContent="For hosts that automatically enroll, if any software fails, the end user will be prompted to restart setup. For zero-touch, you'll need to reset the host instead. Remaining software installs will be canceled."
                       disableTooltip={disableChildren || !isWindowsMdmEnabled}
                     >
                       Cancel setup if software fails

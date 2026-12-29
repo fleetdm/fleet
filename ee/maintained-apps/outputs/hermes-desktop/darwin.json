@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.1.1",
+      "version": "1.1.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nousresearch.hermes-bundled';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nousresearch.hermes-bundled' AND version_compare(bundle_short_version, '1.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nousresearch.hermes-bundled' AND version_compare(bundle_short_version, '1.1.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nousresearch.hermes-bundled' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://hermes-assets.nousresearch.com/releases/tag/rc.1-v1.1.1/HermesBundled-1.1.1-mac-arm64.dmg",
+      "installer_url": "https://hermes-assets.nousresearch.com/releases/tag/rc.1-v1.1.2/HermesBundled-1.1.2-mac-arm64.dmg",
       "install_script_ref": "795ead2e",
       "uninstall_script_ref": "6df7ff84",
-      "sha256": "f7d24fa1ffa71a8d18d9b7b3af33b95db0017e7ae4ce72b943b6723dc5fffb28",
+      "sha256": "41c290d1c26e5f0179f5e67f9620f31949f1a16cdba4074c8ae0e2adcd1b375a",
       "default_categories": [
         "Developer tools"
       ]
