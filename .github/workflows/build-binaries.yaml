@@ -51,6 +51,7 @@ jobs:
         uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
       - name: Set up Node.js
         uses: actions/setup-node@5e21ff4d9bc1a8cf6de233a3057d20ec6b3fb69d # v3.8.1
@@ -58,20 +59,7 @@ jobs:
           node-version-file: package.json
           check-latest: true
 
-      - name: JS Dependency Cache
-        id: js-cache
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
-        with:
-          path: |
-            **/node_modules
-          # Use a separate cache for this from other JS jobs since we run the
-          # webpack steps and will have more to cache.
-          key: ${{ runner.os }}-node_modules-${{ hashFiles('**/yarn.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-node_modules-${{ hashFiles('**/yarn.lock') }}
-
       - name: Install JS Dependencies
-        if: steps.js-cache.outputs.cache-hit != 'true'
         run: make deps-js
 
       - name: Generate static files
