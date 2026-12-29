@@ -1,0 +1,2 @@
+- Fixed the add profile page showing raw server errors for a `.mobileconfig` with an empty or too-long `PayloadDisplayName`.
+- Reworded the error the API and GitOps return for a configuration profile name longer than 255 characters.

@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/file"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
@@ -242,6 +243,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	cp, err := fleet.NewMDMAppleConfigProfile([]byte(expanded), &teamID)
 	if err != nil {
+		if errors.Is(err, mobileconfig.ErrEmptyPayloadDisplayName) {
+			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "The file's PayloadDisplayName can't be empty."})
+		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{
 			Message: fmt.Sprintf("failed to parse config profile: %s", err.Error()),
 		})
@@ -257,6 +261,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 	}
 	if name != "" {
 		cp.Name = name
+	} else if utf8.RuneCountInString(cp.Name) > fleet.MaxProfileNameLength {
+		return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("name",
+			fmt.Sprintf("The file's PayloadDisplayName can't be longer than %d characters.", fleet.MaxProfileNameLength)))
 	}
 	if err := fleet.ValidateMDMProfileName(cp.Name); err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err)
@@ -301,13 +308,17 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 // CheckProfileIsNotSigned checks if the provided profile data is a signed profile.
 // If it is signed, it returns a BadRequestError indicating that signed profiles
-// are not allowed. If the profile is not signed, it returns nil.
+// are not allowed. If it is not signed but doesn't start with an XML declaration,
+// it returns a BadRequestError saying so. Otherwise, it returns nil.
 func CheckProfileIsNotSigned(data []byte) error {
 	mc := mobileconfig.Mobileconfig(data)
 	if mc.IsSignedProfile() {
 		return &fleet.BadRequestError{
 			Message: "Couldn't add. Configuration profiles can't be signed. Fleet will sign the profile for you. Learn more: https://fleetdm.com/learn-more-about/unsigning-configuration-profiles",
 		}
+	}
+	if !mc.HasXMLDeclaration() {
+		return &fleet.BadRequestError{Message: "Couldn't add. " + mobileconfig.NoXMLDeclarationErrMsg}
 	}
 	return nil
 }

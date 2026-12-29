@@ -3,7 +3,8 @@
 # Box Tools installs per-user (~/Library/Application Support/Box/Box Edit), so
 # remove it from every local user's home. The parent Box directory is shared
 # with other Box products (e.g. Box Drive), so only the Box Edit subdirectory
-# is removed; the parent is removed only if it is left empty.
+# is removed; the parent is removed only if it is left empty. The
+# LaunchAgents that Box Tools adds to each user's home are removed too.
 
 app_process_running() {
   local bundle_id="$1" app
@@ -139,9 +140,42 @@ remove_box_edit() { # remove_box_edit <home directory>
   )
 }
 
+# Box Tools writes these itself while it runs, so any of them can be missing.
+launch_agents=(
+  "com.Box.Box-Edit.launch"
+  "com.box.Box-Local-Com-Server.launch"
+  "com.box.Box-Device-Trust.launch"
+)
+
+# Works from a pinned directory for the same reason as remove_box_edit.
+remove_launch_agents() { # remove_launch_agents <home directory>
+  local agents_dir="$1/Library/LaunchAgents" real_home uid
+  real_home=$(cd "$1" && /bin/pwd -P) || return 1
+  uid=$(stat -f %u "$1") || return 1
+  (
+    cd "$agents_dir" || exit 1
+    if [[ "$(/bin/pwd -P)" != "$real_home/Library/LaunchAgents" ]]; then
+      echo "refusing to remove LaunchAgents from $agents_dir: it resolves to $(/bin/pwd -P)"
+      exit 1
+    fi
+    for label in "${launch_agents[@]}"; do
+      [[ -e "$label.plist" || -L "$label.plist" ]] || continue
+      echo "removing $agents_dir/$label.plist"
+      launchctl bootout "gui/$uid/$label" >/dev/null 2>&1 || true
+      rm -f "$label.plist" || exit 1
+    done
+    exit 0
+  )
+}
+
 removed=false
 failed=false
 for udir in /Users/* /var/root; do
+  if [[ -d "$udir/Library/LaunchAgents" ]] && ! remove_launch_agents "$udir"; then
+    echo "failed to remove LaunchAgents from $udir/Library/LaunchAgents"
+    failed=true
+  fi
+
   box_edit_dir="$udir/Library/Application Support/Box/Box Edit"
   [[ -d "$box_edit_dir" ]] || continue
   echo "removing $box_edit_dir"
