@@ -1956,9 +1956,9 @@ func TestClientDebugOutputRedactsJSONEncodedSecrets(t *testing.T) {
 	require.Contains(t, out, redact.Placeholder)
 	for _, leaked := range []string{"p&ss", `p\u0026ss`, `\u003cx\u003e`, "<x>"} {
 		require.NotContains(t, out, leaked)
-  }
+	}
 }
-    
+
 func TestAndroidCertificateCAs(t *testing.T) {
 	t.Parallel()
 	scep := string(fleet.CATypeCustomSCEPProxy)
