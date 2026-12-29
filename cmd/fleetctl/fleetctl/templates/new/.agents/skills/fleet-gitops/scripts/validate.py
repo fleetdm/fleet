@@ -713,7 +713,7 @@ def check_android_values(ctx, f, obj, schema_name, schemas, top, path):
         here = f"{path}.{k}" if path else k
         p = props.get(k)
         if p is None:
-            if k in ANDROID_FORBIDDEN or k in ANDROID_PREMIUM:
+            if top and (k in ANDROID_FORBIDDEN or k in ANDROID_PREMIUM):
                 continue
             if top:
                 ctx.fail(f, f"'{here}' isn't a field of the Android Policy resource; Fleet rejects unknown top-level keys")
