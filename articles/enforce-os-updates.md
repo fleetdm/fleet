@@ -35,7 +35,11 @@ You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://f
 
 3. For Windows, select **Windows** and set **Days after release** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
 
-4. *macOS only*: To update new hosts to the latest macOS version during automatic (ADE) enrollment, check **Update new hosts to latest**. If you set a **Minimum version**, only hosts below it are updated. If you don't, all new hosts are updated. If you chose **Latest version**, this option is always on.
+4. *macOS only*: To update new hosts during automatic (ADE) enrollment, check **Update new hosts to latest**. The enforcement policy you chose in step 2 decides which new hosts update to the latest macOS version:
+
+   - **No updates enforced**: All new hosts.
+   - **Custom version**: Only new hosts below the **Minimum version**.
+   - **Latest version**: All new hosts. Fleet checks this option for you, and you can't turn it off.
 
 Use the [update fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#update-fleet) to turn on minimum OS version enforcement. The relevant payload keys in the `mdm` object are:
 + `macos_updates`
