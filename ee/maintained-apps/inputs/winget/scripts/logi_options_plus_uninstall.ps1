@@ -102,14 +102,25 @@ function Get-UserSession {
     return $sessions | Select-Object -First 1
 }
 
+# True while msiexec is installing the Logi Options+ copy, or still removing it
+# after an earlier run of this script timed out.
+function Test-PluginServiceBusy {
+    $patterns = @("*$env:ProgramData\LogiOptionsPlus\*\LogiPluginServiceInstaller.msi*")
+    $patterns += @(Get-PluginService) | ForEach-Object { "*/x $($_.PSChildName)*" }
+    $commandLines = @(Get-CimInstance Win32_Process -Filter "Name = 'msiexec.exe'" | ForEach-Object { $_.CommandLine })
+    foreach ($pattern in $patterns) {
+        if ($commandLines -like $pattern) { return $true }
+    }
+    return $false
+}
+
 function Remove-PluginService {
     # Logi Options+ installs it in the background, possibly during the uninstall.
     # Fleet stops scripts after 5 minutes by default, so these waits are short.
     $wait = [Diagnostics.Stopwatch]::StartNew()
-    while (Get-CimInstance Win32_Process -Filter "Name = 'msiexec.exe'" |
-            Where-Object { $_.CommandLine -like '*LogiPluginServiceInstaller.msi*' }) {
+    while (Test-PluginServiceBusy) {
         if ($wait.Elapsed.TotalSeconds -ge 60) {
-            Throw "Logi Plugin Service is still being installed. Try again when it finishes."
+            Throw "Logi Plugin Service is still being installed or removed. Try again when it finishes."
         }
         Start-Sleep -Seconds 2
     }
@@ -124,7 +135,12 @@ function Remove-PluginService {
         $msiArgs = "/x $($entry.PSChildName) /qn /norestart"
         Write-Host "Removing Logi Plugin Service $($entry.DisplayVersion): msiexec $msiArgs"
         if ($session -eq (Get-Process -Id $PID).SessionId) {
-            $result = (Start-Process -FilePath $msiexec -ArgumentList $msiArgs -PassThru -Wait).ExitCode
+            $process = Start-Process -FilePath $msiexec -ArgumentList $msiArgs -PassThru
+            $null = $process.Handle # Without this, ExitCode is empty.
+            if (-not $process.WaitForExit(120000)) {
+                Throw "Timed out waiting for: msiexec.exe $msiArgs"
+            }
+            $result = $process.ExitCode
         } else {
             Add-Type -TypeDefinition $sessionRunner
             $result = [FleetSessionRunner]::Run($session, $msiexec, "msiexec.exe $msiArgs", 120000)
