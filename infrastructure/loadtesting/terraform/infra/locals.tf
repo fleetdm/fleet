@@ -45,6 +45,13 @@ locals {
     FLEET_WEBSOCKET_OSQUERY_CONFIG_ENABLED = "true"
   } : {}
 
+  # Off by default in Fleet, on for managed cloud. The Redis ETags require the ETags.
+  osquery_config_caching_environment_variables = var.enable_osquery_config_caching ? {
+    FLEET_OSQUERY_CONFIG_ETAGS           = "true"
+    FLEET_OSQUERY_REDIS_CONFIG_ETAGS     = "true"
+    FLEET_OSQUERY_CONFIG_IN_MEMORY_CACHE = "true"
+  } : {}
+
   extra_environment_variables = merge(
     {
       CLOUDWATCH_NAMESPACE = "fleet-loadtest-migration"
@@ -83,7 +90,8 @@ locals {
     },
     local.otel_environment_variables,
     local.mdm_apple_environment_variables,
-    local.websocket_environment_variables
+    local.websocket_environment_variables,
+    local.osquery_config_caching_environment_variables
   )
   extra_secrets = {
     FLEET_LICENSE_KEY = data.aws_secretsmanager_secret.license.arn

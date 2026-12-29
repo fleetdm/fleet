@@ -127,6 +127,12 @@ variable "enable_websocket_transport" {
   default     = true
 }
 
+variable "enable_osquery_config_caching" {
+  description = "Enable osquery config caching (ETags, ETags in Redis and the in-memory cache), as on managed cloud. Fleet builds every osquery config from the database when false"
+  type        = bool
+  default     = true
+}
+
 variable "apple_apns_mock_cpu" {
   description = "Fargate CPU units for each mock APNs task."
   type        = number
