@@ -242,7 +242,7 @@ Same as above, but also add these Platform SSO settings:
 - **Use Shared Device Keys:** Checked
 - **Token To User Mapping:** Maps `AccountName` to `macOSAccountUsername` and `FullName` to `macOSAccountFullName` (see note below)
 
-> If Platform SSO is creating the local user account (rather than the account already existing before registration), Okta ignores the username and full name Fleet would otherwise populate during [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication). Instead, the account is locked to whatever value Okta puts in the PSSO token (usually the user's full email) for both the username and full name. Add a `TokenToUserMapping` dictionary (shown below) to map these correctly. See [Okta's JIT provisioning documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/jit-provisioning-oda.htm) for the corresponding Okta-side attribute configuration.
+> If Platform SSO is creating the local user account (rather than the account already existing before registration), Okta ignores the username and full name Fleet would otherwise populate during [IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication). Instead, the account is locked to whatever value Okta puts in the PSSO token (usually the user's full email) for both the username and full name. Add a `TokenToUserMapping` dictionary (shown below) to map these correctly. See [Okta's JIT provisioning documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/jit-provisioning-oda.htm) for the corresponding Okta-side attribute configuration.
 
 Example configuration for macOS 14:
 

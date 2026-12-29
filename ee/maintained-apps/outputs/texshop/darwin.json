@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.00",
+      "version": "6.01",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'TeXShop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'TeXShop' AND version_compare(bundle_short_version, '6.00') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'TeXShop' AND version_compare(bundle_short_version, '6.01') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'TeXShop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/TeXShopProject/TeXShop/releases/download/v.6.00/TeXShop-6.00.zip",
+      "installer_url": "https://github.com/TeXShopProject/TeXShop/releases/download/v.6.01/TeXShop-6.01.zip",
       "install_script_ref": "9cdcca6e",
       "uninstall_script_ref": "45892c3f",
-      "sha256": "896a5b80b7a409151d498bd343266992e5fc31f3f2f8e97707d6bbbd8a9162e5",
+      "sha256": "f5798c5b5e8ccf4eb84bb0f5988da58811e51c8faeaa1e06e8cf5226d23db2bd",
       "default_categories": [
         "Productivity"
       ]

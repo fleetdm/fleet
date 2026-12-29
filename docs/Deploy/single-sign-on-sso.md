@@ -6,7 +6,7 @@ To configure SSO, follow steps for your IdP and then complete [Fleet configurati
 
 > JIT SAML implementation supports just-in-time (JIT) user provisioning, as well as both IdP-initiated login and service-initiated (SP) login.
 
-> If you're configuring SSO for both Fleet users (i.e., IT admins who have access to the Fleet console) and end users (to use with [end user authentication](https://fleetdm.com/guides/end-user-authentication)), then create two separate apps in your IdP. The main differences between them will be the name (your choice on that) and the `callback` URL, listed below.
+> If you're configuring SSO for both Fleet users and end users, create two separate apps in your IdP. Fleet users are IT admins who have access to Fleet. End users sign in during [setup experience](https://fleetdm.com/guides/setup-experience#end-user-authentication) or to [Fleet Desktop](https://fleetdm.com/guides/fleet-desktop#single-sign-on-sso). The main differences between the apps are the name (your choice) and the `callback` URL, listed below.
 
 
 ## Okta
@@ -24,7 +24,7 @@ Create a new SAML app in Okta:
 2. Configure the SAML settings:
    - The **Single sign-on URL** depends on which connection you're configuring:
      - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`
-     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
+     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
    - Check **Use this for Recipient URL and Destination URL**
    - **Audience URI (SP Entity ID):** the same unique identifier as you'll use [in Fleet](#fleet-configuration) (e.g., `fleet`).
    - **Name ID Format**: `EmailAddress`  
@@ -71,7 +71,7 @@ Create a new SAML app in Google Workspace:
     - For **Name ID**, choose `Basic Information > Primary email`.
     - The **ACS URL** depends on which connection you're configuring:
        - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`
-       - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
+       - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
     - All other fields can be left blank.
     
     Click **Continue** at the bottom of the page.
@@ -107,7 +107,7 @@ Create a new SAML app in Microsoft Entra Admin Center:
    - For **Identifier (Entity ID)**, the same unique identifier as you'll use [in Fleet](#fleet-configuration) (e.g., `fleet`).
    - The **Reply URL (Assertion Consumer Service URL)** depends on which connection you're configuring:
      - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`
-     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
+     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
    - Check **Use this for Recipient URL and Destination URL**
    - Click **Save**.
 6. In the **(3) SAML Certificates** box, click the copy button in the **App Federation Metadata Url** field.
@@ -130,7 +130,7 @@ Fleet can be configured to use authentik as an identity provider. To continue, y
     - In the **Protocol settings** section, configure the following:
       - The **Assertion Consumer Service URL** depends on which connection you're configuring:
         - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`.
-        - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`.
+        - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`.
       - For **audience**, use `https://<your_fleet_url>`.
     - In the **Advanced protocol settings** section, configure the following:
       - Choose a signing certificate and enable **Sign assertions** and **Sign responses**.
@@ -181,7 +181,7 @@ To set a user's Fleet role from their authentik group when they sign in, send th
 IdPs generally requires the following information:
   - The **Assertion Consumer Service URL** depends on which connection you're configuring:
      - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`
-     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback``https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
+     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback``https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
 
 - Entity ID - This value is an identifier that you choose. It identifies your Fleet instance as the service provider that issues authorization requests. The value must match the Entity ID that you define in the Fleet SSO configuration. In the other examples, we used `fleet`.
 
