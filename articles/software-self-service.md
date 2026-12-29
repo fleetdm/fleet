@@ -66,32 +66,14 @@ Fleet queues each install as a separate operation. End users can monitor progres
 
 ## Deploy self-service on iOS and iPadOS
 
-A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad. Generate the profile with AI in Fleet, or start from the example profile if you want an app icon.
+A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad:
 
-### Generate the profile with AI
-
-1. Go to **Controls > OS settings > Configuration profiles**, select your fleet, and select **Add profile**.
-2. For **Platform**, choose Apple.
-3. In **Instructions**, paste this prompt. Replace `<your_server_url>` with your Fleet server's URL:
-
-   ```
-   Add a web clip named "Self service" to iPhones and iPads. It opens https://<your_server_url>/device/$FLEET_VAR_HOST_UUID/self-service in full screen, using Safari (com.apple.mobilesafari). Users can't remove it.
-   ```
-
-4. Select the arrow to generate the profile.
-5. Review the profile. Check that the URL includes `$FLEET_VAR_HOST_UUID`, which Fleet replaces with each host's UUID.
-6. Select **Add profile**.
-
-Fleet installs the profile on the fleet's iPhones and iPads, and **Self service** appears on their home screens.
-
-> **Note:** The generated profile doesn't include an icon, so the home screen shows a white square. To show an icon, use the example profile.
-
-### Use the example profile
-
-1. Download the [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`), which includes an icon.
+1. Download the [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`).
 2. In a text editor, replace `{YOUR_SERVER_URL}` with your Fleet server's URL. To use your own icon, replace the `Icon` value with a square PNG encoded as base64.
 3. Go to **Controls > OS settings > Configuration profiles**, select your fleet, and select **Add profile**.
 4. Select **Create manually**, upload the `.mobileconfig` file, and select **Add profile**.
+
+Fleet installs the profile on the fleet's iPhones and iPads, and **Self service** appears on their home screens.
 
 See [how iOS and iPadOS devices authenticate](https://fleetdm.com/guides/fleet-desktop#how-ios-ipados-devices-authenticate) for how Fleet verifies requests from the Web Clip.
 
