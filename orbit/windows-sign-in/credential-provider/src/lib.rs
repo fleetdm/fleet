@@ -489,7 +489,9 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
             let account = account.as_ref().map(|(sid, sign_ins)| (sid.as_str(), *sign_ins));
             let Some(record) = created_account().filter(|a| may_set_password(Some(a), username, account)) else {
                 log(&format!("refusing to use existing account {username}"));
-                return Err("An account with this name already exists on this computer. Contact your IT team.".into());
+                return Err(
+                    "An account with this name already exists on this computer. Try restarting. If that doesn't help, contact your IT team.".into(),
+                );
             };
             let pw = USER_INFO_1003 {
                 usri1003_password: PWSTR(pass.0.as_ptr() as *mut u16),
