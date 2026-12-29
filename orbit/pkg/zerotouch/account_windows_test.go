@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
 
@@ -73,4 +74,53 @@ func TestLogonSetupAccountWithoutBatchLogonRight(t *testing.T) {
 
 	_, err = logonAsBatchJob(SetupAccountName, password)
 	require.ErrorIs(t, err, windows.ERROR_LOGON_TYPE_NOT_GRANTED, "the account holds the right only for the logon")
+}
+
+// Windows refuses password policies from MDM while a standard user can't change their password.
+func TestViewAccountCanChangePassword(t *testing.T) {
+	if os.Getenv("CI") == "" {
+		t.Skip("creates a local account: runs on CI only")
+	}
+	exists, err := localAccountExists(ViewAccountName)
+	require.NoError(t, err)
+	if exists {
+		t.Skipf("%s already exists on this machine", ViewAccountName)
+	}
+	const ufPasswdCantChange = 0x40
+	accountFlags := func(t *testing.T) uint32 {
+		var buf *byte
+		require.NoError(t, windows.NetUserGetInfo(nil, utf16Ptr(ViewAccountName), 1, &buf))
+		defer func() { _ = windows.NetApiBufferFree(buf) }()
+		return (*userInfo1)(unsafe.Pointer(buf)).flags
+	}
+
+	for _, c := range []struct {
+		name           string
+		earlierAccount bool
+	}{
+		{"new account", false},
+		{"account from an earlier fleetd", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Cleanup(func() { require.NoError(t, deleteViewAccount()) })
+			password, err := unattend.NewPassword()
+			require.NoError(t, err)
+			if c.earlierAccount {
+				info := userInfo1{
+					name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
+					comment: utf16Ptr(constant.WindowsSignInViewAccountComment), flags: ufScript | ufPasswdCantChange | ufDontExpirePasswd,
+				}
+				r, _, _ := procNetUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&info)), 0)
+				require.Equal(t, uintptr(nerrSuccess), r)
+				require.NotZero(t, accountFlags(t)&ufPasswdCantChange)
+			}
+
+			require.NoError(t, ensureViewAccount(password))
+			require.Zero(t, accountFlags(t)&ufPasswdCantChange)
+
+			token, err := logonViewAccount(password)
+			require.NoError(t, err)
+			require.NoError(t, token.Close())
+		})
+	}
 }

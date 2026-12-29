@@ -1998,6 +1998,10 @@ type Datastore interface {
 	// GetNanoMDMEnrollment returns the nano enrollment information for the device id.
 	GetNanoMDMEnrollment(ctx context.Context, id string) (*NanoEnrollment, error)
 
+	// GetAppleStoredAuthenticate returns the enrollment type and serial number of the Authenticate last stored for id,
+	// or zero values if there's none.
+	GetAppleStoredAuthenticate(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error)
+
 	// GetNanoMDMUserEnrollment returns the active nano user channel enrollment information for the device
 	// id. Right now only one user channel enrollment is supported per device
 	GetNanoMDMUserEnrollment(ctx context.Context, id string) (*NanoEnrollment, error)
