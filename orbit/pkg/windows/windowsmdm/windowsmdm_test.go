@@ -104,6 +104,47 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		assert.False(t, watch.seenLongEnough(guid, start.Add(2*unfinishedEnrollmentMinAge-time.Second)), "unenrolled, and still there")
 		assert.False(t, watch.seenLongEnough(otherGUID, start.Add(2*unfinishedEnrollmentMinAge)), "another enrollment starts over")
 	})
+
+	// Windows goes on making the enrollment after it returned from the attempt.
+	readErr := errors.New("registry")
+	for _, tc := range []struct {
+		name string
+		// reads are what the registry shows, one per read. The last one stays.
+		reads [][]enrollmentEntry
+		// readsFail is how many reads fail before those.
+		readsFail  int
+		wantWaited time.Duration
+		wantErr    error
+	}{
+		{name: "finished when windows returns", reads: [][]enrollmentEntry{{finished}}},
+		{name: "being made for another server", reads: [][]enrollmentEntry{{
+			{subkeyName: otherGUID, discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 2},
+		}}},
+		{name: "finished later", reads: [][]enrollmentEntry{{unfinished}, {beingMade}, {finished}},
+			wantWaited: 2 * enrollmentFinishPollInterval},
+		{name: "finished once the registry can be read", reads: [][]enrollmentEntry{{finished}}, readsFail: 1,
+			wantWaited: enrollmentFinishPollInterval},
+		{name: "never finished", reads: [][]enrollmentEntry{{beingMade}}, wantWaited: unfinishedEnrollmentMinAge,
+			wantErr: errEnrollmentStillBeingMade},
+		{name: "registry never read", readsFail: 1 << 20, wantWaited: unfinishedEnrollmentMinAge, wantErr: readErr},
+	} {
+		t.Run("await finished: "+tc.name, func(t *testing.T) {
+			var waited time.Duration
+			err := awaitEnrollmentFinished(discoveryURL, func() ([]enrollmentEntry, error) {
+				if tc.readsFail > 0 {
+					tc.readsFail--
+					return nil, readErr
+				}
+				entries := tc.reads[0]
+				if len(tc.reads) > 1 {
+					tc.reads = tc.reads[1:]
+				}
+				return entries, nil
+			}, func(d time.Duration) { waited += d })
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantWaited, waited)
+		})
+	}
 }
 
 func TestResolveInterruptedAttempt(t *testing.T) {

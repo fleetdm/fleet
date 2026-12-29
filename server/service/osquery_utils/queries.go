@@ -747,8 +747,11 @@ var extraDetailQueries = map[string]DetailQuery{
 			-- old enrollments that aren't completely cleaned up may still be around
 			-- in the registry so we want to make sure we return the one with an actual
 			-- discovery URL set if there is one. LENGTH is used here to prefer those
-			-- with actual URLs over empty string/null if there are multiple
-					ORDER BY LENGTH(e.discovery_service_url) DESC
+			-- with actual URLs over empty string/null if there are multiple.
+			-- An enrollment that Windows finished has a provider ID too, and comes
+			-- before one that it left unfinished.
+					ORDER BY (COALESCE(e.discovery_service_url, '') <> '' AND COALESCE(e.provider_id, '') <> '') DESC,
+						LENGTH(e.discovery_service_url) DESC
 					LIMIT 1;
 		`,
 		DirectIngestFunc: directIngestMDMWindows,

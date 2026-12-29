@@ -32,9 +32,12 @@ var (
 	// UnregisterDeviceWithManagement unregisters a device from a MDM service:
 	// https://learn.microsoft.com/en-us/windows/win32/api/mdmregistration/nf-mdmregistration-unregisterdevicewithmanagement
 	procUnregisterDeviceWithManagement *windows.LazyProc = dllMDMRegistration.NewProc("UnregisterDeviceWithManagement")
+
+	// RegFlushKey writes a registry key's hive to disk: https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regflushkey
+	procRegFlushKey *windows.LazyProc = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegFlushKey")
 )
 
-// Enroll enrolls the device in Fleet's Windows MDM.
+// Enroll enrolls the device in Fleet's Windows MDM. With args.AttemptRecordPath it returns once Windows finished the enrollment.
 func Enroll(args EnrollmentArgs) error {
 	installType, err := readInstallationType()
 	if err != nil {
@@ -56,18 +59,41 @@ func Enroll(args EnrollmentArgs) error {
 	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
 		return err
 	}
-	if args.AttemptRecordPath != "" {
-		// It stays if the process is stopped or the device loses power before Windows returns.
-		if err := writeAttemptRecord(args.AttemptRecordPath, args.DiscoveryURL); err != nil {
-			log.Error().Err(err).Msg("writing the record of the Windows MDM enrollment attempt failed")
-		}
-		defer func() {
-			if err := removeAttemptRecord(args.AttemptRecordPath); err != nil {
-				log.Error().Err(err).Msg("removing the record of the Windows MDM enrollment attempt failed")
-			}
-		}()
+	if args.AttemptRecordPath == "" {
+		return enrollHostToMDM(args)
 	}
-	return enrollHostToMDM(args)
+	// It stays if the process is stopped or the device loses power before Windows finished the enrollment.
+	if err := writeAttemptRecord(args.AttemptRecordPath, args.DiscoveryURL); err != nil {
+		log.Error().Err(err).Msg("writing the record of the Windows MDM enrollment attempt failed")
+	}
+	err = enrollHostToMDM(args)
+	if err == nil {
+		log.Info().Msg("Windows returned from the MDM enrollment, waiting for it to finish the enrollment")
+		if err := awaitEnrollmentFinished(args.DiscoveryURL, readEnrollments, time.Sleep); err != nil {
+			return err
+		}
+		// After a power cut the registry can be older than fleetd's files: the entry must not come back unfinished without its record.
+		if err := flushEnrollments(); err != nil {
+			log.Error().Err(err).Msg("writing the Windows MDM enrollment to disk failed")
+		}
+	}
+	if err := removeAttemptRecord(args.AttemptRecordPath); err != nil {
+		log.Error().Err(err).Msg("removing the record of the Windows MDM enrollment attempt failed")
+	}
+	return err
+}
+
+// flushEnrollments writes the registry hive that holds the enrollment entries to disk.
+func flushEnrollments() error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Enrollments`, registry.QUERY_VALUE)
+	if err != nil {
+		return fmt.Errorf("open enrollments registry key: %w", err)
+	}
+	defer key.Close()
+	if code, _, _ := procRegFlushKey.Call(uintptr(key)); code != 0 {
+		return fmt.Errorf("flush enrollments registry key: %w", syscall.Errno(code))
+	}
+	return nil
 }
 
 // ResolveInterruptedAttempt is resolveInterruptedAttempt for this device. It must not be called while an enrollment attempt runs.

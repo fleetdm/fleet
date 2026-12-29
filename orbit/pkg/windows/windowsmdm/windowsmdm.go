@@ -30,7 +30,8 @@ type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
-	// AttemptRecordPath is a file that Enroll keeps while its enrollment attempt runs, see ResolveInterruptedAttempt. Empty for none.
+	// AttemptRecordPath is a file that Enroll keeps while its enrollment attempt runs, see ResolveInterruptedAttempt. With one, the
+	// attempt runs until Windows finished the enrollment. Empty for none.
 	AttemptRecordPath string `json:",omitempty"`
 }
 
@@ -174,7 +175,30 @@ var (
 	// errUnfinishedEnrollmentIsRecent is returned while an unfinished enrollment hasn't been there for unfinishedEnrollmentMinAge.
 	errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
 	errInterruptedEnrollmentRemains = errors.New("the Windows MDM enrollment that an interrupted attempt was making is still unfinished")
+	errEnrollmentStillBeingMade     = errors.New("the Windows MDM enrollment that this attempt made is still unfinished")
 )
+
+// enrollmentFinishPollInterval is how often awaitEnrollmentFinished reads the enrollment entries.
+const enrollmentFinishPollInterval = 2 * time.Second
+
+// awaitEnrollmentFinished waits, once Windows returned from an attempt at discoveryURL, until nothing is left as an interrupted
+// attempt would leave it: Windows goes on making the enrollment for about a minute. It gives up after unfinishedEnrollmentMinAge.
+func awaitEnrollmentFinished(discoveryURL string, readEntries func() ([]enrollmentEntry, error), sleep func(time.Duration)) error {
+	attempt := &interruptedAttempt{discoveryURL: discoveryURL}
+	for waited := time.Duration(0); ; waited += enrollmentFinishPollInterval {
+		entries, err := readEntries()
+		switch {
+		case err == nil && !slices.ContainsFunc(entries, attempt.left):
+			return nil
+		case waited < unfinishedEnrollmentMinAge:
+			sleep(enrollmentFinishPollInterval)
+		case err != nil:
+			return err
+		default:
+			return errEnrollmentStillBeingMade
+		}
+	}
+}
 
 // resolveInterruptedAttempt resolves an enrollment attempt that was cut off: its record at recordPath is still there, though no
 // attempt runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
