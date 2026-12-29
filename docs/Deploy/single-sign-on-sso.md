@@ -6,7 +6,7 @@ To configure SSO, follow steps for your IdP and then complete [Fleet configurati
 
 > JIT SAML implementation supports just-in-time (JIT) user provisioning, as well as both IdP-initiated login and service-initiated (SP) login.
 
-> If you're configuring SSO for both Fleet users (i.e., IT admins who have access to the Fleet console) and end users (to use with end user authentication during [setup experience](https://fleetdm.com/guides/setup-experience#end-user-authentication) or for [Fleet Desktop](https://fleetdm.com/guides/fleet-desktop#single-sign-on-sso)), then create two separate apps in your IdP. The main differences between them will be the name (your choice on that) and the `callback` URL, listed below.
+> If you're configuring SSO for both Fleet users and end users, create two separate apps in your IdP. Fleet users are IT admins who have access to Fleet. End users sign in during [setup experience](https://fleetdm.com/guides/setup-experience#end-user-authentication) or to [Fleet Desktop](https://fleetdm.com/guides/fleet-desktop#single-sign-on-sso). The main differences between the apps are the name (your choice) and the `callback` URL, listed below.
 
 
 ## Okta
