@@ -86,7 +86,9 @@ type fakeSystem struct {
 
 	// bindMovesNothing makes the move of the enrollment succeed without moving it, and enrollmentErr fails the check for its account.
 	bindMovesNothing bool
-	enrollmentErr    error
+	// enrollmentAsKeptUser is an enrollment that belongs to an account a reset kept.
+	enrollmentAsKeptUser bool
+	enrollmentErr        error
 
 	// mdmEnrollErr fails the MDM enrollment as SYSTEM.
 	mdmEnrollErr error
@@ -217,6 +219,10 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 		s.enrollmentAsSetupAccount = false
 		s.setupAccountEvents = append(s.setupAccountEvents, "enrollment moved")
 	}
+	if s.enrollmentAsKeptUser {
+		s.enrollmentAsKeptUser = false
+		s.setupAccountEvents = append(s.setupAccountEvents, "kept account's enrollment moved")
+	}
 	return s.enrollmentID, nil
 }
 
@@ -232,6 +238,10 @@ func (s *fakeSystem) EnrollMDMAsSetupAccount(windowsmdm.EnrollmentArgs) (Process
 
 func (s *fakeSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error) {
 	return s.enrollmentID != "", s.enrollmentAsSetupAccount, s.enrollmentErr
+}
+
+func (s *fakeSystem) MDMEnrollmentOnSystem() (bool, error) {
+	return s.enrollmentID != "" && !s.enrollmentAsSetupAccount && !s.enrollmentAsKeptUser, s.enrollmentErr
 }
 func (s *fakeSystem) AllowShiftF10() error {
 	if s.shiftF10Err != nil {
@@ -300,6 +310,13 @@ func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult,
 func (c *fakeClient) GetSetupExperienceStatus(bool) (*fleet.SetupExperienceStatusPayload, error) {
 	return c.status, c.statusErr
 }
+
+// statusError is an HTTP error from Fleet, as the orbit client returns it.
+type statusError int
+
+func (e statusError) Error() string   { return fmt.Sprintf("status %d", int(e)) }
+func (e statusError) StatusCode() int { return int(e) }
+
 func (c *fakeClient) ReportWindowsMDMEnrollmentAccount(sid string) error {
 	c.accountReports = append(c.accountReports, sid)
 	return c.accountReportErr
@@ -1494,11 +1511,14 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		h.runner = h.mustNewRunner()
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.sys.keptUser = true
+		h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
 		h.step()
 		st, err := readState(filepath.Join(h.root, dirName))
 		require.NoError(t, err)
 		require.Equal(t, PhaseInactive, st.Phase)
 		require.True(t, st.KeptUser)
+		require.Zero(t, h.sys.bindCalls, "a kept account's enrollment stays as it is")
+		require.Empty(t, h.client.accountReports)
 		require.False(t, h.sys.installed, "no gate")
 		require.True(t, h.runner.SignInScreenReleased())
 		require.False(t, h.runner.AsksForHold())
@@ -1544,11 +1564,56 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Equal(t, PhasePreparing, h.phase(), "nor when the move left it there")
 		h.config(nil)
 		h.sys.bindMovesNothing = false
+		h.client.accountReportErr = errors.New("offline")
 		h.step()
-		require.Equal(t, PhaseInactive, h.phase(), "moved also once Fleet no longer holds the host")
-		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
+		require.Equal(t, PhasePreparing, h.phase(), "nor before Fleet knows of the move: nothing tells it once zero-touch stopped")
+		require.Equal(t, []string{"password", "enrollment moved"}, h.sys.setupAccountEvents)
+
+		h.runner = h.mustNewRunner()
+		h.now = h.now.Add(reportRetryMaxDelay)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "a restart doesn't forget the move")
+		h.client.accountReportErr = nil
+		h.now = h.now.Add(reportRetryMaxDelay)
+		h.step()
+		require.Equal(t, PhaseInactive, h.phase(), "moved and reported also once Fleet no longer holds the host")
+		require.Len(t, h.client.accountReports, 3)
 		h.step()
 		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+	})
+
+	t.Run("a report of the move that can't go through doesn't keep zero-touch waiting", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			then        func(h *harness)
+			wantReports int
+		}{
+			{"Fleet refuses it", func(h *harness) { h.client.accountReportErr = statusError(422) }, 2},
+			{"a kept account's enrollment replaced it", func(h *harness) {
+				h.client.accountReportErr = nil
+				h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
+			}, 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newHarness(t)
+				st := h.runner.state
+				st.AfterReset = true
+				require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+				h.runner = h.mustNewRunner()
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.sys.keptUser = true
+				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+				h.client.accountReportErr = statusError(500)
+				h.step()
+				require.Equal(t, PhasePreparing, h.phase(), "a server error is retried")
+				tc.then(h)
+				h.now = h.now.Add(reportRetryMaxDelay)
+				h.step()
+				require.Equal(t, PhaseInactive, h.phase())
+				require.Len(t, h.client.accountReports, tc.wantReports)
+				require.NotContains(t, h.sys.setupAccountEvents, "kept account's enrollment moved")
+			})
+		}
 	})
 
 	t.Run("seen after a restart with the gate up keeps Ctrl+Shift+X while the move fails", func(t *testing.T) {
@@ -1577,6 +1642,19 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Equal(t, PhasePreparing, h.phase())
 		require.Len(t, h.sys.brokers, brokers+1)
 		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
+
+		// Ctrl+Shift+X ends zero-touch. An enrollment a kept account makes after that stays as it is, also after a restart.
+		h.breakOut()
+		h.sys.brokers[brokers].exited = true
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+		h.runner = h.mustNewRunner()
+		h.sys.bindErr = nil
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", false, true
+		h.step()
+		require.True(t, h.step(), "nothing to wait for: a kept account's enrollment isn't moved")
+		require.NotContains(t, h.sys.setupAccountEvents, "kept account's enrollment moved")
+		require.Empty(t, h.client.accountReports)
 	})
 
 	t.Run("seen at the first start with the sign-in screen up starts no broker while the move fails", func(t *testing.T) {
@@ -2409,8 +2487,15 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Len(t, h.sys.mdmEnrollments, 1)
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
 		h.sys.mdmEnrollments[0].exited = true
+		h.client.accountReportErr = errors.New("offline")
 		h.step()
-		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports, "moved to system during the wait")
+		require.Equal(t, []string{"password", "enrollment moved"}, h.sys.setupAccountEvents, "moved to system during the wait")
+
+		// A restart before Fleet got the report: it's sent during the wait, not only at the sign-in page.
+		h.runner = h.mustNewRunner()
+		h.client.accountReportErr = nil
+		h.held()
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID, fleet.WindowsSystemAccountSID}, h.client.accountReports)
 		require.Equal(t, PhasePreparing, h.phase())
 		binds := h.sys.bindCalls
 		h.step()
@@ -2569,6 +2654,10 @@ func TestRunnerDeletedAccountsBack(t *testing.T) {
 	t.Run("finished", func(t *testing.T) {
 		ended := State{Phase: PhaseDone, FleetHeld: true, SetupAccountDeleted: true, Finished: true}
 		keptUser := State{Phase: PhaseInactive, KeptUser: true, AfterReset: true, SetupAccountDeleted: true, Finished: true}
+		unreported := finished
+		unreported.BoundEnrollmentID, unreported.MovedEnrollmentID = "", "ENROLLMENT-1"
+		keptUnreported := keptUser
+		keptUnreported.MovedEnrollmentID = "ENROLLMENT-1"
 		for _, tc := range []struct {
 			name   string
 			state  State
@@ -2584,6 +2673,12 @@ func TestRunnerDeletedAccountsBack(t *testing.T) {
 			{"mdm enrollment that zero-touch never moved", ended,
 				&fakeSystem{setupAccount: true, enrollmentAsSetupAccount: true}, completed, []string{"deleted"}},
 			{"reset that kept accounts", keptUser, &fakeSystem{setupAccount: true}, nil, []string{"deleted"}},
+			{"mdm enrollment back after a move Fleet never got", unreported,
+				&fakeSystem{setupAccount: true, enrollmentAsSetupAccount: true}, nil,
+				[]string{"enrollment moved", "deleted"}},
+			{"mdm enrollment back after a kept-accounts move Fleet never got", keptUnreported,
+				&fakeSystem{setupAccount: true, enrollmentAsSetupAccount: true}, nil,
+				[]string{"enrollment moved", "deleted"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				tc.sys.enrollmentID = "ENROLLMENT-1"
@@ -2684,7 +2779,9 @@ func TestRunnerDeletedAccountsBack(t *testing.T) {
 		h.sys.accountExistsErr = nil
 		require.True(t, h.step())
 		require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
-		require.Equal(t, finished, saved(h))
+		want := finished
+		want.MovedEnrollmentID = "ENROLLMENT-1"
+		require.Equal(t, want, saved(h))
 	})
 
 	t.Run("done, waiting for the mdm enrollment", func(t *testing.T) {

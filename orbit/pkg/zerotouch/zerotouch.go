@@ -150,10 +150,14 @@ type State struct {
 	FailedReported bool `json:"failed_reported,omitempty"`
 	// BoundEnrollmentID is the Windows MDM enrollment fleetd moved to SYSTEM and reported to Fleet.
 	BoundEnrollmentID string `json:"bound_enrollment_id,omitempty"`
+	// MovedEnrollmentID is the Windows MDM enrollment fleetd found on SYSTEM or moved there, saved before Fleet is told: a report
+	// that didn't get through is retried after a restart, and a power loss that undoes the move is caught.
+	MovedEnrollmentID string `json:"moved_enrollment_id,omitempty"`
 	// SetupAccountDeleted is set once the account from unattend.xml is gone, after Windows setup.
 	SetupAccountDeleted bool `json:"setup_account_deleted,omitempty"`
 	// KeptUser is set, with the inactive phase, when a reset kept the device's accounts: zero-touch doesn't run, and only the
-	// setup account the reset's answer file creates is retired.
+	// setup account the reset's answer file creates is retired. Set earlier while the setup account's MDM enrollment still has to
+	// move: from then on only that enrollment moves, also after Ctrl+Shift+X.
 	KeptUser bool `json:"kept_user,omitempty"`
 	// AfterReset is set at the first start when fleetd's answer file was already in the reset folder: only then can accounts
 	// on the device be ones a reset kept.
@@ -289,6 +293,8 @@ type System interface {
 	// FleetMDMEnrollment reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account from
 	// unattend.xml.
 	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
+	// MDMEnrollmentOnSystem reports whether the device's Fleet MDM enrollment is tied to SYSTEM, also halfway.
+	MDMEnrollmentOnSystem() (bool, error)
 }
 
 // Process is a started process.
@@ -906,8 +912,17 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too. While the sign-in
-	// page waits for the WebView2 runtime, only an enrollment the setup account made: after a reset, a kept account's stays as it is.
-	if r.state.Phase != PhaseInactive && (r.state.Phase != PhasePreparing || (r.sys.SignInScreenUp() && r.setupAccountEnrolled())) {
+	// page waits for the WebView2 runtime, and once a reset's kept accounts were seen, only an enrollment the setup account made: a
+	// kept account's stays as it is.
+	switch {
+	case r.state.Phase == PhaseInactive, r.state.Phase == PhasePreparing && !r.sys.SignInScreenUp():
+	case r.state.KeptUser:
+		// prepare moves it before zero-touch stops.
+		if r.state.Phase != PhasePreparing && r.mdmEnrollment == nil {
+			r.moveSetupAccountEnrollment(now)
+		}
+	case r.state.Phase == PhasePreparing && !r.setupAccountEnrolled():
+	default:
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
@@ -961,8 +976,15 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 		if kept, err := r.sys.KeptUser(); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
 		} else if kept {
-			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first.
-			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment() {
+			if !r.state.KeptUser {
+				r.state.KeptUser = true
+				if err := r.writeState(r.state); err != nil {
+					return err
+				}
+			}
+			// The setup account is deleted once zero-touch stops, so an MDM enrollment it made is moved to SYSTEM first, and
+			// Fleet told: nothing reports it once zero-touch stopped.
+			if r.mdmEnrollment != nil || !r.moveSetupAccountEnrollment(now) {
 				// A start before the kept accounts showed up may have put the gate up: Ctrl+Shift+X keeps working meanwhile.
 				// Without a gate, ending early would move a kept account's enrollment.
 				if r.gateMayBeUp() {
@@ -1585,6 +1607,10 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 	// after a restart this run must have looked first.
 	reported := r.state.BoundEnrollmentID != "" && r.enrollmentChecked &&
 		(r.seenEnrollmentID == "" || r.seenEnrollmentID == r.state.BoundEnrollmentID)
+	// After a reset that kept accounts, a kept account's enrollment isn't moved, so there's nothing to wait for.
+	if !reported && r.state.KeptUser {
+		reported = !r.setupAccountEnrolled()
+	}
 	if !reported && (!received || cfg != nil) {
 		return false, nil
 	}
@@ -1638,7 +1664,7 @@ func (r *Runner) removeComponents() error {
 // logged and retried.
 func (r *Runner) moveEnrollmentAgain() {
 	r.checkSetupAccount()
-	if r.state.SetupAccountDeleted || r.state.BoundEnrollmentID == "" {
+	if r.state.SetupAccountDeleted || r.movedEnrollment() == "" {
 		return
 	}
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1795,7 +1821,7 @@ func (r *Runner) keepsSetupAccount() bool {
 		return true
 	}
 	// A finished setup that never moved an enrollment has none to move now (see moveEnrollmentAgain).
-	if r.state.Phase == PhaseInactive || (r.state.Finished && r.state.BoundEnrollmentID == "") {
+	if r.state.Phase == PhaseInactive || (r.state.Finished && r.movedEnrollment() == "") {
 		return false
 	}
 	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1949,23 +1975,44 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 		return
 	}
 	r.enrollmentChecked = true
-	if id != "" {
-		r.seenEnrollmentID = id
-	}
-	if id == "" || id == r.state.BoundEnrollmentID {
+	if id == "" {
 		return
+	}
+	r.seenEnrollmentID = id
+	r.recordMovedEnrollment(id)
+	r.reportMovedEnrollment(now)
+}
+
+// recordMovedEnrollment saves the enrollment found on SYSTEM, before Fleet is told.
+func (r *Runner) recordMovedEnrollment(id string) {
+	if id == "" || id == r.state.MovedEnrollmentID {
+		return
+	}
+	r.state.MovedEnrollmentID = id
+	if err := r.writeState(r.state); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save state")
+	}
+}
+
+// reportMovedEnrollment tells Fleet that the moved enrollment is SYSTEM's, at a growing interval while that fails. It reports
+// whether Fleet knows, or refused for good: Fleet refuses SYSTEM from a host it doesn't set up with zero-touch.
+func (r *Runner) reportMovedEnrollment(now time.Time) bool {
+	id := r.state.MovedEnrollmentID
+	if id == "" || id == r.state.BoundEnrollmentID {
+		return true
 	}
 	if id != r.reportingEnrollmentID {
 		r.reportingEnrollmentID, r.reportDelay, r.reportNextAttempt = id, 0, time.Time{}
 	}
 	if now.Before(r.reportNextAttempt) {
-		return
+		return false
 	}
 	if err := r.client.ReportWindowsMDMEnrollmentAccount(fleet.WindowsSystemAccountSID); err != nil {
 		r.reportDelay = min(max(2*r.reportDelay, reportRetryMinDelay), reportRetryMaxDelay)
 		r.reportNextAttempt = now.Add(r.reportDelay)
 		log.Error().Err(err).Dur("retry_in", r.reportDelay).Msg("windows zero-touch: report mdm enrollment moved to system")
-		return
+		var status interface{ StatusCode() int }
+		return errors.As(err, &status) && status.StatusCode() >= 400 && status.StatusCode() < 500
 	}
 	log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system")
 	r.reportDelay, r.reportNextAttempt = 0, time.Time{}
@@ -1973,12 +2020,13 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+	return true
 }
 
-// setupAccountEnrolled reports whether the MDM enrollment belongs to the setup account, or this run moved it and Fleet doesn't know
-// yet.
+// setupAccountEnrolled reports whether the MDM enrollment belongs to the setup account, or zero-touch moved it and Fleet doesn't
+// know yet.
 func (r *Runner) setupAccountEnrolled() bool {
-	if r.reportingEnrollmentID != "" && r.reportingEnrollmentID != r.state.BoundEnrollmentID {
+	if r.state.MovedEnrollmentID != "" && r.state.MovedEnrollmentID != r.state.BoundEnrollmentID {
 		return true
 	}
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1988,28 +2036,39 @@ func (r *Runner) setupAccountEnrolled() bool {
 	return err == nil && asSetupAccount
 }
 
-// moveSetupAccountEnrollment moves the MDM enrollment to SYSTEM if it belongs to the setup account, and tells Fleet once, best effort.
-// It reports whether the enrollment no longer depends on the setup account.
-func (r *Runner) moveSetupAccountEnrollment() bool {
+// moveSetupAccountEnrollment moves the MDM enrollment to SYSTEM if it belongs to the setup account, and never another account's.
+// It reports whether the enrollment no longer depends on the setup account, and Fleet knows of a move or refused it for good.
+func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
-	id := r.reportingEnrollmentID
-	if err == nil && asSetupAccount {
+	switch {
+	case err != nil:
+	case asSetupAccount:
+		var id string
 		if id, err = r.sys.BindMDMEnrollmentToSystem(); err == nil && id == "" {
 			err = errors.New("the enrollment belongs to the setup account, but nothing was moved")
+		}
+		r.recordMovedEnrollment(id)
+	case r.state.MovedEnrollmentID != "" && r.state.MovedEnrollmentID != r.state.BoundEnrollmentID:
+		// A move Fleet doesn't know of yet: only while that enrollment is still SYSTEM's, not one a kept account made since.
+		var onSystem bool
+		if onSystem, err = r.sys.MDMEnrollmentOnSystem(); err == nil && !onSystem {
+			log.Info().Msg("windows zero-touch: the moved mdm enrollment is gone, not reporting it")
+			return true
 		}
 	}
 	if err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
 		return false
 	}
-	if id != "" && id != r.state.BoundEnrollmentID {
-		if err := r.client.ReportWindowsMDMEnrollmentAccount(fleet.WindowsSystemAccountSID); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: report mdm enrollment moved to system")
-		} else {
-			r.state.BoundEnrollmentID = id
-		}
+	return r.reportMovedEnrollment(now)
+}
+
+// movedEnrollment is the enrollment zero-touch moved to SYSTEM, also from a fleetd that saved only the reported one.
+func (r *Runner) movedEnrollment() string {
+	if r.state.MovedEnrollmentID != "" {
+		return r.state.MovedEnrollmentID
 	}
-	return true
+	return r.state.BoundEnrollmentID
 }
 
 // signInDone reports whether Fleet says the end user signed in already, which the sign-in step handles without the page.
