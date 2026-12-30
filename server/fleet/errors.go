@@ -35,7 +35,6 @@ var (
 	MyDeviceURLNotEnrolledMessage                = "The My device page isn't available until this host enrolls in MDM."
 	CantTurnOffMDMForWindowsHostsMessage         = "Can't turn off MDM for Windows hosts."
 	CantTurnOffMDMAlreadyTurnedOffMessage        = "Couldn't turn off MDM. This host already has MDM turned off."
-	CantTurnOffMDMForPersonalHostsMessage        = "Couldn't turn off MDM. This command isn't available for personal hosts."
 	CantUnenrollPendingUnenrollMessage           = "Couldn't unenroll. This host already has a pending unenroll. It will unenroll when it comes online."
 	CantWipePersonalHostsMessage                 = "Couldn't wipe. This command isn't available for personal hosts."
 	CantLockPersonalHostsMessage                 = "Couldn't lock. This command isn't available for personal hosts."
@@ -525,13 +524,6 @@ type UserMessageError = platform_http.UserMessageError
 // NewUserMessageError is an alias for platform_http.NewUserMessageError.
 var NewUserMessageError = platform_http.NewUserMessageError
 
-// IsJSONUnknownFieldError returns true if err is a JSON unknown field error.
-// There is no exported type or value for this error, so we have to match the
-// error message.
-func IsJSONUnknownFieldError(err error) bool {
-	return platform_http.IsJSONUnknownFieldError(err)
-}
-
 // GetJSONUnknownField returns the unknown field name from a JSON unknown field error.
 func GetJSONUnknownField(err error) *string {
 	return platform_http.GetJSONUnknownField(err)
@@ -585,7 +577,10 @@ func (fe FleetdError) ToMap() map[string]any {
 // with a failed request's response.
 type OrbitError struct {
 	Message string
-	code    int
+	// EntraTokenRequest, when set, is returned with END_USER_AUTH_REQUIRED so fleetd can
+	// authenticate the end user with an Entra-signed ID token instead of the browser.
+	EntraTokenRequest *OrbitEntraDeviceTokenRequest
+	code              int
 }
 
 // Error implements the error interface for the OrbitError.

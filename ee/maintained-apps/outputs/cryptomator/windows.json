@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.19.7",
+      "version": "1.20.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cryptomator' AND publisher = 'Skymatic GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cryptomator' AND publisher = 'Skymatic GmbH' AND version_compare(version, '1.19.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cryptomator' AND publisher = 'Skymatic GmbH' AND version_compare(version, '1.20.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cryptomator.exe');"
       },
-      "installer_url": "https://github.com/cryptomator/cryptomator/releases/download/1.19.7/Cryptomator-1.19.7-x64.msi",
+      "installer_url": "https://github.com/cryptomator/cryptomator/releases/download/1.20.0/Cryptomator-1.20.0-x64.msi",
       "install_script_ref": "7d5b0724",
       "uninstall_script_ref": "5bab31ce",
-      "sha256": "e8079987c521549ed32ca37db2480417f31824ef847771428590f01c9e2442f5",
+      "sha256": "ba16356a130b16308febcb1cc359a9715bd75259dd9d6d1555f30ab1b0c6686b",
       "default_categories": [
         "Security"
       ],

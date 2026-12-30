@@ -186,6 +186,8 @@ Head to **Policies** and select the fleet that you want to enable conditional ac
 
 To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
+> **Note:** Entra can block a new host until Fleet marks it as compliant. For Fleet to do that, turn on conditional access for the host's fleet and make sure the host has at least one Fleet policy. It can be any policy, even one that doesn't use conditional access. Okta is different: it only blocks hosts that fail a policy.
+
 ## Step 6: Set up iOS and iPadOS hosts
 
 > For macOS and Windows, you can skip this step.
@@ -278,7 +280,7 @@ After the Platform SSO profile is deployed to end-user devices, users will see a
 
 ![Entra ID Platform SSO notification](../website/assets/images/articles/entra-platform-sso-notification-194x59@2x.png)
 
-After following the authentication steps, the user might hit the following message if it attempts to log in to a Microsoft services/apps right away after authenticating via Platform SSO (Fleet can take up to one hour to gather the information and send it to Intune):
+After following the authentication steps, the user might hit the following message if it attempts to log in to a Microsoft services/apps right away after authenticating via Platform SSO:
 
 ![Entra ID Platform SSO refetch needed](../website/assets/images/articles/entra-platform-sso-refetch-needed-431x351@2x.png)
 
@@ -306,7 +308,7 @@ And here's the error message when trying to re-login:
 ![User tries to log in again](../website/assets/images/articles/entra-conditional-access-relogin-828x577@2x.png)
 
 Clicking on "Check Compliance" redirects the user to [fleetdm.com/microsoft-compliance-partner/remediate](https://fleetdm.com/microsoft-compliance-partner/remediate).
-The user will be able to log in again once the failing policies are remediated.
+The user will be able to log in again once the failing policies are remediated. Fleet updates Intune when it checks policies on the host, about once an hour. To update it right away, the user selects **Fleet icon > My device > Refetch**.
 
 ### Disabling "Conditional Access"
 

@@ -3,6 +3,7 @@
   "slug": "lastpass/windows",
   "package_identifier": "LastPass.LastPass",
   "unique_identifier": "LastPass Universal Windows Installer",
+  "open_process_names": ["lastpass for desktop.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

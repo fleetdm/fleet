@@ -650,10 +650,18 @@ func (s *integrationMDMTestSuite) TestTechnicianPermissions() {
 	// Attempt to list a software, should allow.
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/versions/%d", lsr.Software[0].ID), getSoftwareRequest{}, http.StatusOK, &getSoftwareResponse{})
 
-	// Attempt to read app config, only global admins get SMTP settings.
+	// Attempt to read app config. Non-admins get smtp_settings populated only
+	// with the configured flag so the My account email gate can read it;
+	// credentials and other fields must stay hidden. SSO settings and agent
+	// options stay nil for anyone who isn't an admin.
 	var globalTechConfigResp appConfigResponse
 	s.DoJSON("GET", "/api/latest/fleet/config", nil, http.StatusOK, &globalTechConfigResp)
-	require.Nil(t, globalTechConfigResp.SMTPSettings)
+	require.NotNil(t, globalTechConfigResp.SMTPSettings)
+	require.Empty(t, globalTechConfigResp.SMTPSettings.SMTPSenderAddress)
+	require.Empty(t, globalTechConfigResp.SMTPSettings.SMTPServer)
+	require.Zero(t, globalTechConfigResp.SMTPSettings.SMTPPort)
+	require.Empty(t, globalTechConfigResp.SMTPSettings.SMTPUserName)
+	require.Empty(t, globalTechConfigResp.SMTPSettings.SMTPPassword)
 	require.Nil(t, globalTechConfigResp.SSOSettings)
 	require.Nil(t, globalTechConfigResp.AgentOptions)
 
@@ -1003,10 +1011,17 @@ func (s *integrationMDMTestSuite) TestTechnicianPermissions() {
 
 	s.setTokenForTest(t, "t1-t3-technician@example.com", test.GoodPassword)
 
-	// Attempt to read app config, should pass and secrets should be obfuscated.
+	// Attempt to read app config, should pass. Team technicians get the same
+	// stripped smtp_settings as global non-admins: configured flag only,
+	// credentials and other fields hidden.
 	var teamTechConfigResp appConfigResponse
 	s.DoJSON("GET", "/api/latest/fleet/config", nil, http.StatusOK, &teamTechConfigResp)
-	require.Nil(t, teamTechConfigResp.SMTPSettings)
+	require.NotNil(t, teamTechConfigResp.SMTPSettings)
+	require.Empty(t, teamTechConfigResp.SMTPSettings.SMTPSenderAddress)
+	require.Empty(t, teamTechConfigResp.SMTPSettings.SMTPServer)
+	require.Zero(t, teamTechConfigResp.SMTPSettings.SMTPPort)
+	require.Empty(t, teamTechConfigResp.SMTPSettings.SMTPUserName)
+	require.Empty(t, teamTechConfigResp.SMTPSettings.SMTPPassword)
 	require.Nil(t, teamTechConfigResp.SSOSettings)
 	require.Nil(t, teamTechConfigResp.AgentOptions)
 

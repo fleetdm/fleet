@@ -190,7 +190,7 @@ unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 rm -rf "$APPDIR/.Sourcetree.app.fleet-new" || exit 1
 # The vendor zip stores owner-only permissions, so make the app readable by
 # non-root users after copying it.
-if ! cp -R "$TMPDIR/Sourcetree.app" "$APPDIR/.Sourcetree.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Sourcetree.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Sourcetree.app.fleet-new" || ! cp -R "$TMPDIR/Sourcetree.app" "$APPDIR/.Sourcetree.app.fleet-new/Sourcetree.app" || ! chmod -R go+rX "$APPDIR/.Sourcetree.app.fleet-new"; then
 	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
 	exit 1
 fi
@@ -199,11 +199,14 @@ if [ -d "$APPDIR/Sourcetree.app" ] && ! mv "$APPDIR/Sourcetree.app" "$TMPDIR/Sou
 	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Sourcetree.app.fleet-new" "$APPDIR/Sourcetree.app"; then
+if ! mv "$APPDIR/.Sourcetree.app.fleet-new/Sourcetree.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
-	if [ -d "$TMPDIR/Sourcetree.app.bkp" ]; then
+	if [ -e "$APPDIR/Sourcetree.app" ]; then
+		echo "Sourcetree.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Sourcetree.app.bkp" ]; then
 		mv "$TMPDIR/Sourcetree.app.bkp" "$APPDIR/Sourcetree.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Sourcetree.app.fleet-new"
 relaunch_application 'com.torusknot.SourceTreeNotMAS' "$APPDIR/Sourcetree.app"

@@ -171,7 +171,7 @@ In the Google Admin console:
 
 To repurpose a company-owned host, go to the **Host details** page and select **Actions > Wipe**.
 
-To retire or gift it (for example, through a buyback program), wipe it, then [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) it from Apple Business or deregister it from Windows Autopilot so it doesn't re-enroll.
+To retire or gift it (for example, through a buyback program), wipe it, then [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) it from Apple Business. For Windows hosts, make sure to deregister it from Windows Autopilot (if applicable) and remove the BIOS password after the wipe so the new owner can change firmware settings.
 
 To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 

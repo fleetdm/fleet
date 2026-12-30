@@ -316,8 +316,9 @@ func newOrbitAuthenticatedEndpointer(svc fleet.Service, logger *slog.Logger, opt
 		AuthMiddleware: func(next endpoint.Endpoint) endpoint.Endpoint {
 			return authenticatedOrbitHost(svc, logger, next, getOrbitNodeKey)
 		},
-		Router:   r,
-		Versions: versions,
+		HTTPPreAuthMiddleware: orbitNodeKeyPreAuth(svc),
+		Router:                r,
+		Versions:              versions,
 	}
 }
 

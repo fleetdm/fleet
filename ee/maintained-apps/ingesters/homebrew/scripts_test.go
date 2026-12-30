@@ -258,7 +258,9 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 // done so it can't be reopened during it, and every failure must exit
 // non-zero, leave the previous version in place, and remove the staged copy,
 // so a failed install neither reports success nor leaves the host without a
-// working app.
+// working app. An app that's back at its path when the new copy is moved in
+// (its own updater installed a pending update when it quit) must be left as it
+// is, with nothing nested inside it, and fail the install.
 func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -281,11 +283,12 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, "quit_and_track_application '"))
 	require.Less(t, strings.Index(block, "quit_and_track_application '"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
 
-	// fail names the command (rm, cp, quit, aside or swap) that fails. cp
+	// fail names the command (rm, mkdir, cp, quit, aside or swap) that fails. cp
 	// records whether the installed app was still in place when the copy ran, a
 	// failing cp leaves a partial copy behind, as an interrupted copy would, and
 	// a failing rm leaves the staged copy it couldn't remove. quit records
-	// whether the copy was already staged.
+	// whether the copy was already staged. "reappears" puts an app back at the
+	// path just before the staged copy is moved in.
 	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
@@ -320,10 +323,20 @@ rm() {
   fi
   command rm "$@"
 }
+mkdir() {
+  if [[ "$FAIL" == mkdir && "$1" == *.fleet-new ]]; then
+    echo "mkdir: $1: Operation not permitted" >&2
+    return 1
+  fi
+  command mkdir "$@"
+}
 mv() {
-  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new ]]; then
+  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new/* ]]; then
     echo "mv: rename $1 to $2: Operation not permitted" >&2
     return 1
+  fi
+  if [[ "$FAIL" == reappears && "$1" == *.fleet-new/* ]]; then
+    command mkdir "$APPDIR/Foo Bar.app" && echo -n updater > "$APPDIR/Foo Bar.app/version"
   fi
   command mv "$@"
 }
@@ -366,7 +379,7 @@ mv() {
 				require.Equal(t, "old", string(b))
 			}
 
-			for _, fail := range []string{"cp", "quit", "aside", "swap"} {
+			for _, fail := range []string{"mkdir", "cp", "quit", "aside", "swap"} {
 				if fail == "aside" && !installed {
 					continue
 				}
@@ -381,6 +394,19 @@ mv() {
 				} else {
 					require.Empty(t, entries(t, appDir), fail)
 				}
+			}
+
+			appDir, tmpDir, out, err = run(t, installed, false, "reappears")
+			var reappearedErr *exec.ExitError
+			require.ErrorAs(t, err, &reappearedErr, out)
+			require.Equal(t, 1, reappearedErr.ExitCode(), out)
+			require.Contains(t, out, "Foo Bar.app was put back while it was being replaced")
+			require.NotContains(t, out, "relaunched")
+			require.Equal(t, "updater", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir))
+			require.Equal(t, []string{"version"}, entries(t, filepath.Join(appDir, "Foo Bar.app")), "nothing is nested in the app")
+			if installed {
+				require.DirExists(t, filepath.Join(tmpDir, "Foo Bar.app.bkp"), "the previous version isn't moved into the app either")
 			}
 
 			// A leftover that can't be removed must stop the install before the
@@ -2843,6 +2869,7 @@ func TestQuitHelpersPassBundleIDAsData(t *testing.T) {
 const rootCommandStubs = `cp() { echo "cp $*"; }
 mv() { echo "mv $*"; }
 rm() { echo "rm $*"; }
+mkdir() { echo "mkdir $*"; }
 rmdir() { echo "rmdir $*"; }
 installer() { echo "installer $*"; }
 pkgutil() { :; }
@@ -4087,6 +4114,89 @@ forget_pkg() { echo "forget_pkg $1"; }
 			require.Contains(t, out, want)
 		}
 	})
+}
+
+// TestTeleportSuiteUninstallRemovesReceipts checks that the cask's
+// "(.*).com.gravitational.teleport.*" IDs match the team-ID-prefixed receipts,
+// and that receipts with similar IDs are left alone.
+func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	b, err := os.ReadFile("../../inputs/homebrew/scripts/teleport-suite-uninstall.sh")
+	require.NoError(t, err)
+	helpers, _, ok := strings.Cut(string(b), "\nremove_system_path() {")
+	require.True(t, ok)
+	_, helpers, ok = strings.Cut(helpers, "# functions\n")
+	require.True(t, ok)
+	calls := regexp.MustCompile(`(?m)^(?:(?:remove_pkg_files|forget_pkg) '.*'|rm -rf '/Applications/.*')$`).FindAllString(string(b), -1)
+	require.Len(t, calls, 6)
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	const (
+		tctl = "QH8AA5B8UP.com.gravitational.teleport.tctl"
+		tsh  = "QH8AA5B8UP.com.gravitational.teleport.tsh"
+		bins = "com.gravitational.teleport"
+		// Unrelated IDs that a prefix match or an unescaped dot would catch.
+		longer = "QH8AA5B8UP.com.gravitational.teleport.tshd"
+		dashed = "com-gravitational-teleport"
+	)
+	for id, file := range map[string]string{
+		tctl:   "tctl.app/Contents/MacOS/tctl",
+		tsh:    "tsh.app/Contents/MacOS/tsh",
+		bins:   "teleport",
+		longer: "tshd.app/Contents/MacOS/tshd",
+		dashed: "dashed.app/Contents/MacOS/dashed",
+	} {
+		path := filepath.Join(root, "Applications", file)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		receipt := filepath.Join(root, "receipts", id)
+		require.NoError(t, os.MkdirAll(filepath.Dir(receipt), 0o755))
+		require.NoError(t, os.WriteFile(receipt, []byte(file+"\n"), 0o600))
+	}
+
+	// A symlinked bundle is removed without touching what it points to.
+	linked := filepath.Join(root, "linked.app")
+	require.NoError(t, os.Rename(filepath.Join(root, "Applications/tsh.app"), linked))
+	require.NoError(t, os.Symlink(linked, filepath.Join(root, "Applications/tsh.app")))
+
+	// Like the real pkgutil, the stub matches --pkgs=REGEXP against whole IDs
+	// and fails for a receipt that doesn't exist.
+	const stub = `pkgutil() {
+  local id="${!#}"
+  case "$1" in
+    --pkgs) ls "$ROOT/receipts"; return ;;
+    --pkgs=*) ls "$ROOT/receipts" | grep -Ex -- "${1#--pkgs=}"; return ;;
+  esac
+  [[ -f "$ROOT/receipts/$id" ]] || { echo "No receipt for '$id' found at '/'."; return 1; }
+  case "$1" in
+    --forget) rm "$ROOT/receipts/$id" ;;
+    --pkg-info-plist) printf '<key>install-location</key>\n<string>Applications</string>\n<key>volume</key>\n<string>%s</string>\n' "$ROOT" ;;
+    --only-files) cat "$ROOT/receipts/$id" ;;
+    --only-dirs) grep -o '^[^/]*\.app' "$ROOT/receipts/$id" ;;
+  esac
+}
+`
+	run := strings.ReplaceAll(strings.Join(calls, "\n"), "'/Applications/", "'"+root+"/Applications/")
+	cmd := exec.Command("bash", "-c", stub+helpers+"\n"+run)
+	cmd.Env = append(os.Environ(), "ROOT="+root)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.NotContains(t, string(out), "No receipt for")
+
+	names := func(dir string) (names []string) {
+		entries, err := os.ReadDir(filepath.Join(root, dir))
+		require.NoError(t, err)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+	require.ElementsMatch(t, []string{longer, dashed}, names("receipts"), string(out))
+	require.ElementsMatch(t, []string{"dashed.app", "tshd.app"}, names("Applications"), string(out))
+	require.FileExists(t, filepath.Join(linked, "Contents/MacOS/tsh"), string(out))
 }
 
 func TestBrewSignalsUnmarshal(t *testing.T) {

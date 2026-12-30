@@ -55,4 +55,19 @@ func TestLog(t *testing.T) {
 		assert.Equal(t, slog.LevelError, record.Level)
 		assert.Equal(t, "something broke", record.Message)
 	})
+
+	t.Run("default level", func(t *testing.T) {
+		handler := testutils.NewTestHandler()
+
+		require.NoError(t, NewLogger(slog.New(handler)).Log("msg", "no level"))
+		assert.Equal(t, slog.LevelInfo, handler.LastRecord().Level)
+
+		debugLogger := NewDebugLogger(slog.New(handler))
+		require.NoError(t, debugLogger.Log("msg", "no level"))
+		assert.Equal(t, slog.LevelDebug, handler.LastRecord().Level)
+		require.NoError(t, debugLogger.With("component", "test-component").Log("msg", "no level"))
+		assert.Equal(t, slog.LevelDebug, handler.LastRecord().Level)
+		require.NoError(t, debugLogger.Log("level", "error", "msg", "something broke"))
+		assert.Equal(t, slog.LevelError, handler.LastRecord().Level)
+	})
 }
