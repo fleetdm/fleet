@@ -337,6 +337,8 @@ func (s *SetupExperiencer) startSwiftDialog(binaryPath, orgLogo string, startWit
 type LinuxSetupExperiencer struct {
 	orbitClient OrbitClient
 	rootDir     string
+	// OnFinished, when set, is called when the setup experience is found finished.
+	OnFinished func()
 }
 
 // NewLinuxSetupExperiencer creates a config receiver to run the setup experience on Linux hosts.
@@ -366,6 +368,9 @@ func (s *LinuxSetupExperiencer) Run(_ *fleet.OrbitConfig) error {
 	}
 
 	if setupExperienceDone(payload) {
+		if s.OnFinished != nil {
+			s.OnFinished()
+		}
 		info.TimeFinished = ptr.Time(time.Now())
 		if err := WriteSetupExperienceStatusFile(s.rootDir, info); err != nil {
 			log.Error().Err(err).Msg("write setup experience status file")

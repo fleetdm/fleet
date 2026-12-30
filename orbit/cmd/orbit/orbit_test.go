@@ -453,6 +453,17 @@ func (f *fakeSetupExperienceClient) GetSetupExperienceStatus(bool) (*fleet.Setup
 	return f.status, f.statusErr
 }
 
+// fakeKeepAwake records the limits the computer is kept awake for, and how often that was stopped.
+type fakeKeepAwake struct {
+	limits []time.Duration
+	stops  int
+}
+
+func (f *fakeKeepAwake) start(limit time.Duration) func() {
+	f.limits = append(f.limits, limit)
+	return func() { f.stops++ }
+}
+
 func (f *fakeSetupExperienceClient) poll() []error {
 	var errs []error
 	for _, r := range f.receivers {
@@ -501,10 +512,11 @@ func TestProcessSetupExperience(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			rootDir := t.TempDir()
 			var pageOpens int
+			awake := &fakeKeepAwake{}
 			err := processSetupExperience(c.client, rootDir, func() error {
 				pageOpens++
 				return nil
-			})
+			}, awake.start)
 			require.NoError(t, err)
 
 			info, err := setupexperience.ReadSetupExperienceStatusFile(rootDir)
@@ -518,11 +530,45 @@ func TestProcessSetupExperience(t *testing.T) {
 			}
 			require.Equal(t, c.wantStatusCalls, c.client.statusCalls, "setup experience status requests over 3 config polls")
 			require.Empty(t, pollErrs)
+			require.Zero(t, awake.stops)
 			if c.wantEnabled {
 				require.Equal(t, 1, pageOpens)
+				require.Equal(t, []time.Duration{setupExperienceKeepAwakeLimit}, awake.limits)
 			} else {
 				require.Zero(t, pageOpens)
+				require.Empty(t, awake.limits)
 			}
+		})
+	}
+
+	// fleetd restarted during the setup experience.
+	restartCases := []struct {
+		name         string
+		initiatedAgo time.Duration
+		wantLimit    time.Duration
+	}{
+		{"kept awake for the rest of the limit", time.Hour, setupExperienceKeepAwakeLimit - time.Hour},
+		{"not kept awake past the limit", setupExperienceKeepAwakeLimit + time.Hour, -time.Hour},
+		{"clock set back since the start", -10 * time.Hour, setupExperienceKeepAwakeLimit},
+	}
+	for _, c := range restartCases {
+		t.Run(c.name, func(t *testing.T) {
+			rootDir := t.TempDir()
+			require.NoError(t, setupexperience.WriteSetupExperienceStatusFile(rootDir, &setupexperience.SetupExperienceInfo{
+				TimeInitiated: time.Now().Add(-c.initiatedAgo),
+				Enabled:       true,
+			}))
+			client := &fakeSetupExperienceClient{status: pending}
+			awake := &fakeKeepAwake{}
+			require.NoError(t, processSetupExperience(client, rootDir, nil, awake.start))
+			require.Len(t, awake.limits, 1)
+			require.InDelta(t, c.wantLimit, awake.limits[0], float64(time.Minute))
+
+			require.Empty(t, client.poll())
+			require.Zero(t, awake.stops, "software is still pending")
+			client.status = &fleet.SetupExperienceStatusPayload{}
+			require.Empty(t, client.poll())
+			require.Equal(t, 1, awake.stops)
 		})
 	}
 }

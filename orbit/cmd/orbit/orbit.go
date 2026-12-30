@@ -47,6 +47,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/execuser"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/insecure"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/installer"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/keepawake"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/keystore"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/logging"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/luks"
@@ -2105,7 +2106,11 @@ func orbitAction(c *cli.Context) error {
 
 	if runSetupExperience {
 		log.Debug().Msg("web setup experience enabled")
-		if err := processSetupExperience(orbitClient, c.String("root-dir"), openMyDevicePage); err != nil {
+		// Only Windows is kept awake so far. The display may turn off: someone is signed in, and their session should still lock.
+		keepAwake := func(limit time.Duration) (stop func()) {
+			return keepawake.Start("Fleet setup experience is in progress", false, limit)
+		}
+		if err := processSetupExperience(orbitClient, c.String("root-dir"), openMyDevicePage, keepAwake); err != nil {
 			log.Error().Err(err).Msg("initiating setup experience")
 		}
 	} else {
@@ -2260,7 +2265,12 @@ type setupExperienceClient interface {
 	RegisterConfigReceiver(cr fleet.OrbitConfigReceiver)
 }
 
-func processSetupExperience(orbitClient setupExperienceClient, rootDir string, openMyDevicePage func() error) error {
+// setupExperienceKeepAwakeLimit is how long a setup experience keeps the computer awake at most, from its start.
+const setupExperienceKeepAwakeLimit = 3 * time.Hour
+
+func processSetupExperience(orbitClient setupExperienceClient, rootDir string, openMyDevicePage func() error,
+	keepAwake func(limit time.Duration) (stop func()),
+) error {
 	log.Debug().Msg("checking setup experience file")
 	exp, err := setupexperience.ReadSetupExperienceStatusFile(rootDir)
 	if err != nil {
@@ -2318,6 +2328,7 @@ func processSetupExperience(orbitClient setupExperienceClient, rootDir string, o
 
 		if initSetupExperienceResponse.Enabled {
 			setupExperiencer := setupexperience.NewLinuxSetupExperiencer(orbitClient, rootDir)
+			setupExperiencer.OnFinished = keepAwake(setupExperienceKeepAwakeLimit)
 			registerConfigReceiver(orbitClient, nil, "setup experience receiver", setupExperiencer, agentSelfManagement)
 		}
 	case !exp.Enabled:
@@ -2327,6 +2338,9 @@ func processSetupExperience(orbitClient setupExperienceClient, rootDir string, o
 		// Setup experience started but not finished.
 		log.Debug().Msg("setup experience started but not finished")
 		setupExperiencer := setupexperience.NewLinuxSetupExperiencer(orbitClient, rootDir)
+		// The rest of the limit, and no more than the limit: the clock may have been set back since the start.
+		setupExperiencer.OnFinished = keepAwake(
+			min(setupExperienceKeepAwakeLimit, time.Until(exp.TimeInitiated.Add(setupExperienceKeepAwakeLimit))))
 		registerConfigReceiver(orbitClient, nil, "setup experience receiver", setupExperiencer, agentSelfManagement)
 	case exp.TimeFinished != nil:
 		// Setup experience is complete, nothing else to do.
