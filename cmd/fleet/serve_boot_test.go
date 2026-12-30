@@ -10,8 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
+	"github.com/fleetdm/fleet/v4/pkg/certificate"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	testing_utils "github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,6 +116,35 @@ func waitShutdown(t *testing.T, done <-chan error) {
 	}
 }
 
+func newPrimaryDatastore(t *testing.T, dbName, privateKey string) *mysql.Datastore {
+	fleetCfg := config.TestConfig()
+	fleetCfg.Server.PrivateKey = privateKey
+	ds, err := mysql.New(config.MysqlConfig{
+		Address:      testing_utils.TestAddress,
+		Username:     testing_utils.TestUsername,
+		Password:     testing_utils.TestPassword,
+		Database:     dbName,
+		MaxOpenConns: 5,
+		MaxIdleConns: 5,
+	}, clock.C, mysql.LimitAttempts(1), mysql.WithFleetConfig(&fleetCfg))
+	require.NoError(t, err)
+	t.Cleanup(func() { ds.Close() })
+	return ds
+}
+
+func insertAppleMDMAssets(t *testing.T, ds *mysql.Datastore) {
+	cert, key, err := apple_mdm.NewSCEPCACertKey()
+	require.NoError(t, err)
+	certPEM := certificate.EncodeCertPEM(cert)
+	keyPEM := certificate.EncodePrivateKeyPEM(key)
+	require.NoError(t, ds.InsertMDMConfigAssets(t.Context(), []fleet.MDMConfigAsset{
+		{Name: fleet.MDMAssetCACert, Value: certPEM},
+		{Name: fleet.MDMAssetCAKey, Value: keyPEM},
+		{Name: fleet.MDMAssetAPNSCert, Value: certPEM},
+		{Name: fleet.MDMAssetAPNSKey, Value: keyPEM},
+	}, nil))
+}
+
 // TestRunServeCmd boots the full server via runServeCmd against a real (migrated)
 // test MySQL and Redis and exercises the entire startup path end to end.
 //
@@ -133,12 +167,13 @@ func TestRunServeCmd(t *testing.T) {
 	// Load the schema directly (rather than via CreateMySQLDS) so this test is
 	// not marked parallel — it mutates process-global state (config env and the
 	// initFatal var) that must not race with other package tests.
-	testing_utils.LoadDefaultSchema(t, dbName, &testing_utils.DatastoreTestOptions{})
+	testing_utils.LoadDefaultSchema(t, dbName, &testing_utils.DatastoreTestOptions{DummyReplica: true})
 
 	// Boots the full server and shuts it down gracefully on context
 	// cancellation. A server private key is set so the boot also brings up the
 	// Apple MDM protocol services and the host-identity / conditional-access
-	// SCEP setup, exercising the MDM-enabled startup path.
+	// SCEP setup, exercising the MDM-enabled startup path. The read replica never
+	// catches up with the primary, so the boot must not save what it reads there.
 	//
 	// NOTE: runServeCmd registers metrics collectors with the process-global
 	// Prometheus registry, which can only happen once per process, so this is
@@ -147,7 +182,20 @@ func TestRunServeCmd(t *testing.T) {
 	t.Run("boots with Apple MDM enabled and shuts down gracefully", func(t *testing.T) {
 		rec := installFatalRecorder(t)
 		serverAddr := configureBootEnv(t, dbName, 12)
-		t.Setenv("FLEET_SERVER_PRIVATE_KEY", strings.Repeat("a", 32))
+		privateKey := strings.Repeat("a", 32)
+		t.Setenv("FLEET_SERVER_PRIVATE_KEY", privateKey)
+		t.Setenv("FLEET_MYSQL_READ_REPLICA_ADDRESS", testing_utils.TestAddress)
+		t.Setenv("FLEET_MYSQL_READ_REPLICA_USERNAME", testing_utils.TestUsername)
+		t.Setenv("FLEET_MYSQL_READ_REPLICA_PASSWORD", testing_utils.TestPassword)
+		t.Setenv("FLEET_MYSQL_READ_REPLICA_DATABASE", dbName+testing_utils.TestReplicaDatabaseSuffix)
+
+		primary := newPrimaryDatastore(t, dbName, privateKey)
+		appCfg, err := primary.AppConfig(t.Context())
+		require.NoError(t, err)
+		appCfg.OrgInfo.OrgName = "Primary Org"
+		appCfg.ServerSettings.ServerURL = "https://primary.example.com"
+		require.NoError(t, primary.SaveAppConfig(t.Context(), appCfg))
+		insertAppleMDMAssets(t, primary)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := runServe(ctx)
@@ -160,6 +208,12 @@ func TestRunServeCmd(t *testing.T) {
 		healthy := waitHealthy(t, serverAddr)
 		require.Emptyf(t, rec.calls, "initFatal was called during boot: %v", rec.calls)
 		require.True(t, healthy, "server did not become healthy")
+
+		appCfg, err = primary.AppConfig(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "Primary Org", appCfg.OrgInfo.OrgName)
+		assert.Equal(t, "https://primary.example.com", appCfg.ServerSettings.ServerURL)
+		assert.True(t, appCfg.MDM.EnabledAndConfigured)
 	})
 
 	// An invalid Redis host-cache configuration (enabled with a non-positive
