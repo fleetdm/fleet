@@ -18,8 +18,12 @@ func TestAcquire(t *testing.T) {
 		out, err := exec.Command("powercfg", "/requests").CombinedOutput()
 		return strings.ReplaceAll(string(out), "\r\n", "\n"), err
 	}
+	first, err := acquire(reason)
+	require.NoError(t, err)
+	// As when fleetd takes the request anew: the second one alone keeps the computer awake.
 	release, err := acquire(reason)
 	require.NoError(t, err)
+	first()
 	held, err := powerRequests()
 	release()
 	if err != nil {
