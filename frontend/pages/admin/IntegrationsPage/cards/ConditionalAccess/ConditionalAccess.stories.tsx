@@ -10,6 +10,7 @@ import {
 
 import createMockConfig from "__mocks__/configMock";
 import { AppContext } from "context/app";
+import { ConditionalAccessGoogleState } from "interfaces/config";
 
 import ConditionalAccess from "./ConditionalAccess";
 
@@ -164,6 +165,71 @@ export const BothConfigured: Story = {
         </CustomQueryClientProvider>
       );
     },
+  ],
+};
+
+// Okta and Entra connected, Google configured in the given state.
+const withAllProvidersConfigured = (
+  googleState: ConditionalAccessGoogleState,
+  googleErrorMessage: string | null = null
+) => (Story: React.ComponentType) => {
+  const appContextValue = {
+    isPremiumTier: true,
+    config: createMockConfig({
+      integrations: {
+        ...createMockConfig().integrations,
+        google_conditional_access: {
+          customer_id: "C01234567",
+          admin_email: "admin@example.com",
+        },
+      },
+      conditional_access: {
+        microsoft_entra_tenant_id: "abcd-1234-efgh-5678",
+        microsoft_entra_connection_configured: true,
+        okta_idp_id: "okta-idp-123456",
+        okta_assertion_consumer_service_url:
+          "https://fleet.example.com/api/v1/saml/acs",
+        okta_audience_uri: "https://fleet.example.com",
+        okta_certificate:
+          "-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----",
+        google: {
+          service_account_key_configured: true,
+          state: googleState,
+          error_message: googleErrorMessage,
+        },
+      },
+    }),
+    setConfig: () => {
+      // Mock function for stories
+    },
+  };
+
+  return (
+    <CustomQueryClientProvider client={queryClient}>
+      <AppContext.Provider value={appContextValue as any}>
+        <Story />
+      </AppContext.Provider>
+    </CustomQueryClientProvider>
+  );
+};
+
+export const AllConnected: Story = {
+  name: "All providers connected",
+  decorators: [withAllProvidersConfigured("connected")],
+};
+
+export const GooglePending: Story = {
+  name: "Google pending",
+  decorators: [withAllProvidersConfigured("pending")],
+};
+
+export const GoogleError: Story = {
+  name: "Google error",
+  decorators: [
+    withAllProvidersConfigured(
+      "delegation_failed",
+      "Fleet couldn't connect to Google: the service account doesn't have domain-wide delegation for the required scopes."
+    ),
   ],
 };
 

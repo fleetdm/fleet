@@ -3,6 +3,7 @@
   "slug": "wave/windows",
   "package_identifier": "CommandLine.Wave",
   "unique_identifier": "Wave",
+  "open_process_names": ["wave.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

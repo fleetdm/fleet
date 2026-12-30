@@ -45,7 +45,7 @@ go.mod @fleetdm/go
 #   owners (overriding *.go and /cmd/ above). Maintainer is set in website/config/custom.js.
 /ee/maintained-apps/ingesters/
 /cmd/maintained-apps/validate/
-/orbit/ @sharon-fdm @lucasmrod @lukeheath
+/orbit/ @sharon-fdm @lucasmrod @lukeheath @getvictor
 /tools/tuf/ @sharon-fdm @lucasmrod @lukeheath @getvictor
 /pkg/mdm/profilevalidation/outputs/ @fleetdm/go
 /pkg/profilegenerator/ @fleetdm/go
