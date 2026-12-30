@@ -124,7 +124,7 @@ Profile failures alone do not trigger cancellation, even when **Cancel setup if 
 
 On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a minute after the failing install reports back to Fleet, then transitions to a failure screen with the configured error text and a **Reset device** button. A **Collect logs** button may also appear, but Windows does not always render it. **Reset device** wipes the device and re-enters OOBE; if the failing software is still configured for the fleet, the device will hit the same failure again on the next enrollment. Use the recovery procedure below to log into the device without wiping it.
 
-On zero-touch, the Windows sign-in screen shows Fleet's **Device setup failed** page with the name of the software that failed and asks the end user to contact their IT admin. Restarting doesn't start setup again. To try again, fix or remove the failing software, then select **Actions > Reset** on the host's page in Fleet.
+On zero-touch, the Windows sign-in screen shows Fleet's **Device setup failed** page. It names the software that failed and asks the end user to contact their IT admin. Restarting doesn't start setup again. To try again, fix or remove the failing software, then select **Actions > Reset** on the host's page in Fleet.
 
 ### Add software
 
