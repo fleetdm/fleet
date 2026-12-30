@@ -1,6 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react";
-import React from "react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import React, { useState } from "react";
 
+import Modal from "components/Modal";
 import TableLayoutContext from "components/TableContainer/TableLayoutContext";
 import { renderWithSetup } from "test/test-utils";
 
@@ -322,6 +323,48 @@ describe("Actions dropdown", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByText("Show query")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("restores focus to the trigger after a selection's modal closes", async () => {
+    const ModalHost = () => {
+      const [modalOpen, setModalOpen] = useState(false);
+      return (
+        <>
+          <ActionsDropdown
+            options={DROPDOWN_OPTIONS}
+            placeholder={PLACEHOLDER}
+            onChange={() => setModalOpen(true)}
+            triggerIcon="settings"
+          />
+          {modalOpen && (
+            <Modal
+              title="Manage enroll secrets"
+              onExit={() => setModalOpen(false)}
+            >
+              <div>modal content</div>
+            </Modal>
+          )}
+        </>
+      );
+    };
+
+    const { user } = renderWithSetup(<ModalHost />);
+
+    const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+    await user.tab();
+    expect(trigger).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+
+    // Selecting an option opens the modal; the modal's focus trap takes over.
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(screen.getByText("Manage enroll secrets")).toBeVisible();
+
+    // Closing the modal must land back on the trigger, not on the dropdown's
+    // hidden react-select input (#62840).
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it("renders dropdown as disabled when disabled prop is true", () => {
