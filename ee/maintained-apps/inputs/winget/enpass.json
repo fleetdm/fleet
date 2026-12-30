@@ -4,6 +4,7 @@
   "package_identifier": "Sinew.Enpass",
   "unique_identifier": "Enpass",
   "program_publisher": "Enpass Technologies Inc.",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Enpass\\Enpass.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

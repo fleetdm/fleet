@@ -5,6 +5,7 @@
   "unique_identifier": "DAX Studio",
   "open_process_names": ["daxstudio.exe"],
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\DAX Studio\\DaxStudio.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

@@ -4,6 +4,7 @@
   "package_identifier": "PeterPawlowski.foobar2000",
   "unique_identifier": "foobar2000",
   "fuzzy_match_name": "foobar2000 v% (x64)",
+  "close_and_reopen_paths": ["%ProgramFiles%\\foobar2000\\foobar2000.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

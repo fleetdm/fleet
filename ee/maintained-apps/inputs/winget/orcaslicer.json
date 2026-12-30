@@ -4,6 +4,7 @@
   "package_identifier": "SoftFever.OrcaSlicer",
   "unique_identifier": "OrcaSlicer",
   "open_process_names": ["orca-slicer.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\OrcaSlicer\\orca-slicer.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

@@ -3,6 +3,7 @@
   "slug": "nomacs/windows",
   "package_identifier": "nomacs.nomacs",
   "unique_identifier": "nomacs - Image Lounge",
+  "close_and_reopen_paths": ["%ProgramFiles%\\nomacs\\bin\\nomacs.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -3,6 +3,7 @@
   "slug": "heidisql/windows",
   "package_identifier": "HeidiSQL.HeidiSQL",
   "unique_identifier": "HeidiSQL",
+  "close_and_reopen_paths": ["%ProgramFiles%\\HeidiSQL\\heidisql.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

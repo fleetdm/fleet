@@ -4,6 +4,7 @@
   "package_identifier": "Perforce.P4V",
   "unique_identifier": "P4 Apps",
   "program_publisher": "Perforce Software",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Perforce\\p4v.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

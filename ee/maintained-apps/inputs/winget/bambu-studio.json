@@ -3,6 +3,7 @@
   "slug": "bambu-studio/windows",
   "package_identifier": "Bambulab.Bambustudio",
   "unique_identifier": "Bambu Studio",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Bambu Studio\\bambu-studio.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

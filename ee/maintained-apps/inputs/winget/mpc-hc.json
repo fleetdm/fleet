@@ -5,6 +5,7 @@
   "unique_identifier": "MPC-HC",
   "fuzzy_match_name": "MPC-HC % (64-bit)",
   "open_process_names": ["mpc-hc64.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\MPC-HC\\mpc-hc64.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

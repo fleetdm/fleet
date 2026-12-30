@@ -3,6 +3,7 @@
   "slug": "librewolf/windows",
   "package_identifier": "LibreWolf.LibreWolf",
   "unique_identifier": "LibreWolf",
+  "close_and_reopen_paths": ["%ProgramFiles%\\LibreWolf\\librewolf.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",
