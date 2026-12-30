@@ -397,7 +397,7 @@ database = {
 ...
 ```
 
-- Update `main.tf` to load the server private key secret you created. Each key in the secret becomes an environment variable, which is why the secret's key is named `FLEET_SERVER_PRIVATE_KEY`. Remove the empty `FLEET_SERVER_PRIVATE_KEY` entry from `environment_variables`.
+- Update `main.tf` to load the server private key secret you created. Each key in the secret becomes an environment variable, which is why the secret's key is named `FLEET_SERVER_PRIVATE_KEY`. Don't also set `FLEET_SERVER_PRIVATE_KEY` in `environment_variables`, because that value overrides the secret.
 
 ```txt
 ...
