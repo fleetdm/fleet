@@ -85,7 +85,7 @@ function Get-AppInfo($Process) {
         if (-not $package) { return }
         [xml]$manifest = Get-Content -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml') -Raw
         $entry = @($manifest.Package.Applications.Application) |
-            Where-Object { "\$($_.Executable)" -like "*\$(Split-Path $app.Path -Leaf)" } | Select-Object -First 1
+            Where-Object { "\$($_.Executable)".Replace('/', '\') -like "*\$(Split-Path $app.Path -Leaf)" } | Select-Object -First 1
         if (-not $entry) { return }
         $app.AppId = "$($package.PackageFamilyName)!$($entry.Id)"
     }
