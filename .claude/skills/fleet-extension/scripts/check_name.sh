@@ -14,9 +14,15 @@ fetch() { # <repo> <ref>: every file path in the repo
 		curl -fsSL --max-time 30 "https://api.github.com/repos/$1/git/trees/$2?recursive=1" 2>/dev/null; } |
 		grep -o '"path": *"[^"]*"' | cut -d'"' -f4
 }
-search_prs() { # the same search without the gh CLI
-	local json
-	json="$(curl -fsSL --max-time 30 "https://api.github.com/search/issues?q=repo:osquery/osquery+is:pr+is:open+in:title+$name" 2>/dev/null)" || return 1
+search_prs() { # fails when GitHub times out and returns only part of the results
+	local json path="search/issues?q=repo:osquery/osquery+is:pr+is:open+in:title+$name"
+	# Captured first because gh prints the error body to stdout.
+	if json="$(gh api "$path" --jq 'if .incomplete_results then error("incomplete") else .items[] | "  \(.title) \(.html_url)" end' 2>/dev/null)"; then
+		echo "$json"
+		return 0
+	fi
+	json="$(curl -fsSL --max-time 30 "https://api.github.com/$path" 2>/dev/null)" || return 1
+	grep -q '"incomplete_results": *false' <<<"$json" || return 1
 	grep -oE '"html_url": *"[^"]*/pull/[0-9]+"' <<<"$json" | cut -d'"' -f4 | sort -u | sed 's/^/  /'
 	return 0
 }
@@ -33,8 +39,7 @@ else
 	echo "UNKNOWN  could not list osquery's tables. Check https://github.com/osquery/osquery/tree/master/specs"
 	unknown=1
 fi
-if prs="$(gh search prs --repo osquery/osquery --state open --match title "$name" --json url,title --jq '.[] | "  \(.title) \(.url)"' 2>/dev/null)" ||
-	prs="$(search_prs)"; then
+if prs="$(search_prs)"; then
 	[[ -n "$prs" ]] && printf 'CHECK  open osquery pull requests that mention it:\n%s\n' "$prs"
 else
 	echo "UNKNOWN  could not search osquery's pull requests. Check https://github.com/osquery/osquery/pulls?q=is:open+$name"

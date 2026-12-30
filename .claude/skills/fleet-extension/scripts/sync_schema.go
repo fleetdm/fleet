@@ -109,6 +109,9 @@ func entryFromYAML(table string) ([]byte, error) {
 	if err := json.Unmarshal(b.Bytes(), &t); err != nil {
 		return nil, err
 	}
+	if err := checkKeyCase(b.Bytes()); err != nil {
+		return nil, err
+	}
 	if t.Name != table || t.Description == "" || len(t.Platforms) == 0 || t.Evented == nil || len(t.Columns) == 0 {
 		return nil, errors.New("name (matching the file), description, platforms, evented, and columns are required")
 	}
@@ -121,6 +124,36 @@ func entryFromYAML(table string) ([]byte, error) {
 	b.Truncate(b.Len() - 1)
 	fmt.Fprintf(&b, `,"url":"https://fleetdm.com/tables/%[1]s","fleetRepoUrl":"https://github.com/fleetdm/fleet/blob/main/schema/tables/%[1]s.yml"}`, table)
 	return b.Bytes(), nil
+}
+
+// checkKeyCase rejects keys such as "Description", which encoding/json accepts as
+// "description" but the website's generator doesn't.
+func checkKeyCase(entry []byte) error {
+	var table map[string]any
+	if err := json.Unmarshal(entry, &table); err != nil {
+		return err
+	}
+	check := func(obj map[string]any, want ...string) error {
+		for key := range obj {
+			for _, w := range want {
+				if key != w && strings.EqualFold(key, w) {
+					return fmt.Errorf("%q must be spelled %q", key, w)
+				}
+			}
+		}
+		return nil
+	}
+	if err := check(table, "name", "description", "platforms", "evented", "columns"); err != nil {
+		return err
+	}
+	columns, _ := table["columns"].([]any)
+	for i, c := range columns {
+		column, _ := c.(map[string]any)
+		if err := check(column, "name", "description", "type", "required"); err != nil {
+			return fmt.Errorf("column %d: %w", i+1, err)
+		}
+	}
+	return nil
 }
 
 // lowercaseTypes changes column types to lowercase, as the website's generator does.
