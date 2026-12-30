@@ -93,13 +93,17 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
           </p>
         </div>
         <div className="modal-cta-wrap">
-          <Button
-            type="submit"
-            isLoading={isSaving}
-            disabled={gitOpsModeEnabled || isSaving || unchanged}
-          >
-            Save
-          </Button>
+          <GitOpsModeTooltipWrapper
+            renderChildren={(disabled) => (
+              <Button
+                type="submit"
+                isLoading={isSaving}
+                disabled={disabled || isSaving || unchanged}
+              >
+                Save
+              </Button>
+            )}
+          />
           <Button variant="secondary" onClick={onExit}>
             Cancel
           </Button>

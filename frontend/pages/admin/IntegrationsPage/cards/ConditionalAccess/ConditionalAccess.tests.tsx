@@ -951,7 +951,13 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(
         modal.getByRole("checkbox", { name: "Require additional checks" })
       ).toHaveAttribute("aria-disabled", "true");
-      expect(modal.getByRole("button", { name: "Save" })).toBeDisabled();
+      const save = modal.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+
+      await user.hover(save);
+      expect(
+        await modal.findByText("(GitOps mode enabled)")
+      ).toBeInTheDocument();
     });
 
     it("Keeps bypass Save disabled when GitOps flips on with a dirty form (isolates the GitOps gate from the unchanged-form check)", async () => {
