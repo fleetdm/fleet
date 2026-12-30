@@ -81,25 +81,7 @@ Then run `fleetctl gitops` (or let your CI pipeline run it) to apply the changes
 
 ### Add policies without GitOps
 
-If you don't use GitOps, add the policies with `fleetctl apply`. It needs a different YAML format, so convert the file first.
-
-1. Download the policy YAML file for your platform.
-2. On macOS or Linux, convert the file:
-
-```sh
-awk '/^- /{if(n++)print "---"; print "kind: policy\nspec:"; sub(/^- /,"  ")} n' cis-policy-queries.yml > cis-policies.yml
-```
-
-3. To add only some of the policies, delete the ones you don't want from `cis-policies.yml`.
-4. Add the policies to all hosts:
-
-```sh
-fleetctl apply -f cis-policies.yml
-```
-
-To add the policies to one fleet instead (Fleet Premium only), include `--policies-fleet "<fleet name>"`.
-
-To update, repeat these steps with the new file. `fleetctl apply` doesn't delete policies, so delete the old version of any renamed policy in the Fleet UI.
+If you're not using GitOps, use your AI tool of choice to convert the YAML file to the [`kind: policy` format](https://github.com/fleetdm/fleet/blob/main/docs/01-Using-Fleet/standard-query-library/standard-query-library.yml). Then add the policies with [`fleetctl apply`](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/guides/cli/fleetctl-apply.md).
 
 ## Update to newer CIS policies
 
