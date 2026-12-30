@@ -272,7 +272,7 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 
 #### Sign in to your Managed Apple Account
 
-1. Open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+1. Open **System Settings** and click your name at the top of the sidebar. If you see a personal Apple Account, click **Sign Out**. If you see your Fleet email address but **iCloud** isn't listed, you're signed in to your account but not to iCloud, so click **Sign Out** in that case too. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
 2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
 4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.

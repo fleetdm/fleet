@@ -506,22 +506,6 @@ func (ds *Datastore) UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs
 	return nil
 }
 
-func (ds *Datastore) GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error) {
-	var teamID *uint
-	err := sqlx.GetContext(
-		ctx, ds.reader(ctx), &teamID,
-		`SELECT team_id FROM android_devices WHERE enterprise_specific_id = ?`,
-		enterpriseSpecificID,
-	)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil, false, nil
-	case err != nil:
-		return nil, false, ctxerr.Wrap(ctx, err, "get android device last team_id")
-	}
-	return teamID, true, nil
-}
-
 func (ds *Datastore) AndroidHostLite(ctx context.Context, enterpriseSpecificID string) (*fleet.AndroidHost, error) {
 	type liteHost struct {
 		TeamID *uint  `db:"team_id"`

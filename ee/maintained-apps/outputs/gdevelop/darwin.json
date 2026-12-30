@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.6.289",
+      "version": "5.7.290",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.gdevelop-app.ide';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gdevelop-app.ide' AND version_compare(bundle_short_version, '5.6.289') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gdevelop-app.ide' AND version_compare(bundle_short_version, '5.7.290') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.gdevelop-app.ide' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/4ian/GDevelop/releases/download/v5.6.289/GDevelop-5-5.6.289-universal.dmg",
+      "installer_url": "https://github.com/4ian/GDevelop/releases/download/v5.7.290/GDevelop-5-5.7.290-universal.dmg",
       "install_script_ref": "7d81663f",
       "uninstall_script_ref": "3852a824",
-      "sha256": "7e31f49c5e27f8b3aa578594ec80b32bc66b7a9eb4d7aeb2a55eb925feaba98b",
+      "sha256": "1dad6c9b7dae4cf5b5f33d87cd35ab6701f1579d63408a13a3c7dfd87c10408e",
       "default_categories": [
         "Productivity"
       ]

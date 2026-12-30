@@ -852,21 +852,53 @@ func (f *fleetdErrorRequest) deviceAuthToken() string {
 	return f.Token
 }
 
-// Since we're directly storing what we get in Redis, limit the request size to
-// 5MB, this combined with the rate limit of this endpoint should be enough to
-// prevent a malicious actor.
-// body limiting is done at the handler level
+// maxFleetdErrorInfoDepth bounds the nesting of a report's additional info. Stored errors are indented, so their size
+// grows with depth as well as length. fleetd sends flat info.
+const maxFleetdErrorInfoDepth = 20
+
+// nestedDeeperThan returns whether v, a decoded JSON value, has more than maxDepth objects or arrays inside each other.
+func nestedDeeperThan(v any, maxDepth int) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		if maxDepth == 0 {
+			return true
+		}
+		for _, child := range v {
+			if nestedDeeperThan(child, maxDepth-1) {
+				return true
+			}
+		}
+	case []any:
+		if maxDepth == 0 {
+			return true
+		}
+		for _, child := range v {
+			if nestedDeeperThan(child, maxDepth-1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The body size limit is set where the endpoint is registered.
 func (f *fleetdErrorRequest) DecodeBody(ctx context.Context, r io.Reader, u url.Values, c []*x509.Certificate) error {
 	decoder := json.NewDecoder(r)
 
 	for {
 		if err := decoder.Decode(&f.FleetdError); err == io.EOF {
 			break
+		} else if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return err // the endpointer turns it into a 413
 		} else if err == io.ErrUnexpectedEOF {
 			return &fleet.BadRequestError{Message: "payload exceeds maximum accepted size"}
 		} else if err != nil {
 			return &fleet.BadRequestError{Message: "invalid payload"}
 		}
+	}
+
+	if nestedDeeperThan(f.ErrorAdditionalInfo, maxFleetdErrorInfoDepth) {
+		return &fleet.BadRequestError{Message: "error_additional_info is nested too deeply"}
 	}
 
 	return nil
@@ -892,7 +924,12 @@ func (svc *Service) LogFleetdError(ctx context.Context, fleetdError fleet.Fleetd
 	}
 
 	err := ctxerr.WrapWithData(ctx, fleetdError, "receive fleetd error", fleetdError.ToMap())
-	svc.logger.WarnContext(ctx, "fleetd error", "error", err)
+	svc.logger.WarnContext(ctx, "fleetd error",
+		"error", err,
+		"source", fleetdError.ErrorSource,
+		"source_version", fleetdError.ErrorSourceVersion,
+		"additional_info", fleetdError.ErrorAdditionalInfo,
+	)
 	// Send to Redis/telemetry (if enabled)
 	ctxerr.Handle(ctx, err)
 

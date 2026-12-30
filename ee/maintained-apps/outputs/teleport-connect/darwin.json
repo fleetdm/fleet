@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "19.0.3",
+      "version": "19.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'gravitational.teleport.connect';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'gravitational.teleport.connect' AND version_compare(bundle_short_version, '19.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'gravitational.teleport.connect' AND version_compare(bundle_short_version, '19.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'gravitational.teleport.connect' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.teleport.dev/Teleport%20Connect-19.0.3.dmg",
+      "installer_url": "https://cdn.teleport.dev/Teleport%20Connect-19.1.0.dmg",
       "install_script_ref": "ef23c54e",
       "uninstall_script_ref": "eff2c508",
-      "sha256": "238f013f981be7b562638d73ff4ccb0989b90c4706b9f841000e8c00b519c3d1",
+      "sha256": "1514d9fb751c2cbc5e86307d780d469d9b39f82d27f0c16f892b3d30cf594b7e",
       "default_categories": [
         "Productivity"
       ]

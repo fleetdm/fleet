@@ -8,12 +8,10 @@ package fleetctltest
 
 import (
 	"bytes"
-	"io"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v2"
 )
 
 // RunAppForTest runs the fleetctl CLI app with the given args and asserts it
@@ -32,20 +30,6 @@ func RunAppCheckErr(t *testing.T, args []string, errorMsg string) string {
 	require.Contains(t, err.Error(), errorMsg)
 	return w.String()
 }
-
-// RunWithErrWriter runs the fleetctl CLI app with the given args, sending
-// stderr to errWriter and returning the captured stdout and any error.
-func RunWithErrWriter(args []string, errWriter io.Writer) (*bytes.Buffer, error) {
-	args = append([]string{""}, args...)
-
-	w := new(bytes.Buffer)
-	app := fleetctl.CreateApp(nil, w, errWriter, noopExitErrHandler)
-	fleetctl.StashRawArgs(app, args)
-	err := app.Run(args)
-	return w, err
-}
-
-func noopExitErrHandler(_ *cli.Context, _ error) {}
 
 // RunAppNoChecks is an alias for fleetctl.RunApp; it captures stdout and
 // returns the result for tests that want to inspect it without asserting

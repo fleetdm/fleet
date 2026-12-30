@@ -338,6 +338,13 @@ const ActionsDropdown = ({
       if (keyboardActivation.current) {
         restoreFocusOnClose.current = true;
       }
+      // Selecting an option closes the menu, so hand focus back to the
+      // trigger right away — before onChange can mount a modal. A Modal
+      // captures the opener during its first render; waiting for the
+      // menu-close effect would let it capture the hidden react-select
+      // input instead, and closing the modal would leave focus stranded
+      // on that invisible input (see #62840).
+      wrapperRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
       onChange(newValue.value.toString());
       setMenuIsOpen(false); // close menu on select
     }

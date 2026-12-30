@@ -1,0 +1,2 @@
+- Fixed `GET /labels/:id` and `PATCH /labels/:id` so that `host_ids` only includes hosts the user has access to.
+- Fixed `PATCH /labels/:id` so that users can no longer remove hosts they don't have permission to manage from a manual label.

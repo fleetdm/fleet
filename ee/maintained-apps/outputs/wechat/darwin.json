@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.2.1.100",
+      "version": "4.2.2.13",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tencent.xinWeChat';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tencent.xinWeChat' AND version_compare(bundle_version, '270692') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tencent.xinWeChat' AND version_compare(bundle_version, '270861') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tencent.xinWeChat' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.1.100_270692.dmg",
+      "installer_url": "https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.13_270861.dmg",
       "install_script_ref": "26dd65a6",
       "uninstall_script_ref": "cffa966a",
-      "sha256": "97c7e88c013313627ea143723d1766241ae9640d0c27074ac234364de81b87f9",
+      "sha256": "b2b65d8a3d93bec9e001f281eaf106bc7ece45b71d5571f53e97a64099f83c97",
       "default_categories": [
         "Communication"
       ]

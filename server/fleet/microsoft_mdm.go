@@ -29,6 +29,8 @@ const (
 	// WindowsMDMUnlinkedEnrollmentRefetchPrefix marks, per enrollment row ID, that an unlinked enrollment already requested its one host
 	// refetch.
 	WindowsMDMUnlinkedEnrollmentRefetchPrefix = "mwerefetch:"
+	// WindowsZeroTouchUnmovedEnrollmentRefetchPrefix marks, per enrollment row ID, a refetch already requested for an unmoved enrollment.
+	WindowsZeroTouchUnmovedEnrollmentRefetchPrefix = "wztrefetch:"
 )
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -933,6 +935,11 @@ type MDMWindowsHostConfigState struct {
 	// It is denormalized from host_bitlocker_pin_requests so the orbit config poll can answer "is a PIN waiting?" from the
 	// enrollment row it already reads. That table is the source of truth; setBitLockerPINPendingFlag keeps this column in step.
 	BitLockerPINRequestPending bool
+	// EnrollmentID is the enrollment row's, and EnrolledAt is when Fleet created the row: each enrollment replaces the device's row.
+	// AccountSID is the account fleetd moved the enrollment to, empty until then.
+	EnrollmentID uint
+	EnrolledAt   time.Time
+	AccountSID   string
 }
 
 type MDMWindowsEnrolledDevice struct {
@@ -1327,8 +1334,6 @@ func (cmd SyncMLCmd) IsPremium() bool {
 }
 
 // DataType returns the SyncMLDataType corresponding to the command's format.
-// This is the inverse of the NewTypedSyncMLCmd operation (regarding the
-// format part of the command).
 func (cmd SyncMLCmd) DataType() SyncMLDataType {
 	if cmd.IsEmpty() || cmd.Items[0].Meta == nil ||
 		cmd.Items[0].Meta.Format == nil || cmd.Items[0].Meta.Format.Content == nil {
@@ -1694,18 +1699,6 @@ func (cmd *SyncMLCmd) GetTargetData() string {
 	}
 
 	return ""
-}
-
-// GetNormalizedTargetDataForVerification returns the first protocol commands target data
-// and normalizes for verification processes
-func (cmd *SyncMLCmd) GetNormalizedTargetDataForVerification() string {
-	content := cmd.GetTargetData()
-
-	content = strings.TrimSpace(content)
-	content = strings.TrimPrefix(content, "<![CDATA[")
-	content = strings.TrimSuffix(content, "]]>")
-
-	return content
 }
 
 func (cmd *SyncMLCmd) ShouldBeTracked(cmdVerb string) bool {

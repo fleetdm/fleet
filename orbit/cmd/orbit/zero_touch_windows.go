@@ -41,6 +41,29 @@ func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan s
 	return active
 }
 
+// windowsZeroTouchInstallKey returns the key this install enrolls with: zero-touch creates one, and it's sent even after fleetd stops
+// running zero-touch, while Fleet may still hold the host. Without it an enrollment whose response was lost leaves the device waiting
+// until IT deletes the host.
+func windowsZeroTouchInstallKey(rootDir string, zeroTouch bool, serviceStop <-chan struct{}) string {
+	var key string
+	var err error
+	if zeroTouch {
+		key, err = zerotouch.InstallKeyWhenSaved(rootDir, setupCheckRetryInterval, setupCheckMaxWait, serviceStop)
+	} else {
+		key, err = zerotouch.InstallKey(rootDir, false)
+	}
+	switch {
+	case errors.Is(err, zerotouch.ErrStopped):
+		// As in decideWindowsZeroTouch: the service starts again at the next boot.
+		log.Info().Msg("windows service stopped before the windows zero-touch install key was saved, exiting")
+		os.Exit(0)
+	case err != nil:
+		log.Error().Err(err).Msg("windows zero-touch: install key")
+		return ""
+	}
+	return key
+}
+
 // startWindowsZeroTouch starts zero-touch setup and registers it for the orbit config. The sign-in screen components come
 // from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
 func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zerotouch.Client, updateRunner *update.Runner,

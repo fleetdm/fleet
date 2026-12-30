@@ -445,16 +445,27 @@ data "aws_iam_policy_document" "aws_restore_policy" {
 resource "aws_iam_role" "aws_backup" {
   name               = "aws_backup_role"
   assume_role_policy = data.aws_iam_policy_document.aws_backup_assume_role.json
+}
 
-  inline_policy {
-    name   = "aws-backup-restore-policy"
-    policy = data.aws_iam_policy_document.aws_restore_policy.json
-  }
+resource "aws_iam_role_policy" "aws_backup_restore" {
+  name   = "aws-backup-restore-policy"
+  role   = aws_iam_role.aws_backup.name
+  policy = data.aws_iam_policy_document.aws_restore_policy.json
+}
 
-  inline_policy {
-    name   = "aws-backup-backup-policy"
-    policy = data.aws_iam_policy_document.aws_backup_policy.json
-  }
+resource "aws_iam_role_policy" "aws_backup_backup" {
+  name   = "aws-backup-backup-policy"
+  role   = aws_iam_role.aws_backup.name
+  policy = data.aws_iam_policy_document.aws_backup_policy.json
+}
+
+# Removes any inline policy on the role that is not listed here.
+resource "aws_iam_role_policies_exclusive" "aws_backup" {
+  role_name = aws_iam_role.aws_backup.name
+  policy_names = [
+    aws_iam_role_policy.aws_backup_restore.name,
+    aws_iam_role_policy.aws_backup_backup.name,
+  ]
 }
 
 ##############
