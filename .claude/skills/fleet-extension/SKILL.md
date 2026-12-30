@@ -1,6 +1,6 @@
 ---
 name: fleet-extension
-description: Build, test, and contribute custom osquery tables and extensions for Fleet. Use whenever someone wants data osquery or fleetd doesn't report yet, even if they never say "extension" ("I need a table that shows…", "can Fleet report on…", "turn this command's output into something I can query"), and whenever a task touches orbit/pkg/table, a .ext binary, extensions.load, osquery-go, fleetd_tables, or a new schema/tables/*.yml file. Covers checking whether the data or the name already exists, Go vs. C++ vs. Python, writing code that's safe as root/SYSTEM, testing against real osquery, deploying a standalone extension ("my extension won't load", "no such table"), porting it into fleetd, and the story, draft pull request, and CodeRabbit review that get it merged.
+description: Build, test, and contribute custom osquery tables and extensions for Fleet. Use whenever someone wants data osquery or fleetd doesn't report yet, even if they never say "extension" ("I need a table that shows…", "can Fleet report on…", "turn this command's output into something I can query"), and whenever a task touches orbit/pkg/table, a .ext binary, extensions.load, osquery-go, fleetd_tables, or a new schema/tables/*.yml file. Covers checking whether the data or the name already exists, writing Go code that's safe as root/SYSTEM, testing against real osquery, deploying a standalone extension ("my extension won't load", "no such table"), porting it into fleetd, and the story, draft pull request, and CodeRabbit review that get it merged.
 compatibility: Needs a checkout of the Fleet repo, a bash shell, git, Go, and network access. Docker is optional (tests as root on Linux), and so is the gh CLI (filing the story and pull request).
 ---
 
@@ -21,7 +21,6 @@ An osquery extension is a separate program that adds tables to osquery. fleetd (
 | Add a table to Fleet | The workflow below, then [contributing.md](references/contributing.md) at step 5 |
 | Build something to deploy yourself | Steps 1–4, then [deploying.md](references/deploying.md) |
 | Write or review table code | [table-code.md](references/table-code.md) |
-| "Should this be Go, C++, or Python?" | [languages.md](references/languages.md) |
 | It won't load, `no such table`, no rows | [deploying.md#troubleshooting](references/deploying.md#troubleshooting) |
 | Write the story, PR, or review replies | [contributing.md](references/contributing.md) |
 
@@ -52,6 +51,8 @@ Write these down before the code. They become the schema, the story, and the tes
 - **What it exposes.** Results go to the Fleet server and its logs, so leave out secrets, and call out anything personal in the story.
 
 ### 3. Write it
+
+Write it in Go, the only language Fleet supports: fleetd compiles its tables in. If you're starting from an existing script, port its logic instead of calling it. Avoid cgo unless you need a macOS framework, because then it only builds on a Mac.
 
 ```bash
 bash .claude/skills/fleet-extension/scripts/scaffold.sh <table_name> fleetd        # in this repo
