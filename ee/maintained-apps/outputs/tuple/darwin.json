@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.0.9",
+      "version": "4.0.10",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.tuple.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.tuple.app' AND version_compare(bundle_short_version, '4.0.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.tuple.app' AND version_compare(bundle_short_version, '4.0.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.tuple.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d32ifkf9k9ezcg.cloudfront.net/production/sparkle/tuple-4.0.9-2026-12-28-01993f12e8.zip",
+      "installer_url": "https://d32ifkf9k9ezcg.cloudfront.net/production/sparkle/tuple-4.0.10-2026-12-29-52db2735c7.zip",
       "install_script_ref": "a9b7c294",
       "uninstall_script_ref": "514e77dc",
-      "sha256": "eb63f7a819c2d2980bb01d9c3fbbb2360cadf2d27a168ef529c91e73ff023f1c",
+      "sha256": "613948e32935a4836123ca6f3cd5f24406daa3e1caaf1ffe4bbc1ec4fa1c0284",
       "default_categories": [
         "Productivity"
       ]
