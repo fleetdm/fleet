@@ -6,10 +6,10 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Create ServiceNow sync state tables", Up_20261221194616)
+	MigrationClient.AddMigration("Create ServiceNow sync state tables", Up_20261230140050)
 }
 
-func Up_20261221194616(tx *sql.Tx) error {
+func Up_20261230140050(tx *sql.Tx) error {
 	if _, err := tx.Exec(`
 CREATE TABLE IF NOT EXISTS servicenow_integrations (
 	-- Always 1: Fleet connects to one ServiceNow instance, so the table has one row.
