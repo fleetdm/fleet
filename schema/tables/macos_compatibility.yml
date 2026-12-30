@@ -1,0 +1,51 @@
+name: macos_compatibility
+description: |-
+  Whether the Mac's hardware can run the latest version of macOS, based on the [SOFA](https://sofa.macadmins.io) feed. Returns one row.
+platforms:
+  - darwin
+evented: false
+examples: |-
+  Find Macs that can't run the latest macOS:
+
+  ```
+  SELECT model_identifier, system_version, latest_macos, latest_compatible_macos FROM macos_compatibility WHERE is_compatible = 0;
+  ```
+columns:
+  - name: system_version
+    type: text
+    required: false
+    description: |-
+      Current macOS version (for example, `26.1`).
+  - name: system_os_major
+    type: text
+    required: false
+    description: |-
+      Major version of the current macOS (for example, `26`).
+  - name: model_identifier
+    type: text
+    required: false
+    description: |-
+      Mac model identifier (for example, `MacBookPro18,3`). Virtual Macs are reported as `Macmini9,1`.
+  - name: latest_macos
+    type: text
+    required: false
+    description: |-
+      Latest macOS version available from Apple. `Unknown` if the feed couldn't be downloaded.
+  - name: latest_compatible_macos
+    type: text
+    required: false
+    description: |-
+      Latest macOS version this model supports. `Unsupported` if the model isn't in the feed.
+  - name: is_compatible
+    type: integer
+    required: false
+    description: |-
+      `1` if the model supports the latest macOS, `0` if it doesn't, and `-1` if the feed couldn't be downloaded or read.
+  - name: status
+    type: text
+    required: false
+    description: |-
+      `Pass` if the model supports the latest macOS, `Fail` if it doesn't, `Unsupported Hardware` if the model isn't in the feed, or an error message if the feed couldn't be downloaded or read.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Each query downloads the SOFA macOS data feed from `sofafeed.macadmins.io`. If the host can't reach it, `is_compatible` is `-1`.

@@ -1,0 +1,54 @@
+name: nuget_packages
+description: |-
+  NuGet packages installed on the host, from each user's global packages folder. Returns one row per installed package version.
+platforms:
+  - darwin
+  - windows
+evented: false
+examples: |-
+  List every installed version of a package:
+
+  ```
+  SELECT name, version, path FROM nuget_packages WHERE name = 'Newtonsoft.Json';
+  ```
+
+  Find hosts with a vulnerable version of a package, along with the user who installed it:
+
+  ```
+  SELECT u.username, n.name, n.version FROM nuget_packages n JOIN users u USING (uid) WHERE n.name = 'System.Text.Json' AND n.version < '8.0.4';
+  ```
+columns:
+  - name: name
+    type: text
+    required: false
+    description: |-
+      Package ID (for example, `Newtonsoft.Json`), from the package's `.nuspec` file.
+  - name: version
+    type: text
+    required: false
+    description: |-
+      Installed version of the package.
+  - name: description
+    type: text
+    required: false
+    description: |-
+      Package description, from the package's `.nuspec` file.
+  - name: authors
+    type: text
+    required: false
+    description: |-
+      Package authors, from the package's `.nuspec` file.
+  - name: path
+    type: text
+    required: false
+    description: |-
+      Full path to the installed package version.
+  - name: uid
+    type: bigint
+    required: false
+    description: |-
+      ID of the user whose global packages folder contains the package. Join with the `users` table to get the username.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Reads each user's global packages folder (`~/.nuget/packages` on macOS, `%userprofile%\.nuget\packages` on Windows), where NuGet stores packages when a project is restored. Packages a project references but hasn't restored yet aren't listed.
+  - Returns no rows for users without a global packages folder.
