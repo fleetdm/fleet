@@ -217,6 +217,10 @@
       "customer_id": "C02cajzvg",
       "admin_email": "admin@fleetdm.com",
       "api_key_json": "********"
+    },
+    "entra_conditional_access": {
+      "enable_ios_ipados": true,
+      "require_additional_checks": false
     }
   },
   "mdm": {
