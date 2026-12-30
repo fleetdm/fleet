@@ -350,6 +350,24 @@ func TestSoftwareAITools(t *testing.T) {
 	}
 }
 
+// Fleet must be able to parse every last_opened_at a simulated Mac reports.
+func TestMacLastOpenedAtParses(t *testing.T) {
+	a := &agent{
+		os: "macos", strings: map[string]string{}, softwareVersionMap: map[rune]int{}, cachedLastOpenedAt: map[string]*time.Time{},
+		softwareCount: softwareEntityCount{entityCount: entityCount{common: 10, unique: 1}, vulnerable: 10, withLastOpened: 50, lastOpenedProb: 0.025},
+	}
+	_, rows, _, _, _ := a.processQuery("fleet_detail_query_software_macos", "", &cachedResults{})
+	opened := 0
+	for _, r := range rows {
+		at, err := fleet.ParseSoftwareLastOpenedAtRowValue(r["last_opened_at"])
+		require.NoError(t, err, r["name"])
+		if !at.IsZero() {
+			opened++
+		}
+	}
+	assert.Equal(t, 50, opened)
+}
+
 func TestWindowsMSIXRows(t *testing.T) {
 	on := windowsMSIXRows("host-a", true)
 	off := windowsMSIXRows("host-a", false)

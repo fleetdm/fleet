@@ -642,6 +642,11 @@ type agent struct {
 	// Only the (single) MDM loop goroutine touches it.
 	pssoTokenCaptured atomic.Bool
 
+	// fileVaultKey is the base64 CMS-encrypted recovery key the Mac escrowed after
+	// installing Fleet's FileVault profile; nil until then. Set by the MDM loop, read by
+	// the osquery loop.
+	fileVaultKey atomic.Pointer[string]
+
 	// Note that the following ddm variables do not need a mutex because they are only
 	// accessed in the MDM goroutine (and then only in the DDM handling function), and never
 	// read/written concurrently.
@@ -1829,6 +1834,7 @@ func (a *agent) runMacosMDMLoop() {
 					}
 
 					a.recordInstalledProfile("device", mdmCommandPayload)
+					a.escrowFileVaultKey(mdmCommandPayload)
 
 					mdmCommandPayload, err = a.macMDMClient.Acknowledge(mdmCommandPayload.CommandUUID)
 					if err != nil {
@@ -3009,7 +3015,7 @@ func (a *agent) softwareMacOS() []map[string]string {
 	for _, s := range macOSSoftware {
 		var lastOpenedAt string
 		if l := a.genLastOpenedAt(s["name"]); l != nil {
-			lastOpenedAt = l.Format(time.UnixDate)
+			lastOpenedAt = fmt.Sprint(l.Unix())
 		}
 		baseVersion := s["version"]
 		templateSoftware = append(templateSoftware, map[string]string{
@@ -3077,7 +3083,7 @@ func (a *agent) softwareMacOS() []map[string]string {
 		name := fmt.Sprintf("Unique_%s_%d", a.CachedString("hostname"), i)
 		var lastOpenedAt string
 		if l := a.genLastOpenedAt(name); l != nil {
-			lastOpenedAt = l.Format(time.UnixDate)
+			lastOpenedAt = fmt.Sprint(l.Unix())
 		}
 		uniqueSoftware[i] = map[string]string{
 			"name":              name,
@@ -3144,7 +3150,7 @@ func (a *agent) softwareMacOS() []map[string]string {
 
 			var lastOpenedAt string
 			if l := a.genLastOpenedAt(sw.Name); l != nil {
-				lastOpenedAt = l.Format(time.UnixDate)
+				lastOpenedAt = fmt.Sprint(l.Unix())
 			}
 
 			realSoftware = append(realSoftware, map[string]string{
@@ -3905,8 +3911,9 @@ func (a *agent) diskSpace() []map[string]string {
 }
 
 func (a *agent) diskEncryption() []map[string]string {
-	// 50% of results have encryption enabled
-	a.DiskEncryptionEnabled = rand.Intn(2) == 1
+	// A Mac that escrowed a FileVault key is encrypted; otherwise 50% of results have
+	// encryption enabled.
+	a.DiskEncryptionEnabled = a.fileVaultKey.Load() != nil || rand.Intn(2) == 1 //nolint:gosec // ignore weak randomizer
 	if a.DiskEncryptionEnabled {
 		return []map[string]string{{"1": "1"}}
 	}
@@ -4116,6 +4123,24 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			ss = statusNotOK
 		}
 		return true, results, &ss, nil, nil
+	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_darwin":
+		if !a.isOrbit() {
+			// Plain osquery has no filevault_prk table, so the query's discovery fails.
+			return true, nil, nil, nil, nil
+		}
+		// Same encryption state as disk_encryption_darwin: an encrypted Mac that hasn't escrowed a
+		// key reports encrypted=1 with no key, as a real one does.
+		if key := a.fileVaultKey.Load(); key != nil {
+			return true, []map[string]string{{"encrypted": "1", "filevault_key": *key}}, &statusOK, nil, nil
+		}
+		if a.DiskEncryptionEnabled {
+			return true, []map[string]string{{"encrypted": "1", "filevault_key": ""}}, &statusOK, nil, nil
+		}
+		return true, []map[string]string{{"encrypted": "0", "filevault_key": ""}}, &statusOK, nil, nil
+	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_lines_darwin":
+		// Its discovery needs file_lines and no filevault_prk. Simulated fleetd has both tables and
+		// plain osquery has neither, so it fails either way: no results and no status, as in osquery.
+		return true, nil, nil, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_config_profiles_darwin":
 		// Simulated fleetd has the macos_user_profiles table, so this legacy
 		// query's discovery fails (it requires the table to NOT exist) and
@@ -4941,7 +4966,7 @@ func main() {
 		// list of vulnerable software.  Use -1 to load all vulnerable software.
 		vulnerableSoftwareCount     = flag.Int("vulnerable_software_count", 10, "Number of vulnerable installed applications reported to fleet.  Use -1 to load all vulnerable software.")
 		withLastOpenedSoftwareCount = flag.Int("with_last_opened_software_count", 50, "Number of applications that may report a last opened timestamp to fleet")
-		lastOpenedChangeProb        = flag.Float64("last_opened_change_prob", 0.5, "Probability of last opened timestamp to be reported as changed [0, 1]")
+		lastOpenedChangeProb        = flag.Float64("last_opened_change_prob", 0.025, "Probability of last opened timestamp to be reported as changed [0, 1]")
 		commonUserCount             = flag.Int("common_user_count", 10, "Number of common host users reported to fleet")
 		uniqueUserCount             = flag.Int("unique_user_count", 10, "Number of unique host users reported to fleet")
 		policyPassProb              = flag.Float64("policy_pass_prob", 1.0, "Probability of policies to pass [0, 1]")

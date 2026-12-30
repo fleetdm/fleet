@@ -180,6 +180,14 @@ go run agent.go --host_count 100 --mdm_prob 1.0 --mdm_scep_challenge <challenge>
   --mdm_psso_interval 4h --mdm_psso_login_prob 1.0 --mdm_psso_key_prob 0.1
 ```
 
+### FileVault key escrow
+
+macOS MDM hosts that install Fleet's FileVault profile encrypt a recovery key with the
+certificate in the profile, report their disk as encrypted, and report the key through the
+`mdm_disk_encryption_key_file_darwin` detail query, as fleetd's `filevault_prk` table does.
+Fleet can decrypt these keys, so key verification and FileVault status work as they do for
+real Macs.
+
 ### Synthetically reproducing MDM device protocol failures
 
 #### NotNow'ing profiles
