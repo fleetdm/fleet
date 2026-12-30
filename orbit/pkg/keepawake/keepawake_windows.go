@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 )
 
@@ -49,21 +50,21 @@ func acquire(reason string, display bool) (release func(), err error) {
 	if handle == 0 || windows.Handle(handle) == windows.InvalidHandle {
 		return nil, fmt.Errorf("PowerCreateRequest: %w", err)
 	}
-	// Microsoft: the display stays on only with a system request next to the display request.
-	types := []uintptr{powerRequestSystemRequired}
-	if display {
-		types = append(types, powerRequestDisplayRequired)
-	}
 	release = func() {
-		for _, requestType := range types {
-			_, _, _ = procPowerClearRequest.Call(handle, requestType)
-		}
+		// Clearing a request that was never set fails, which is fine.
+		_, _, _ = procPowerClearRequest.Call(handle, powerRequestSystemRequired)
+		_, _, _ = procPowerClearRequest.Call(handle, powerRequestDisplayRequired)
 		_ = windows.CloseHandle(windows.Handle(handle))
 	}
-	for _, requestType := range types {
-		if ok, _, err := procPowerSetRequest.Call(handle, requestType); ok == 0 {
-			release()
-			return nil, fmt.Errorf("PowerSetRequest %d: %w", requestType, err)
+	if ok, _, err := procPowerSetRequest.Call(handle, powerRequestSystemRequired); ok == 0 {
+		release()
+		return nil, fmt.Errorf("PowerSetRequest: %w", err)
+	}
+	// Microsoft: the display stays on only with a system request next to the display request.
+	if display {
+		if ok, _, err := procPowerSetRequest.Call(handle, powerRequestDisplayRequired); ok == 0 {
+			// The computer still stays awake without it, so the system request is kept.
+			log.Error().Err(err).Str("reason", reason).Msg("keep the display on")
 		}
 	}
 	return release, nil

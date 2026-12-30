@@ -507,6 +507,15 @@ func TestProcessSetupExperience(t *testing.T) {
 			wantEnabled:     true,
 			wantStatusCalls: 3,
 		},
+		{
+			name: "queued software not in the status yet",
+			client: &fakeSetupExperienceClient{
+				initResult: fleet.SetupExperienceInitResult{Enabled: true},
+				status:     &fleet.SetupExperienceStatusPayload{},
+			},
+			wantEnabled:     true,
+			wantStatusCalls: 3,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
