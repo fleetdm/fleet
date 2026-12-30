@@ -30,6 +30,8 @@
 				<true/>
 				<key>EnableRegistrationDuringSetup</key>
 				<true/>
+				<key>AllowDeviceIdentifiersInAttestation</key>
+				<true/>
 				<key>TokenToUserMapping</key>
 				<dict>
 					<key>AccountName</key>
