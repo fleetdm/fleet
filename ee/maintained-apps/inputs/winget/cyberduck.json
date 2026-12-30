@@ -3,6 +3,7 @@
   "slug": "cyberduck/windows",
   "package_identifier": "Iterate.Cyberduck",
   "unique_identifier": "Cyberduck",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Cyberduck\\Cyberduck.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

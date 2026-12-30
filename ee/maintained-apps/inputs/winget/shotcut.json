@@ -3,6 +3,7 @@
   "slug": "shotcut/windows",
   "package_identifier": "Meltytech.Shotcut",
   "unique_identifier": "Shotcut",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Shotcut\\shotcut.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

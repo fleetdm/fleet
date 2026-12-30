@@ -3,6 +3,7 @@
   "slug": "mattermost/windows",
   "package_identifier": "Mattermost.MattermostDesktop",
   "unique_identifier": "Mattermost",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Mattermost\\Mattermost.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

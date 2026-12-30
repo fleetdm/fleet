@@ -6,6 +6,7 @@
   "open_process_names": ["code.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/vscode_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/vscode_arm64_uninstall.ps1",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Microsoft VS Code\\Code.exe"],
   "installer_arch": "arm64",
   "installer_type": "exe",
   "installer_scope": "machine",

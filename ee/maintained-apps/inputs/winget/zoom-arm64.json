@@ -4,6 +4,7 @@
   "package_identifier": "Zoom.Zoom",
   "unique_identifier": "Zoom Workplace (ARM64)",
   "open_process_names": ["zoom.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\Zoom\\bin\\Zoom.exe"],
   "installer_arch": "arm64",
   "installer_type": "msi",
   "installer_scope": "machine",
