@@ -10,11 +10,15 @@
       "url": "https://download.microsoft.com/download/015bd9f5-9cca-4821-8a85-a4c5f9a5d0f2/DDFv2Feb2026.zip",
       "sha256": "bf667d895af4a8c8ab5a31065ce0e28ea2f8b649c4dc416f452f62fd1c42ff14"
     },
+    "windows_learn": {
+      "sha256": "e6f8d70a7912e51f732725eca9dce09f48477a19501464faef36afc82d50a87e",
+      "generated_at": "2026-12-07T06:23:21.955Z"
+    },
     "windows_templates": {
       "sha256": "12753078f7354de6b9873fe728f6d74290c87861ca90e8dcc85976a537b4de83",
       "generated_at": "2026-12-04T21:21:29.013Z"
     },
-    "generated_at": "2026-12-30T03:57:30Z"
+    "generated_at": "2026-12-30T05:01:55Z"
   },
   "apple_envelope": {
     "TopLevel": {
@@ -26417,6 +26421,76 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/AccountManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement/DeletionPolicy": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement/EnableProfileManager": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement/ProfileInactivityThreshold": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement/StorageCapacityStartDeletion": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/AccountManagement/UserProfileManagement/StorageCapacityStopDeletion": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Domain": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Domain/ComputerName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Users": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Users/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Users/*/LocalUserGroup": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Accounts/Users/*/Password": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/BitLocker": {
       "format": "node",
       "scope": "device",
@@ -27347,6 +27421,21 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/CleanPC": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/CleanPC/CleanPCRetainingUserData": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/CleanPC/CleanPCWithoutRetainingUserData": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/ClientCertificateInstall": {
       "format": "node",
       "scope": "device",
@@ -27791,6 +27880,26 @@
         "10.0.17134"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/DMClient/Provider/*/CertPinning": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMClient/Provider/*/CertPinning/AuditResult": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMClient/Provider/*/CertPinning/Enforce": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMClient/Provider/*/CertPinning/PinRules": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/DMClient/Provider/*/CertRenewTimeStamp": {
       "format": "chr",
@@ -28635,6 +28744,56 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/DMSessionActions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/AlertData": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes/*/NodeURI": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/PowerSettings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/PowerSettings/MaxSkippedSessionsInLowPowerState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DMSessionActions/*/PowerSettings/MaxTimeSessionsSkippedInLowPowerState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/DeclaredConfiguration": {
       "format": "node",
       "scope": "device",
@@ -28828,6 +28987,16 @@
         "10.0.16299"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Defender/Configuration/AiAgentNetworkInspection": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Defender/Configuration/AiAgentProtection": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Defender/Configuration/AllowDatagramProcessingOnWinServer": {
       "format": "int",
@@ -29117,6 +29286,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Defender/Configuration/DeploymentChannel": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Defender/Configuration/DeviceControl": {
       "format": "node",
       "scope": "device",
@@ -29124,6 +29298,11 @@
         "10.0.17763"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Defender/Configuration/DeviceControl/DeduplicateAccessEvents": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Defender/Configuration/DeviceControl/PolicyGroups": {
       "format": "node",
@@ -29328,6 +29507,11 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Defender/Configuration/DisableNetworkFileAccessTimeRestoration": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Defender/Configuration/DisableNetworkProtectionPerfTelemetry": {
       "format": "int",
@@ -29879,6 +30063,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Defender/Health/ControlledConfigurationEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Defender/Health/DefenderEnabled": {
       "format": "bool",
       "scope": "device",
@@ -30083,6 +30272,61 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/DeveloperSetup": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Authentication": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Authentication/BasicAuth": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Authentication/BasicAuth/Password": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Authentication/BasicAuth/Username": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Authentication/Mode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Connection": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Connection/HttpPort": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/DevicePortal/Connection/HttpsPort": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DeveloperSetup/EnableDeveloperMode": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/DeviceManageability": {
       "format": "node",
       "scope": "device",
@@ -30174,6 +30418,81 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfo": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfoRequest": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfoRequest/ErrorCode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfoRequest/ErrorPhase": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfoRequest/GenerateDeviceLinkInfo": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/DeviceLink/DeviceLinkInfoRequest/Status": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfo": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfoRequest": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfoRequest/ErrorCode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfoRequest/ErrorPhase": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfoRequest/RefreshTenantAssociationInfo": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DevicePreparation/DeviceAssociation/TenantAssociation/TenantAssociationInfoRequest/Status": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/DevicePreparation/IsPostOobeProvisioningAllowed": {
       "format": "bool",
@@ -30447,6 +30766,231 @@
         "v6Subnet"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/ActiveList": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/AlertsEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*/Altitude": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*/ContextStatus": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*/SettingsPack": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*/SettingsPackResponse": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/Contexts/*/SignalDefinition": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/DynamicManagement/NotificationsEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*/InstallationState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*/LastError": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*/Timeout": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*/TrackedResourceTypes": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/DevicePreparation/PolicyProviders/*/TrackedResourceTypes/Apps": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders/*/TrackingPoliciesCreated": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/InstallationState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/RebootRequired": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/TrackingUri": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnrollmentStatusTracking/Setup/HasProvisioningCompleted": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/AllowAzureRMSForEDP": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/AllowUserDecryption": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/DataRecoveryCertificate": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/EDPEnforcementLevel": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/EDPShowIcons": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/EnterpriseProtectedDomainNames": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/RMSTemplateIDForEDP": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/RevokeOnMDMHandoff": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/RevokeOnUnenroll": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Settings/SMBAutoEncryptedFileExtensions": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/EnterpriseDataProtection/Status": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/EnterpriseDesktopAppManagement": {
       "format": "node",
@@ -31555,6 +32099,41 @@
         "10.0.10586"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/BlockedKeys": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/BlockedScancodes": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/BreakoutKeyScancode": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/DisableAccessibilitySettings": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/DisableKeyboardFilterForAdministrators": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/KeyboardFilter/Status": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/LAPS": {
       "format": "node",
@@ -34139,6 +34718,11 @@
         "10.0.19041.1202"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/ADMX_DnsClient/DNS_Netbios": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/ADMX_DnsClient/DNS_PreferLocalResponsesOverLowerOrderDns": {
       "format": "chr",
@@ -41882,6 +42466,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/ADMX_TerminalServer/TS_CLIENT_DISABLE_SHA1_THUMBPRINTS": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/ADMX_TerminalServer/TS_CLIENT_LPT": {
       "format": "chr",
       "scope": "device",
@@ -46076,6 +46665,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/AppDeviceInventory/TurnOffAPISampling": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/AppDeviceInventory/TurnOffApplicationFootprint": {
       "format": "chr",
       "scope": "device",
@@ -46084,6 +46678,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/AppDeviceInventory/TurnOffApplicationInboxDependencyData": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/AppDeviceInventory/TurnOffInstallTracing": {
       "format": "chr",
@@ -48667,6 +49266,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Camera/ConfigureCameraOptions": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Cellular": {
       "format": "node",
       "scope": "device",
@@ -48763,6 +49367,16 @@
         "10.0.22621.2338"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/CloudPCDevice/AllowAnyUserReset": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/CloudPCDevice/AllowAuthenticatedUserReset": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Connectivity": {
       "format": "node",
@@ -49026,6 +49640,11 @@
         "10.0.16299"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/CredentialProviders/EnableNFCTapLocationIndicator": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/CredentialsDelegation": {
       "format": "node",
@@ -51176,6 +51795,16 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Experience/DisableCopilotPinScreen": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Experience/DisableGetStarted": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Experience/DisableInlineCompose": {
       "format": "int",
       "scope": "device",
@@ -51295,6 +51924,11 @@
       "format": "node",
       "scope": "device",
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/FileExplorer/AllowAllCopyFGDDestinations": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/FileExplorer/AllowOptionToShowNetwork": {
       "format": "int",
@@ -58524,6 +59158,16 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/UserAccountControl_AllowRemoteLogonWithElevatedPrivilegesForDomainUsersInTheLocalAdministratorsGroupWhenAdministratorProtectionIsEnabled": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/UserAccountControl_AllowRemoteLogonWithElevatedPrivilegesForSpecifiedDomainUsersAndGroupsWhenAdministratorProtectionIsEnabled": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/UserAccountControl_AllowUIAccessApplicationsToPromptForElevation": {
       "format": "int",
       "scope": "device",
@@ -61407,6 +62051,26 @@
       "scope": "device",
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/NTLM/BlockAll": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/NTLM/BlockDomainAccountSSO": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/NTLM/EnforceMachineBinding": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/NTLM/EnhancedMachineBlockingAllowList": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/NetworkIsolation": {
       "format": "node",
       "scope": "device",
@@ -62035,6 +62699,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Printers/ConfigureWindowsReadyPrintDriverRanking": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Printers/EnableDeviceControl": {
       "format": "chr",
       "scope": "device",
@@ -62352,6 +63021,21 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceAllowTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceAllowTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceAllowUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyTheseApps": {
       "format": "chr",
       "scope": "device",
@@ -62360,6 +63044,21 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_UserInControlOfTheseApps": {
       "format": "chr",
@@ -62449,6 +63148,26 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_ForceAllowTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_ForceDenyTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_UserInControlOfTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessGazeInput": {
       "format": "int",
@@ -62629,6 +63348,21 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceAllowTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceAllowTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceAllowUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyTheseApps": {
       "format": "chr",
       "scope": "device",
@@ -62637,6 +63371,21 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_UserInControlOfTheseApps": {
       "format": "chr",
@@ -62709,6 +63458,21 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceAllowTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceAllowTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceAllowUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyTheseApps": {
       "format": "chr",
       "scope": "device",
@@ -62717,6 +63481,21 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyTheseCertificates": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyTheseNamespaces": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyUnsigned": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_UserInControlOfTheseApps": {
       "format": "chr",
@@ -62806,6 +63585,46 @@
         "10.0.15063"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_ForceAllowTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_ForceDenyTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_UserInControlOfTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_ForceAllowTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_ForceDenyTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_UserInControlOfTheseApps": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPhone": {
       "format": "int",
@@ -63151,6 +63970,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Privacy/NotifyWhenAppsRequestAccess": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Privacy/PublishUserActivities": {
       "format": "int",
       "scope": "device",
@@ -63310,6 +64134,16 @@
         "10.0.22621"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/RemoteDesktopServices/EnableMicrosoftEntraIdAuthenticationEnforcement": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/RemoteDesktopServices/EnableMultipleAudioDevicesRedirection": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/RemoteDesktopServices/LimitClientToServerClipboardRedirection": {
       "format": "chr",
@@ -63615,6 +64449,11 @@
         "10.0.17134"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Run/EnableModernRun": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Search": {
       "format": "node",
@@ -64485,6 +65324,16 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Start/DisableTaskbarPosition": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Start/DisableTaskbarSize": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Start/ForceStartSize": {
       "format": "int",
       "scope": "device",
@@ -64703,6 +65552,11 @@
         "10.0.22621"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Start/HideUserInformation": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Start/HideUserTile": {
       "format": "int",
@@ -65053,6 +65907,11 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/System/AllowNonStandardUserProfilePaths": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/System/AllowOOBEUpdates": {
       "format": "int",
       "scope": "device",
@@ -65301,6 +66160,11 @@
         "10.0.16299"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/System/FeedbackHubDisableSharingFeedbackPublicly": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/System/HideUnsupportedHardwareNotifications": {
       "format": "int",
@@ -66734,6 +67598,16 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/Update/IgnoreWindowsUpdateGroupPolicies": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowDailyInterval": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowDurationHours": {
       "format": "int",
       "scope": "device",
@@ -66757,6 +67631,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowMonthlyInterval": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowMonthlyMonthBasedDayOfMonth": {
       "format": "int",
@@ -66869,6 +67748,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowWeeklyInterval": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Update/MaintenanceWindowWeeklyMonday": {
       "format": "int",
@@ -67232,6 +68116,11 @@
         "10.0.15063"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/Update/SetMaxPauseDays": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/Update/SetPolicyDrivenUpdateSourceForDriverUpdates": {
       "format": "int",
@@ -67953,6 +68842,11 @@
       "scope": "device",
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/Policy/Config/WindowsAI/AgentConnectorAccessPolicy": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/Policy/Config/WindowsAI/AgentConnectorMinimumPolicy": {
       "format": "int",
       "scope": "device",
@@ -67965,6 +68859,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/WindowsAI/AgentConsentDuration": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/WindowsAI/AllowRecallEnablement": {
       "format": "int",
@@ -67990,6 +68889,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/WindowsAI/ConfigureAgentConnectors": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/WindowsAI/DisableAIDataAnalysis": {
       "format": "int",
@@ -68108,6 +69012,11 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/WindowsAI/OnDeviceRegistryLoggingLevel": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/Policy/Config/WindowsAI/RemoveMicrosoftCopilotApp": {
       "format": "int",
@@ -72299,6 +73208,256 @@
       ],
       "source": "windows"
     },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/AvailableOverlaySpace": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/CommitRegistry": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/CommitRegistryDeletion": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/CriticalOverlayThreshold": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/FilterEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/MaximumOverlaySize": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/OverlayConsumption": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/OverlayFlags": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/OverlayType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/PersistDomainSecretKey": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/PersistTSCAL": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/RegistryExclusions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/RegistryExclusions/*": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/ServicingEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/ShutdownPending": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/BindByDriveLetter": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/CommitFile": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/CommitFileDeletion": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/DriveLetter": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/Exclusions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/Exclusions/*": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/Volume/*/Protected": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/CurrentSession/WarningOverlayThreshold": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/FilterEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/HORMEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/MaximumOverlaySize": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/OverlayFlags": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/OverlayType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/PersistDomainSecretKey": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/PersistTSCAL": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/RegistryExclusions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/RegistryExclusions/*": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/ResetPersistentState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/ResetPersistentStateSavedMode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/ServicingEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*/BindByDriveLetter": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*/DriveLetter": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*/Exclusions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*/Exclusions/*": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/NextSession/Volume/*/Protected": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/ResetSettings": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/RestartSystem": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/UnifiedWriteFilter/ShutdownSystem": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Device/Vendor/MSFT/VPNv2": {
       "format": "node",
       "scope": "device",
@@ -73382,6 +74541,191 @@
         "10.0.10586"
       ],
       "source": "windows"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/AllTargetOsVersionsRequested": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/AppraiserCodeAndDataVersionsAboveMinimum": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/CommercialId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/CommercialIdSetAndValid": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/OsSkuIsValidForAppraiser": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserConfigurationDiagnosis/RebootPending": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/CompatibilityAppraiser/AppraiserRunResultReport": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis/CommercialDataOptIn": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis/DiagTrackServiceRunning": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis/InternetExplorerTelemetryOptIn": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis/MsaServiceEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConfigurationDiagnosis/TelemetryOptIn": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/UniversalTelemetryClient/UtcConnectionReport": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/WindowsErrorReporting": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/WindowsErrorReporting/WerConfigurationDiagnosis": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/WindowsErrorReporting/WerConfigurationDiagnosis/MostRestrictiveSetting": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/WindowsErrorReporting/WerConfigurationDiagnosis/WerTelemetryOptIn": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/Win32CompatibilityAppraiser/WindowsErrorReporting/WerConnectionReport": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/Configuration": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/Configuration/SampleSharing": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/Configuration/TelemetryReportingFrequency": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/DeviceTagging": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/DeviceTagging/Criticality": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/DeviceTagging/Group": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/HealthState": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/HealthState/LastConnected": {
+      "format": "time",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/HealthState/OnboardingState": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/HealthState/OrgId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/HealthState/SenseIsRunning": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/Offboarding": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Device/Vendor/MSFT/WindowsAdvancedThreatProtection/Onboarding": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Device/Vendor/MSFT/WindowsBackupAndRestore": {
       "format": "node",
@@ -75018,6 +76362,56 @@
       ],
       "source": "windows"
     },
+    "./User/Vendor/MSFT/DMSessionActions": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/AlertData": {
+      "format": "chr",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes/*": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/CheckinAlertConfiguration/Nodes/*/NodeURI": {
+      "format": "chr",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/PowerSettings": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/PowerSettings/MaxSkippedSessionsInLowPowerState": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/DMSessionActions/*/PowerSettings/MaxTimeSessionsSkippedInLowPowerState": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
     "./User/Vendor/MSFT/EMAIL2": {
       "format": "node",
       "scope": "user",
@@ -75353,6 +76747,71 @@
         "10.0.10240"
       ],
       "source": "windows"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders/*": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/PolicyProviders/*/TrackingPoliciesCreated": {
+      "format": "bool",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*": {
+      "format": "node",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/InstallationState": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/RebootRequired": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/Apps/Tracking/*/*/TrackingUri": {
+      "format": "chr",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/EnrollmentStatusTracking/Setup/HasProvisioningCompleted": {
+      "format": "bool",
+      "scope": "user",
+      "source": "learn"
     },
     "./User/Vendor/MSFT/EnterpriseDesktopAppManagement": {
       "format": "node",
@@ -94538,6 +95997,11 @@
       ],
       "source": "windows"
     },
+    "./User/Vendor/MSFT/Policy/Config/Run/EnableModernRun": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
     "./User/Vendor/MSFT/Policy/Config/Security": {
       "format": "node",
       "scope": "user",
@@ -94582,6 +96046,11 @@
         "10.0.15063"
       ],
       "source": "windows"
+    },
+    "./User/Vendor/MSFT/Policy/Config/SpeakForMe/EnableSpeakForMe": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
     },
     "./User/Vendor/MSFT/Policy/Config/Start": {
       "format": "node",
@@ -94645,6 +96114,16 @@
         "10.0.22621"
       ],
       "source": "windows"
+    },
+    "./User/Vendor/MSFT/Policy/Config/Start/DisableTaskbarPosition": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
+    },
+    "./User/Vendor/MSFT/Policy/Config/Start/DisableTaskbarSize": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
     },
     "./User/Vendor/MSFT/Policy/Config/Start/ForceStartSize": {
       "format": "int",
@@ -94768,6 +96247,11 @@
         "10.0.22621"
       ],
       "source": "windows"
+    },
+    "./User/Vendor/MSFT/Policy/Config/Start/HideUserInformation": {
+      "format": "int",
+      "scope": "user",
+      "source": "learn"
     },
     "./User/Vendor/MSFT/Policy/Config/Start/ShowOrHideMostUsedApps": {
       "format": "int",
@@ -96550,6 +98034,71 @@
       ],
       "source": "windows"
     },
+    "./Vendor/MSFT/AllJoynManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Credentials": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Credentials/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Credentials/*/Key": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Firewall": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Firewall/PrivateProfile": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Firewall/PublicProfile": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services/*/Port": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services/*/Port/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services/*/Port/*/CfgObject": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/AllJoynManagement/Services/*/Port/*/CfgObject/*": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Vendor/MSFT/AppLocker": {
       "format": "node",
       "scope": "device",
@@ -97130,6 +98679,76 @@
       ],
       "source": "windows"
     },
+    "./Vendor/MSFT/CMPolicyEnterprise": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/ClientType": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/Connections": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/Connections/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/Connections/*/ConnectionID": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/Connections/*/Type": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/Host": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/OrderedConnections": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CMPolicyEnterprise/*/SID": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CustomDeviceUI": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CustomDeviceUI/BackgroundTasksToLaunch": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CustomDeviceUI/BackgroundTasksToLaunch/*": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/CustomDeviceUI/StartupAppID": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Vendor/MSFT/DeviceStatus": {
       "format": "node",
       "scope": "device",
@@ -97290,6 +98909,11 @@
         "10.0.22000.1165"
       ],
       "source": "windows"
+    },
+    "./Vendor/MSFT/DeviceStatus/CertAttestation/AllowedAIKAlgorithms": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Vendor/MSFT/DeviceStatus/CertAttestation/MDMClientCertAttestation": {
       "format": "chr",
@@ -97931,6 +99555,216 @@
         "10.0.18362"
       ],
       "source": "windows"
+    },
+    "./Vendor/MSFT/EnterpriseAPN": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/APNClassId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/APNName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/AlwaysOn": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/AuthType": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/ClassId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/Enabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/IPType": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/IccId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/IsAttachAPN": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/Password": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/Roaming": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/*/UserName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/Settings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/Settings/AllowUserControl": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAPN/Settings/HideView": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVDynamicPolicy": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVDynamicPolicy/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVDynamicPolicy/*/Policy": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/AppVPackageId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/AppVPackageUri": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/AppVVersionId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/InstallDate": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/InstallLocation": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/Name": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/Publisher": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/Users": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPackageManagement/*/*/*/Version": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/LastSync": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/LastSync/LastError": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/LastSync/LastErrorDescription": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/LastSync/SyncProgress": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/LastSync/SyncStatusDescription": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/Sync": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/EnterpriseAppVManagement/AppVPublishing/Sync/PublishXML": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
     },
     "./Vendor/MSFT/Firewall": {
       "format": "node",
@@ -99604,6 +101438,201 @@
       ],
       "source": "windows"
     },
+    "./Vendor/MSFT/Kiosk": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllAppsFullScreen": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowAnyApp": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/AUMID": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/AppType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/AutoLaunch": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/AutoLaunchArguments": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/DefaultExitAction": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/EdgeKioskIdleTimeoutMinutes": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/EdgeKioskType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/ExitCodeActions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/ExitCodeActions/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/ExitCodeActions/*/ExitAction": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/ExitCodeActions/*/ExitCode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/IsPrimaryApp": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/Path": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/PrimaryAppArguments": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/StartPinOrder": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/TaskbarPinOrder": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedApps/*/URL": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedFileExplorerLocations": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedFileExplorerLocations/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AllowedFileExplorerLocations/*/FileExplorerLocation": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AssignedAccounts": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AssignedAccounts/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AssignedAccounts/*/AccountId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AssignedAccounts/*/AccountType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/AssignedAccounts/*/AutoLogonAccountDisplayName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/BreakoutSequence": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/Customizations": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/Customizations/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/Customizations/*/CustomizationName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/Customizations/*/CustomizationValue": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/IsDefaultProfile": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/KioskType": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Kiosk/*/ShowTaskbar": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Vendor/MSFT/NetworkProxy": {
       "format": "node",
       "scope": "device",
@@ -99746,6 +101775,136 @@
       ],
       "source": "windows"
     },
+    "./Vendor/MSFT/Recovery": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/NetworkSettings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/NetworkSettings/Wifi": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/NetworkSettings/Wifi/ReuseWifiSavedOnDevice": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/PointInTimeRestore": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/PointInTimeRestore/EnablePointInTimeRestore": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/PointInTimeRestore/SetMaxDiskUsage": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/PointInTimeRestore/SetRestorePointFrequency": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/PointInTimeRestore/SetRestorePointRetention": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery/AutoRemediationSettings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery/AutoRemediationSettings/EnableAutoRemediation": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery/AutoRemediationSettings/SetRetryInterval": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery/AutoRemediationSettings/SetTimeToReboot": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Recovery/QuickMachineRecovery/EnableQuickMachineRecovery": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/DesiredAccuracy": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/Accuracy": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/Age": {
+      "format": "time",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/Altitude": {
+      "format": "float",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/AltitudeAccuracy": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/Latitude": {
+      "format": "float",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Location/Longitude": {
+      "format": "float",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/MaximumAge": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/RemoteFind/Timeout": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
     "./Vendor/MSFT/RemoteRemediation": {
       "format": "node",
       "scope": "device",
@@ -99882,6 +102041,66 @@
         "99.9.99999"
       ],
       "source": "windows"
+    },
+    "./Vendor/MSFT/Reporting": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByCount": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByCount/LogCount": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByCount/Logs": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByCount/StartTime": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByCount/Type": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByTimeRange": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByTimeRange/Logs": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByTimeRange/StartTime": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByTimeRange/StopTime": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Reporting/EnterpriseDataProtection/RetrieveByTimeRange/Type": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
     },
     "./Vendor/MSFT/SUPL": {
       "format": "node",
@@ -100510,6 +102729,671 @@
         "10.0.14393"
       ],
       "source": "windows"
+    },
+    "./Vendor/MSFT/SurfaceHub": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/CalendarSyncEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/DomainName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/Email": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/ErrorContext": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/ExchangeModernAuthEnabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/ExchangeServer": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/Password": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/PasswordRotationPeriod": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/SipAddress": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/UserName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/UserPrincipalName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/DeviceAccount/ValidateAndCommit": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Dot3": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Dot3/EapUserData": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Dot3/LanProfile": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Connect": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Connect/AutoLaunch": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/SkypeForBusiness": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/SkypeForBusiness/DomainName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Teams": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Teams/Configurations": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Welcome": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Welcome/AutoWakeScreen": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Welcome/CurrentBackgroundPath": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Welcome/MeetingInfoOption": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Whiteboard": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Whiteboard/SharingDisabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Whiteboard/SignInDisabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/Whiteboard/TelemetryDisabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/WirelessProjection": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/WirelessProjection/Channel": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/WirelessProjection/Enabled": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/InBoxApps/WirelessProjection/PINRequired": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgent": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgent/WorkspaceID": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgent/WorkspaceKey": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgentGovtCloud": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgentGovtCloud/AzureCloudIndexGovtCloud": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgentGovtCloud/WorkspaceIDGovtCloud": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MOMAgentGovtCloud/WorkspaceKeyGovtCloud": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MaintenanceHoursSimple": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MaintenanceHoursSimple/Hours": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MaintenanceHoursSimple/Hours/Duration": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/MaintenanceHoursSimple/Hours/StartTime": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Management": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Management/GroupName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Management/GroupSid": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/AllowAutoProxyAuth": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/AllowSessionResume": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/DefaultAutomaticFraming": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/DefaultVolume": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/DisableSigninSuggestions": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/DoNotShowMyMeetingsAndFiles": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/FriendlyName": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/ProxyServers": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/ScreenTimeout": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/SessionTimeout": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/SleepMode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/SleepTimeout": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/SurfaceHubMeetingMode": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/Properties/VtcAppPackageId": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/SurfaceHub/UpdateBootManager": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/TPMPolicy": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/TPMPolicy/IsActiveZeroExhaust": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/TenantLockdown": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/TenantLockdown/RequireNetworkInOOBE": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/DeviceIdentifier": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity/Current": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity2": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity2/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Identity2/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions/Current": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions2": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions2/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Permissions2/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings/Current": {
+      "format": "xml",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings2": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings2/Apply": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Uefi/Settings2/Result": {
+      "format": "b64",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/ApprovedUpdates": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/ApprovedUpdates/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/ApprovedUpdates/*/ApprovedTime": {
+      "format": "time",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/DeferUpgrade": {
+      "format": "bool",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/FailedUpdates": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/FailedUpdates/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/FailedUpdates/*/HResult": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/FailedUpdates/*/RevisionNumber": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/FailedUpdates/*/Status": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstallableUpdates": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstallableUpdates/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstallableUpdates/*/RevisionNumber": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstallableUpdates/*/Type": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstalledUpdates": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstalledUpdates/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/InstalledUpdates/*/RevisionNumber": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/LastSuccessfulScanTime": {
+      "format": "time",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/PendingRebootUpdates": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/PendingRebootUpdates/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/PendingRebootUpdates/*/InstalledTime": {
+      "format": "time",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/PendingRebootUpdates/*/RevisionNumber": {
+      "format": "int",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/Rollback": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/Rollback/FeatureUpdate": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/Rollback/FeatureUpdateStatus": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/Rollback/QualityUpdate": {
+      "format": "null",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Update/Rollback/QualityUpdateStatus": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/Language": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/MsiPackageCode": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/MsiProductCode": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/Name": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/Publisher": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/RegKey": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/Source": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/Win32AppInventory/Win32InstalledProgram/*/Version": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/WindowsAutopilot": {
+      "format": "node",
+      "scope": "device",
+      "source": "learn"
+    },
+    "./Vendor/MSFT/WindowsAutopilot/HardwareMismatchRemediationData": {
+      "format": "chr",
+      "scope": "device",
+      "source": "learn"
     },
     "./Vendor/MSFT/WindowsLicensing": {
       "format": "node",

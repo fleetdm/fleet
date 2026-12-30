@@ -117,6 +117,10 @@ func run(ctx context.Context, logger *slog.Logger, out, overrides string, update
 		return err
 	}
 	convertWindows(ctx, windowsLogger, entries, &schema)
+	schema.Version.WindowsLearn, err = addWindowsLearnNodes(ctx, windowsLogger, windowsLearnPath, &schema)
+	if err != nil {
+		return err
+	}
 	schema.Version.WindowsTemplates, err = addWindowsTemplates(ctx, windowsLogger, windowsTemplatesPath, &schema)
 	if err != nil {
 		return err

@@ -90,6 +90,7 @@ func unmarshalOneOrMany[T any](data []byte, dst *[]T) error {
 type Version struct {
 	Apple            AppleVersion            `json:"apple"`
 	Windows          WindowsVersion          `json:"windows"`
+	WindowsLearn     WindowsLearnVersion     `json:"windows_learn"`
 	WindowsTemplates WindowsTemplatesVersion `json:"windows_templates"`
 	GeneratedAt      time.Time               `json:"generated_at"`
 }
