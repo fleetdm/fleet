@@ -28,10 +28,10 @@ Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-z
 
 Coming soon:
 
-- [Windows password that matches the end user's IdP password](https://github.com/fleetdm/fleet/issues/57799) and [stays in sync](https://github.com/fleetdm/fleet/issues/61582)
-- [Current setup step on the host's page, and a way to release a stuck computer](https://github.com/fleetdm/fleet/issues/61484)
-- [Zero-touch logs](https://github.com/fleetdm/fleet/issues/59615) and [activities](https://github.com/fleetdm/fleet/issues/61569)
-- [Multiple end users on one computer](https://github.com/fleetdm/fleet/issues/62483)
+- Windows password that matches the end user's IdP password ([#57799](https://github.com/fleetdm/fleet/issues/57799)) and stays in sync ([#61582](https://github.com/fleetdm/fleet/issues/61582))
+- Current setup step on the host's page, and a way to release a stuck computer ([#61484](https://github.com/fleetdm/fleet/issues/61484))
+- Zero-touch logs ([#59615](https://github.com/fleetdm/fleet/issues/59615)) and activities ([#61569](https://github.com/fleetdm/fleet/issues/61569))
+- Multiple end users on one computer ([#62483](https://github.com/fleetdm/fleet/issues/62483))
 
 GitHub issue: [#57796](https://github.com/fleetdm/fleet/issues/57796)
 
