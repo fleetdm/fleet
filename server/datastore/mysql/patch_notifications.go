@@ -17,12 +17,12 @@ import (
 )
 
 func cleanupPatchNotificationsOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint, teamID *uint) error {
-	// A plain SELECT, because a DELETE that joins these tables locks the notifications it scans,
-	// which during a bulk transfer can be other hosts' too.
+	// A locking read sees apps a host lock callback committed while the transfer waited on the host rows, which the
+	// transaction's snapshot predates. The forced indexes and join order keep its locks on the moved hosts' notifications.
 	selectStmt, args, err := sqlx.In(`
 SELECT pna.notification_uuid, pna.software_title_id
-FROM patch_notification_apps pna
-	JOIN notifications_end_user neu ON neu.uuid = pna.notification_uuid
+FROM notifications_end_user neu FORCE INDEX (idx_notifications_end_user_host)
+	STRAIGHT_JOIN patch_notification_apps pna FORCE INDEX (PRIMARY) ON pna.notification_uuid = neu.uuid
 	LEFT JOIN software_installers si ON si.id = pna.software_installer_id
 WHERE neu.host_id IN (?)
 	AND (
@@ -30,6 +30,7 @@ WHERE neu.host_id IN (?)
 		OR (neu.status = ? AND pna.install_queued = 0 AND pna.updated_in_inventory = 0)
 	)
 	AND (si.id IS NULL OR si.global_or_team_id <> ?)
+FOR UPDATE OF neu, pna
 `, hostIDs, notifications_api.EndUserNotificationPending, notifications_api.EndUserNotificationDispatched,
 		notifications_api.EndUserNotificationActed, ptr.ValOrZero(teamID))
 	if err != nil {

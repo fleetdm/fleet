@@ -1237,6 +1237,27 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 		require.Empty(t, listedTitles(secondNotification))
 	})
 
+	t.Run("a move leaves another host's notification rows unlocked", func(t *testing.T) {
+		host, otherHost := newHostInOldFleet(), newHostInOldFleet()
+		hostNotification := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
+		addApp(hostNotification, secondTitleID, secondInstallerID)
+		otherNotification := newPatchNotification(t, ds, otherHost.ID, notifications_api.EndUserNotificationPending, 0)
+		addApp(otherNotification, sharedTitleID, oldInstallerID)
+
+		tx, err := ds.primary.BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback() //nolint:errcheck
+		var locked []string
+		require.NoError(t, sqlx.SelectContext(ctx, tx, &locked, `SELECT neu.uuid FROM notifications_end_user neu
+			JOIN patch_notification_apps pna ON pna.notification_uuid = neu.uuid WHERE neu.uuid = ? FOR UPDATE`, otherNotification))
+		require.Len(t, locked, 1)
+
+		moveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		require.NoError(t, ds.AddHostsToTeam(moveCtx, fleet.NewAddHostsToTeamParams(&newFleet.ID, []uint{host.ID})))
+		require.Empty(t, listedTitles(hostNotification))
+	})
+
 	// Another server's move, because one in this process waits for the host lock before it opens its transaction.
 	otherServer, err := New(ds.config, clock.C)
 	require.NoError(t, err)
@@ -1284,6 +1305,22 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 			_, err = conn.ExecContext(lockCtx,
 				`UPDATE notifications_end_user SET next_attempt_at = NOW(6) + INTERVAL 1 HOUR WHERE host_id = ?`, host.ID)
 			return err
+		})
+		require.Empty(t, listedTitles(notificationUUID))
+	})
+
+	t.Run("an app committed while a move waits for the host lock is cleaned up", func(t *testing.T) {
+		host := newHostInOldFleet()
+		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
+		addApp(notificationUUID, sharedTitleID, oldInstallerID)
+		policy, err := ds.NewTeamPolicy(ctx, oldFleet.ID, nil, fleet.PolicyPayload{Name: uuid.NewString(), Query: "SELECT 1;"})
+		require.NoError(t, err)
+
+		// The move's snapshot predates this app, as when a re-skip joins it.
+		whileMoveWaits(host, func(lockCtx context.Context) error {
+			return ds.AddPatchNotificationApp(lockCtx, notificationUUID, fleet.PatchNotificationApp{
+				PolicyID: &policy.ID, SoftwareTitleID: secondTitleID, SoftwareInstallerID: &secondInstallerID,
+			})
 		})
 		require.Empty(t, listedTitles(notificationUUID))
 	})
