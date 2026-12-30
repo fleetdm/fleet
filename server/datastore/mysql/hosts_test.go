@@ -10046,7 +10046,9 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
-	// token expired for longer than the slack should not be preserved as previous_token on rotation
+	// rotating a token expired for longer than the slack should clear previous_token (token1 here)
+	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host.ID, "token1_updated")
+	require.NoError(t, err)
 	pastSlack := time.Hour + deviceAuthPreviousTokenSlack + time.Second
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE host_id = ?`,
@@ -10062,7 +10064,7 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, host.ID, h.ID)
 
-	// expired token1 should NOT have been saved as previous_token
+	// token1 should no longer work as previous_token
 	_, err = ds.LoadHostByDeviceAuthToken(t.Context(), token1, time.Hour)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
