@@ -177,7 +177,7 @@ To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host det
 
 To test MDM features on a macOS host, you can turn MDM off without unenrolling it. On the **Host details** page, select **Actions > Turn off MDM**. The host stays in Fleet.
 
-> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Windows](https://github.com/fleetdm/fleet/issues/49581) and [Linux](https://github.com/fleetdm/fleet/issues/59923).
+> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts, Android hosts, and Windows hosts with MDM turned on are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts), the [Windows MDM setup guide](https://fleetdm.com/guides/windows-mdm-setup#re-enrolling-windows-hosts), and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Linux](https://github.com/fleetdm/fleet/issues/59923).
 
 ### Delete a host
 
