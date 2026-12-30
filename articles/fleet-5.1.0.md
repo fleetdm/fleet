@@ -8,7 +8,7 @@
 
 Fleet 5.1.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.1.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs.
 
-Fleet 5.1.0 includes breaking changes to improve security. Fleet follows semantic versioning, but [makes an exception for security](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility). Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
+Fleet 5.1.0 includes breaking changes. Fleet follows semantic versioning, but [makes exceptions](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) for security and new reserved names. Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
 
 ## Highlights
 
@@ -109,7 +109,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 
   If none of your configurations look like this, you don't need to do anything. We haven't found any apps that use this format, but it's possible.
 
-  Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. If your configuration looks like the example, Fleet now installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
+  Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. This ships in a minor version under Fleet's [exception for new reserved names](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility). If your configuration looks like the example, Fleet now installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
 
   ```xml
   <dict>
@@ -129,7 +129,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 
 - **Breaking change:** This affects you if your Windows hosts [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) without Autopilot. If you erase a host without using Fleet (for example, with a USB drive or **Reset this PC**), Fleet now blocks it from automatically enrolling again. To fix this, [delete the host in Fleet](https://fleetdm.com/guides/delete-and-re-enroll-hosts), then enroll it again. Hosts you wipe or reset from Fleet aren't affected. If you use Autopilot, this only affects you if you haven't finished connecting Fleet to [Microsoft Entra](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id) and [Microsoft Graph](https://fleetdm.com/guides/windows-mdm-setup#connect-fleet-to-microsoft-graph). This also ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility).
 - **Breaking change:** If you use Microsoft Entra conditional access for Windows hosts, update fleetd to 1.66.0 or later on those hosts. Until you do, Fleet doesn't report their compliance to Entra.
-- **Breaking change:** If you have a label named "tvOS", Fleet renames it to "tvOS 2" during the upgrade, because "tvOS" is now a built-in label. If you use GitOps, update the name in your YAML, or your next run fails.
+- **Breaking change:** If you have a label named "tvOS", Fleet renames it to "tvOS 2" during the upgrade, because "tvOS" is now a built-in label. If you use GitOps, update the name in your YAML, or your next run fails. This ships in a minor version under Fleet's [exception for new reserved names](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility).
 - If you list apps under `app_store_apps` in GitOps without a `platform`, Fleet now also adds the tvOS version when the app supports it, unless `self_service` is on. To keep an app off Apple TVs, list it once for each `platform` you want.
 
 ### TODO
