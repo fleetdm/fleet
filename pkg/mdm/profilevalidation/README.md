@@ -11,12 +11,13 @@ The output of this process lands in `outputs/profile_schema.json`, which is embe
 | `apple_envelope`, `apple_profiles` | `mdm/profiles/*.yaml` in [apple/device-management](https://github.com/apple/device-management), `release` branch | `version.apple` in the output |
 | `apple_declaration_envelope`, `apple_declarations` | `declarative/declarations/{configurations,assets,management,activations}/*.yaml`, same repo | same |
 | `windows`, `windows_xsds` | Microsoft's DDF v2 zip, the drop linked from the [Learn DDF page](https://learn.microsoft.com/en-us/windows/client-management/mdm/configuration-service-provider-ddf) | `version.windows` |
+| `windows` (`source: learn`) | `pkg/profilegenerator/schema/windows-csp-nodes.json` in this repo: the AI profile generator's scrape of Microsoft Learn, for nodes the zip leaves out | `version.windows_learn` |
 | `windows` (`source: admx_template`) | `pkg/profilegenerator/schema/windows-admx-templates.json` in this repo: the AI profile generator's third-party ADMX templates | `version.windows_templates` |
 
 The pins are the output's own `version` block:
 - **`apple`:** `release` (Apple's commit title, e.g. `Release-v27.0`) and `commit`.
 - **`windows`:** `release` (the zip's name, e.g. `DDFv2Feb2026`), `url`, and the zip's `sha256`.
-- **`windows_templates`:** the template file's `sha256` and its own `generated_at`.
+- **`windows_learn`** and **`windows_templates`:** the data file's `sha256` and its own `generated_at`.
 
 ## Regenerating
 
@@ -31,11 +32,11 @@ go run ./tools/profile-schema-gen           # regenerate at the pinned commit, o
   - **Apple:** one `api.github.com` call finds the head of `release` (60 per hour unauthenticated), then that commit's tarball comes from `codeload.github.com`, which isn't API rate limited.
   - **Windows:** Microsoft has no API or public source repo for DDF drops, so the tool reads the Learn DDF page and takes the first `DDFv2*.zip` link, which is the current drop. If the page stops linking one, generation fails. The zip's sha256 becomes the pin. If the bytes change at an unchanged URL, the tool logs a warning.
 - **Without `-update`** the tool makes no network calls. It needs `downloads/` to hold what the output pins. Add `-fetch-pinned` to download it when it's missing: the Apple commit from codeload with no API call, and the pinned DDF URL, which must still match the pinned sha256.
-- **ADMX templates** are read from the working tree on every run, never downloaded. Changing that file means regenerating.
+- **Learn nodes and ADMX templates** are read from the working tree on every run, never downloaded. Changing either file means regenerating.
 - **Other flags:** `-overrides <path>` picks the overrides file (default `inputs/overrides.yml`; `""` skips overrides). `-out <path>` writes somewhere else. `-v` logs every file and decision.
 
 CI, in `.github/workflows/profile-validation-schema.yml`:
-- **On PRs** that touch this package, the generator, or the ADMX template file, it runs `-fetch-pinned` and fails if the committed schema differs.
+- **On PRs** that touch this package, the generator, or the Learn node or ADMX template file, it runs `-fetch-pinned` and fails if the committed schema differs.
 - **Daily**, it runs `-update` and opens or updates a PR when Apple's release or Microsoft's DDF drop changes the schema. Tests and the generator's warnings run on that PR through the PR check. If the update itself fails, nothing is written, so there's no PR; the job posts the generator's errors to #help-engineering instead.
 
 Every run is checked:
@@ -51,6 +52,7 @@ Every run is checked:
   "version": {
     "apple": {"release": "Release-v27.0", "commit": "<sha>"},
     "windows": {"release": "DDFv2Feb2026", "url": "https://download.microsoft.com/…/DDFv2Feb2026.zip", "sha256": "<sha256>"},
+    "windows_learn": {"sha256": "<sha256>", "generated_at": "<RFC 3339>"},
     "windows_templates": {"sha256": "<sha256>", "generated_at": "<RFC 3339>"},
     "generated_at": "<RFC 3339>"
   },
@@ -58,7 +60,7 @@ Every run is checked:
   "apple_declaration_envelope": {…},                              // keys every declaration carries
   "apple_profiles": {"<PayloadType>": {…}},
   "apple_declarations": {"<declaration Type>": {…}},
-  "windows": {"<LocURI>": {…}},                                     // DDF nodes and ADMX template policies
+  "windows": {"<LocURI>": {…}},                                     // DDF nodes, Learn nodes, and ADMX template policies
   "windows_xsds": {"<sha256>": "<xs:schema …>"}                     // XSD documents chr nodes reference
 }
 ```
@@ -82,7 +84,7 @@ Every run is checked:
 **Windows nodes** (each entry under `windows`, keyed by its LocURI as declared, with `*` for every dynamic segment) have:
 - `format`: one of `int`, `chr`, `bool`, `b64`, `xml`, `node`, `null`, `bin`, `time`, `date`, `float`, or `any`; a list when an override widened it.
 - `scope`: `user` under `./User/`, otherwise `device`.
-- `source`: `windows` for Microsoft's DDF nodes, `admx_template` for template policies.
+- `source`: `windows` for Microsoft's DDF nodes, `learn` for nodes only documented on Microsoft Learn, `admx_template` for template policies.
 - At most one allowed-values kind: `enum`, `flag` (bit values), `range` (`min`/`max`), `regex`, `xsd` (a key into `windows_xsds`), or `admx_backed`.
 - `delimiter`, when the value is a list of allowed values joined by it.
 - `min_build`: the first build per servicing branch, as a list.
@@ -97,15 +99,16 @@ How the data is derived from Apple's YAML:
 
 How the Windows data is derived:
 - **Every DDF node is kept,** settings and interior nodes alike. Interior nodes have `format: node`. Profiles `<Add>` them to create a dynamic instance before setting its children, e.g. Fleet's SCEP profiles add `ClientCertificateInstall/SCEP/<id>`.
-- **Paths are kept as declared.** The Firewall CSP is rooted at bare `./Vendor/MSFT`, and policies at `./Device` or `./User`. Treating those roots as equivalent is the validator's job.
+- **Paths are kept as declared,** apart from a trailing slash on `<Path>` (SUPL has one). The Firewall CSP is rooted at bare `./Vendor/MSFT`, and policies at `./Device` or `./User`. Treating those roots as equivalent is the validator's job.
 - **Applicability is inherited:** a node without `OsBuildVersion` takes its nearest ancestor's, as the DDF schema specifies. Placeholder builds such as `99.9.99999` are carried as-is.
 - **XSDs** are stored once in `windows_xsds`, keyed by sha256, and nodes reference them.
 - **`JSON`, `SDDL`, and `None` allowed values** leave the node unconstrained. Unknown DDF elements or allowed-value types are logged as warnings, which the PR check comments on the PR.
+- **Learn nodes** fill the zip's gaps: older CSPs that aren't in it (e.g. DeveloperSetup) and settings documented since the last drop. A node the zip has always wins. Only the format, scope, and deprecation are taken. A Learn node is documented, but may do nothing on current Windows.
 - **ADMX template policies** come from the website's template file. Each one is added as a `chr` node with `source: admx_template`, under each scope it lists, at the path built from the AppName the AI profile generator installs it under (e.g. `GoogleChrome~Policy~googlechrome~Startup/HomepageLocation`).
 
 ### Compatibility rule
 
-Servers run several versions behind and will be handed newer schemas, so newer data must never make an older validator stricter.
+Servers run several versions behind and will be handed newer schemas, so newer data must never make an older validator stricter about a setting it already knows. A newly added setting gets the normal checks.
 
 - **Same `format_version`:** a new optional field keeps it. Unknown fields are ignored when parsing, unknown values pass, and `type` lists only widen.
 - **New `format_version`:** required when changing or removing what a field means. `Parse` rejects any `format_version` other than the one it knows, so an old server refuses a document it can't read correctly instead of misreading it.
@@ -117,7 +120,7 @@ Servers run several versions behind and will be handed newer schemas, so newer d
 - has fewer than **40** `com.apple.configuration.*` declarations;
 - is missing `com.apple.applicationaccess` with its `allowCamera` key, or `com.apple.configuration.passcode.settings`;
 - is missing either envelope;
-- has fewer than **4,000** Windows settings (`source: windows`, not `node`; template policies don't count, so they can't hide a shrunken DDF drop);
+- has fewer than **4,000** Windows settings (`source: windows`, not `node`; Learn nodes and template policies don't count, so they can't hide a shrunken DDF drop);
 - is missing `./Device/Vendor/MSFT/Policy/Config/DeviceLock/MaxInactivityTimeDeviceLock`;
 - has a Windows node whose `xsd` isn't in `windows_xsds`.
 

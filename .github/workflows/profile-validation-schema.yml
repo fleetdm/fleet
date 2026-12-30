@@ -1,8 +1,8 @@
 name: Profile validation schema
 
-# check: on PRs touching the schema package, its generator, or the ADMX template data, regenerate at
-#        the pinned Apple commit and DDF drop and fail if the committed schema differs (hand edits, a
-#        forgotten regeneration, or an overrides or template change that wasn't applied).
+# check: on PRs touching the schema package, its generator, or the ADMX template or Learn node data,
+#        regenerate at the pinned Apple commit and DDF drop and fail if the committed schema differs
+#        (hand edits, a forgotten regeneration, or an overrides or data change that wasn't applied).
 # update: weekdays, regenerate from Apple's latest release-branch commit and Microsoft's current DDF
 #         drop and open (or update) a PR when the schema changes. Tests run on that PR (the check
 #         job), not here; a failure here is posted to #help-engineering instead of passing silently.
@@ -13,6 +13,7 @@ on:
       - 'pkg/mdm/profilevalidation/**'
       - 'tools/profile-schema-gen/**'
       - 'pkg/profilegenerator/schema/windows-admx-templates.json'
+      - 'pkg/profilegenerator/schema/windows-csp-nodes.json'
       - '.github/workflows/profile-validation-schema.yml'
   schedule:
     - cron: '0 6 * * 1-5'

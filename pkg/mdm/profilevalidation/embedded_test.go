@@ -259,7 +259,9 @@ func TestEmbeddedSchemaKnowsOfferedWindowsNodes(t *testing.T) {
 			for _, f := range findings[:min(len(findings), 10)] {
 				t.Errorf("%s %s", f.Code, f.KeyPath)
 			}
-			assert.Zero(t, len(findings), "offered nodes the schema rejects; regenerate it with go run ./tools/profile-schema-gen -fetch-pinned")
+			if len(findings) > 0 {
+				t.Errorf("the schema rejects %d offered nodes; regenerate it with go run ./tools/profile-schema-gen -fetch-pinned", len(findings))
+			}
 		})
 	}
 }
