@@ -128,6 +128,7 @@ apps/fleet-desktop-windows/
 │   ├── NavigationPolicy.cs      # Where the main window may navigate, SSO flow (unit tested)
 │   ├── FleetService.cs          # Config, badge polling, fleet:// handling
 │   ├── FleetLink.cs             # fleet:// parsing, links queued during startup (unit tested)
+│   ├── PostLoadScript.cs        # Button-click script for fleet:// links, kept across a sign-in (unit tested)
 │   ├── DeviceToken.cs           # Device token and retry budget (unit tested)
 │   ├── DesktopSummary.cs        # Badge count from the desktop endpoint (unit tested)
 │   ├── FleetUrls.cs             # URL, token and origin rules (unit tested)

@@ -50,13 +50,12 @@ public partial class MainWindow : Window
     private bool _coreReady;
     private bool _browserExited;
     private int? _pendingStatusCode;
+    private bool _pendingBrowserErrorPage;
     private string? _pendingNavigationUri;
     private string? _failedNavigationUri;
     private bool _lastLoadRejected;
 
-    /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once. Used by fleet://update_all and
-    /// fleet://install_all to click in-page buttons.</summary>
-    private string? _pendingPostLoadJs;
+    private readonly PostLoadScript _postLoadScript = new();
 
     public MainWindow()
     {
@@ -124,12 +123,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Queue JavaScript to run once, the next time a Fleet-host page finishes loading. Set this *before* calling <see cref="Preload"/> or
-    /// <see cref="Reload"/>.
+    /// Queue JavaScript to run once, the next time a Fleet-host page finishes loading, or after the sign-in if that page asks for one. Set
+    /// this *before* calling <see cref="Preload"/> or <see cref="Reload"/>.
     /// </summary>
     public void RunOnNextLoad(string js)
     {
-        _pendingPostLoadJs = js;
+        _postLoadScript.Queue(js);
     }
 
     /// <summary>Update the taskbar overlay icon based on the failing-policy count. Set unconditionally each poll (like the macOS Dock
@@ -189,6 +188,7 @@ public partial class MainWindow : Window
             core.Settings.IsGeneralAutofillEnabled = false;
 
             core.NavigationStarting += OnNavigationStarting;
+            core.ContentLoading += (_, e) => _pendingBrowserErrorPage = e.IsErrorPage;
             core.NavigationCompleted += OnNavigationCompleted;
             core.NewWindowRequested += OnNewWindowRequested;
             core.WebResourceResponseReceived += OnWebResourceResponseReceived;
@@ -234,7 +234,9 @@ public partial class MainWindow : Window
             e.Cancel = true;
             return;
         }
+        var wasSigningIn = _policy.SsoFlowActive;
         var action = _policy.OnNavigationStarting(uri, e.IsRedirected, e.IsUserInitiated, GetCurrentHost());
+        if (!wasSigningIn && _policy.SsoFlowActive) _postLoadScript.OnSignInStarted();
         if (action != NavigationAction.Allow) e.Cancel = true;
         Perform(action, uri);
     }
@@ -277,9 +279,12 @@ public partial class MainWindow : Window
     {
         var status = TryGetHttpStatus(e) ?? _pendingStatusCode;
         _pendingStatusCode = null;
+        var isBrowserErrorPage = _pendingBrowserErrorPage;
+        _pendingBrowserErrorPage = false;
 
         var currentHost = GetCurrentHost();
-        switch (_policy.OnNavigationCompleted(status, e.IsSuccess, e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled, currentHost))
+        var isCancelled = e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled;
+        switch (_policy.OnNavigationCompleted(status, e.IsSuccess, isCancelled, currentHost, isBrowserErrorPage))
         {
             case LoadResult.TokenRejected:
                 // No error overlay yet: token recovery reloads if the token rotated, and OnTokenRecoveryGaveUp decides if it gives up.
@@ -306,14 +311,13 @@ public partial class MainWindow : Window
 
         // Never run scripts on IdP pages. WebView2 counts the next few seconds as a user gesture, so the page's own redirects would look
         // like clicks, and queued JS would be spent on an intermediate page before the real target finishes loading. The page can change
-        // during the fade, so check both the one that finished and the one on screen now.
-        if (!_policy.IsFleetHost(currentHost) || !_policy.IsFleetHost(GetCurrentHost())) return;
+        // during each await, so check both the one that finished and the one on screen now.
+        if (!_policy.IsFleetHost(currentHost) || !IsOnFleetPage) return;
 
         await CheckPageForErrorsAsync();
 
-        if (_pendingPostLoadJs is { } js)
+        if (IsOnFleetPage && _postLoadScript.Take() is { } js)
         {
-            _pendingPostLoadJs = null;
             try
             {
                 await WebView.CoreWebView2.ExecuteScriptAsync(js);
@@ -349,6 +353,9 @@ public partial class MainWindow : Window
     /// <summary>Host of the document currently loaded in the WebView. Empty before the first one, when the WebView is on
     /// about:blank.</summary>
     private string? GetCurrentHost() => GetCurrentUri()?.Host;
+
+    /// <summary>A Fleet page is on screen and isn't leaving for a sign-in, which starts before the page changes.</summary>
+    private bool IsOnFleetPage => !_policy.SsoFlowActive && _policy.IsFleetHost(GetCurrentHost());
 
     /// <summary>
     /// Shows the error page when the browser or the page's renderer process ends. The browser process takes the WebView control with it:

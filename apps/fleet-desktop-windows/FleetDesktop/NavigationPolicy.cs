@@ -204,13 +204,20 @@ internal sealed class NavigationPolicy
     /// <summary>
     /// Classifies a finished navigation. WebView2 reports 4xx as unsuccessful, so an expired token is checked first; like the macOS
     /// app, the token is re-read and the page retried rather than an error shown. Ends the SSO flow on anything but a cancellation or
-    /// an IdP page.
+    /// an IdP page. <paramref name="isBrowserErrorPage"/> is true when the browser shows its own error page instead of the server's.
     /// </summary>
-    public LoadResult OnNavigationCompleted(int? httpStatus, bool isSuccess, bool isCancelled, string? currentHost)
+    public LoadResult OnNavigationCompleted(int? httpStatus, bool isSuccess, bool isCancelled, string? currentHost,
+        bool isBrowserErrorPage = false)
     {
         // An IdP's error page is for the user to read, and can be part of the sign-in: some IdPs answer a wrong password with 401 and the
-        // form. A lower status on a failed load means the connection dropped partway, which is a failure on any host.
-        if (httpStatus >= 400 && SsoFlowActive && !IsFleetHost(currentHost)) return LoadResult.Loaded;
+        // form. Without a body there is nothing to read, and the browser's own page has no Try again. A lower status on a failed load means
+        // the connection dropped partway, which is a failure on any host.
+        if (httpStatus >= 400 && SsoFlowActive && !IsFleetHost(currentHost))
+        {
+            if (!isBrowserErrorPage) return LoadResult.Loaded;
+            ResetSsoFlow();
+            return LoadResult.Failed;
+        }
         if (httpStatus is 401 or 403)
         {
             ResetSsoFlow();

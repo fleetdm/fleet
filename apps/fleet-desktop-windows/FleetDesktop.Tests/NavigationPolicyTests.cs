@@ -144,6 +144,18 @@ public class NavigationPolicyTests
         Assert.Equal(LoadResult.Failed, policy.OnNavigationCompleted(500, isSuccess: false, isCancelled: false, IdpHost));
     }
 
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(500)]
+    public void AnIdpErrorWithoutAPageIsAFailure(int status)
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        Assert.Equal(LoadResult.Failed,
+            policy.OnNavigationCompleted(status, isSuccess: false, isCancelled: false, IdpHost, isBrowserErrorPage: true));
+        Assert.False(policy.SsoFlowActive);
+    }
+
     [Fact]
     public void ResubmittingAfterAnIdp401StaysInTheFlow()
     {
