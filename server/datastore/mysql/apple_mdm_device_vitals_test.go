@@ -7,6 +7,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,6 +25,7 @@ func TestHostMDMAppleDeviceVitals(t *testing.T) {
 		{"Load", testLoadHostMDMAppleDeviceVitalsDB},
 		{"LoadPartial", testLoadHostMDMAppleDeviceVitalsDBPartial},
 		{"LoadNoRow", testLoadHostMDMAppleDeviceVitalsDBNoRow},
+		{"LostModeResult", testHostMDMAppleDeviceVitalsLostModeResult},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -298,4 +300,37 @@ func testLoadHostMDMAppleDeviceVitalsDBNoRow(t *testing.T, ds *Datastore) {
 	require.Nil(t, loaded.BatteryLevel)
 	require.Nil(t, loaded.AccessibilitySettings)
 	require.Empty(t, loaded.ServiceSubscriptions)
+}
+
+func testHostMDMAppleDeviceVitalsLostModeResult(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newTestHostWithPlatform(t, ds, "lost-mode", "ios", nil)
+	other := newTestHostWithPlatform(t, ds, "other", "ios", nil)
+	report := func(requestType string, succeeded bool) {
+		require.NoError(t, ds.UpdateHostLockWipeStatusFromAppleMDMResult(ctx, host.UUID, uuid.NewString(), requestType, succeeded))
+	}
+	load := func(h *fleet.Host) *bool {
+		loaded := &fleet.Host{UUID: h.UUID, Platform: h.Platform}
+		require.NoError(t, ds.LoadHostMDMAppleDeviceVitals(ctx, loaded))
+		return loaded.IsMDMLostModeEnabled
+	}
+
+	// Without a refetch there are no vitals to update.
+	report("EnableLostMode", true)
+	require.Nil(t, load(host))
+
+	for _, h := range []*fleet.Host{host, other} {
+		require.NoError(t, ds.SetOrUpdateHostMDMAppleDeviceVitals(ctx, h.UUID, fleet.MDMAppleDeviceVitals{IsMDMLostModeEnabled: new(false)}))
+	}
+	report("EnableLostMode", false)
+	require.Equal(t, new(false), load(host), "a failed command changes nothing")
+	report("EnableLostMode", true)
+	require.Equal(t, new(true), load(host))
+	require.Equal(t, new(false), load(other))
+	report("DisableLostMode", false)
+	require.Equal(t, new(true), load(host), "a failed command changes nothing")
+	report("DeviceLock", true)
+	require.Equal(t, new(true), load(host), "only the Lost Mode commands change it")
+	report("DisableLostMode", true)
+	require.Equal(t, new(false), load(host))
 }

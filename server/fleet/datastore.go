@@ -3483,7 +3483,8 @@ type Datastore interface {
 	// UpdateHostLockWipeStatusFromAppleMDMResult updates the host_mdm_actions
 	// table to reflect the result of the corresponding lock/wipe MDM command for
 	// Apple hosts. It is optimized to update using only the information
-	// available in the Apple MDM protocol.
+	// available in the Apple MDM protocol. It also records in the device vitals
+	// whether Lost Mode is on when a command that changes it succeeds.
 	UpdateHostLockWipeStatusFromAppleMDMResult(ctx context.Context, hostUUID, cmdUUID, requestType string, succeeded bool) error
 
 	///////////////////////////////////////////////////////////////////////////////
