@@ -17,8 +17,9 @@ Requirements
       GET /api/v1/fleet/hosts
       GET /api/v1/fleet/scim/Users
       PUT /api/v1/fleet/hosts/:id/device_mapping
-    The Maintainer role can set usernames, but can't read the IdP user list, so
-    step 2 is skipped with a warning.
+    The Maintainer role can set usernames, but can't read the IdP user list. Use
+    it if Google Workspace is your IdP, because no token can read the list then.
+    See "When usernames can't be checked" below.
 
 CSV format
 ----------
@@ -63,6 +64,8 @@ What gets skipped
   - Hosts that already have a different IdP username. Use --overwrite to replace.
   - Users that aren't in Fleet's IdP user list. Use --allow-unmatched to set the
     username anyway. The name, department, and groups stay empty.
+  - Users that can't be checked, because Fleet won't share its IdP user list. Use
+    --allow-unmatched to set the username without a check.
   - Hosts on Fleet MDM that already have the right user. Setting the username
     again can resend profiles that use it.
 
@@ -70,6 +73,32 @@ What gets skipped
   device, and clears it on the next refresh (up to about an hour). Those hosts
   look like they already have the right user. Run the script again later to
   catch them.
+
+When usernames can't be checked
+-------------------------------
+  Fleet won't share its IdP user list in these cases:
+  - Google Workspace is connected as the IdP. This applies to every token, even
+    a global admin's.
+  - The token has the Maintainer role.
+
+  The script can't catch a wrong username before it's set, so it skips every row
+  that needs a change unless you add --allow-unmatched. If you add it, try one
+  host with --serial first.
+
+  After --apply, the script still checks which IdP user Fleet linked to each
+  host. Look for UNLINKED and CHECK in the results.
+
+Results
+-------
+  SET       The username was set, and Fleet linked the host to that IdP user.
+            In a preview, this is WOULD SET.
+  DONE      The host already had the right user, so nothing changed.
+  SKIP      Nothing changed. The reason is next to the row.
+  UNLINKED  The username was set, but Fleet has no matching IdP user.
+  CHECK     The username was set, but Fleet linked the host to a different
+            username. Fleet also matches on email, so it can be the same person.
+            Confirm that it is.
+  ERROR     The change failed, or Fleet still shows the old user.
 
 Every completed run writes the result for each row to a CSV in the current folder.
 """
@@ -97,6 +126,10 @@ USER_HEADERS = [
     "user",
 ]
 
+# Some proxies and firewalls block Python's default User-Agent.
+USER_AGENT = "fleet-set-idp-usernames/1.0"
+SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error"
+
 HOSTS_PER_PAGE = 50  # Fleet recommends small pages when including end users
 SCIM_PER_PAGE = 100  # the most Fleet allows
 WRITE_DELAY = 0.05  # seconds between changes
@@ -104,9 +137,14 @@ MAX_ATTEMPTS = 4
 
 
 class FleetError(Exception):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, reason=""):
         super().__init__(message)
         self.status = status
+        self.reason = reason
+
+
+class BlockedError(FleetError):
+    """A 403 that didn't come from Fleet."""
 
 
 def die(message):
@@ -142,6 +180,7 @@ class Fleet:
             req = urllib.request.Request(url, data=data, method=method)
             req.add_header("Authorization", f"Bearer {self.token}")
             req.add_header("Accept", "application/json")
+            req.add_header("User-Agent", USER_AGENT)
             if data is not None:
                 req.add_header("Content-Type", "application/json")
             try:
@@ -154,8 +193,18 @@ class Fleet:
                         f"{method} {path} didn't return JSON. Check FLEET_URL."
                     ) from None
             except urllib.error.HTTPError as err:
+                response = read_error(err)
+                if err.code == 403 and not is_fleet_error(response):
+                    raise BlockedError(
+                        f"{method} {path} got HTTP 403, but not from Fleet. A proxy or "
+                        "firewall in front of Fleet may be blocking this script. "
+                        f'Its User-Agent is "{USER_AGENT}".',
+                        err.code,
+                    ) from None
                 retry = err.code == 429 or err.code >= 500
-                error = FleetError(f"HTTP {err.code}{error_detail(err)}", err.code)
+                reason = error_reason(response)
+                detail = f" ({reason})" if reason else ""
+                error = FleetError(f"HTTP {err.code}{detail}", err.code, reason)
             except (urllib.error.URLError, OSError) as err:
                 retry = True
                 error = FleetError(f"could not connect: {getattr(err, 'reason', err)}")
@@ -203,15 +252,36 @@ class Fleet:
         )
 
 
-def error_detail(err):
-    """Get a readable reason out of a Fleet error response."""
+def read_error(err):
+    """Return an error response's JSON object, or {} if it isn't one."""
     try:
         body = json.loads(err.read())
-        reasons = [e.get("reason") for e in body.get("errors") or []]
-        text = "; ".join(r for r in reasons if r) or body.get("message") or ""
     except Exception:
-        text = ""
-    return f" ({text})" if text else ""
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def is_fleet_error(body):
+    """Check for the formats Fleet uses for a 403. A proxy's 403 won't match."""
+    schemas, errors = body.get("schemas"), body.get("errors")
+    if isinstance(schemas, list) and SCIM_ERROR_SCHEMA in schemas:
+        return True  # /scim endpoints
+    if isinstance(errors, list) and any(
+        isinstance(e, dict) and e.get("reason") for e in errors
+    ):
+        return True
+    return body.get("message") == "Permission Denied"  # Fleet omits "errors" here
+
+
+def error_reason(body):
+    """Get a readable reason out of a Fleet error response."""
+    errors = body.get("errors")
+    reasons = [
+        str(e["reason"])
+        for e in (errors if isinstance(errors, list) else [])
+        if isinstance(e, dict) and e.get("reason")
+    ]
+    return "; ".join(reasons) or str(body.get("message") or body.get("detail") or "")
 
 
 # ---------------------------------------------------------------------------
@@ -248,12 +318,17 @@ class IdPUsers:
 
 
 def load_idp_users(fleet):
-    """Return IdPUsers, or None if the token isn't allowed to read them."""
+    """Return (IdPUsers, ""), or (None, why) if Fleet won't share the list."""
     try:
-        return IdPUsers(fleet.idp_users())
+        return IdPUsers(fleet.idp_users()), ""
+    except BlockedError:
+        raise
     except FleetError as err:
         if err.status == 403:
-            return None
+            return None, "This token can't read IdP users. A global admin token can."
+        # Fleet returns this while Google Workspace is connected.
+        if err.status == 409 and err.reason:
+            return None, f"Fleet won't share its IdP users: {err.reason}"
         raise
 
 
@@ -360,12 +435,15 @@ def plan_row(serial, user, conflicts, hosts, idp_users, args):
             return "SKIP", "user isn't in Fleet's IdP user list", host, user
 
     current, linked = current_user(host)
-    if current and current.lower() != username.lower() and not args.overwrite:
-        return "SKIP", f"already set to {current}", host, username
     # Off Fleet MDM, the current user can be one Fleet read from the device and
     # will clear later. The API doesn't say which, so set it to make it stick.
     if current.lower() == username.lower() and linked and on_fleet_mdm(host):
         return "DONE", "already set", host, username
+    if idp_users is None and not args.allow_unmatched:
+        detail = "can't check this user. Use --allow-unmatched to set it anyway"
+        return "SKIP", detail, host, username
+    if current and current.lower() != username.lower() and not args.overwrite:
+        return "SKIP", f"already set to {current}", host, username
 
     detail = f"replaces {current}" if current and current.lower() != username.lower() else ""
     return "SET", detail, host, username
@@ -395,6 +473,7 @@ def build_plan(rows, hosts, idp_users, args):
                 "host": host_name(host) if host else "",
                 "host_id": host["id"] if host else "",
                 "username": username,
+                "previous": current_user(host)[0] if host else "",
                 "result": action,
                 "detail": detail,
             }
@@ -414,15 +493,15 @@ def apply_plan(fleet, plan):
         try:
             fleet.set_idp_username(row["host_id"], row["username"])
         except FleetError as err:
-            if err.status == 401:
+            if err.status == 401 or isinstance(err, BlockedError):
                 raise
             row["result"], row["detail"] = "ERROR", str(err)
         print_row(row)
         time.sleep(WRITE_DELAY)
 
 
-def check_results(fleet, plan, idp_checked):
-    """Read the hosts back and confirm that each username saved."""
+def check_results(fleet, plan):
+    """Read the hosts back and confirm which user Fleet shows on each one."""
     changed = [row for row in plan if row["result"] == "SET"]
     if not changed:
         return
@@ -431,15 +510,19 @@ def check_results(fleet, plan, idp_checked):
     hosts = {host["id"]: host for host in fleet.hosts()}
     for row in changed:
         current, linked = current_user(hosts.get(row["host_id"], {}))
-        if linked and not idp_checked:
-            # Fleet can match by email, and then shows the IdP username instead.
-            row["detail"] = f"matched to IdP user {current}"
-        elif current.lower() != row["username"].lower():
+        if current.lower() == row["username"].lower():
+            if not linked:
+                row["result"] = "UNLINKED"
+                row["detail"] = "set, but Fleet has no matching IdP user"
+        elif current and current.lower() == row["previous"].lower():
+            row["result"] = "ERROR"
+            row["detail"] = f"Fleet still shows {current}, the user from before the change"
+        elif linked:
+            row["result"] = "CHECK"
+            row["detail"] = f"Fleet linked it to {current}. Confirm it's the same person"
+        else:
             row["result"] = "ERROR"
             row["detail"] = f"Fleet shows {current or 'no user'} after the change"
-        elif not linked:
-            row["result"] = "UNLINKED"
-            row["detail"] = "set, but Fleet has no matching IdP user"
         if row["result"] != "SET":
             print_row(row)
 
@@ -465,7 +548,7 @@ def write_results(plan, applied):
     path = f"idp_usernames_{kind}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
     columns = ["serial", "host", "host_id", "username", "result", "detail"]
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=columns)
+        writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         for row in plan:
             result = row["result"]
@@ -479,6 +562,7 @@ def print_summary(plan, applied):
     labels = [
         ("SET", "Set" if applied else "Would set"),
         ("UNLINKED", "Set, no matching IdP user"),
+        ("CHECK", "Set, confirm the user"),
         ("DONE", "Already set"),
         ("SKIP", "Skipped"),
         ("ERROR", "Errors"),
@@ -510,7 +594,8 @@ def parse_args():
     parser.add_argument(
         "--allow-unmatched",
         action="store_true",
-        help="set usernames that aren't in Fleet's IdP user list",
+        help="set usernames that aren't in Fleet's IdP user list, or that can't be "
+        "checked because Fleet won't share the list",
     )
     parser.add_argument("--serial-column", help="header of the serial number column")
     parser.add_argument("--user-column", help="header of the user column")
@@ -540,10 +625,14 @@ def run(args):
             die(f"{args.serial} isn't in {args.csv_file}.")
 
     print("Getting IdP users from Fleet...")
-    idp_users = load_idp_users(fleet)
+    idp_users, why = load_idp_users(fleet)
     if idp_users is None:
-        print("  WARNING: This token can't read IdP users, so usernames aren't checked.")
-        print("  Use a global admin token to check them before you apply.")
+        print(f"  WARNING: {why}")
+        if args.allow_unmatched:
+            print("  Usernames won't be checked, because you added --allow-unmatched.")
+        else:
+            print("  Rows that need a change are skipped. To set them without a check,")
+            print("  add --allow-unmatched.")
     else:
         print(f"  Found {len(idp_users)}.")
 
@@ -561,7 +650,7 @@ def run(args):
     if args.apply:
         try:
             apply_plan(fleet, plan)
-            check_results(fleet, plan, idp_users is not None)
+            check_results(fleet, plan)
         except (FleetError, KeyboardInterrupt):
             print("\nStopped early. Some hosts may already be updated.", file=sys.stderr)
             print("It's safe to run the script again.", file=sys.stderr)
@@ -581,6 +670,8 @@ def main():
     except FleetError as err:
         if err.status == 401:
             die("Fleet rejected the API token. Check FLEET_API_TOKEN.")
+        if err.status == 403 and not isinstance(err, BlockedError):
+            die(f"{err}. Check the API token's role and endpoint access.")
         die(str(err))
     except KeyboardInterrupt:
         sys.exit(130)
