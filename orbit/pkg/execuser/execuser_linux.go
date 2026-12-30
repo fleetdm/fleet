@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	userpkg "github.com/fleetdm/fleet/v4/orbit/pkg/user"
 	"github.com/rs/zerolog/log"
@@ -91,8 +92,16 @@ func run(path string, opts eopts) (lastLogs string, err error) {
 	cmd.Stdout = os.Stdout
 	log.Info().Str("program", path).Str("user", opts.user).Msg("running command")
 
-	if err := cmd.Start(); err != nil {
+	if err := start(cmd, opts.startupWait); err != nil {
 		return "", fmt.Errorf("open path %q: %w", path, err)
+	}
+	return "", nil
+}
+
+// start starts cmd. If startupWait is set, it returns an error if cmd exits with a failure within that time.
+func start(cmd *exec.Cmd, startupWait time.Duration) error {
+	if err := cmd.Start(); err != nil {
+		return err
 	}
 	// Reap the child process in a background goroutine. Orbit runs as root and
 	// only calls Start here (it monitors the desktop process separately, so this
@@ -100,12 +109,23 @@ func run(path string, opts eopts) (lastLogs string, err error) {
 	// `sudo`/`timeout` child that exits becomes a zombie. When the desktop fails to
 	// start and Orbit respawns it in a loop, these zombies accumulate by the
 	// thousands. See https://github.com/fleetdm/fleet/issues/41796.
+	exited := make(chan error, 1)
 	go func() {
-		if err := cmd.Wait(); err != nil {
+		err := cmd.Wait()
+		if err != nil {
 			log.Debug().Err(err).Msg("run cmd wait")
 		}
+		exited <- err
 	}()
-	return "", nil
+	if startupWait <= 0 {
+		return nil
+	}
+	select {
+	case err := <-exited:
+		return err
+	case <-time.After(startupWait):
+		return nil
+	}
 }
 
 // bracketScript runs the command named by the first positional parameter, with its

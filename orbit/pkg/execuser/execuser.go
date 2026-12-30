@@ -14,6 +14,8 @@ type eopts struct {
 	user       string
 	// xdgSessionEnv is only used on Linux.
 	xdgSessionEnv bool
+	// startupWait is only used on Linux.
+	startupWait time.Duration
 }
 
 // Option allows configuring the application.
@@ -55,10 +57,18 @@ func WithXDGSessionEnv() Option {
 	}
 }
 
+// WithStartupWait makes Run wait up to duration for the application to exit, and return an error if it exits with a
+// failure in that time. Currently only supported on Linux.
+func WithStartupWait(duration time.Duration) Option {
+	return func(a *eopts) {
+		a.startupWait = duration
+	}
+}
+
 // Run runs an application as the current login user.
 // It assumes the caller is running with high privileges (root on Unix, SYSTEM on Windows).
 //
-// It returns after starting the child process.
+// It returns after starting the child process, unless WithStartupWait is set.
 func Run(path string, opts ...Option) (lastLogs string, err error) {
 	var o eopts
 	for _, fn := range opts {
