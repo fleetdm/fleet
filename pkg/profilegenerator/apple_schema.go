@@ -102,6 +102,9 @@ var loadAppleSchemas = sync.OnceValues(func() (*appleSchemas, error) {
 			if slices.Contains(requiredOnlyInAppleManifest[entry.Name], key.Key) {
 				payloads[i].Keys[j].Required = false
 			}
+			if slices.Contains(keysWithMisleadingNames[entry.Name], key.Key) {
+				payloads[i].Keys[j].Gloss = key.Description
+			}
 		}
 	}
 	return &appleSchemas{payloads: payloads, declarations: declarations}, nil
@@ -112,6 +115,13 @@ var loadAppleSchemas = sync.OnceValues(func() (*appleSchemas, error) {
 // moduleName, and naming a module replaces the screen saver the user chose.
 var requiredOnlyInAppleManifest = map[string][]string{
 	"com.apple.screensaver": {"moduleName"},
+}
+
+// keysWithMisleadingNames is keys always shown with Apple's description.  A model shown every payload type sees most
+// keys by name alone, and it took this one, which is about the Classroom app, for the switch that turns off macOS
+// Screen Sharing.
+var keysWithMisleadingNames = map[string][]string{
+	"com.apple.applicationaccess": {"allowRemoteScreenObservation"},
 }
 
 // entries is the payload types for a .mobileconfig and the declaration types for a declaration.

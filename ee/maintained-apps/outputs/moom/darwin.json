@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.6.1",
+      "version": "4.6.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.manytricks.Moom';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.manytricks.Moom' AND version_compare(bundle_short_version, '4.6.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.manytricks.Moom' AND version_compare(bundle_short_version, '4.6.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.manytricks.Moom' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://manytricks.com/download/_do_not_hotlink_/moom461.dmg",
+      "installer_url": "https://manytricks.com/download/_do_not_hotlink_/moom462.dmg",
       "install_script_ref": "dd7f56e4",
       "uninstall_script_ref": "8c563e6e",
-      "sha256": "c380c5c3b1e27fe4a4211fa33f0ece2e79ec980ac5e0ec39009d4defa62224b9",
+      "sha256": "7f6098ae61bd70b97220d614e83c7b6ecce4238820a999e5e98ee53b14433249",
       "default_categories": [
         "Utilities"
       ]

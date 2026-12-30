@@ -62,7 +62,8 @@ func UnmarshalSoapRequest(data []byte, v any) error {
 
 // checkXMLDecodeCost scans the root element of data, as xml.Unmarshal reads it, without keeping what it reads. It returns a
 // bad request error when data nests too deep, or holds more elements that counted reports, or more attributes, than its
-// size allows. Inside an element named rawContentElement, elements are not counted. A syntax error is returned as is.
+// size allows. What an element named rawContentElement holds is kept as a string, so its elements are not counted, and its
+// attributes are capped only per start tag. A syntax error is returned as is.
 func checkXMLDecodeCost(data []byte, counted func(xml.Name) bool, rawContentElement string) error {
 	maxCounted := max(minXMLLimit, len(data)/xmlBytesPerCountedElement)
 	attrs := &attrCountingReader{data: data, maxAttrs: max(minXMLLimit, len(data)/xmlBytesPerAttr)}
@@ -70,7 +71,7 @@ func checkXMLDecodeCost(data []byte, counted func(xml.Name) bool, rawContentElem
 	var depth, rawContentDepth, numCounted int
 	dec := xml.NewDecoder(attrs)
 	for {
-		attrs.startToken(int(dec.InputOffset()))
+		attrs.startToken(int(dec.InputOffset()), rawContentDepth > 0)
 		tok, err := dec.RawToken()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -112,20 +113,22 @@ func checkXMLDecodeCost(data []byte, counted func(xml.Name) bool, rawContentElem
 // reads them. The decoder builds every attribute of a start tag before it returns the token, so counting the token's
 // attributes would let a single tag with a whole body of them through first.
 type attrCountingReader struct {
-	data        []byte
-	pos         int
-	inStartTag  bool
-	quote       byte
-	numAttrs    int
-	numTagAttrs int
-	maxAttrs    int
+	data         []byte
+	pos          int
+	inStartTag   bool
+	inRawContent bool
+	quote        byte
+	numAttrs     int
+	numTagAttrs  int
+	maxAttrs     int
 }
 
 // startToken takes the decoder's offset before it reads a token. Telling a start tag apart there, from its first two bytes,
 // keeps the count exact without following comments, CDATA sections and directives, which can hold any byte the count looks
-// for.
-func (r *attrCountingReader) startToken(offset int) {
+// for. The attributes of a start tag in raw content count only toward the cap for one tag.
+func (r *attrCountingReader) startToken(offset int, inRawContent bool) {
 	r.inStartTag = false
+	r.inRawContent = inRawContent
 	r.quote = 0
 	r.numTagAttrs = 0
 	if offset+1 < len(r.data) && r.data[offset] == '<' {
@@ -155,11 +158,13 @@ func (r *attrCountingReader) ReadByte() (byte, error) {
 			r.inStartTag = false
 		case b == '=':
 			// The decoder, which is strict, takes every attribute with an = and allows no other = outside its value.
-			r.numAttrs++
-			r.numTagAttrs++
-			if r.numAttrs > r.maxAttrs {
-				return 0, &fleet.BadRequestError{Message: fmt.Sprintf("XML has too many attributes for its size, the limit is %d", r.maxAttrs)}
+			if !r.inRawContent {
+				r.numAttrs++
+				if r.numAttrs > r.maxAttrs {
+					return 0, &fleet.BadRequestError{Message: fmt.Sprintf("XML has too many attributes for its size, the limit is %d", r.maxAttrs)}
+				}
 			}
+			r.numTagAttrs++
 			if r.numTagAttrs > maxXMLAttrsPerTag {
 				return 0, &fleet.BadRequestError{Message: fmt.Sprintf("XML has a start tag with more than %d attributes", maxXMLAttrsPerTag)}
 			}

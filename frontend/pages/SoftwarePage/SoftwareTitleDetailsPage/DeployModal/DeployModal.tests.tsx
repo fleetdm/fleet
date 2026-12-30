@@ -17,11 +17,13 @@ import DeployModal from "./DeployModal";
 const renderModal = ({
   softwarePackage = createMockSoftwarePackage({ fleet_maintained_app_id: 1 }),
   gitOpsModeEnabled = false,
+  softwareExcepted = false,
   onExit = noop,
   onSuccess = noop,
 }: {
   softwarePackage?: ReturnType<typeof createMockSoftwarePackage>;
   gitOpsModeEnabled?: boolean;
+  softwareExcepted?: boolean;
   onExit?: () => void;
   onSuccess?: () => void;
 } = {}) => {
@@ -30,7 +32,11 @@ const renderModal = ({
     context: {
       app: {
         config: {
-          gitops: { gitops_mode_enabled: gitOpsModeEnabled },
+          gitops: {
+            gitops_mode_enabled: gitOpsModeEnabled,
+            repository_url: "https://example.com/repo",
+            exceptions: { software: softwareExcepted },
+          },
         },
       },
     },
@@ -539,5 +545,86 @@ describe("DeployModal", () => {
       "true"
     );
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("keeps Deploy disabled in GitOps mode when software is excepted", () => {
+    renderModal({ gitOpsModeEnabled: true, softwareExcepted: true });
+
+    expect(
+      screen.getByRole("checkbox", { name: "force-install" })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "patch" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("replaces the GitOps tooltip with the software exception explanation when it's on", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwareExcepted: true,
+    });
+
+    await user.hover(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Deploy options create or update policies, which are managed in GitOps even when the software exception is on."
+    );
+    expect(screen.queryByText(/GitOps mode enabled/)).not.toBeInTheDocument();
+  });
+
+  it("shows only the standard GitOps tooltip when the software exception is off", async () => {
+    const { user } = renderModal({ gitOpsModeEnabled: true });
+
+    await user.hover(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "(GitOps mode enabled)"
+    );
+    expect(
+      screen.queryByText(/even when the software exception is on/)
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the GitOps tooltip on the Deploy checkboxes", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwareExcepted: true,
+    });
+
+    await user.hover(screen.getByText("Force install"));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Deploy options create or update policies, which are managed in GitOps even when the software exception is on."
+    );
+  });
+
+  it("shows the GitOps tooltip on the nested Patch options", async () => {
+    const { user } = renderModal({
+      gitOpsModeEnabled: true,
+      softwarePackage: createMockSoftwarePackage({
+        fleet_maintained_app_id: 1,
+        patch_policy: {
+          id: 22,
+          name: "Firefox up to date",
+          patch_when_closed: true,
+          continuous_automations_enabled: false,
+        },
+        automatic_install_policies: [],
+      }),
+    });
+
+    expect(
+      screen.getByRole("radio", { name: "Patch when app is closed" })
+    ).toBeDisabled();
+
+    await user.hover(
+      screen.getByRole("radio", { name: "Patch when app is closed" })
+    );
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "(GitOps mode enabled)"
+    );
   });
 });

@@ -379,6 +379,7 @@ GIT_REPOSITORY_DIRECTORY=<SOME_DIRECTORY>
 ```
 
 - If the PR and orbit (or windows-sign-in) tag were already generated but you need to run the script again you can set `SKIP_PR_AND_TAG_PUSH=1` to skip that part.
+  The tag (or, for osqueryd, the `release-osqueryd-v*` branch) must exist in your local checkout and match the remote, because the script only downloads artifacts built from that exact commit.
 
 ## TODOs to improve releaser.sh
 

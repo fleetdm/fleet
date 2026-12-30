@@ -38,6 +38,11 @@ func TestXMLDecodeLimits(t *testing.T) {
 		`Name="(Default Rule) All files located in the Program Files folder" ` +
 		`Description="Allows members of the Everyone group to run applications that are located in the Program Files folder." ` +
 		`UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePathCondition Path="%PROGRAMFILES%\*"/></Conditions></FilePathRule>`
+	// A Store app in an app inventory, at about 30 bytes per attribute.
+	appPackage := `<Package Name="Microsoft.WindowsCalculator" PackageFullName="Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe" ` +
+		`Version="11.2405.2.0" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" ` +
+		`Architecture="9" ResourceID="" IsBundle="0" IsFramework="0" IsResourcePackage="0" PackageStatus="0" RequiresReinstall="0" ` +
+		`IsStub="0" IsProvisioned="0"/>`
 	// Equal signs that aren't attributes, in all the places XML allows them.
 	equalSigns := strings.Repeat("=", int(fleet.MaxMicrosoftMDMSize)/8)
 	nested := strings.Repeat(`<a>`, maxXMLDepth+1) + strings.Repeat(`</a>`, maxXMLDepth+1)
@@ -51,6 +56,8 @@ func TestXMLDecodeLimits(t *testing.T) {
 		{"shortest statuses up to the size limit", syncML, syncMLWithBody(fill(shortStatus)), ""},
 		{"raw XML in Data up to the size limit", syncML, syncMLWithBody(`<Results><Item><Data>` + fill(rawXMLRule) +
 			`</Data></Item></Results>`), ""},
+		{"app inventory in Data up to the size limit", syncML, syncMLWithBody(`<Results><Item><Data><AppInventoryResults>` +
+			fill(appPackage) + `</AppInventoryResults></Data></Item></Results>`), ""},
 		{"equal signs that aren't attributes", syncML, append([]byte(`<?pi `+equalSigns+`?><!-- `+equalSigns+` -->`), syncMLWithBody(
 			`<Status a="`+equalSigns+`"><Data>`+equalSigns+`<![CDATA[`+equalSigns+`]]></Data></Status>`)...), ""},
 		{"content after the root element", syncML, append(syncMLWithBody(shortStatus), `&bad;<Status/>`...), ""},
@@ -63,8 +70,13 @@ func TestXMLDecodeLimits(t *testing.T) {
 			"more than 1000 attributes"},
 		{"attributes after a directive with a quoted >", syncML, append([]byte(`<!DOCTYPE SyncML "a><b ">`),
 			syncMLWithBody(`<Status`+fill(` a=""`)+`/>`)...), "more than 1000 attributes"},
+		// Data's content is kept as a string, so its attributes are capped only per tag.
 		{"attributes spread over start tags in Data", syncML, syncMLWithBody(`<Results><Item><Data>` +
-			fill(`<x`+strings.Repeat(` a=""`, maxXMLAttrsPerTag-1)+`/>`) + `</Data></Item></Results>`), "too many attributes"},
+			fill(`<x`+strings.Repeat(` a=""`, maxXMLAttrsPerTag-1)+`/>`) + `</Data></Item></Results>`), ""},
+		{"attributes spread over Data tags", syncML, syncMLWithBody(`<Status>` +
+			fill(`<Item><Data`+strings.Repeat(` a=""`, maxXMLAttrsPerTag-1)+`/></Item>`) + `</Status>`), "too many attributes"},
+		{"attributes spread over start tags outside Data", syncML, syncMLWithBody(
+			fill(`<x` + strings.Repeat(` a=""`, maxXMLAttrsPerTag-1) + `/>`)), "too many attributes"},
 		{"deep nesting in Data", syncML, syncMLWithBody(`<Results><Item><Data>` + nested + `</Data></Item></Results>`), "nests deeper than"},
 		{"syntax error", syncML, []byte(`<SyncML><SyncBody><Status></SyncBody`), "XML syntax error"},
 		// Every element of a SOAP request counts.
