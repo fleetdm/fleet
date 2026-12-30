@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Stellarium %' AND publisher = 'Stellarium team' AND version_compare(version, '26.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'stellarium.exe');"
       },
-      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.4/stellarium-26.4-qt5-win64.exe",
+      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.4/stellarium-26.4-qt6-win64.exe",
       "install_script_ref": "a1bdc708",
       "uninstall_script_ref": "09b34900",
-      "sha256": "ee633d61b90e6f63ae70e851ae1d3e54ec14109501ef29c8f9d1ddeecca6023f",
+      "sha256": "b661d186240e343a458c3ab438a96677cf99544aa94355b2dfa59fe76f906686",
       "default_categories": [
         "Productivity"
       ]

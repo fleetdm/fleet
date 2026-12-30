@@ -35,7 +35,7 @@ Fleet provides comprehensive device management across the entire computing lifec
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
 | [DEP/ABM enrollment (Apple)](https://fleetdm.com/guides/apple-mdm-setup#apple-business-manager-abm) | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | ASM enrollment (Apple) | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 |
-| Windows enrollment | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| Windows enrollment | 🐥 | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | Windows Autopilot | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Work Profile enrollment (Android) | 🐣 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Automatic Device Enrollment (Android) | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 |
@@ -63,7 +63,7 @@ Fleet provides comprehensive device management across the entire computing lifec
 | Configuration profiles (macOS) | 🐥 | 🐥 | 🦆 | 🦢 | 🦢 | 🦢 | 🦢 |
 | Configuration profiles (iOS/iPadOS) | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Configuration profiles (tvOS/visionOS/watchOS) | 🥚 | 🐣 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
-| Configuration profiles (Windows) | 🐣 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| Configuration profiles (Windows) | 🐣 | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | Configuration profiles (Android) | 🐣 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
 | Remote script execution | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Software deployment | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
@@ -98,7 +98,7 @@ Fleet provides comprehensive device management across the entire computing lifec
 | Custom dashboards | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 |
 | Real-time alerts | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
 | Historical data analysis | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
-| Compliance reporting | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| Compliance reporting | 🐥 | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | Vulnerability detection | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
 | CIS Benchmark checks | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
 | Binary authorization | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 |
@@ -121,13 +121,13 @@ Fleet provides comprehensive device management across the entire computing lifec
 | OS update management (macOS) | 🐥 | 🐥 | 🦆 | 🦢 | 🦢 | 🦢 | 🦢 |
 | OS update management (iPhone/iPadOS) | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | OS update management (tvOS/visionOS/watchOS) | 🥚 | 🐣 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
-| OS update management (Windows) | 🐣 | 🐣 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| OS update management (Windows) | 🐣 | 🐣 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | OS update management (Linux) | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 | 🥚 |
 | [OS update management (Android)](https://fleetdm.com/guides/enforce-os-updates#android) | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 |
 | Patch management (macOS) | 🐣 | 🐣 | 🦆 | 🦢 | 🦢 | 🦢 | 🦢 |
 | Patch management (iPhone/iPadOS) | 🐣 | 🐣 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Patch management (tvOS/visionOS/watchOS) | 🐣 | 🐣 | 🐥 | 🐥 | 🐥 | 🐥 | 🐥 |
-| Patch management (Windows) | 🐣 | 🐣 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| Patch management (Windows) | 🐣 | 🐣 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | Patch management (Linux) | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 |
 | Patch management (Android) | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 | 🐣 |
 | Remote lock | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
@@ -172,7 +172,7 @@ Fleet provides comprehensive device management across the entire computing lifec
 | Platform | Current | Q3 2026 | Q4 2026 | Q1 2027 | Q2 2027 | Q3 2027 | Q4 2027 |
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
 | macOS | 🐥 | 🐥 | 🦆 | 🦢 | 🦢 | 🦢 | 🦢 |
-| Windows | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 | 🦆 |
+| Windows | 🐥 | 🐥 | 🐥 | 🐥 | 🦆 | 🦆 | 🦆 |
 | Linux (Ubuntu) | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Linux (RHEL) | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |
 | Linux (Debian) | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 | 🦆 |

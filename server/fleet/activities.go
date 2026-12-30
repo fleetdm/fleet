@@ -2246,6 +2246,12 @@ func (a ActivityTypeAddedConditionalAccessIntegrationMicrosoft) ActivityName() s
 	return "added_conditional_access_integration_microsoft"
 }
 
+type ActivityTypeEditedConditionalAccessIntegrationMicrosoft EntraConditionalAccessSettings
+
+func (a ActivityTypeEditedConditionalAccessIntegrationMicrosoft) ActivityName() string {
+	return "edited_conditional_access_integration_microsoft"
+}
+
 type ActivityTypeDeletedConditionalAccessIntegrationMicrosoft struct{}
 
 func (a ActivityTypeDeletedConditionalAccessIntegrationMicrosoft) ActivityName() string {
