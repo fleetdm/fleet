@@ -3017,7 +3017,7 @@ This activity contains the following fields:
 
 ### added_servicenow_integration
 
-Generated when Fleet is connected to ServiceNow.
+Generated when the ServiceNow integration is added.
 
 This activity contains the following fields:
 - "url": URL of the ServiceNow instance.
@@ -3032,7 +3032,7 @@ This activity contains the following fields:
 
 ### edited_servicenow_integration
 
-Generated when the URL or the API key of the ServiceNow connection is changed.
+Generated when the URL or the API key of the ServiceNow integration is edited.
 
 This activity contains the following fields:
 - "url": URL of the ServiceNow instance after the change.
@@ -3047,7 +3047,7 @@ This activity contains the following fields:
 
 ### deleted_servicenow_integration
 
-Generated when the ServiceNow connection is removed. Records already in ServiceNow aren't deleted.
+Generated when the ServiceNow integration is deleted. Records already in ServiceNow aren't deleted.
 
 This activity contains the following fields:
 - "url": URL of the ServiceNow instance that was connected.
