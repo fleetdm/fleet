@@ -94,6 +94,16 @@ func TestLoadWindows(t *testing.T) {
 	assert.Equal(t, leaves, again)
 }
 
+func TestLoadWindowsTrailingSlashPath(t *testing.T) {
+	// SUPL.xml declares ./Vendor/MSFT/, the only path in the drop with a trailing slash.
+	dir := writeDDFs(t, map[string]string{
+		"SUPL.xml": ddfFile(ddfInteriorNode("SUPL", " ./Vendor/MSFT/ ", ddfLeafNode("Addr", "chr"))),
+	})
+	leaves, err := loadWindows(t.Context(), slog.New(slog.DiscardHandler), dir)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"./Vendor/MSFT/SUPL", "./Vendor/MSFT/SUPL/Addr"}, entryURIs(leaves))
+}
+
 func TestLoadWindowsWhitespaceAndRootLeaf(t *testing.T) {
 	// Names and paths are trimmed; a top-level leaf with only a Path still gets one.
 	dir := writeDDFs(t, map[string]string{

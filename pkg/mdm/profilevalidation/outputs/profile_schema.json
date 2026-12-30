@@ -14,7 +14,7 @@
       "sha256": "12753078f7354de6b9873fe728f6d74290c87861ca90e8dcc85976a537b4de83",
       "generated_at": "2026-12-04T21:21:29.013Z"
     },
-    "generated_at": "2026-12-21T06:07:41Z"
+    "generated_at": "2026-12-30T03:57:30Z"
   },
   "apple_envelope": {
     "TopLevel": {
@@ -96550,346 +96550,6 @@
       ],
       "source": "windows"
     },
-    "./Vendor/MSFT//SUPL": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Addr": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/AppID": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/FullVersion": {
-      "format": "chr",
-      "scope": "device",
-      "regex": "^(\\d+\\.)?(\\d+\\.)?(\\*|\\d+)$",
-      "min_build": [
-        "10.0.19041"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/HighAccPositioningMethod": {
-      "format": "int",
-      "scope": "device",
-      "enum": [
-        "0",
-        "1",
-        "2",
-        "3",
-        "4",
-        "5"
-      ],
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/LocMasterSwitchDependencyNII": {
-      "format": "bool",
-      "scope": "device",
-      "enum": [
-        "false",
-        "true"
-      ],
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/MCCMNCPairs": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/NIDefaultTimeout": {
-      "format": "int",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate2": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate2/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate2/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate3": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate3/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate3/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate4": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate4/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate4/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate5": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate5/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate5/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate6": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate6/Data": {
-      "format": "b64",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/RootCertificate6/Name": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.17763"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/ServerAccessInterval": {
-      "format": "int",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/SUPL1/Ext/Microsoft/Version": {
-      "format": "int",
-      "scope": "device",
-      "range": {
-        "min": 1,
-        "max": 2
-      },
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/ApplicationTypeIndicator_MR": {
-      "format": "node",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/LocMasterSwitchDependencyNII": {
-      "format": "bool",
-      "scope": "device",
-      "enum": [
-        "false",
-        "true"
-      ],
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/MPC": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/NIDefaultTimeout": {
-      "format": "int",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/PDE": {
-      "format": "chr",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/PositioningMethod_MR": {
-      "format": "int",
-      "scope": "device",
-      "enum": [
-        "0",
-        "1",
-        "2",
-        "3",
-        "4"
-      ],
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
-    "./Vendor/MSFT//SUPL/V2UPL1/ServerAccessInterval": {
-      "format": "int",
-      "scope": "device",
-      "min_build": [
-        "10.0.10240"
-      ],
-      "source": "windows"
-    },
     "./Vendor/MSFT/AppLocker": {
       "format": "node",
       "scope": "device",
@@ -100220,6 +99880,346 @@
       ],
       "min_build": [
         "99.9.99999"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Addr": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/AppID": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/FullVersion": {
+      "format": "chr",
+      "scope": "device",
+      "regex": "^(\\d+\\.)?(\\d+\\.)?(\\*|\\d+)$",
+      "min_build": [
+        "10.0.19041"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/HighAccPositioningMethod": {
+      "format": "int",
+      "scope": "device",
+      "enum": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/LocMasterSwitchDependencyNII": {
+      "format": "bool",
+      "scope": "device",
+      "enum": [
+        "false",
+        "true"
+      ],
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/MCCMNCPairs": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/NIDefaultTimeout": {
+      "format": "int",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate2": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate2/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate2/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate3": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate3/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate3/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate4": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate4/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate4/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate5": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate5/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate5/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate6": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate6/Data": {
+      "format": "b64",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/RootCertificate6/Name": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.17763"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/ServerAccessInterval": {
+      "format": "int",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/SUPL1/Ext/Microsoft/Version": {
+      "format": "int",
+      "scope": "device",
+      "range": {
+        "min": 1,
+        "max": 2
+      },
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/ApplicationTypeIndicator_MR": {
+      "format": "node",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/LocMasterSwitchDependencyNII": {
+      "format": "bool",
+      "scope": "device",
+      "enum": [
+        "false",
+        "true"
+      ],
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/MPC": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/NIDefaultTimeout": {
+      "format": "int",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/PDE": {
+      "format": "chr",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/PositioningMethod_MR": {
+      "format": "int",
+      "scope": "device",
+      "enum": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "min_build": [
+        "10.0.10240"
+      ],
+      "source": "windows"
+    },
+    "./Vendor/MSFT/SUPL/V2UPL1/ServerAccessInterval": {
+      "format": "int",
+      "scope": "device",
+      "min_build": [
+        "10.0.10240"
       ],
       "source": "windows"
     },

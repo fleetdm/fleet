@@ -113,7 +113,7 @@ func loadWindows(ctx context.Context, logger *slog.Logger, dir string) ([]ddfEnt
 				n.Props.Applicability = inherited
 			}
 			if n.Path != nil {
-				parent = strings.TrimSpace(*n.Path)
+				parent = strings.TrimSuffix(strings.TrimSpace(*n.Path), "/")
 			}
 			name := strings.TrimSpace(n.NodeName)
 			if name == "" {
