@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "162.0-1",
+      "version": "162.0.1-1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'LibreWolf' AND publisher = 'LibreWolf';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'LibreWolf' AND publisher = 'LibreWolf' AND version_compare(version, '162.0-1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'LibreWolf' AND publisher = 'LibreWolf' AND version_compare(version, '162.0.1-1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'librewolf.exe');"
       },
-      "installer_url": "https://dl.librewolf.net/librewolf/162.0-1/librewolf-162.0-1-windows-x86_64-setup.exe",
+      "installer_url": "https://dl.librewolf.net/librewolf/162.0.1-1/librewolf-162.0.1-1-windows-x86_64-setup.exe",
       "install_script_ref": "434b7469",
       "uninstall_script_ref": "7ab04bc1",
-      "sha256": "575c1c1fef1b6494fe093f7754f1e64d4cedd4bd6d62eee455620132a74b03a8",
+      "sha256": "dac7d0b6aab3e92c1dd3e7b4136aebce72798d3d7e4464b74107c19d737c91df",
       "default_categories": [
         "Browsers"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.3.3",
+      "version": "6.4.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.amazonaws.acvc.osx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.amazonaws.acvc.osx' AND version_compare(bundle_short_version, '6.3.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.amazonaws.acvc.osx' AND version_compare(bundle_short_version, '6.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.amazonaws.acvc.osx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d3c4iklh14o4hj.cloudfront.net/OSX_ARM64/6.3.3/AWS_VPN_Client_ARM64.pkg",
+      "installer_url": "https://d3c4iklh14o4hj.cloudfront.net/OSX_ARM64/6.4.0/AWS_VPN_Client_ARM64.pkg",
       "install_script_ref": "280bcf20",
       "uninstall_script_ref": "ff3933f0",
-      "sha256": "6a205986dc615bced15f5a868b6bb91afb44047ac211f1ee72a8b78b5910caf1",
+      "sha256": "7e840e7a40dc26482f40724251421477f1d12c4345f1db3de9afed4d27c55b43",
       "default_categories": [
         "Productivity"
       ]

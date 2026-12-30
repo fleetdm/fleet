@@ -27,22 +27,24 @@ const maxEnrollSecretLength = 255
 // 6-byte characters + `"`.
 const maxEnrollPreAuthPrefixSize = len(`{"enroll_secret":"`) + maxEnrollSecretLength*len(`\u0000`) + len(`"`)
 
-// osqueryEnrollSecret is an enroll secret resolved to either a host's one-time
+// resolvedEnrollSecret is an enroll secret resolved to either a host's one-time
 // secret or a shared (global or fleet) secret.
-type osqueryEnrollSecret struct {
+type resolvedEnrollSecret struct {
 	secret  string
 	oneTime *fleet.HostOneTimeEnrollSecret
 	shared  *fleet.EnrollSecret
 }
 
-type osqueryEnrollSecretCtxKey struct{}
+type enrollSecretCtxKey struct{}
 
-func (svc *Service) lookupOsqueryEnrollSecret(ctx context.Context, enrollSecret string) (*osqueryEnrollSecret, error) {
-	if s, ok := ctx.Value(osqueryEnrollSecretCtxKey{}).(*osqueryEnrollSecret); ok && s.secret == enrollSecret {
+// lookupEnrollSecret resolves enrollSecret, reusing the result PreAuthOsqueryEnroll
+// or PreAuthOrbitEnroll stored in ctx for the same secret.
+func (svc *Service) lookupEnrollSecret(ctx context.Context, enrollSecret string) (*resolvedEnrollSecret, error) {
+	if s, ok := ctx.Value(enrollSecretCtxKey{}).(*resolvedEnrollSecret); ok && s.secret == enrollSecret {
 		return s, nil
 	}
 
-	res := &osqueryEnrollSecret{secret: enrollSecret}
+	res := &resolvedEnrollSecret{secret: enrollSecret}
 	if svc.config.MDM.OneTimeEnrollSecretsEnabled() {
 		oneTime, err := svc.lookupOneTimeEnrollSecret(ctx, enrollSecret)
 		if err != nil {
@@ -67,11 +69,11 @@ func (svc *Service) PreAuthOsqueryEnroll(ctx context.Context, enrollSecret strin
 	if utf8.RuneCountInString(enrollSecret) > maxEnrollSecretLength {
 		return ctx, enrollRejected(ctx, errors.New("enroll secret too long"))
 	}
-	s, err := svc.lookupOsqueryEnrollSecret(ctx, enrollSecret)
+	s, err := svc.lookupEnrollSecret(ctx, enrollSecret)
 	if err != nil {
 		return ctx, enrollRejected(ctx, err)
 	}
-	return context.WithValue(ctx, osqueryEnrollSecretCtxKey{}, s), nil
+	return context.WithValue(ctx, enrollSecretCtxKey{}, s), nil
 }
 
 // enrollRejected logs a rejected enroll the way EnrollOsquery does: at info
@@ -85,7 +87,7 @@ func enrollRejected(ctx context.Context, cause error) error {
 var errEnrollSecretNotFirst = errors.New("enroll_secret is not the first member of the request body")
 
 // readLeadingEnrollSecret reads the enroll secret from the start of body,
-// which osquery always writes as the first member of the enroll request. It
+// which osquery and fleetd always write as the first member of the enroll request. It
 // returns the secret and every byte it consumed, so the caller can replay them
 // in front of the rest of the body.
 func readLeadingEnrollSecret(body io.Reader) (string, []byte, error) {
@@ -124,7 +126,12 @@ func (enrollOsqueryAgentRequest) DecodeRequest(ctx context.Context, r *http.Requ
 }
 
 func (req *enrollOsqueryAgentRequest) decodeHostDetails() error {
-	if err := jsondecode.NewDecoder(req.rest).Decode(req); err != nil {
+	return decodeEnrollRest(req.rest, req)
+}
+
+// decodeEnrollRest decodes a whole enroll body once its secret is verified.
+func decodeEnrollRest(rest io.Reader, v any) error {
+	if err := jsondecode.NewDecoder(rest).Decode(v); err != nil {
 		if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return platform_http.PayloadTooLargeError{MaxRequestSize: mbe.Limit}
 		}

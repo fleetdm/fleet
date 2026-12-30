@@ -47,6 +47,18 @@ describe("InstallerDetailsWidget", () => {
     expect(screen.queryByTestId("file-py-graphic")).not.toBeInTheDocument();
   });
 
+  it("renders the Microsoft Store icon, not the Windows icon, for a Store app", () => {
+    const { container } = render(
+      <InstallerDetailsWidget
+        {...defaultProps}
+        installerType="app-store"
+        msStoreId="9NBLGGH4NNS1"
+      />
+    );
+    // The Microsoft Store icon is the only one with the four-color squares
+    expect(container.querySelector('path[fill="#f25022"]')).toBeInTheDocument();
+  });
+
   it("renders the software name", () => {
     render(<InstallerDetailsWidget {...defaultProps} />);
     expect(screen.getByText("Test Software")).toBeInTheDocument();

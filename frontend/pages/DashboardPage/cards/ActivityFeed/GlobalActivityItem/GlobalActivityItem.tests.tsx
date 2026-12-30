@@ -2590,6 +2590,48 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  // Microsoft Store (Windows) app_store_app activities opt into the version
+  // suffix. Windows custom-package installs share host_platform=windows but
+  // ride a different activity type and must stay suffix-free.
+  it.each([
+    [ActivityType.InstalledAppStoreApp, "installed"],
+    [ActivityType.UninstalledAppStoreApp, "uninstalled"],
+    [ActivityType.CanceledInstallAppStoreApp, "canceled install"],
+    [ActivityType.CanceledUninstallAppStoreApp, "canceled uninstall"],
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "v1.2.3",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(v1\.2\.3\)/)).toBeInTheDocument();
+  });
+
+  it("omits the version name on a Windows custom-package install activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.InstalledSoftware,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Firefox",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "Default version",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.queryByText(/\(Default version\)/)).toBeNull();
+  });
+
   // The self-service and skipped-install branches of installedSoftware both
   // weave in versionSuffix. Pin both so a future refactor can't drop the suffix
   // on either path silently.
@@ -2670,6 +2712,25 @@ describe("Activity Feed", () => {
 
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
+  });
+
+  it.each([
+    ActivityType.AddedAppStoreApp,
+    ActivityType.EditedAppStoreApp,
+    ActivityType.DeletedAppStoreApp,
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        platform: "windows",
+        version_name: "Pilot",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(Pilot\)/)).toBeInTheDocument();
   });
 
   it("shows software_display_name over software_title for installed_software", () => {
@@ -3536,6 +3597,32 @@ describe("Activity Feed", () => {
       screen.getByText("edited custom host vital", { exact: false })
     ).toBeInTheDocument();
     expect(screen.getByText("Asset tag")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["fleet", "changed the AI provider to Fleet's built-in AI."],
+    ["anthropic", "changed the AI provider to Anthropic."],
+    ["openai", "changed the AI provider to OpenAI."],
+  ])("renders a changed_ai_provider activity for %s", (provider, want) => {
+    const activity = createMockActivity({
+      type: ActivityType.ChangedAIProvider,
+      details: { provider },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText(want, { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders an edited_custom_ai_provider activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedCustomAIProvider,
+      details: { provider: "anthropic" },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText("edited custom AI settings.", { exact: false })
+    ).toBeInTheDocument();
   });
 
   it("renders a deleted_custom_host_vital activity", () => {

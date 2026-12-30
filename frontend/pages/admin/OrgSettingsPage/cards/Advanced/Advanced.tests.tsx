@@ -338,41 +338,19 @@ describe("Advanced settings — Server & authentication", () => {
   });
 });
 
-describe("Advanced settings — MCP server", () => {
-  it("shows the MCP server checkbox checked by default on Premium", () => {
+describe("Advanced settings — Generative AI and MCP server", () => {
+  it("leaves both checkboxes to the AI and MCP page", () => {
     renderAdvanced();
-    expect(screen.getByLabelText(/MCP server/)).toBeChecked();
-  });
-
-  it("links the MCP server help text to the guide", () => {
-    renderAdvanced();
-    expect(screen.getByText(/ask questions about your fleet/)).toBeVisible();
-    const guideLinks = screen
-      .getAllByRole("link", { name: /learn more/i })
-      .filter(
-        (link) =>
-          link.getAttribute("href") === "https://fleetdm.com/guides/fleet-mcp"
-      );
-    expect(guideLinks).toHaveLength(1);
-  });
-
-  it("sends mcp_disabled true after unchecking it", async () => {
-    const { user, handleSubmit } = renderAdvanced();
-    await user.click(screen.getByRole("checkbox", { name: "disableMCP" }));
-    await user.click(screen.getByRole("button", { name: /^save$/i }));
-    expect(handleSubmit.mock.calls[0][0].server_settings.mcp_disabled).toBe(
-      true
-    );
-  });
-
-  it("starts unchecked when the MCP server is disabled in config", () => {
-    renderAdvanced({ mcpDisabled: true });
-    expect(screen.getByLabelText(/MCP server/)).not.toBeChecked();
-  });
-
-  it("hides the MCP server checkbox on Fleet Free", () => {
-    renderAdvanced({ tier: "free" });
+    expect(screen.queryByLabelText(/Generative AI/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/MCP server/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't send their settings on save", async () => {
+    const { user, handleSubmit } = renderAdvanced();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    const serverSettings = handleSubmit.mock.calls[0][0].server_settings;
+    expect(serverSettings).not.toHaveProperty("ai_features_disabled");
+    expect(serverSettings).not.toHaveProperty("mcp_disabled");
   });
 });
 

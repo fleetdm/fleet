@@ -1,0 +1,1 @@
+- Bounded plist decoding in the `parse_plist` table and nested plists to depth, node and size limits.

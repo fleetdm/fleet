@@ -1,0 +1,8 @@
+{
+  "name": "Paseo",
+  "slug": "paseo/darwin",
+  "unique_identifier": "sh.paseo.desktop",
+  "token": "paseo",
+  "installer_format": "dmg",
+  "default_categories": ["Developer tools"]
+}

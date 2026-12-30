@@ -5,4 +5,11 @@
     font-weight: initial;
     align-items: center;
   }
+
+  // Seven platform tabs beside the side nav overflow at the default secondary gap.
+  @media (max-width: ($break-sm - 1)) {
+    .tab-nav--secondary .react-tabs__tab-list {
+      gap: $pad-large;
+    }
+  }
 }

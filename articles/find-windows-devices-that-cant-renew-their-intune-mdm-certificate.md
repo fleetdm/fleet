@@ -134,7 +134,7 @@ WHERE store = 'Personal'
   AND not_valid_after > strftime('%s', 'now') + (30 * 86400);
 ```
 
-Failing hosts appear on each policy's page. To get notified instead of checking, select **Manage automations** on the **Policies** page and turn on a webhook or ticket integration for these policies. See the [automations guide](https://fleetdm.com/guides/automations) for the options.
+Failing hosts appear on each policy's page. To get notified instead of checking, select **Manage automations** on the **Policies** page to set a webhook or ticket destination. Then choose **Send webhook** or **Create ticket** from each policy's **Automation** dropdown. Each policy has one automation, so a policy that runs the Step 5 script can't also send a webhook. See the [automations guide](https://fleetdm.com/guides/automations) for the options.
 
 If you manage Fleet with GitOps, the same policies go in your fleet's YAML:
 
@@ -198,8 +198,8 @@ exit 0
 To attach it to the policy from Step 4:
 
 1. Navigate to **Controls** > **Scripts**, select the fleet, and upload `fix-intune-enrollment-upn.ps1`.
-2. Navigate to **Policies**, select the same fleet, and select **Manage automations**.
-3. Select **Run script**, check **Intune enrollment UPN uses a current domain**, choose the script, and select **Save**.
+2. Navigate to **Policies**, select the same fleet, and select the pencil icon in the **Intune enrollment UPN uses a current domain** policy's **Automation** column.
+3. In the **Automation** dropdown, choose **Run script**, select the script, and select **Save**.
 
 Fleet runs the script the first time a host fails the policy and retries up to three times if it exits non-zero. The host passes the policy on its next report once the stored UPN matches.
 

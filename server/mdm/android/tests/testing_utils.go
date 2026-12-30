@@ -89,10 +89,6 @@ func (ds *AndroidDSWithMock) SetAndroidHostUnenrolled(ctx context.Context, hostI
 	return ds.Datastore.SetAndroidHostUnenrolled(ctx, hostID)
 }
 
-func (ds *AndroidDSWithMock) GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error) {
-	return ds.Datastore.GetAndroidDeviceLastTeamID(ctx, enterpriseSpecificID)
-}
-
 func (ds *AndroidDSWithMock) UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs []string, teamID *uint) error {
 	return ds.Datastore.UpdateTeamIDOnAndroidDevices(ctx, hostUUIDs, teamID)
 }
@@ -161,7 +157,7 @@ func (ts *WithServer) SetupSuite(t *testing.T, dbName string) {
 	ts.createCommonProxyMocks(t)
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	svc, err := service.NewServiceWithClient(logger, &ts.DS, &ts.AndroidAPIClient, "test-private-key", ts.DS.Datastore, noopNewActivity, config.AndroidAgentConfig{}, service.WithKeyValueStore(newMemKeyValueStore()))
+	svc, err := service.NewServiceWithClient(logger, &ts.DS, &ts.AndroidAPIClient, ts.DS.Datastore, noopNewActivity, config.AndroidAgentConfig{}, service.WithKeyValueStore(newMemKeyValueStore()))
 	require.NoError(t, err)
 	ts.Svc = svc
 

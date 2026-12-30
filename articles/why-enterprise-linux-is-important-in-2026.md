@@ -29,7 +29,7 @@ This level of Linux desktop OS adoption validates years of improvement and refin
 
 ### Windows 10 end-of-life
 
-In October 2025, Windows 10 reached official “end-of-life”. EOL means Microsoft stops providing standard support and security fixes. Organizations can pay for extended support until 2028, however, they can also reevaluate their device deployment strategy by offering Linux desktop OS as a replacement. Reports of increased Linux desktop market share and [social media buzz around replacing Windows](https://www.notebookcheck.net/I-dumped-Windows-11-for-Linux-and-you-should-too.1190961.0.html) with Linux desktop prove this is occuring. 
+In October 2025, Windows 10 reached official “end-of-life”. EOL means Microsoft stops providing standard support and security fixes. Organizations can pay for extended support until 2028, however, they can also reevaluate their device deployment strategy by offering Linux desktop OS as a replacement. Reports of increased Linux desktop market share and [social media buzz around replacing Windows](https://www.notebookcheck.net/I-dumped-Windows-11-for-Linux-and-you-should-too.1190961.0.html) with Linux desktop prove this is occurring. 
 
 ### SaaS and web-based workflows
 

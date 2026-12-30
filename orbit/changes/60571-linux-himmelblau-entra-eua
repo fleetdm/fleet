@@ -1,0 +1,1 @@
+- Added support for authenticating the end user of a Linux host joined to Microsoft Entra ID with Himmelblau without opening the browser, when Fleet requires end user authentication to enroll.

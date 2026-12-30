@@ -38,7 +38,7 @@ _Available in Fleet Premium_
 
 Self-service categories group software on each fleet so end users can browse and install software by category on the **My device > Self-service** page.
 
-When a new fleet is created, Fleet seeds it with the following default categories that you can rename or delete: **🌎 Browsers**, **👬 Communication**, **🧰 Developer tools**, **💻 Productivity**, **🔐 Security**, and **🛟 Support**. Category names support emojis (which become part of the name) and can be up to 255 characters long.
+When a new fleet is created, Fleet seeds it with the following default categories that you can rename or delete: **🌎 Browsers**, **👬 Communication**, **🧰 Developer tools**, **🖥️ Productivity**, **🔐 Security**, **🛟 Support**, and **🛠️ Utilities**. Category names support emojis (which become part of the name) and can be up to 255 characters long.
 
 To manage categories for a fleet:
 
@@ -66,9 +66,9 @@ Fleet queues each install as a separate operation. End users can monitor progres
 
 ## Deploy self-service on iOS and iPadOS
 
-Install this configuration profile to add the self-service web app to the home screen on iPhone and iPad.
+A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad. Create your own profile, or use the example profile, then add it in Fleet.
 
-### Create the self-service configuration profile
+### Creating your own Profile
 
 On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). Create a new profile and add a **Web Clip** payload with these settings:
 
@@ -86,11 +86,17 @@ On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). 
 - **Full Screen:** Check this field.
 - **Target Application Bundle Identifier:** Select **Choose...**, type "safari" in the search box, and select **Safari - com.apple.mobilesafari**.
 
-#### Download configuration profile
+#### Save the profile
 
-You can also download the configuration profile (`.mobileconfig`) and change values in code editor. If you want to change the icon, use iMazing Profile Editor and follow the steps above.
+Select **File > Save As...** and save the profile as a `.mobileconfig` file.
 
-Download example Web Clip profile from [our repository](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig).
+### Using the example profile
+
+Instead of using iMazing Profile Editor, you can download our [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`) and change its values in a code editor. To change the icon, use iMazing Profile Editor.
+
+### Add the profile in Fleet
+
+Go to **Controls > OS settings > Configuration profiles**, select your fleet, select **Add profile**, and upload the `.mobileconfig` file. Fleet installs it on the fleet's iPhones and iPads, and the **Self service** icon will appear on their home screens.
 
 See [how iOS and iPadOS devices authenticate](https://fleetdm.com/guides/fleet-desktop#how-ios-ipados-devices-authenticate) for how Fleet verifies requests from the Web Clip.
 
@@ -100,7 +106,7 @@ How to view, update, install, or uninstall self-service software:
 
 1. Go to **Hosts**.
 2. Select a host to go to the Host details page.
-3. Open the **Software > Library** tab and select **Self-service** in the dropdown.
+3. Open the **Software > Library** tab and select **Self service** in the dropdown.
 4. To update, install, or uninstall, select **Update**, **Install**, or **Uninstall**.
 
 **Update** appears for [eligible updates](#how-updates-work), regardless of whether the app is set to self-service.
@@ -121,7 +127,7 @@ How to update, install, or uninstall self-service software:
 
 **macOS and Windows:**
 
-Find the Fleet icon in your menu bar (macOS) or system tray (Windows) and select **Self-service.** This will open your default web browser to the list of self-service software available to update, install, or uninstall.
+Find the Fleet icon in your menu bar (macOS) or system tray (Windows) and select **Self service**. This will open your default web browser to the list of self-service software available to update, install, or uninstall.
 
 **iOS and iPadOS:**
 

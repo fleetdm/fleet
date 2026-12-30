@@ -1,0 +1,1 @@
+- Fixed keyboard focus escaping an open modal: Tab and Shift+Tab now stay inside the dialog, and the page behind no longer scrolls.

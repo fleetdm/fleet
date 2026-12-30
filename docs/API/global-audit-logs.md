@@ -643,6 +643,7 @@ This activity contains the following fields:
 
 - [added_conditional_access_integration_microsoft](#added-conditional-access-integration-microsoft)
 - [deleted_conditional_access_integration_microsoft](#deleted-conditional-access-integration-microsoft)
+- [edited_conditional_access_integration_microsoft](#edited-conditional-access-integration-microsoft)
 - [added_conditional_access_okta](#added-conditional-access-okta)
 - [deleted_conditional_access_okta](#deleted-conditional-access-okta)
 - [added_conditional_access_integration_google](#added-conditional-access-integration-google)
@@ -664,6 +665,23 @@ This activity does not contain any detail fields.
 Generated when Microsoft Entra is integration is disconnected.
 
 This activity does not contain any detail fields.
+
+### edited_conditional_access_integration_microsoft
+
+Generated when a user changes the iOS and iPadOS settings for Microsoft Entra conditional access.
+
+This activity contains the following fields:
+- "enable_ios_ipados": Whether Fleet reports iOS and iPadOS hosts to Microsoft Entra.
+- "require_additional_checks": Whether iOS and iPadOS hosts must also pass the additional checks.
+
+#### Example
+
+```json
+{
+  "enable_ios_ipados": true,
+  "require_additional_checks": true
+}
+```
 
 ### added_conditional_access_okta
 

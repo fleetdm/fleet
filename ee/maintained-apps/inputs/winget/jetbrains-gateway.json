@@ -1,0 +1,15 @@
+{
+  "name": "JetBrains Gateway",
+  "slug": "jetbrains-gateway/windows",
+  "package_identifier": "JetBrains.Gateway",
+  "unique_identifier": "JetBrains Gateway",
+  "open_process_names": ["gateway.exe", "gateway64.exe"],
+  "fuzzy_match_name": true,
+  "use_display_version_for_patch": true,
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/jetbrains_gateway_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/jetbrains_gateway_uninstall.ps1",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

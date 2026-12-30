@@ -110,7 +110,7 @@ export const useHostDetailsBanner = ({
           This host can&apos;t enroll in Apple MDM. Only current devices listed
           in Apple Business can enroll. To allow manual enrollment, turn off the{" "}
           <strong>Allow only Apple Business enrollments</strong> setting <br />{" "}
-          in <strong>Organization settings &gt; Advanced options</strong>.
+          in <strong>Organization settings &gt; Advanced</strong>.
         </InfoBanner>
       </div>
     );
@@ -131,8 +131,7 @@ export const useHostDetailsBanner = ({
           <br />
           To turn on MDM features for this host, turn off the{" "}
           <strong>Allow only Apple Business enrollments</strong> setting in{" "}
-          <strong>Organization settings &gt; Advanced options</strong> and
-          re-enroll.
+          <strong>Organization settings &gt; Advanced</strong> and re-enroll.
         </InfoBanner>
       </div>
     );

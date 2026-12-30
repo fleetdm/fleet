@@ -162,12 +162,14 @@ export enum ActivityType {
   EditedSelfServiceCategory = "edited_self_service_category",
   DeletedSelfServiceCategory = "deleted_self_service_category",
   InstalledAppStoreApp = "installed_app_store_app",
+  UninstalledAppStoreApp = "uninstalled_app_store_app",
   EnabledActivityAutomations = "enabled_activity_automations",
   EditedActivityAutomations = "edited_activity_automations",
   DisabledActivityAutomations = "disabled_activity_automations",
   CanceledRunScript = "canceled_run_script",
   CanceledMdmCommand = "canceled_mdm_command",
   CanceledInstallAppStoreApp = "canceled_install_app_store_app",
+  CanceledUninstallAppStoreApp = "canceled_uninstall_app_store_app",
   CanceledInstallSoftware = "canceled_install_software",
   CanceledUninstallSoftware = "canceled_uninstall_software",
   CanceledSetupExperience = "canceled_setup_experience",
@@ -250,6 +252,8 @@ export enum ActivityType {
   EnabledAndroidZeroTouchOnlyEnrollment = "enabled_android_zero_touch_only_enrollment",
   DisabledAndroidZeroTouchOnlyEnrollment = "disabled_android_zero_touch_only_enrollment",
   HostEnrollmentRejected = "host_enrollment_rejected",
+  ChangedAIProvider = "changed_ai_provider",
+  EditedCustomAIProvider = "edited_custom_ai_provider",
 }
 
 /** Reasons carried by a `host_enrollment_rejected` activity. */
@@ -285,9 +289,11 @@ export type IHostPastActivityType =
   | ActivityType.InstalledAllSelfServiceSoftware
   | ActivityType.UninstalledSoftware
   | ActivityType.InstalledAppStoreApp
+  | ActivityType.UninstalledAppStoreApp
   | ActivityType.CanceledRunScript
   | ActivityType.CanceledMdmCommand
   | ActivityType.CanceledInstallAppStoreApp
+  | ActivityType.CanceledUninstallAppStoreApp
   | ActivityType.CanceledInstallSoftware
   | ActivityType.CanceledUninstallSoftware
   | ActivityType.CanceledSetupExperience
@@ -327,6 +333,7 @@ export type IHostUpcomingActivityType =
   | ActivityType.InstalledSoftware
   | ActivityType.UninstalledSoftware
   | ActivityType.InstalledAppStoreApp
+  | ActivityType.UninstalledAppStoreApp
   | ActivityType.LockedHost
   | ActivityType.UnlockedHost;
 
@@ -419,6 +426,8 @@ export interface IActivityDetails {
   pre_install_query_output?: string;
   profile_identifier?: string;
   profile_name?: string;
+  /** The AI provider of a changed_ai_provider or edited_custom_ai_provider activity: "fleet", "anthropic", or "openai". */
+  provider?: string;
   profile_uuid?: string;
   public_ip?: string;
   report_id?: number;
@@ -553,6 +562,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   applied_spec_software: "GitOps: edited software",
   canceled_install_app_store_app:
     "Canceled activity: install App Store (VPP) app",
+  canceled_uninstall_app_store_app:
+    "Canceled activity: uninstall App Store app",
   canceled_install_software: "Canceled activity: install software",
   canceled_run_script: "Canceled activity: run script",
   canceled_mdm_command: "Canceled activity: MDM command",
@@ -679,6 +690,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   reset_policy: "Reset policy",
   transferred_hosts: "Transferred hosts",
   uninstalled_software: "Uninstall software",
+  uninstalled_app_store_app: "Uninstalled App Store app",
   uninstalled_opt_in_configuration_profile:
     "Uninstalled opt-in configuration profile",
   unlocked_host: "Unlocked host",
@@ -800,6 +812,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
     "Policy automation: single sign-on blocked",
   [ActivityType.CreatedCustomHostVital]: "Created custom host vital",
   [ActivityType.EditedCustomHostVital]: "Edited custom host vital",
+  [ActivityType.ChangedAIProvider]: "Edited AI provider",
+  [ActivityType.EditedCustomAIProvider]: "Edited AI provider: custom",
   [ActivityType.DeletedCustomHostVital]: "Deleted custom host vital",
   [ActivityType.ReleasedDeviceFromAB]: "Released host from Apple Business",
   [ActivityType.NotifiedEndUserBeforePatching]:

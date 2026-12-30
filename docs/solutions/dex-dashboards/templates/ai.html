@@ -1,24 +1,25 @@
 <title>AI governance</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .title-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); display: flex; gap: 12px; align-items: baseline; }
+.notice { border-radius: var(--radius-inner); padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); display: flex; gap: 12px; align-items: baseline; }
 .notice b { color: var(--ink); }
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.new { font-size: 12px; font-weight: 600; color: var(--ink); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; margin-left: 6px; white-space: nowrap; }
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px 32px; margin-top: 16px; }
-.detail-grid h4, .policy h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.new { font-size: 12px; font-weight: 600; color: var(--accent-ink); background: var(--off-tint); border-radius: 999px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px 32px; margin-top: 16px; }
+.detail-grid h4, .policy h4 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .mini-stats { display: flex; flex-wrap: wrap; gap: 12px; }
 .mini-stats > * { flex: 1 1 150px; min-width: 0; box-sizing: border-box; }
-.mini-stats .stat { background: var(--panel); }
-.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 24px; margin-top: 16px; font-size: 12px; }
+.mini-stats .stat { background: var(--panel); border: 1px solid var(--card-line); border-radius: var(--radius-tile); padding: 12px 16px; }
+.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px 24px; margin-top: 16px; font-size: 13px; }
 .host-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; min-width: 0; }
 .host-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 12px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 13px; }
 .kv dt { color: var(--ink-2); }
 .kv dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .policy { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -149,11 +150,11 @@ pre.yaml { font-family: var(--font-mono); font-size: 12px; background: var(--pan
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const SEV = { high: { label: "High", tone: "bad" }, medium: { label: "Medium", tone: "warn" }, low: { label: "Low", tone: "neutral" } };
 const STATUS = { sanctioned: { label: "Sanctioned", tone: "good" }, unreviewed: { label: "Unreviewed", tone: "neutral" }, restricted: { label: "Restricted", tone: "bad" } };
 const POSTURES = [
@@ -280,6 +281,7 @@ function windowRows(fields) {
 const avgOf = (rows, f) => (rows.length ? rows.reduce((s, r) => s + r[f], 0) / rows.length : null);
 
 function render() {
+  if (leave.aborted) return;
   const c = compute();
   const oop = outOfPolicy(c);
   const byActive = [...c.products].sort((a, b) => b.active - a.active || b.installs - a.installs);
@@ -327,13 +329,12 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Computers with AI tools"),
       h("div", { class: "big" }, h("b", {}, fmt.n(c.withAI.size)), h("span", {}, `of ${noun(c.hostsInView.length)}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "Agents with permission checks off"), h("b", { class: bypassHosts.size ? "hl-bad" : null }, fmt.n(bypassHosts.size))),
       h("div", { class: "rail-row" }, h("span", {}, "MCP servers in use"), h("b", {}, fmt.n(c.mcp.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Products not reviewed"), h("b", {}, fmt.n(unreviewed.length))),
       h("div", { class: "rail-row" }, h("span", {}, "New in the last 30 days"), h("b", {}, fmt.n(newProducts.length + newMcp.length)))));
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
     stat("Computers with AI tools", fmt.n(c.withAI.size), `${fmt.pct(pct(c.withAI.size, c.hostsInView.length))} of ${noun(c.hostsInView.length)}`),
     stat(`Active, last ${WINDOW} days`, fmt.n(c.activeAny.size), avgActive == null ? "daily average after day 2" : `${fmt.n(Math.round(avgActive))} a day on average`),
@@ -478,7 +479,6 @@ function renderUsage(c) {
       { value: n, color: "var(--neutral)", tip: `${label}: installed on ${noun(n)} with no session in the last ${WINDOW} days` }] } : null;
   }).filter(Boolean);
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("usage",
     h("div", { class: "mini-stats" },
       stat("Sessions", fmt.n(sessions), `on ${noun(new Set(u.map((r) => r[0])).size)}, ${fmt.plural(sum((r) => r[6]), "prompt")}`),
@@ -516,7 +516,7 @@ function renderProducts(c) {
     && (!q || p.name.toLowerCase().includes(q)));
   const columns = [
     { key: "name", label: "Product", value: (p) => p.name.toLowerCase(), cell: (p) => h("span", { class: "cell-main" }, p.name, isNew(p.new) ? h("span", { class: "new" }, "New") : null) },
-    { key: "status", label: "Decision", value: (p) => ["restricted", "unreviewed", "sanctioned"].indexOf(p.status), cell: (p) => pill(STATUS[p.status].label, STATUS[p.status].tone) },
+    { key: "status", label: "Decision", value: (p) => ["restricted", "unreviewed", "sanctioned"].indexOf(p.status), cell: (p) => pill(STATUS[p.status].label, STATUS[p.status].tone, true) },
     { key: "installs", label: "Computers", num: true, value: (p) => p.installs },
     { key: "active", label: `Active ${WINDOW}d`, num: true, value: (p) => p.active, cell: (p) => [fmt.n(p.active), mini(pct(p.active, p.installs), "info")] },
     { key: "sessions", label: `Sessions ${WINDOW}d`, num: true, value: (p) => p.sessions ?? -1, cell: (p) => (p.sessions == null ? "---" : fmt.n(p.sessions)) },
@@ -533,7 +533,6 @@ function renderProducts(c) {
     const versions = {};
     for (const r of p.rows) if (r[3]) versions[r[3]] = (versions[r[3]] || 0) + 1;
     const modelsOf = Object.entries(p.usage.reduce((a, r) => ((a[r[2]] = (a[r[2]] || 0) + r[5]), a), {})).sort((a, b) => b[1] - a[1]);
-    const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
     return [
       h("div", { class: "mini-stats" },
         stat(nounWord(true)[0].toUpperCase() + nounWord(true).slice(1), fmt.n(p.installs), "with it installed or running"),
@@ -758,11 +757,13 @@ function changeText(e, label, posture) {
 }
 
 async function renderLog() {
+  if (leave.aborted) return;
   if (!DB) { mount("log", empty("No change log here", "The change log works in the published dashboard.")); return; }
   if (LOG === null) { mount("log", h("p", { class: "cell-sub" }, "Loading...")); return; }
   if (!LOG.length) { mount("log", empty("No changes yet", "Set a posture or a decision and it's logged here with who changed it and when.")); return; }
   const ids = [...new Set(LOG.map((e) => e.by).filter(Boolean))];
   const ps = USER && ids.length ? await USER.profiles(ids) : {};
+  if (leave.aborted) return;
   const who = (id) => (id && ps[id] && ps[id].name) || "Someone";
   const label = (s) => (STATUS[s] ? STATUS[s].label.toLowerCase() : s);
   const posture = (k) => (POSTURES.find(([p]) => p === k) || [k, k])[1].toLowerCase();
@@ -828,15 +829,15 @@ async function initPolicy() {
   DB = db; USER = user; DOWNLOADS = downloads;
   EDIT = user ? await user.canEdit() : false;
   if (db) {
-    db.doc("governance/policy").onSnapshot((s) => {
+    onLeave(leave, db.doc("governance/policy").onSnapshot((s) => {
       const d = s.exists ? s.data() : null;
       POLICY = { posture: (d && d.posture) || "sanctioned", tools: (d && d.tools) || {}, models: (d && d.models) || {}, signin: (d && d.signin) || "any" };
       render();
-    }, () => {});
-    db.collection("governance-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
+    }, () => {}));
+    onLeave(leave, db.collection("governance-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
       LOG = s.docs.map((d) => d.data());
       renderLog();
-    }, () => { LOG = []; renderLog(); });
+    }, () => { LOG = []; renderLog(); }));
   }
   render();
 }

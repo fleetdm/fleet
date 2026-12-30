@@ -107,7 +107,7 @@ A `.plist` with the `CommandUUID` key / value added will look something like thi
 </plist>
 ```
 
-> If you're trying to remove macOS configuration profiles via the `RemoveProfile` command, note that this endpoint (and `fleetctl run mdm command`) sends commands on the device channel only. User-scoped profiles installed via the user channel cannot be removed this way. In Fleet, in **host details > OS settings** profiles will have an icon indicator <img src="../website/assets/images/articles/user-scope-icon-16x16@2x.png" alt="user-scope-icon" style="display:inline; margin:0; height:16px; width:16px;"> when it is user-scoped.
+> If you're trying to remove macOS configuration profiles via the `RemoveProfile` command, note that this endpoint (and `fleetctl mdm run-command`) sends commands on the device channel only. User-scoped profiles installed via the user channel cannot be removed this way. In Fleet, on the host's **Controls** tab, profiles will have an icon indicator <img src="../website/assets/images/articles/user-scope-icon-16x16@2x.png" alt="user-scope-icon" style="display:inline; margin:0; height:16px; width:16px;"> when it is user-scoped.
 
 ## Step 2: Choose a target host
 
@@ -209,7 +209,7 @@ To verify the MDM command result with `fleetctl`, use something like the command
 
 `fleetctl get mdm-command-results --id=<insert-command-id>`
 
-If you generated the `CommandUUID`, add that value in the `--id` field. If you did not generate a command ID, one will be added to the MDM command by Fleet and it should appear in a succesful response after execution or in the MDM command results stored in Fleet. For Android, Fleet always generates the command ID, since the AMAPI payload has no `CommandUUID` field.
+If you generated the `CommandUUID`, add that value in the `--id` field. If you did not generate a command ID, one will be added to the MDM command by Fleet and it should appear in a successful response after execution or in the MDM command results stored in Fleet. For Android, Fleet always generates the command ID, since the AMAPI payload has no `CommandUUID` field.
 
 For Android hosts, `command_status` in the [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#get-mdm-command-results) response is `pending` until the device executes the command, `acknowledged` once it succeeds, or `error` if the Android Management API or the device rejects it.
 

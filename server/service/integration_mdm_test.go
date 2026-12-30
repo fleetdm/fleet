@@ -151,6 +151,8 @@ type appleVPPConfigSrvConf struct {
 	// server received, in order. Used by tests that assert Fleet released a
 	// previously-reserved VPP seat (e.g. on install failure or cancel).
 	Disassociations []vpp.DisassociateAssetsRequest
+	// Associations records every /assets/associate request the mock accepted.
+	Associations []vpp.AssociateAssetsRequest
 	// AuthCalls records the path and Authorization header of every
 	// /assets/associate and /assets/disassociate request, in order. Used by
 	// tests that assert which VPP token an operation used.
@@ -262,7 +264,7 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 		return nil
 	}
 	androidMockClient.InitDeviceLookupMocks()
-	androidSvc, err := android_service.NewServiceWithClient(wlog, s.ds, androidMockClient, "test-private-key", s.ds,
+	androidSvc, err := android_service.NewServiceWithClient(wlog, s.ds, androidMockClient, s.ds,
 		func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
 			return s.fleetSvc.NewActivity(ctx, user, activity)
 		}, config.AndroidAgentConfig{
@@ -469,8 +471,9 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				return func() (fleet.CronSchedule, error) {
 					const name = string(fleet.CronWorkerIntegrations)
 					logger := cronLog
+					// Long enough to never tick mid-suite, tests rely on their own triggers being the only runs.
 					integrationsSchedule = schedule.New(
-						ctx, name, s.T().Name(), 1*time.Minute, ds, ds,
+						ctx, name, s.T().Name(), 1*time.Hour, ds, ds,
 						schedule.WithLogger(logger),
 						schedule.WithJob("integrations_worker", func(ctx context.Context) error {
 							if s.skipWorkerJobs.Load() {
@@ -683,7 +686,7 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				return
 			}
 
-			fmt.Printf("Mock VPP Server: Trying to associate %v with %v\n", associations.SerialNumbers, associations.Assets)
+			fmt.Printf("Mock VPP Server: Trying to associate %v %v with %v\n", associations.SerialNumbers, associations.ClientUserIds, associations.Assets)
 
 			if len(associations.Assets) == 0 {
 				w.Header().Set("Content-Type", "application/json")
@@ -698,7 +701,7 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				return
 			}
 
-			if len(associations.SerialNumbers) == 0 {
+			if len(associations.SerialNumbers) == 0 && len(associations.ClientUserIds) == 0 {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				res := vpp.ErrorResponse{
@@ -765,6 +768,8 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				if err := json.NewEncoder(w).Encode(res); err != nil {
 					panic(err)
 				}
+			} else {
+				s.appleVPPConfigSrvConfig.Associations = append(s.appleVPPConfigSrvConfig.Associations, associations)
 			}
 			_, _ = w.Write([]byte(`{"eventId": "123-345"}`))
 			return

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.2.6",
+      "version": "7.3.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Zoom Rooms%' AND name NOT LIKE '%Installer%' AND publisher LIKE 'Zoom%Communications%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom Rooms%' AND name NOT LIKE '%Installer%' AND publisher LIKE 'Zoom%Communications%' AND version_compare(version, '7.2.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom Rooms%' AND name NOT LIKE '%Installer%' AND publisher LIKE 'Zoom%Communications%' AND version_compare(version, '7.3.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'zoom rooms.exe');"
       },
-      "installer_url": "https://cdn.zoom.us/prod/7.2.6.8765/x64/zoomrooms-7.2.6.8765-x64.msi",
+      "installer_url": "https://cdn.zoom.us/prod/7.3.0.8998/x64/zoomrooms-7.3.0.8998-x64.msi",
       "install_script_ref": "790a33a6",
       "uninstall_script_ref": "6d99782c",
-      "sha256": "7e53f0ad57f2d667a11b6ad8fd08f26624cb8e3e7a4fb1ff4bf63da121108cd7",
+      "sha256": "4ae74849717e6d5ff426bd37d4993927ff981e5b26a11f918a3f10e9e8ffc8c2",
       "default_categories": [
         "Communication"
       ],

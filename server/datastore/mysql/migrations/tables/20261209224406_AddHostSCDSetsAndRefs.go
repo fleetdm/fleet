@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add tables that store each distinct chart host set once", Up_20261209224406, Down_20261209224406)
+	MigrationClient.AddMigration("Add tables that store each distinct chart host set once", Up_20261209224406)
 }
 
 func Up_20261209224406(tx *sql.Tx) error {
@@ -42,9 +42,5 @@ func Up_20261209224406(tx *sql.Tx) error {
 	`); err != nil {
 		return fmt.Errorf("create host_scd_refs: %w", err)
 	}
-	return nil
-}
-
-func Down_20261209224406(tx *sql.Tx) error {
 	return nil
 }

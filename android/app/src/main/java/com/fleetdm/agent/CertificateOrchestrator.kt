@@ -544,6 +544,7 @@ class CertificateOrchestrator(
         notAfter: String? = null,
         notBefore: String? = null,
         serialNumber: String? = null,
+        details: IssuedCertificateDetails? = null,
     ) {
         val status = if (isInstall) {
             CertificateStatus.INSTALLED_UNREPORTED
@@ -558,6 +559,12 @@ class CertificateOrchestrator(
             notAfter = notAfter,
             notBefore = notBefore,
             serialNumber = serialNumber,
+            keyAlgorithm = details?.keyAlgorithm,
+            keySize = details?.keySize,
+            csrSignatureAlgorithm = details?.csrSignatureAlgorithm,
+            signatureAlgorithm = details?.signatureAlgorithm,
+            subject = details?.subject,
+            issuer = details?.issuer,
         )
         storeCertificateState(context, certificateId, info)
     }
@@ -763,6 +770,7 @@ class CertificateOrchestrator(
                     notAfter = notAfterStr,
                     notBefore = notBeforeStr,
                     serialNumber = serialNumberStr,
+                    details = result.details,
                 )
 
                 // Attempt to report status
@@ -948,6 +956,18 @@ data class CertificateState(
     val notBefore: String? = null,
     @SerialName("serial_number")
     val serialNumber: String? = null,
+    @SerialName("key_algorithm")
+    val keyAlgorithm: String? = null,
+    @SerialName("key_size")
+    val keySize: Int? = null,
+    @SerialName("csr_signature_algorithm")
+    val csrSignatureAlgorithm: String? = null,
+    @SerialName("signature_algorithm")
+    val signatureAlgorithm: String? = null,
+    @SerialName("subject")
+    val subject: String? = null,
+    @SerialName("issuer")
+    val issuer: String? = null,
 ) {
     fun shouldRetry(): Boolean = status == CertificateStatus.RETRY && retries < (MAX_CERT_INSTALL_RETRIES)
     fun shouldRetryStatusReport(): Boolean = statusReportRetries < MAX_STATUS_REPORT_RETRIES

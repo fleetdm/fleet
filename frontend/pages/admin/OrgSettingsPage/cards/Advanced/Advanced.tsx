@@ -27,8 +27,6 @@ interface IAdvancedConfigFormData {
   deleteActivities: boolean;
   activityExpiryWindow: number;
   disableLiveQuery: boolean;
-  disableAIFeatures: boolean;
-  disableMCP: boolean;
   disableQueryReports: boolean;
   disableAISessions: boolean;
   requireHardwareAttestation: boolean;
@@ -72,7 +70,7 @@ const validateFormData = ({
       url: ssoUserURL,
     })
   ) {
-    errors.ssoUserURL = "SSO user URL is not a valid URL";
+    errors.ssoUserURL = "Enter a valid SSO user URL";
   }
 
   if (!mdmAppleServerURL) {
@@ -84,13 +82,13 @@ const validateFormData = ({
       protocols: ["http", "https"],
     })
   ) {
-    errors.mdmAppleServerURL = "Apple MDM server URL is not a valid URL";
+    errors.mdmAppleServerURL = "Enter a valid Apple MDM server URL";
   }
 
   if (!domain) {
     delete errors.domain;
   } else if (!isValidURL({ url: domain })) {
-    errors.domain = "Domain is not a valid URL";
+    errors.domain = "Enter a valid domain";
   }
 
   if (
@@ -127,8 +125,6 @@ const Advanced = ({
       appConfig.activity_expiry_settings.activity_expiry_window || 30,
     disableLiveQuery:
       appConfig.server_settings.live_reporting_disabled || false,
-    disableAIFeatures: appConfig.server_settings.ai_features_disabled || false,
-    disableMCP: appConfig.server_settings.mcp_disabled || false,
     disableQueryReports:
       appConfig.server_settings.discard_reports_data || false,
     disableAISessions: appConfig.server_settings.ai_sessions_disabled || false,
@@ -194,8 +190,6 @@ const Advanced = ({
         live_reporting_disabled: formData.disableLiveQuery,
         discard_reports_data: formData.disableQueryReports,
         deferred_save_host: appConfig.server_settings.deferred_save_host,
-        ai_features_disabled: formData.disableAIFeatures,
-        mcp_disabled: formData.disableMCP,
         ai_sessions_disabled: formData.disableAISessions,
       },
       smtp_settings: {
@@ -277,11 +271,7 @@ const Advanced = ({
           formData={formData}
           onInputChange={onInputChange}
         />
-        <FeaturesSection
-          formData={formData}
-          onInputChange={onInputChange}
-          isPremiumTier={isPremiumLicense}
-        />
+        <FeaturesSection formData={formData} onInputChange={onInputChange} />
         <ServerAuthenticationSection
           formData={formData}
           onInputChange={onInputChange}

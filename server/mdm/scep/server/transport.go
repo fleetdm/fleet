@@ -163,7 +163,12 @@ func EncodeSCEPRequest(ctx context.Context, r *http.Request, request interface{}
 	}
 }
 
-const maxPayloadSize = 2 << 20
+const (
+	maxRequestSize  = 64 << 10
+	maxResponseSize = 2 << 20
+)
+
+var errRequestTooLarge = &BadRequestError{Message: "request too large"}
 
 func decodeSCEPRequest(ctx context.Context, r *http.Request) (interface{}, error) {
 	msg, err := message(r)
@@ -256,6 +261,9 @@ func message(r *http.Request) ([]byte, error) {
 			if err != nil {
 				return nil, &BadRequestError{Message: fmt.Sprintf("failed to base64 decode message: %s: %s", err.Error(), msg2)}
 			}
+			if len(decoded) > maxRequestSize {
+				return nil, errRequestTooLarge
+			}
 
 			return decoded, nil
 		}
@@ -264,7 +272,14 @@ func message(r *http.Request) ([]byte, error) {
 		}
 		return []byte(msg), nil
 	case "POST":
-		return io.ReadAll(io.LimitReader(r.Body, maxPayloadSize))
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestSize+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(body) > maxRequestSize {
+			return nil, errRequestTooLarge
+		}
+		return body, nil
 	default:
 		return nil, errors.New("method not supported")
 	}
@@ -363,7 +378,7 @@ func DecodeSCEPResponse(ctx context.Context, r *http.Response) (interface{}, err
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 		return nil, ResponseStatusError{Code: r.StatusCode, Status: r.Status, Body: string(body)}
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxPayloadSize))
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxResponseSize))
 	if err != nil {
 		return nil, err
 	}

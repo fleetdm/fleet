@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.10",
+      "version": "26.12",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'MediaInfo %' AND publisher = 'MediaArea.net';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'MediaInfo %' AND publisher = 'MediaArea.net' AND version_compare(version, '26.10') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'MediaInfo %' AND publisher = 'MediaArea.net' AND version_compare(version, '26.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'mediainfo.exe');"
       },
-      "installer_url": "https://mediaarea.net/download/binary/mediainfo-gui/26.10/MediaInfo_GUI_26.10_Windows.exe",
+      "installer_url": "https://mediaarea.net/download/binary/mediainfo-gui/26.12/MediaInfo_GUI_26.12_Windows.exe",
       "install_script_ref": "3bce42ea",
       "uninstall_script_ref": "b935f71d",
-      "sha256": "e84193f2c068c677804924763e4cf9c7bc3d7138482ab174939a5b66cd896d6e",
+      "sha256": "60ec6d14e3ccbf3cb87c89e606d44b278118732d4878e7f8c973910beed6ea2b",
       "default_categories": [
         "Productivity"
       ]

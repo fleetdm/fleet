@@ -153,3 +153,29 @@ func TestValidGoogleDeviceUserName(t *testing.T) {
 		require.Equal(t, want, ValidGoogleDeviceUserName(name), "%q", name)
 	}
 }
+
+func TestConditionalAccessGoogleIntegrationSecretConfirmed(t *testing.T) {
+	var none *ConditionalAccessGoogleIntegration
+	require.False(t, none.Registered())
+	require.Empty(t, none.UnconfirmedSecret())
+
+	for _, c := range []struct {
+		state       ConditionalAccessGoogleState
+		registered  bool
+		unconfirmed string
+	}{
+		{ConditionalAccessGoogleStateConnected, true, ""},
+		{ConditionalAccessGoogleStateDelegationFailed, true, ""},
+		{ConditionalAccessGoogleStatePending, false, "secret"},
+		{ConditionalAccessGoogleStateRegistrationFailed, false, "secret"},
+		{ConditionalAccessGoogleStateDeleted, false, ""},
+	} {
+		row := &ConditionalAccessGoogleIntegration{ProxyServerSecret: "secret", State: c.state}
+		require.Equal(t, c.registered, row.Registered(), c.state)
+		require.Equal(t, c.unconfirmed, row.UnconfirmedSecret(), c.state)
+
+		row.ProxyServerSecret = ""
+		require.False(t, row.Registered(), c.state)
+		require.Empty(t, row.UnconfirmedSecret(), c.state)
+	}
+}

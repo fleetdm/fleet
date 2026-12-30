@@ -1,0 +1,8 @@
+{
+  "name": "Anki",
+  "unique_identifier": "net.ankiweb.anki",
+  "token": "anki",
+  "installer_format": "dmg",
+  "slug": "anki/darwin",
+  "default_categories": ["Productivity"]
+}

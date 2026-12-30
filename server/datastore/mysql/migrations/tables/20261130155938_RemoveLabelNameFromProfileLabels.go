@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Read label names from labels instead of copies in profile label tables", Up_20261130155938, Down_20261130155938)
+	MigrationClient.AddMigration("Read label names from labels instead of copies in profile label tables", Up_20261130155938)
 }
 
 // Up_20261130155938 drops the label_name copy from the profile/declaration label tables, the name is read from labels
@@ -72,9 +72,5 @@ func Up_20261130155938(tx *sql.Tx) error {
 			}
 		}
 	}
-	return nil
-}
-
-func Down_20261130155938(tx *sql.Tx) error {
 	return nil
 }

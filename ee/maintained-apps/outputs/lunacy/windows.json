@@ -1,10 +1,10 @@
 {
   "versions": [
     {
-      "version": "15.0.0.0",
+      "version": "16.0.0.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Lunacy' AND publisher = 'Icons8';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Lunacy' AND publisher = 'Icons8' AND version_compare(version, '15.0.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Lunacy' AND publisher = 'Icons8' AND version_compare(version, '16.0.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'lunacy.exe');"
       },
       "installer_url": "https://lcdn.icons8.com/setup/LunacySetup.exe",

@@ -54,7 +54,7 @@ func (g *Generator) NameAndDescribe(ctx context.Context, platform Platform, inst
 	if !ok {
 		return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
 	}
-	ctx, cancel := context.WithTimeout(ctx, namingTimeout)
+	ctx, cancel := context.WithTimeout(ctx, g.deadline(namingTimeout))
 	defer cancel()
 	settings := g.models.NameAndDescription
 	resp, err := g.client.Prompt(ctx, llm.Request{

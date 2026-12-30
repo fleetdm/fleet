@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.601.0",
+      "version": "3.8.606.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Splashtop Business' AND publisher = 'Splashtop Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Splashtop Business' AND publisher = 'Splashtop Inc.' AND version_compare(version, '3.8.601.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Splashtop Business' AND publisher = 'Splashtop Inc.' AND version_compare(version, '3.8.606.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('strwinclt.exe','src.exe','clientoobe.exe','strwinsession.exe'));"
       },
-      "installer_url": "https://download.splashtop.com/winclient/STB/Splashtop_Business_Win_INSTALLER_v3.8.6.1.exe",
+      "installer_url": "https://download.splashtop.com/winclient/STB/Splashtop_Business_Win_INSTALLER_v3.8.6.6.exe",
       "install_script_ref": "6db0aa4a",
       "uninstall_script_ref": "9f4c5e16",
-      "sha256": "b42e71d5a85f7c4e42d37ed4d833ef2cdab6b426d6fb8bb9aecc1d275ad5b46b",
+      "sha256": "f7a560fdf9ef473988841eb9e1707770b80d18a2c643354668f171a0f2f34dee",
       "default_categories": [
         "Productivity"
       ]

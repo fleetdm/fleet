@@ -207,18 +207,6 @@ func WithYaraRuleByNameExpiration(d time.Duration) Option {
 	}
 }
 
-func WithMDMConfigAssetExpiration(d time.Duration) Option {
-	return func(o *cachedMysql) {
-		o.mdmConfigAssetExp = d
-	}
-}
-
-func WithDefaultTeamConfigExpiration(d time.Duration) Option {
-	return func(o *cachedMysql) {
-		o.defaultTeamConfigExp = d
-	}
-}
-
 func WithFMANamesByIdentifierExpiration(d time.Duration) Option {
 	return func(o *cachedMysql) {
 		o.fmaNamesByIdentifierExp = d

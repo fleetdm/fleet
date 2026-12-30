@@ -256,6 +256,27 @@ describe("InstallSoftware", () => {
     });
   });
 
+  it("tells the admin to reset a zero-touch host when software fails", async () => {
+    const { user } = render(
+      <InstallSoftwareForm
+        savedRequireAllSoftwareWindows={false}
+        isWindowsMdmEnabled
+        currentTeamId={1}
+        softwareTitles={[createMockSoftwareTitle()]}
+        hasManualAgentInstall={false}
+        platform="windows"
+        router={createMockRouter()}
+        refetchSoftwareTitles={noop}
+      />
+    );
+
+    await user.hover(screen.getByText("Cancel setup if software fails"));
+
+    expect(
+      await screen.findByText(/For zero-touch, you'll need to reset the host/)
+    ).toBeInTheDocument();
+  });
+
   it("calls the Windows require-all API on Save when the Windows checkbox is toggled", async () => {
     const updateRequireAllSoftwareWindowsSpy = jest
       .spyOn(mdmAPI, "updateRequireAllSoftwareWindows")

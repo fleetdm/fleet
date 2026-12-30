@@ -121,6 +121,7 @@ func TestMDMApple(t *testing.T) {
 		{"MDMMigrationCompletedIsSticky", testMDMMigrationCompletedIsSticky},
 		{"GetHostDEPAssignmentsByHostIDs", testGetHostDEPAssignmentsByHostIDs},
 		{"TestMDMConfigAsset", testMDMConfigAsset},
+		{"TestMDMConfigAssetAIProviderKey", testMDMConfigAssetAIProviderKey},
 		{"ListIOSAndIPadOSToRefetch", testListIOSAndIPadOSToRefetch},
 		{"ListIOSAndIPadOSToRefetchBatching", testListIOSAndIPadOSToRefetchBatching},
 		{"ListAppleMDMOnlyDevicesToRefetchIncludesTvOS", testListAppleMDMOnlyDevicesToRefetchIncludesTvOS},
@@ -167,6 +168,7 @@ func TestMDMApple(t *testing.T) {
 		{"SetMDMAppleProfilesWithVariables", testSetMDMAppleProfilesWithVariables},
 		{"GetNanoMDMEnrollmentDetails", testGetNanoMDMEnrollmentDetails},
 		{"GetNanoMDMUserEnrollment", testGetNanoMDMUserEnrollment},
+		{"GetAppleStoredAuthenticate", testGetAppleStoredAuthenticate},
 		{"TestDeleteMDMAppleDeclarationWithPendingInstalls", testDeleteMDMAppleDeclarationWithPendingInstalls},
 		{"TestUpdateNanoMDMUserEnrollmentUsername", testUpdateNanoMDMUserEnrollmentUsername},
 		{"TestLockUnlockWipeIphone", testLockUnlockWipeIphone},
@@ -8476,6 +8478,59 @@ func testMDMConfigAsset(t *testing.T, ds *Datastore) {
 	assert.True(t, result)
 }
 
+func testMDMConfigAssetAIProviderKey(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	names := []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}
+	getKey := func() (string, error) {
+		assets, err := ds.GetAllMDMConfigAssetsByName(ctx, names, nil)
+		if err != nil {
+			return "", err
+		}
+		return string(assets[fleet.MDMAssetAIProviderAPIKey].Value), nil
+	}
+	countRows := func(deleted bool) int {
+		var n int
+		where := "deleted_at IS NULL"
+		if deleted {
+			where = "deleted_at IS NOT NULL"
+		}
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM mdm_config_assets WHERE name = ? AND "+where, fleet.MDMAssetAIProviderAPIKey))
+		return n
+	}
+
+	require.NoError(t, ds.InsertOrReplaceMDMConfigAsset(ctx, fleet.MDMConfigAsset{Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte("key-1")}))
+	key, err := getKey()
+	require.NoError(t, err)
+	require.Equal(t, "key-1", key)
+
+	// Stored encrypted.
+	var raw []byte
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &raw, "SELECT value FROM mdm_config_assets WHERE name = ? AND deleted_at IS NULL", fleet.MDMAssetAIProviderAPIKey))
+	require.NotContains(t, string(raw), "key-1")
+
+	// Replacing soft-deletes the old key.
+	require.NoError(t, ds.InsertOrReplaceMDMConfigAsset(ctx, fleet.MDMConfigAsset{Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte("key-2")}))
+	key, err = getKey()
+	require.NoError(t, err)
+	require.Equal(t, "key-2", key)
+	require.Equal(t, 1, countRows(false))
+	require.Equal(t, 1, countRows(true))
+
+	// After a private key change, the key can't be decrypted, which is told apart from other failures.
+	privateKey := ds.serverPrivateKey
+	ds.serverPrivateKey = strings.Repeat("x", len(privateKey))
+	_, err = getKey()
+	require.ErrorIs(t, err, fleet.ErrMDMConfigAssetUndecryptable)
+	ds.serverPrivateKey = privateKey
+
+	// Clearing soft-deletes it.
+	require.NoError(t, ds.DeleteMDMConfigAssetsByName(ctx, names))
+	_, err = getKey()
+	require.True(t, fleet.IsNotFound(err))
+	require.Equal(t, 0, countRows(false))
+	require.Equal(t, 2, countRows(true))
+}
+
 func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -12135,6 +12190,33 @@ func testGetNanoMDMEnrollmentDetails(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, details)
 	assert.True(t, details.BootstrapTokenEscrowed)
+
+	// unlock token: not set by default
+	assert.Nil(t, details.UnlockToken)
+
+	// set an unlock token and verify it round-trips
+	unlockTokenValue := "test-unlock-token-bytes"
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE nano_devices SET unlock_token=?, unlock_token_at=CURRENT_TIMESTAMP WHERE id = ?`, []byte(unlockTokenValue), host.UUID)
+		return err
+	})
+
+	details, err = ds.GetNanoMDMEnrollmentDetails(ctx, host.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, details)
+	require.NotNil(t, details.UnlockToken)
+	assert.Equal(t, unlockTokenValue, *details.UnlockToken)
+
+	// NULL unlock token returns nil
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE nano_devices SET unlock_token=NULL WHERE id = ?`, host.UUID)
+		return err
+	})
+
+	details, err = ds.GetNanoMDMEnrollmentDetails(ctx, host.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, details)
+	assert.Nil(t, details.UnlockToken)
 }
 
 func testGetNanoMDMUserEnrollment(t *testing.T, ds *Datastore) {
@@ -16344,4 +16426,45 @@ func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
 		"batch-host-b": "failed",
 		"batch-host-c": "pending",
 	}, decls)
+}
+
+func testGetAppleStoredAuthenticate(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	authenticate := func(idKey, id, serial string) string {
+		var serialEntry string
+		if serial != "" {
+			serialEntry = `<key>SerialNumber</key><string>` + serial + `</string>`
+		}
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>MessageType</key><string>Authenticate</string>
+<key>Topic</key><string>com.apple.mgmt.test</string>
+<key>` + idKey + `</key><string>` + id + `</string>` + serialEntry + `
+</dict></plist>`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		// the undecodable row's serial_number isn't returned, as only a decoded Authenticate is trusted
+		_, err := q.ExecContext(ctx, `INSERT INTO nano_devices (id, serial_number, authenticate) VALUES (?, ?, ?), (?, NULL, ?), (?, ?, ?)`,
+			"device-udid", "C02SERIAL", authenticate("UDID", "device-udid", "C02SERIAL"),
+			"user-enrollment-id", authenticate("EnrollmentID", "user-enrollment-id", ""),
+			"undecodable", "C02OTHER", "test",
+		)
+		return err
+	})
+
+	type stored struct {
+		enrollType mdm.EnrollType
+		serial     string
+	}
+	for id, want := range map[string]stored{
+		"device-udid":        {mdm.Device, "C02SERIAL"},
+		"user-enrollment-id": {mdm.UserEnrollmentDevice, ""},
+		"undecodable":        {},
+		"unknown":            {},
+	} {
+		enrollType, serial, err := ds.GetAppleStoredAuthenticate(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, stored{enrollType, serial}, id)
+	}
 }

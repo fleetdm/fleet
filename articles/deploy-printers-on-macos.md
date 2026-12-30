@@ -80,7 +80,7 @@ controls:
 
 ## Verify
 
-1. On the host's **Host details** page in Fleet, open the **Activity** tab and confirm the script or profile install shows a success status.
+1. On the host's **Host details** page in Fleet, check the **Activity** card on the **Details** tab and confirm the script or profile install shows a success status.
 2. On the host, open **System Settings > Printers & Scanners** and confirm the printer appears.
 3. Print a test page from the host to confirm the driver and connection both work, not just that the queue was created.
 

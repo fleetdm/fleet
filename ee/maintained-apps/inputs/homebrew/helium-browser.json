@@ -1,0 +1,8 @@
+{
+  "name": "Helium",
+  "slug": "helium-browser/darwin",
+  "unique_identifier": "net.imput.helium",
+  "token": "helium-browser",
+  "installer_format": "dmg",
+  "default_categories": ["Browsers"]
+}

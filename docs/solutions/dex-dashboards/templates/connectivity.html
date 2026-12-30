@@ -1,9 +1,10 @@
 <title>Connectivity</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); }
@@ -71,11 +72,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const QUALITY = [["excellent", "Excellent", "good"], ["good", "Good", "info"], ["fair", "Fair", "warn"], ["poor", "Poor", "bad"], ["unusable", "Unusable", "bad"]];
 const WEAK = new Set(["fair", "poor", "unusable"]);
 const PATHS = [["tunnel_active", "VPN tunnel", "info"], ["direct_connected", "Direct", "good"], ["disconnected", "Disconnected", "warn"]];
@@ -130,7 +131,7 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Reporting in the last 24 hours"),
       h("div", { class: "big" }, h("b", {}, fmt.n(in24)), h("span", {}, `of ${noun(rows.length)}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "Reporting within an hour"), h("b", {}, fmt.n(in1h))),
       h("div", { class: "rail-row" }, h("span", {}, "Not seen for 7+ days"), h("b", { class: silent.length ? "hl-bad" : null }, fmt.n(silent.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Weak Wi-Fi now"), h("b", {}, fmt.n(weak.length))),

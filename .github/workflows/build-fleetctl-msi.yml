@@ -100,6 +100,7 @@ jobs:
         uses: actions/setup-go@93397bea11091df50f3d7e59dc26a7711a8bcfbe # v4.1.0
         with:
           go-version-file: "go.mod"
+          cache: false
 
       - name: Build fleetctl binary
         run: |
@@ -137,7 +138,8 @@ jobs:
           curl -fSL -o wix314-binaries.zip \
             https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
           mkdir -p "$RUNNER_TEMP/wix"
-          unzip -q wix314-binaries.zip -d "$RUNNER_TEMP/wix"
+          # unzip is gone from windows-2022 runners (dropped from Git for Windows 2.56.1.windows.2)
+          7z x -y -bso0 -bsp0 wix314-binaries.zip -o"$RUNNER_TEMP/wix"
           echo "$RUNNER_TEMP/wix" >> $GITHUB_PATH
 
       - name: Setup DigiCert KeyLocker

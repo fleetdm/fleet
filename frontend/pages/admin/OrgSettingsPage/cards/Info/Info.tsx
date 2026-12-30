@@ -189,7 +189,7 @@ const Info = ({
     } else if (
       !isValidURL({ url: orgSupportURL, protocols: ["http", "https", "file"] })
     ) {
-      errors.org_support_url = "Organization support URL is not a valid URL";
+      errors.org_support_url = "Enter a valid organization support URL";
     }
 
     return errors;

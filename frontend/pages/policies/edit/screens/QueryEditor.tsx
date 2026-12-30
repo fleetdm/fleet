@@ -16,6 +16,8 @@ import debounce from "utilities/debounce";
 import deepDifference from "utilities/deep_difference";
 import { getPathWithQueryParams } from "utilities/url";
 
+import { notifyAutofillError } from "./helpers";
+
 interface IQueryEditorProps {
   router: InjectedRouter;
   baseClass: string;
@@ -112,7 +114,7 @@ const QueryEditor = ({
         setLastEditedQueryDescription(autofillResponse.description);
       } catch (error) {
         console.log(error);
-        notify.error("Couldn't autofill policy data.", { response: error });
+        notifyAutofillError(error);
       }
       setIsFetchingAutofillDescription(false);
     }
@@ -135,7 +137,7 @@ const QueryEditor = ({
         setLastEditedQueryResolution(autofillResponse.resolution);
       } catch (error) {
         console.log(error);
-        notify.error("Couldn't autofill policy data.", { response: error });
+        notifyAutofillError(error);
       }
       setIsFetchingAutofillResolution(false);
     }

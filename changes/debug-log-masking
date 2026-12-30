@@ -1,0 +1,1 @@
+- Per-host debug logging (`server_settings.debug_host_ids`) now masks sensitive values in the request and response bodies it logs.

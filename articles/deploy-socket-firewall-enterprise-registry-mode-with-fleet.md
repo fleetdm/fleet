@@ -28,7 +28,7 @@ software:
       self_service: true
 ```
 
-In the Fleet UI, go to **Software**, select the fleet, click **Add software**, choose the **Fleet-maintained apps** tab, and add **Docker Desktop**. See the [Fleet-maintained apps guide](https://fleetdm.com/guides/fleet-maintained-apps) for details.
+In the Fleet UI, go to **Software**, select the fleet, click **Add software**, choose the **Fleet-maintained** tab, and add **Docker Desktop**. See the [Fleet-maintained apps guide](https://fleetdm.com/guides/fleet-maintained-apps) for details.
 
 > **Note:** Docker Desktop runs inside a signed-in user's session, so a firewall container on a laptop stops when the user signs out and can't be started by a Fleet script, which runs as root or SYSTEM. Run the always-on firewall on a Linux host with Docker Engine, and use Docker Desktop for local testing.
 
@@ -152,7 +152,7 @@ The `socket.yml` routes npm, PyPI, crates.io, and the Go module proxy. Socket al
 
 > **Note:** Socket's example pins nothing and pulls `latest`. For a production firewall, pin an image tag and bump it deliberately, the same way you would any other service.
 
-Give the firewall host a manual label so the deploy script and its policy only target that host. Then register the script and a policy that checks the container is running:
+Give the firewall host a manual label so the deploy script and its policy only target that host. Manual labels match hosts by serial number, UUID, or Fleet host ID, not hostname. Then register the script and a policy that checks the container is running:
 
 ```yaml
 labels:
@@ -160,7 +160,7 @@ labels:
     description: Linux hosts that run the Socket Registry Firewall container.
     label_membership_type: manual
     hosts:
-      - sfw-01
+      - SFW01SERIAL # The firewall host's serial number or UUID
 
 controls:
   scripts:
@@ -256,7 +256,7 @@ controls:
       - path: ../lib/socket-firewall/socket-firewall-ca.mobileconfig
 ```
 
-In the Fleet UI, go to **Controls > OS settings > Custom settings** and upload the profile. Socket's docs also show `security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain` for a one-off machine. The profile is the right tool for a managed fleet because it needs no interaction and is removed cleanly if you delete it.
+In the Fleet UI, go to **Controls > OS settings > Configuration profiles**, click **Add profile** > **Create manually**, and upload the profile. Socket's docs also show `security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain` for a one-off machine. The profile is the right tool for a managed fleet because it needs no interaction and is removed cleanly if you delete it.
 
 ### macOS and Linux script
 

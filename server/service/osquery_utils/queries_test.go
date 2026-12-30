@@ -870,6 +870,86 @@ func TestGetDetailQueries(t *testing.T) {
 	}
 }
 
+// As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not
+// use tables backed by external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
+func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
+	ac := fleet.AppConfig{MDM: fleet.MDM{
+		EnabledAndConfigured:        true,
+		WindowsEnabledAndConfigured: true,
+		WindowsSettings:             fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		RequireBitLockerPIN:         optjson.SetBool(true),
+	}}
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
+	require.Contains(t, queries, "tpm_pin_config_verify")
+	for name, q := range queries {
+		assert.NotContains(t, q.Discovery, "bitlocker_key_protectors", name)
+	}
+}
+
+// TestBitLockerProtectorGatedQueries runs the queries that act on missing protectors as SQL and ingests what they return. The
+// registry always calls for a command, so only the protectors decide whether one is sent.
+func TestBitLockerProtectorGatedQueries(t *testing.T) {
+	relax := bitlockerPolicyQueries["bitlocker_startup_policy_relax"]
+	tpmPIN := tpmPINQueries["tpm_pin_config_verify"]
+
+	tests := []struct {
+		name       string
+		protectors []int
+		wantRelax  bool
+		wantTPMPIN bool
+	}{
+		{name: "no protectors", wantRelax: true, wantTPMPIN: true},
+		{name: "recovery key only", protectors: []int{3}, wantRelax: true, wantTPMPIN: true},
+		{name: "TPM only", protectors: []int{1, 3}, wantTPMPIN: true},
+		{name: "external startup key", protectors: []int{2, 3}, wantTPMPIN: true},
+		{name: "TPM and PIN", protectors: []int{3, 4}},
+		{name: "TPM and startup key", protectors: []int{3, 5}, wantTPMPIN: true},
+		{name: "TPM, PIN, and startup key", protectors: []int{3, 6}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, err := sqlx.Open("sqlite3", ":memory:")
+			require.NoError(t, err)
+			defer db.Close()
+			db.SetMaxOpenConns(1) // each connection to :memory: is its own database
+			db.MustExec(`
+				CREATE TABLE registry (key TEXT, path TEXT, name TEXT, data TEXT);
+				CREATE TABLE bitlocker_key_protectors (drive_letter TEXT, key_protector_type INTEGER);
+				INSERT INTO bitlocker_key_protectors VALUES ('D:', 1), ('D:', 4)`)
+			const fveKey = `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE`
+			db.MustExec(`INSERT INTO registry VALUES (?, ?, 'UseTPM', ?)`,
+				fveKey, fveKey+`\UseTPM`, strconv.Itoa(microsoft_mdm.PolicyOptDropdownDisallowed))
+			for _, protector := range tt.protectors {
+				db.MustExec(`INSERT INTO bitlocker_key_protectors VALUES ('C:', ?)`, protector)
+			}
+
+			sendsCommand := func(q DetailQuery) bool {
+				sqlRows, err := db.Queryx(q.Query)
+				require.NoError(t, err)
+				defer sqlRows.Close()
+				var rows []map[string]string
+				for sqlRows.Next() {
+					values := make(map[string]any)
+					require.NoError(t, sqlRows.MapScan(values))
+					row := make(map[string]string, len(values))
+					for name, value := range values {
+						row[name] = fmt.Sprint(value)
+					}
+					rows = append(rows, row)
+				}
+				require.NoError(t, sqlRows.Err())
+
+				ds := new(mock.Store)
+				ds.MDMWindowsInsertCommandForHostsFunc = func(context.Context, []string, *fleet.MDMWindowsCommand) error { return nil }
+				require.NoError(t, q.DirectIngestFunc(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{ID: 1, UUID: "test-uuid"}, ds, rows))
+				return ds.MDMWindowsInsertCommandForHostsFuncInvoked
+			}
+			require.Equal(t, tt.wantRelax, sendsCommand(relax))
+			require.Equal(t, tt.wantTPMPIN, sendsCommand(tpmPIN))
+		})
+	}
+}
+
 func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 	globalOn := &fleet.AppConfig{MDM: fleet.MDM{
 		LinuxSettings: fleet.LinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
@@ -1151,6 +1231,44 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, c.wantUUID, host.UUID)
 			require.Equal(t, "new-hostname", host.Hostname)
+			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
+		})
+	}
+}
+
+func TestDetailQueriesSystemInfoSerial(t *testing.T) {
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
+
+	const storedSerial = "C02XK1ZZJG5H"
+	cases := []struct {
+		name        string
+		stored      string
+		reported    string
+		wantSerial  string
+		wantWarnLog bool
+	}{
+		{"first report sets the serial", "", storedSerial, storedSerial, false},
+		{"same serial", storedSerial, storedSerial, storedSerial, false},
+		{"case-only difference keeps the stored serial", storedSerial, strings.ToLower(storedSerial), storedSerial, false},
+		{"different serial is ignored", storedSerial, "C02OTHERJG5H", storedSerial, true},
+		{"empty serial is ignored", storedSerial, "", storedSerial, false},
+		{"placeholder serial is ignored", storedSerial, "Default string", storedSerial, false},
+		{"placeholder serial on a host without one", "", "Default string", "", false},
+		{"-1 is ignored", storedSerial, "-1", storedSerial, false},
+		{"recorded placeholder is replaced", "Default string", storedSerial, storedSerial, false},
+		{"recorded placeholder is cleared by a placeholder", "System Serial Number", "Default string", "", false},
+		{"recorded -1 is replaced", "-1", storedSerial, storedSerial, false},
+		{"recorded repeated character is replaced", "0", storedSerial, storedSerial, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			host := fleet.Host{UUID: "host-uuid", HardwareSerial: c.stored}
+
+			err := ingest(t.Context(), logger, &host, []map[string]string{{"uuid": "host-uuid", "hardware_serial": c.reported}})
+			require.NoError(t, err)
+			require.Equal(t, c.wantSerial, host.HardwareSerial)
 			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
 		})
 	}
@@ -1523,6 +1641,9 @@ func TestDirectIngestMDMMacPersonalEnrollment(t *testing.T) {
 func TestDirectIngestMDMWindows(t *testing.T) {
 	ds := new(mock.Store)
 	ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+		return nil, &notFoundErrorForTest{}
+	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
 		return nil, &notFoundErrorForTest{}
 	}
 	cases := []struct {
@@ -5284,6 +5405,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 	ctx := t.Context()
 	testHost := &fleet.Host{UUID: "test-uuid", ID: 1}
 
+	noPIN := map[string]string{"name": "tpm_pin_set", "data": "0"}
 	// policyRows builds the registry rows for a host already configured the way Fleet's PIN flow needs, with overrides
 	// applied. An override with an empty value removes that registry value.
 	policyRows := func(overrides map[string]string) []map[string]string {
@@ -5296,7 +5418,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			"UseTPM": strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional),
 		}
 		maps.Copy(values, overrides)
-		var rows []map[string]string
+		rows := []map[string]string{noPIN}
 		for name, data := range values {
 			if data != "" {
 				rows = append(rows, map[string]string{"name": name, "data": data})
@@ -5322,8 +5444,18 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 		{
 			name:    "no policy key",
 			host:    testHost,
-			rows:    []map[string]string{},
+			rows:    []map[string]string{noPIN},
 			wantCmd: true,
+		},
+		{
+			name: "a PIN is already set",
+			host: testHost,
+			rows: []map[string]string{{"name": "tpm_pin_set", "data": "1"}},
+		},
+		{
+			name: "whether a PIN is set is unknown",
+			host: testHost,
+			rows: []map[string]string{},
 		},
 		{
 			name: "everything already configured",
@@ -5345,6 +5477,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			name: "registry value names match regardless of case",
 			host: testHost,
 			rows: []map[string]string{
+				noPIN,
 				{"name": "usetpmpin", "data": strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional)},
 				{"name": "USEENHANCEDPIN", "data": "1"},
 			},
@@ -5451,7 +5584,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			return errors.New("insert failed")
 		}
 		ingestFunc := tpmPINQueries["tpm_pin_config_verify"].DirectIngestFunc
-		require.ErrorContains(t, ingestFunc(ctx, logger, testHost, ds, []map[string]string{}), "insert failed")
+		require.ErrorContains(t, ingestFunc(ctx, logger, testHost, ds, []map[string]string{noPIN}), "insert failed")
 	})
 }
 
@@ -6197,6 +6330,73 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 
 	assert.True(t, gotEnrolled)
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
+}
+
+func TestDirectIngestMDMWindowsZeroTouchIsAutomatic(t *testing.T) {
+	t.Parallel()
+
+	fleetRow := map[string]string{
+		"discovery_service_url": "https://example.com/api/mdm/microsoft/discovery",
+		"provider_id":           fleet.WellKnownMDMFleet,
+		"installation_type":     "Client",
+	}
+	otherMDMRow := map[string]string{
+		"discovery_service_url": "https://other-mdm.example.com/discovery",
+		"provider_id":           "Some_ID",
+		"installation_type":     "Client",
+	}
+	cases := []struct {
+		name          string
+		row           map[string]string
+		zeroTouch     *fleet.WindowsZeroTouchHost
+		wantAutomatic bool
+	}{
+		{name: "held for its sign-in", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchAwaitingSignIn},
+			wantAutomatic: true},
+		{name: "set up", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}, wantAutomatic: true},
+		{name: "not zero-touch", row: fleetRow},
+		{name: "zero-touch host enrolled in another MDM", row: otherMDMRow,
+			zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+				return nil, &notFoundErrorForTest{}
+			}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				if c.zeroTouch == nil {
+					return nil, &notFoundErrorForTest{}
+				}
+				return c.zeroTouch, nil
+			}
+			var gotEnrolled, gotAutomatic bool
+			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
+				installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
+			) error {
+				gotEnrolled, gotAutomatic = enrolled, installedFromDep
+				return nil
+			}
+
+			host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+			require.NoError(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{c.row}))
+			assert.True(t, gotEnrolled)
+			assert.Equal(t, c.wantAutomatic, gotAutomatic)
+		})
+	}
+
+	t.Run("a failed lookup fails the ingestion", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+			return nil, &notFoundErrorForTest{}
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, errors.New("database is down")
+		}
+		host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+		require.Error(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{fleetRow}))
+		require.False(t, ds.SetOrUpdateMDMDataFuncInvoked, "a wrong label must not be written")
+	})
 }
 
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.
@@ -7035,6 +7235,188 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 				return
 			}
 			require.Equal(t, []string{"salt-for-" + tc.want}, got)
+		})
+	}
+}
+
+// TestSoftwareWindowsApplicationID runs the Windows software query against sqlite, which osquery embeds.
+func TestSoftwareWindowsApplicationID(t *testing.T) {
+	newDB := func(t *testing.T, programsColumns string) *sql.DB {
+		db, err := sql.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		for _, stmt := range []string{
+			`CREATE TABLE users (uid INTEGER, gid INTEGER, uuid TEXT, username TEXT, type TEXT, shell TEXT, directory TEXT)`,
+			`CREATE TABLE "groups" (gid INTEGER, groupname TEXT)`,
+			`CREATE TABLE programs (` + programsColumns + `)`,
+			`CREATE TABLE ie_extensions (name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, path TEXT)`,
+			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, path TEXT)`,
+			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, path TEXT)`,
+			`INSERT INTO users VALUES (1001, 1001, 'u1', 'alice', 'local', 'C:\Windows\system32\cmd.exe', 'C:\Users\alice')`,
+			`INSERT INTO chrome_extensions VALUES (1001, 'uBlock', '1.0', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'chrome', 'C:\ext')`,
+		} {
+			_, err = db.Exec(stmt)
+			require.NoError(t, err, stmt)
+		}
+		return db
+	}
+
+	t.Run("osquery 5.17.0 programs columns", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT, package_family_name TEXT, upgrade_code TEXT`)
+		_, err := db.Exec(`INSERT INTO programs (name, version, publisher, install_location, package_family_name, upgrade_code) VALUES
+			('Codex', '1.0.0.0', 'OpenAI', 'C:\Program Files\WindowsApps\OpenAI.Codex', 'OpenAI.Codex_2p2nqsd0c76g0', ''),
+			('7-Zip', '24.09', 'Igor Pavlov', 'C:\Program Files\7-Zip', '', '{23170F69-40C1-2702-0000-000004000000}')`)
+		require.NoError(t, err)
+
+		rows, err := db.Query(softwareWindows.Query)
+		require.NoError(t, err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		require.Equal(t, "application_id", cols[len(cols)-1])
+
+		got := map[string][2]string{}
+		for rows.Next() {
+			var name, version, extensionID, extensionFor, source, vendor, installedPath, upgradeCode, applicationID string
+			require.NoError(t, rows.Scan(&name, &version, &extensionID, &extensionFor, &source, &vendor, &installedPath, &upgradeCode, &applicationID))
+			got[name] = [2]string{source, applicationID}
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[string][2]string{
+			"Codex":  {"programs", "OpenAI.Codex_2p2nqsd0c76g0"},
+			"7-Zip":  {"programs", ""},
+			"uBlock": {"chrome_extensions", ""},
+		}, got)
+	})
+
+	t.Run("osquery 5.16.0 programs columns fail", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT`)
+		_, err := db.Exec(softwareWindows.Query)
+		require.ErrorContains(t, err, "no such column")
+	})
+
+	t.Run("Fleet Free includes the query", func(t *testing.T) {
+		queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
+		require.Contains(t, queries, "software_windows")
+		require.Equal(t, softwareWindows.Query, queries["software_windows"].Query)
+		require.Contains(t, queries["software_windows"].Query, "package_family_name AS application_id")
+	})
+}
+
+func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
+	ds := new(mock.Store)
+	host := &fleet.Host{ID: 1, Platform: "windows"}
+	var ingested []fleet.Software
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ingested = software
+		return nil, nil
+	}
+	ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, sPaths map[string]fleet.ExecutableHashes, result *fleet.UpdateHostSoftwareDBResult) error {
+		return nil
+	}
+
+	row := func(name, source, applicationID, upgradeCode string) map[string]string {
+		return map[string]string{
+			"name": name, "version": "1.0", "source": source, "vendor": "", "installed_path": "",
+			"extension_id": "", "extension_for": "", "upgrade_code": upgradeCode, "application_id": applicationID,
+		}
+	}
+	rows := []map[string]string{
+		row("Codex", "programs", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("Codex smart quote", "programs", "OpenAI.Codex\u2019_2p2nqsd0c76g0", ""),
+		row("Wildcard", "programs", "Microsoft.*_8wekyb3d8bbwe", ""),
+		row("Empty", "programs", "", ""),
+		row("Extension", "chrome_extensions", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("7-Zip", "programs", "", "{23170F69-40C1-2702-0000-000004000000}"),
+	}
+	rows[4]["extension_id"] = "cjpalhdlnbpafiamejdnhcphjbkeiagm"
+	rows[4]["extension_for"] = "chrome"
+
+	require.NoError(t, directIngestSoftware(t.Context(), slog.New(slog.DiscardHandler), host, ds, rows))
+	require.Len(t, ingested, len(rows))
+	byName := map[string]fleet.Software{}
+	for _, s := range ingested {
+		byName[s.Name] = s
+	}
+	require.Equal(t, new("OpenAI.Codex_2p2nqsd0c76g0"), byName["Codex"].ApplicationID)
+	for _, name := range []string{"Codex smart quote", "Wildcard", "Empty", "Extension", "7-Zip"} {
+		require.Nil(t, byName[name].ApplicationID, name)
+	}
+
+	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
+	require.NoError(t, err)
+	require.Equal(t, *want, byName["7-Zip"])
+}
+
+// TestSoftwareMacOSHashingSkipsWriteProtectedApps runs the codesign and executable hash override
+// queries against sqlite, which osquery embeds. Apps on the sealed system volume (and its
+// cryptexes, where Safari lives) or SIP-protected /Library/Apple can't be modified, so they aren't
+// signed-checked or hashed; apps on the writable volume still are.
+func TestSoftwareMacOSHashingSkipsWriteProtectedApps(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	paths := []string{
+		"/System/Applications/Music.app",
+		"/System/Library/CoreServices/PassViewer.app",
+		"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+		"/Library/Apple/System/Library/CoreServices/XProtect.app",
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+	wantKept := []string{
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+
+	_, err = db.Exec(`
+		CREATE TABLE apps (path TEXT);
+		CREATE TABLE codesign (path TEXT);
+		CREATE TABLE executable_hashes (path TEXT);`)
+	require.NoError(t, err)
+	for _, p := range paths {
+		for _, insert := range []string{
+			`INSERT INTO apps VALUES (?)`,
+			`INSERT INTO codesign VALUES (?)`,
+			`INSERT INTO executable_hashes VALUES (?)`,
+		} {
+			_, err = db.Exec(insert, p)
+			require.NoError(t, err)
+		}
+	}
+
+	for _, name := range []string{"macos_codesign", "macos_executable_sha256"} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := db.Query(SoftwareOverrideQueries[name].Query)
+			require.NoError(t, err)
+			defer rows.Close()
+			cols, err := rows.Columns()
+			require.NoError(t, err)
+			pathIdx := slices.Index(cols, "path")
+			require.NotEqual(t, -1, pathIdx)
+
+			var got []string
+			for rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				require.NoError(t, rows.Scan(ptrs...))
+				got = append(got, vals[pathIdx].(string))
+			}
+			require.NoError(t, rows.Err())
+			require.ElementsMatch(t, wantKept, got)
 		})
 	}
 }

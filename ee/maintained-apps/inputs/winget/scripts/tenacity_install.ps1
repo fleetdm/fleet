@@ -8,7 +8,7 @@ $exeFilePath = "${env:INSTALLER_PATH}"
 
 $displayNameLike = "Tenacity *"
 $publisher = "Tenacity Team"
-$installDir = "${env:ProgramFiles(x86)}\Tenacity\"
+$installDirs = @("$env:ProgramFiles\Tenacity\", "${env:ProgramFiles(x86)}\Tenacity\")
 $installArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS'
 
 $installTimeoutSeconds = 600
@@ -18,6 +18,21 @@ $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
+
+function Stop-RunningApp {
+    $dirs = @($installDirs) + @(Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -like $displayNameLike -and $_.InstallLocation } |
+        ForEach-Object { $_.InstallLocation.TrimEnd('\') + '\' })
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $proc = $_
+        $proc.Path -and ($dirs | Where-Object { $proc.Path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+    })
+    if ($running) {
+        Write-Host "Stopping running Tenacity processes: $(($running | ForEach-Object { $_.Name }) -join ', ')"
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    }
+}
 
 function Get-AppEntries {
     Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
@@ -38,9 +53,7 @@ try {
 
     # Setup can't replace files a running copy holds, and can't close another
     # user's session from SYSTEM, so stop the app first.
-    Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
-        Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-RunningApp
 
     # A stopped installer must not pass on a version that was already installed.
     $previousVersions = @(Get-AppEntries | ForEach-Object { $_.DisplayVersion })

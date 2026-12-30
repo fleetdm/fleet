@@ -234,7 +234,7 @@ If you deploy the Claude Code profile to your Macs, leave out the macOS policy. 
          path: ../platforms/windows/scripts/claude-desktop-settings.ps1
    ```
 
-To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then select **Manage automations > Run script**, check each policy, and pick its script.
+To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then, for each policy, select the pencil icon in its **Automation** column, choose **Run script** from the **Automation** dropdown, select its script, and select **Save**.
 
 > **Note:** Changing the JSON in a script changes the file's hash, so update `<sha256>` in the policy at the same time. Hosts then fail the policy and pick up the new file. Fleet runs the script when a policy newly fails and tries it up to three times in total. See [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script).
 

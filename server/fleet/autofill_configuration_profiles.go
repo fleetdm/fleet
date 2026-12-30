@@ -23,8 +23,7 @@ const (
 )
 
 const (
-	AutofillConfigProfileLimitReachedReason      = "You have reached the monthly limit for AI-generated configuration profiles."
-	AutofillConfigProfileMissingPrivateKeyReason = "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"
+	AutofillConfigProfileLimitReachedReason = "You have reached the monthly limit for AI-generated configuration profiles."
 )
 
 // AutofilledConfigProfile is a generated profile that passed the checks Fleet

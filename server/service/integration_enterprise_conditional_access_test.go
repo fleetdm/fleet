@@ -2304,15 +2304,6 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessGoogle() {
 	require.Equal(t, "service_account_key", name)
 	g.requireCalls(nil, nil, nil)
 
-	// Without a server private key the key can't be stored, so nothing is called.
-	testSetEmptyPrivateKey = true
-	res = s.Do("POST", "/api/latest/fleet/conditional_access/google", connectGoogleConditionalAccessRequest{
-		CustomerID: "C02cajzvg", AdminEmail: "admin@example.com", ServiceAccountKey: json.RawMessage(key),
-	}, http.StatusUnprocessableEntity)
-	testSetEmptyPrivateKey = false
-	require.Contains(t, extractServerErrorText(res.Body), "private key")
-	g.requireCalls(nil, nil, nil)
-
 	// Both writes are authorized: global admins and gitops only (the policy has its own test).
 	maintainer := &fleet.User{Name: "GCA maintainer", Email: "gca-maintainer@example.com", GlobalRole: new(fleet.RoleMaintainer)}
 	require.NoError(t, maintainer.SetPassword(test.GoodPassword, 10, 10))
