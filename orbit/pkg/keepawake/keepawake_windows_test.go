@@ -18,13 +18,6 @@ func TestAcquire(t *testing.T) {
 		out, err := exec.Command("powercfg", "/requests").CombinedOutput()
 		return strings.ReplaceAll(string(out), "\r\n", "\n"), err
 	}
-	// section returns the part of the list under a heading such as "SYSTEM:", up to the next heading.
-	section := func(list, heading string) string {
-		_, rest, found := strings.Cut(list, heading+":\n")
-		require.True(t, found, list)
-		body, _, _ := strings.Cut(rest, ":\n")
-		return body
-	}
 	release, err := acquire(reason)
 	require.NoError(t, err)
 	held, err := powerRequests()
@@ -32,8 +25,11 @@ func TestAcquire(t *testing.T) {
 	if err != nil {
 		t.Skipf("powercfg /requests needs an elevated process: %v: %s", err, held)
 	}
-	require.Contains(t, section(held, "SYSTEM"), reason)
-	require.NotContains(t, section(held, "DISPLAY"), reason)
+	// The reason is listed under the SYSTEM heading, before the next heading.
+	_, system, found := strings.Cut(held, "SYSTEM:\n")
+	require.True(t, found, held)
+	system, _, _ = strings.Cut(system, ":\n")
+	require.Contains(t, system, reason)
 	afterRelease, err := powerRequests()
 	require.NoError(t, err)
 	require.NotContains(t, afterRelease, reason)

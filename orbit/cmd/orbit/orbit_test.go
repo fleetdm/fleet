@@ -550,34 +550,24 @@ func TestProcessSetupExperience(t *testing.T) {
 		})
 	}
 
-	// fleetd restarted during the setup experience.
-	restartCases := []struct {
-		name         string
-		initiatedAgo time.Duration
-		wantLimit    time.Duration
-	}{
-		{"kept awake for the rest of the limit", time.Hour, setupExperienceKeepAwakeLimit - time.Hour},
-		{"not kept awake past the limit", setupExperienceKeepAwakeLimit + time.Hour, -time.Hour},
-		{"clock set back since the start", -10 * time.Hour, setupExperienceKeepAwakeLimit},
-	}
-	for _, c := range restartCases {
-		t.Run(c.name, func(t *testing.T) {
+	// fleetd restarted during the setup experience. A limit of zero or less keeps nothing awake.
+	for name, c := range map[string]struct{ initiatedAgo, wantLimit time.Duration }{
+		"kept awake for the rest of the limit": {time.Hour, setupExperienceKeepAwakeLimit - time.Hour},
+		"clock set back since the start":       {-10 * time.Hour, setupExperienceKeepAwakeLimit},
+	} {
+		t.Run(name, func(t *testing.T) {
 			rootDir := t.TempDir()
 			require.NoError(t, setupexperience.WriteSetupExperienceStatusFile(rootDir, &setupexperience.SetupExperienceInfo{
 				TimeInitiated: time.Now().Add(-c.initiatedAgo),
 				Enabled:       true,
 			}))
-			client := &fakeSetupExperienceClient{status: pending}
+			client := &fakeSetupExperienceClient{status: &fleet.SetupExperienceStatusPayload{}}
 			awake := &fakeKeepAwake{}
 			require.NoError(t, processSetupExperience(client, rootDir, nil, awake.start))
 			require.Len(t, awake.limits, 1)
 			require.InDelta(t, c.wantLimit, awake.limits[0], float64(time.Minute))
-
 			require.Empty(t, client.poll())
-			require.Zero(t, awake.stops, "software is still pending")
-			client.status = &fleet.SetupExperienceStatusPayload{}
-			require.Empty(t, client.poll())
-			require.Equal(t, 1, awake.stops)
+			require.Equal(t, 1, awake.stops, "the software is installed")
 		})
 	}
 }

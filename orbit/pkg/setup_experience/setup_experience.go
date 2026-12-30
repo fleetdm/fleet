@@ -371,7 +371,7 @@ func (s *LinuxSetupExperiencer) Run(_ *fleet.OrbitConfig) error {
 	}
 
 	if sinceStart := time.Since(info.TimeInitiated); len(payload.Software) == 0 && sinceStart >= 0 && sinceStart < itemsWait {
-		// Fleet queued software, so an empty status this soon is a read replica behind that write.
+		// Fleet queued software, so an empty status this soon may be a stale read, such as from a read replica.
 		return nil
 	}
 	if setupExperienceDone(payload) {

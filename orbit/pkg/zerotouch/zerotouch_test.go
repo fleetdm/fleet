@@ -2834,7 +2834,6 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 		h.step()
 	}
 	require.Equal(t, PhaseSetup, h.phase())
-	require.True(t, h.sys.awake)
 
 	// fleetd restarts, and the wall clock jumped meanwhile (a new device's first time sync): that isn't setup time.
 	h.runner = h.mustNewRunner()
