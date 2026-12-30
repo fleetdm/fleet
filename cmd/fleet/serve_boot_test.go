@@ -18,7 +18,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
 	testing_utils "github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
-	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,6 +156,8 @@ func TestRunServeCmd(t *testing.T) {
 		t.Setenv("FLEET_SERVER_PRIVATE_KEY", strings.Repeat("a", 32))
 		// Without this, a request to the loopback listener below would be blocked before reaching it.
 		t.Setenv("FLEET_SERVER_BYPASS_NETWORK_BLOCKING", "true")
+		t.Setenv("FLEET_SERVER_URL_PREFIX", "/fleet")
+		serverAddr += "/fleet"
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := runServe(ctx)
@@ -176,9 +177,6 @@ func TestRunServeCmd(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}))
 		defer serverURLListener.Close()
-
-		// In test binaries fleetctl takes its address from this variable, which the server has already read by now.
-		t.Setenv("FLEET_SERVER_ADDRESS", service.InternalBaseURL)
 
 		body, err := json.Marshal(map[string]any{
 			"admin":      map[string]any{"name": "Admin", "email": "admin@example.com", "password": "p4ssw0rd.123456"},
