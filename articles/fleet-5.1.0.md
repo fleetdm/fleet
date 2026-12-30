@@ -95,7 +95,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 ### Changes that may require action
 
 - **Breaking change:** Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you're a managed-cloud customer, you don't need to do anything. If you self-host Fleet and don't have a key, generate one with `openssl rand -base64 32` and add it before you upgrade. If you already have a key, keep using it. If you run `fleet prepare db` in a separate job, give that job the same key. This ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
-- **Breaking change:** This only affects you if an iOS, iPadOS, or tvOS app's configuration looks like this, with `Command` as the only top-level key and the app's own settings directly under it:
+- **Breaking change:** This only affects you if an iOS or iPadOS app's configuration looks like this, with `Command` as the only top-level key and the app's own settings directly under it:
 
   ```xml
   <dict>
