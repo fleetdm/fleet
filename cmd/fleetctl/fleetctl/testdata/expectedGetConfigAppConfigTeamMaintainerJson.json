@@ -19,6 +19,21 @@
       "ai_sessions_disabled": false,
       "mcp_disabled": false
     },
+    "smtp_settings": {
+      "enable_smtp": false,
+      "configured": false,
+      "sender_address": "",
+      "server": "",
+      "port": 0,
+      "authentication_type": "",
+      "user_name": "",
+      "password": "",
+      "enable_ssl_tls": false,
+      "authentication_method": "",
+      "domain": "",
+      "verify_ssl_certs": false,
+      "enable_start_tls": false
+    },
     "host_expiry_settings": {
       "host_expiry_enabled": false,
       "host_expiry_window": 0
