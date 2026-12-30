@@ -6279,7 +6279,8 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestVPPTokenMovesToNewFleet() {
 		{name: "software excepted from GitOps", fleetName: "Fleet A", before: appleApp, softwareExcepted: true},
 		{name: "Windows app needs no token", fleetName: "Fleet A", before: noApps, after: windowsApp, want: []string{msChatGPTID + " -"}},
 	} {
-		s.T().Run(tc.name, func(t *testing.T) {
+		t := s.T()
+		s.Run(tc.name, func() {
 			defer s.TearDownTest()
 			ctx := t.Context()
 			startFakeMicrosoftStore(t)
