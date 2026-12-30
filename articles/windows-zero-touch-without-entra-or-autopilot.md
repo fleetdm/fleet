@@ -116,11 +116,13 @@ After you place the files on a computer, you can capture it as an image to keep 
 2. Windows shows **Setting up your device** and Fleet's **Authentication required** page. They select **Sign in**, which opens your IdP's sign-in page.
 3. They sign in with their work account.
 4. Fleet installs their software and shows progress on screen.
-5. They choose a password for their new Windows account. Windows signs them in.
+5. They enter their IdP password on the Windows sign-in screen. Fleet creates their Windows account with that password, and Windows signs them in.
 
-> **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
+> **Note:** Using the IdP password requires [account provisioning](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet). Without it, the end user chooses a new password at point 5 above.
 
 Setup takes a few minutes, depending on how much software you add.
+
+After setup, account provisioning keeps the Windows password in sync with the IdP password (Fleet 5.4.0 and later). When the end user's IdP password changes, they sign in to Windows with the new one, and Fleet updates their Windows password to match.
 
 ## Set up a computer again
 
