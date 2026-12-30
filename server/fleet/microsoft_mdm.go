@@ -29,6 +29,8 @@ const (
 	// WindowsMDMUnlinkedEnrollmentRefetchPrefix marks, per enrollment row ID, that an unlinked enrollment already requested its one host
 	// refetch.
 	WindowsMDMUnlinkedEnrollmentRefetchPrefix = "mwerefetch:"
+	// WindowsZeroTouchUnmovedEnrollmentRefetchPrefix marks, per enrollment row ID, a refetch already requested for an unmoved enrollment.
+	WindowsZeroTouchUnmovedEnrollmentRefetchPrefix = "wztrefetch:"
 )
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -933,6 +935,11 @@ type MDMWindowsHostConfigState struct {
 	// It is denormalized from host_bitlocker_pin_requests so the orbit config poll can answer "is a PIN waiting?" from the
 	// enrollment row it already reads. That table is the source of truth; setBitLockerPINPendingFlag keeps this column in step.
 	BitLockerPINRequestPending bool
+	// EnrollmentID is the enrollment row's, and EnrolledAt is when Fleet created the row: each enrollment replaces the device's row.
+	// AccountSID is the account fleetd moved the enrollment to, empty until then.
+	EnrollmentID uint
+	EnrolledAt   time.Time
+	AccountSID   string
 }
 
 type MDMWindowsEnrolledDevice struct {

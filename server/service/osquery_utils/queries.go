@@ -730,8 +730,11 @@ var extraDetailQueries = map[string]DetailQuery{
 			-- old enrollments that aren't completely cleaned up may still be around
 			-- in the registry so we want to make sure we return the one with an actual
 			-- discovery URL set if there is one. LENGTH is used here to prefer those
-			-- with actual URLs over empty string/null if there are multiple
-					ORDER BY LENGTH(e.discovery_service_url) DESC
+			-- with actual URLs over empty string/null if there are multiple.
+			-- An enrollment that Windows finished has a provider ID too, and comes
+			-- before one that it left unfinished.
+					ORDER BY (COALESCE(e.discovery_service_url, '') <> '' AND COALESCE(e.provider_id, '') <> '') DESC,
+						LENGTH(e.discovery_service_url) DESC
 					LIMIT 1;
 		`,
 		DirectIngestFunc: directIngestMDMWindows,
@@ -3507,16 +3510,70 @@ func deduceMDMNameWindows(data map[string]string) string {
 	return fleet.MDMNameFromServerURL(serverURL)
 }
 
-func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	if len(rows) == 0 {
-		// no mdm information in the registry
-		return ds.SetOrUpdateMDMData(ctx, host.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
+// WindowsEnrollmentInProgressTimeLimit is how long after a device enrolled it may show the enrollment unfinished: Windows is still
+// making it. A host details report from that time may also have read the registry before the enrollment was there.
+const WindowsEnrollmentInProgressTimeLimit = 5 * time.Minute
+
+// windowsEnrollmentIsRecent reports whether the host enrolled in this server's Windows MDM less than
+// WindowsEnrollmentInProgressTimeLimit ago.
+func windowsEnrollmentIsRecent(ctx context.Context, ds fleet.Datastore, hostUUID string) (bool, error) {
+	appConfig, err := ds.AppConfig(ctx)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get app config to check for a recent windows mdm enrollment")
 	}
+	if !appConfig.MDM.WindowsEnabledAndConfigured {
+		return false, nil
+	}
+	state, err := ds.GetMDMWindowsHostConfigState(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, ctxerr.Wrap(ctx, err, "get windows host config state to check for a recent enrollment")
+	}
+	return state != nil && time.Since(state.EnrolledAt) < WindowsEnrollmentInProgressTimeLimit, nil
+}
+
+// windowsEnrollmentIsUnfinished reports an enrollment in this Fleet server without the provider ID that Fleet's answer sets: Windows
+// never finished it, as after a power cut during the enrollment.
+func windowsEnrollmentIsUnfinished(ctx context.Context, ds fleet.Datastore, data map[string]string) (bool, error) {
+	discoveryURL := data["discovery_service_url"]
+	if discoveryURL == "" || data["provider_id"] != "" {
+		return false, nil
+	}
+	appConfig, err := ds.AppConfig(ctx)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get app config to check the windows mdm discovery url")
+	}
+	fleetDiscoveryURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "resolve windows mdm discovery url")
+	}
+	return strings.EqualFold(discoveryURL, fleetDiscoveryURL), nil
+}
+
+func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
 	if len(rows) > 1 {
 		logger.WarnContext(ctx, fmt.Sprintf("mdm expected single result got %d",
 			len(rows)), "component", "service", "method", "directIngestMDMWindows")
 		// assume the extension is not there
 		return nil
+	}
+	unfinished := false
+	if len(rows) == 1 {
+		var err error
+		if unfinished, err = windowsEnrollmentIsUnfinished(ctx, ds, rows[0]); err != nil {
+			return err
+		}
+	}
+	if len(rows) == 0 || unfinished || rows[0]["discovery_service_url"] == "" {
+		// The report shows no enrollment. One from before Windows finished an enrollment can arrive after the device enrolled, and
+		// would turn MDM off for the host until its next report.
+		recent, err := windowsEnrollmentIsRecent(ctx, ds, host.UUID)
+		if err != nil || recent {
+			return err
+		}
+	}
+	if len(rows) == 0 {
+		// no mdm information in the registry
+		return ds.SetOrUpdateMDMData(ctx, host.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	}
 
 	if host.RefetchCriticalQueriesUntil != nil {
@@ -3526,6 +3583,10 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 	}
 
 	data := rows[0]
+	if unfinished {
+		// fleetd finds no enrollment on such a device either, so the host isn't enrolled, and Fleet asks fleetd to enroll it again.
+		data = map[string]string{"installation_type": data["installation_type"]}
+	}
 	var enrolled bool
 	var automatic bool
 	serverURL := data["discovery_service_url"]
