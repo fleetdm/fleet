@@ -115,7 +115,8 @@ const DeviceNotificationCard = ({
     : undefined;
 
   return (
-    <div className={baseClass}>
+    // No right-click menu: the web view's offers Reload, which native notifications don't have.
+    <div className={baseClass} onContextMenu={(e) => e.preventDefault()}>
       <div className={`${baseClass}__card`} ref={cardRef} style={cardStyle}>
         <div className={`${baseClass}__header`}>
           <p className={`${baseClass}__title`}>
@@ -154,6 +155,7 @@ const DeviceNotificationCard = ({
             {primaryAction && (
               <Button
                 size="small"
+                className={isPosting ? `${baseClass}__working` : undefined}
                 disabled={isPosting}
                 isLoading={isPosting}
                 onClick={() => onPostAction(primaryAction, true)}

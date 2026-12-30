@@ -45,6 +45,11 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		return ownerID
 	}
+	hardwareOf := func(t *testing.T, h *fleet.Host) string {
+		hardwareID, err := ds.GetWindowsMDMUUIDOwnerHardwareID(ctx, h.ID, h.UUID)
+		require.NoError(t, err)
+		return hardwareID
+	}
 	link := func(h *fleet.Host, device *fleet.MDMWindowsEnrolledDevice) (bool, error) {
 		return ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.ID, h.UUID, device.MDMDeviceID)
 	}
@@ -128,13 +133,54 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 			}
 		}
 
-		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, enrollment(first)))
+		firstEnrollment := enrollment(first)
+		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, firstEnrollment))
 		assert.Equal(t, first.ID, ownerOf(t, sharedUUID))
+		assert.Equal(t, firstEnrollment.MDMHardwareID, hardwareOf(t, first))
 
 		refused := enrollment(second)
 		requireOwnedByOther(t, ds.MDMWindowsInsertEnrolledDevice(ctx, refused), first)
 		_, err := ds.MDMWindowsGetEnrolledDeviceWithHardwareID(ctx, refused.MDMHardwareID)
 		require.True(t, fleet.IsNotFound(err), "the refused enrollment is not stored")
+	})
+
+	t.Run("a link records the hardware ID of the enrollment", func(t *testing.T) {
+		sharedUUID := uuid.NewString()
+		owner, other := newHost(sharedUUID), newHost(sharedUUID)
+		device := insertWindowsEnrollment(t, ds, uuid.NewString(), "")
+		_, err := link(owner, device)
+		require.NoError(t, err)
+		assert.Equal(t, device.MDMHardwareID, hardwareOf(t, owner))
+		assert.Empty(t, hardwareOf(t, other), "only the owner has one")
+
+		// Re-enrolling after a wipe deletes the enrollment, and the owner keeps its hardware ID until another enrollment is linked.
+		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, device.MDMHardwareID)
+		require.NoError(t, err)
+		assert.Equal(t, device.MDMHardwareID, hardwareOf(t, owner))
+		replacement := insertWindowsEnrollment(t, ds, uuid.NewString(), "")
+		_, err = link(owner, replacement)
+		require.NoError(t, err)
+		assert.Equal(t, replacement.MDMHardwareID, hardwareOf(t, owner))
+
+		// An owner without one, as the migration leaves some, gets it from an unchanged link.
+		execSQL(t, `UPDATE host_mdm_uuid_owners SET mdm_hardware_id = '' WHERE host_id = ?`, owner.ID)
+		updated, err := link(owner, replacement)
+		require.NoError(t, err)
+		assert.False(t, updated)
+		assert.Equal(t, replacement.MDMHardwareID, hardwareOf(t, owner))
+
+		// Linked enrollments of the device ID from two hardware IDs leave it unknown which is the host's device, newly linked or not, so
+		// the owner keeps what it had.
+		execSQL(t, `UPDATE host_mdm_uuid_owners SET mdm_hardware_id = 'recorded-hardware' WHERE host_id = ?`, owner.ID)
+		overlapping := *replacement
+		overlapping.MDMHardwareID, overlapping.HostUUID = uuid.NewString(), ""
+		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, &overlapping))
+		for _, wantUpdated := range []bool{true, false} {
+			updated, err = link(owner, replacement)
+			require.NoError(t, err)
+			assert.Equal(t, wantUpdated, updated)
+			assert.Equal(t, "recorded-hardware", hardwareOf(t, owner))
+		}
 	})
 
 	t.Run("only an owner whose host is gone is replaced", func(t *testing.T) {
@@ -167,11 +213,13 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		device = insertWindowsEnrollment(t, ds, uuid.NewString(), "")
 		_, err = link(gone, device)
 		require.NoError(t, err)
+		execSQL(t, `UPDATE host_mdm_uuid_owners SET mdm_hardware_id = 'gone-hardware' WHERE host_id = ?`, gone.ID)
 		execSQL(t, `DELETE FROM hosts WHERE id = ?`, gone.ID)
 		assert.Zero(t, ownerOf(t, goneUUID))
 		_, err = link(replacement, device)
 		require.NoError(t, err)
 		assert.Equal(t, replacement.ID, ownerOf(t, goneUUID))
+		assert.Equal(t, device.MDMHardwareID, hardwareOf(t, replacement), "not the gone host's")
 	})
 
 	t.Run("only the owner is the device's MDM host", func(t *testing.T) {
@@ -348,7 +396,7 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 			assert.False(t, connectedByUUID[h.UUID], "host UUID %q", h.UUID)
 
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-				return claimWindowsMDMUUIDOwnerDB(ctx, q, h.UUID, h.ID, windowsMDMOwnerClaimedByLink)
+				return claimWindowsMDMUUIDOwnerDB(ctx, q, h.UUID, h.ID, "", windowsMDMOwnerClaimedByLink)
 			})
 			ownerID, err := ds.GetWindowsMDMUUIDOwner(ctx, h.UUID)
 			require.NoError(t, err)
