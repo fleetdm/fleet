@@ -142,7 +142,12 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 			uploads.Go(func() error {
 				ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 				defer cancel()
-				err := svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				// Microsoft can apply a report that Fleet never sees confirmed.
+				current, err := svc.ds.ClearAppleMobileConditionalAccessReport(ctx, &h.HostConditionalAccessStatus)
+				if err != nil || !current {
+					return err
+				}
+				err = svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
 				if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound && h.HostDeleted {
 					// Without its Entra user, a deleted host has no access left to withdraw.
 					return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, &h.HostConditionalAccessStatus, managed, compliant)

@@ -246,9 +246,12 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 
 	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
 	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, mac.ID, unverified.ID, notCompliant.ID, neverReported.ID}))
-	require.Equal(t, []uint{phone.ID, tablet.ID, kept.ID}, rowHostIDs(), "only devices last reported as compliant are kept")
+	require.Equal(t, []uint{phone.ID, tablet.ID, kept.ID, neverReported.ID}, rowHostIDs(), "devices Entra may consider compliant are kept")
 	after := list()
-	require.Len(t, after, 3)
+	require.Len(t, after, 4)
+	require.True(t, after[3].HostDeleted)
+	require.Nil(t, after[3].Compliant)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &after[3].HostConditionalAccessStatus, false, false))
 	require.True(t, after[0].HostDeleted)
 	require.False(t, after[0].ConnectedToFleet)
 	require.Equal(t, new(true), after[0].Compliant)
@@ -262,7 +265,10 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 	require.Equal(t, new(true), after[1].Compliant)
 	require.False(t, after[2].HostDeleted)
 
-	// A report sent before the deletion must not settle the row, nor one of a managed device.
+	// A report prepared before the deletion must not be sent, nor settle the row if it already was.
+	current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &before[1].HostConditionalAccessStatus)
+	require.NoError(t, err)
+	require.False(t, current)
 	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before[1].HostConditionalAccessStatus, false, false))
 	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before[1].HostConditionalAccessStatus, true, true))
 	require.Equal(t, new(true), list()[1].Compliant)
@@ -271,7 +277,7 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 	require.Equal(t, []uint{phone.ID, kept.ID}, rowHostIDs(), "only the reported deleted host's row is removed")
 
 	// A sign-in that finishes after the host is deleted doesn't bring the registration back.
-	_, err := ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "entra-new", "phone@example.com", true)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "entra-new", "phone@example.com", true)
 	require.True(t, fleet.IsNotFound(err), "err: %v", err)
 
 	// A device still enrolled when its host was deleted comes back as a new host. Only a verified
@@ -349,9 +355,26 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.False(t, revoked[0].ConnectedToFleet)
 	require.True(t, *revoked[0].Compliant)
 
+	// Clearing the report before an upload doesn't stop that upload from being confirmed.
+	for range 2 {
+		current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &revoked[0].HostConditionalAccessStatus)
+		require.NoError(t, err)
+		require.True(t, current)
+		cleared := list(0, 1)
+		require.Nil(t, cleared[0].Managed)
+		require.Nil(t, cleared[0].Compliant)
+		require.Equal(t, revoked[0].UpdatedAt, cleared[0].UpdatedAt)
+	}
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, true, true))
+	require.True(t, *list(0, 1)[0].Compliant)
+	revoked = list(0, 10)
+
 	// An in-flight response must not settle a new registration after a wipe.
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "new-id", upn, true)
 	require.NoError(t, err)
+	current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &revoked[0].HostConditionalAccessStatus)
+	require.NoError(t, err)
+	require.False(t, current)
 	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, false, false))
 	latest := list(0, 10)
 	require.Len(t, latest, 2)

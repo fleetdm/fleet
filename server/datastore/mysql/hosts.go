@@ -463,7 +463,7 @@ var hostRefs = []string{
 // MDMAppleResetOnReenrollment.
 
 // - microsoft_compliance_partner_host_statuses: cleanupConditionalAccessOnHostDeletion keeps the
-// rows of iPhones and iPads last reported as compliant until the sync has told Entra that they are gone.
+// rows of iPhones and iPads that Entra may consider compliant until the sync has told it that they are gone.
 
 // - host_ai_sessions (and host_ai_session_events, by its foreign key): a host can have too many events
 // to delete with it, so the cleanups cron deletes the sessions of deleted hosts in batches

@@ -307,6 +307,20 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 	return hosts, nil
 }
 
+func (ds *Datastore) ClearAppleMobileConditionalAccessReport(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error) {
+	// updated_at identifies the registration when its report is confirmed, so it must not change here.
+	res, err := ds.writer(ctx).ExecContext(ctx, `
+		UPDATE microsoft_compliance_partner_host_statuses SET managed = NULL, compliant = NULL, updated_at = updated_at
+		WHERE host_id = ? AND device_id = ? AND user_principal_name = ? AND verified = 1 AND updated_at = ?`,
+		status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "clear Apple mobile conditional access report")
+	}
+	// Matched rows, not changed rows: the connection uses clientFoundRows.
+	n, err := res.RowsAffected()
+	return n > 0, ctxerr.Wrap(ctx, err, "cleared Apple mobile conditional access report")
+}
+
 func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
 	// Registration can change while Microsoft processes the upload. Leave a
 	// replacement row pending rather than acknowledging it with the old result.
@@ -332,8 +346,9 @@ func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, st
 }
 
 // cleanupConditionalAccessOnHostDeletion must run before the hosts are deleted. It keeps the
-// rows of the iPhones and iPads last reported as compliant, with what the sync needs to tell
-// Entra that they no longer are. The others have no access to withdraw.
+// rows of the iPhones and iPads that Entra may consider compliant, with what the sync needs to
+// tell it that they no longer are. That includes those with no confirmed report, since Microsoft
+// may have applied one. The others have no access to withdraw.
 func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
 	// Registration locks its host first too, so it either completes before the deletion or
 	// finds no host.
@@ -350,7 +365,7 @@ func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtCont
 	}
 	stmt, args, err = sqlx.In(`
 		DELETE FROM microsoft_compliance_partner_host_statuses
-		WHERE host_id IN (?) AND NOT COALESCE(compliant, FALSE)`, hostIDs)
+		WHERE host_id IN (?) AND compliant = FALSE`, hostIDs)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build delete non-compliant conditional access of deleted hosts")
 	}

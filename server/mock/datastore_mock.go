@@ -2496,6 +2496,8 @@ type CountGoogleConditionalAccessResolutionAttemptFunc func(ctx context.Context,
 
 type ListAppleMobileConditionalAccessHostsFunc func(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error)
 
+type ClearAppleMobileConditionalAccessReportFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error)
+
 type ConfirmAppleMobileConditionalAccessFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error
 
 type LoadHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error)
@@ -6416,6 +6418,9 @@ type DataStore struct {
 
 	ListAppleMobileConditionalAccessHostsFunc        ListAppleMobileConditionalAccessHostsFunc
 	ListAppleMobileConditionalAccessHostsFuncInvoked bool
+
+	ClearAppleMobileConditionalAccessReportFunc        ClearAppleMobileConditionalAccessReportFunc
+	ClearAppleMobileConditionalAccessReportFuncInvoked bool
 
 	ConfirmAppleMobileConditionalAccessFunc        ConfirmAppleMobileConditionalAccessFunc
 	ConfirmAppleMobileConditionalAccessFuncInvoked bool
@@ -15388,6 +15393,13 @@ func (s *DataStore) ListAppleMobileConditionalAccessHosts(ctx context.Context, a
 	s.ListAppleMobileConditionalAccessHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListAppleMobileConditionalAccessHostsFunc(ctx, afterHostID, limit)
+}
+
+func (s *DataStore) ClearAppleMobileConditionalAccessReport(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error) {
+	s.mu.Lock()
+	s.ClearAppleMobileConditionalAccessReportFuncInvoked = true
+	s.mu.Unlock()
+	return s.ClearAppleMobileConditionalAccessReportFunc(ctx, status)
 }
 
 func (s *DataStore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error {
