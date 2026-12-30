@@ -135,8 +135,9 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			// What can be checked without WinPE: the architecture is checked before any drive is read; only drives
 			// sealed with /generalize are offered, and the accepted state is in one place; a drive sealed without
 			// it gets its own message before "already booted"; a failed copy removes both files, but an answer file
-			// that isn't Fleet's only if this run started replacing it; diskpart output that isn't English, as on a
-			// localized WinPE, doesn't report a missing Windows as a missing drive, but an empty English disk list does.
+			// that isn't Fleet's is backed up first and put back; a drive BitLocker locked gets the copy error with
+			// Windows' own message; diskpart output that isn't English, as on a localized WinPE, doesn't report a
+			// missing Windows as a missing drive, but an empty English disk list does.
 			lines := strings.Split(script, "\r\n")
 			index := func(line string) int {
 				i := slices.Index(lines, line)
@@ -154,16 +155,29 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			assert.Equal(t, []string{"call :sealed %1", "if errorlevel 1 goto :eof"}, lines[index("call :sealed %1"):][:2])
 			assert.Contains(t, script, `find /i "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE" >nul && set /a SPECIALIZED+=1`+"\r\n")
 			assert.Less(t, index("if %COUNT%==0 if not %SPECIALIZED%==0 goto specialized"), index("if %COUNT%==0 goto booted"))
-			assert.Equal(t, 2, strings.Count(script, `" > "%LOG%" 2>&1 || goto copy_failed`+"\r\n"))
-			answer := `"%TARGET%:\Windows\Panther\Unattend\` + windowsZeroTouchAnswerFile + `"`
+			assert.Equal(t, 3, strings.Count(script, `" > "%LOG%" 2>&1 || goto copy_failed`+"\r\n"))
+			assert.Contains(t, lines, `set "ANSWER=%TARGET%:\Windows\Panther\Unattend\`+windowsZeroTouchAnswerFile+`"`)
+			assert.Equal(t, []string{
+				`del /f /q "%BACKUP%" >nul 2>&1`,
+				`if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed`,
+				"set COPYING_ANSWER=1",
+			}, lines[index(`del /f /q "%BACKUP%" >nul 2>&1`):][:3])
 			assert.Equal(t, []string{
 				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
-				`if %COPYING_ANSWER%==0 find "<Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description>" ` + answer +
-					` >nul 2>&1 || goto copy_failed_log`,
-				"del /f /q " + answer + " >nul 2>&1",
-				":copy_failed_log",
+				`if %COPYING_ANSWER%==1 if exist "%BACKUP%" copy /y "%BACKUP%" "%ANSWER%" >nul 2>&1`,
+				`if %COPYING_ANSWER%==1 if not exist "%BACKUP%" del /f /q "%ANSWER%" >nul 2>&1`,
+				`find "<Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description>" "%ANSWER%" >nul 2>&1 && ` +
+					`del /f /q "%ANSWER%" >nul 2>&1`,
 				"echo Failed to copy zero-touch files to %TARGET%:.",
-			}, lines[index(":copy_failed")+3:][:5])
+			}, lines[index(":copy_failed")+4:][:5])
+			assert.Less(t, index("if defined LOCKED goto locked"), index("call :count_internal_disks"))
+			assert.Equal(t, []string{":locked", "echo Failed to copy zero-touch files to %LOCKED%:.", `type "%TEMP%\fleet-zt-dir.txt"`},
+				lines[index(":locked"):][:3])
+			assert.Equal(t, []string{
+				":check_locked",
+				`dir "%1:\" >nul 2> "%TEMP%\fleet-zt-dir.txt"`,
+				`find "BitLocker" "%TEMP%\fleet-zt-dir.txt" >nul && set "LOCKED=%1"`,
+			}, lines[index(":check_locked"):][:3])
 			assert.Contains(t, lines, "if %ENGLISH%==1 if %INTERNAL%==0 goto no_disk")
 			assert.Less(t, index("set ENGLISH=0"), index(`type "%TEMP%\fleet-zt-disks.txt" | find "There are no fixed disks to show." >nul && set ENGLISH=1`))
 			assert.Less(t, index("set COPYING_ANSWER=0"), index("set COPYING_ANSWER=1"))
