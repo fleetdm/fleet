@@ -165,7 +165,7 @@ func catchUpReplica(t *testing.T, db *sqlx.DB, dbName string) {
 	// A single connection, because the foreign key setting is per session.
 	conn, err := db.Connx(t.Context())
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var tables []string
 	require.NoError(t, conn.SelectContext(t.Context(), &tables,
