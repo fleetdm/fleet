@@ -4155,6 +4155,10 @@ func testScimUserCustomAttributes(t *testing.T, ds *Datastore) {
 	_, err = ds.ReplaceScimUser(ctx, user)
 	require.NoError(t, err)
 	require.Equal(t, []fleet.ScimUserCustomAttribute{attr(customURN, "cafe", "2")}, stored(t, user.ID))
+	for i := range user.CustomAttributes {
+		user.CustomAttributes[i].ScimUserID = 0
+	}
+	require.Equal(t, stored(t, user.ID), user.CustomAttributes)
 
 	// Over the per-user cap, the first ones are kept and the user is still saved.
 	user.CustomAttributes = nil

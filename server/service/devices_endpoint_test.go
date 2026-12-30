@@ -244,7 +244,11 @@ func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
 	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
-		return nil, nil
+		return &fleet.HostScimUser{
+			UserName:               "jdoe@example.com",
+			CustomAttributes:       []fleet.ScimUserCustomAttribute{{Name: "costCenter", Value: "4410"}},
+			DeviceReportedHostLink: true,
+		}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 		return nil, nil
@@ -293,6 +297,11 @@ func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
 	assert.Equal(t, "Test Org", deviceResp.License.Organization)
 	assert.Equal(t, 100, deviceResp.License.DeviceCount)
 	assert.False(t, deviceResp.License.Expiration.IsZero())
+
+	// The user the host reported is shown, without its custom IdP attributes.
+	require.Len(t, deviceResp.Host.EndUsers, 1)
+	assert.Equal(t, "jdoe@example.com", deviceResp.Host.EndUsers[0].IdpUserName)
+	assert.Empty(t, deviceResp.Host.EndUsers[0].IdpCustomAttributes)
 }
 
 func TestGetDeviceHostEndpointConditionalAccessBypass(t *testing.T) {

@@ -5602,8 +5602,8 @@ func testCustomAttributesHostAndLabel(t *testing.T, s *Suite) {
 	}
 
 	vital := new(fleet.HostVitalEndUserIdpCustomAttribute)
-	// The name matches whatever its case, as it does when Fleet stores it.
-	costCenter := createLabel(t, "Cost center 4410", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new("COSTCENTER"), Value: new("4410")}, http.StatusOK)
+	// The name matches whatever its case and the space around it, as it does when Fleet stores it.
+	costCenter := createLabel(t, "Cost center 4410", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new(" COSTCENTER "), Value: new("4410")}, http.StatusOK)
 	assert.Equal(t, []uint{hostIDs[0]}, members(t, costCenter))
 	// The value has to be that attribute's: both users have "Engineer", but as their title.
 	wrongAttribute := createLabel(t, "Cost center Engineer", fleet.HostVitalCriteria{Vital: vital, IdpCustomAttribute: new("costCenter"), Value: new("Engineer")}, http.StatusOK)

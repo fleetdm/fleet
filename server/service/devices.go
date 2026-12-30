@@ -256,6 +256,13 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		return getDeviceHostResponse{Err: err}, nil
 	}
 
+	// A host can report any Entra join user, so it isn't given that user's custom IdP attributes.
+	for i := range hostDetails.EndUsers {
+		if hostDetails.EndUsers[i].DeviceReported {
+			hostDetails.EndUsers[i].IdpCustomAttributes = nil
+		}
+	}
+
 	resp, err := hostDetailResponseForHost(ctx, svc, hostDetails)
 	if err != nil {
 		return getDeviceHostResponse{Err: err}, nil

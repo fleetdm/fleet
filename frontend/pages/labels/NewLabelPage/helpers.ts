@@ -72,12 +72,24 @@ export const getVitalValuePlaceholder = (vital: LabelHostVitalsCriterion) => {
   return "Value";
 };
 
+// A custom IdP attribute can have the name of a built-in criterion, so it's
+// qualified to tell the two apart.
+const getIdpCustomAttributeDisplayName = (name?: string) =>
+  ["group", "department"].includes(name?.toLowerCase() ?? "")
+    ? `${name} (custom attribute)`
+    : name;
+
+export const getIdpCustomAttributeOptionLabel = (name: string) =>
+  `Identity provider (IdP) ${getIdpCustomAttributeDisplayName(name)}`;
+
 export const getCriterionHelpText = (
   vital: LabelHostVitalsCriterion,
   idpCustomAttribute?: string
 ) => {
   if (vital === IDP_CUSTOM_ATTRIBUTE_CRITERION) {
-    return `Label criteria is based on the end user's IdP ${idpCustomAttribute}.`;
+    return `Label criteria is based on the end user's IdP ${getIdpCustomAttributeDisplayName(
+      idpCustomAttribute
+    )}.`;
   }
   if (vital === "end_user_idp_group") {
     return "Label criteria is based on the end user's IdP group.";

@@ -967,6 +967,13 @@ func replaceScimUserCustomAttributes(ctx context.Context, tx sqlx.ExtContext, lo
 		}
 	}
 
+	if len(upserts) > 0 {
+		// Read back, because of the names the collation merged.
+		if user.CustomAttributes, err = getScimUserCustomAttributes(ctx, tx, user.ID); err != nil {
+			return err
+		}
+		return nil
+	}
 	slices.SortFunc(wanted, func(a, b fleet.ScimUserCustomAttribute) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})

@@ -22,6 +22,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -229,7 +230,10 @@ func (s *store) reload(path string) error {
 		return err
 	}
 	var fx fixture
-	if err := json.Unmarshal(data, &fx); err != nil {
+	// Numbers in custom schemas are served as written.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&fx); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	s.mu.Lock()

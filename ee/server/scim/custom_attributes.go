@@ -223,7 +223,7 @@ func (p *customAttributesPatch) applyPath(ctx context.Context, op string, path f
 
 	// The parser reads a path that is only a schema as an attribute named by the last segment of the schema. Such
 	// a path is for the attributes of that schema, sent as an object.
-	if whole := path.AttributePath.String(); subAttribute == "" && isSchema(whole) {
+	if whole := path.AttributePath.String(); subAttribute == "" && p.isSchema(whole) {
 		members, ok := v.(map[string]any)
 		if !ok {
 			p.u.logger.InfoContext(ctx, "unsupported value for a schema in a patch", "schema", whole)
@@ -248,6 +248,13 @@ func (p *customAttributesPatch) applyPath(ctx context.Context, op string, path f
 func isSchema(s string) bool {
 	const suffix = ":User"
 	return isSchemaURN(s) && len(s) > len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
+}
+
+// isSchema is isSchema that also knows the schemas the user already has attributes of, whatever they end in.
+func (p *customAttributesPatch) isSchema(s string) bool {
+	return isSchema(s) || slices.ContainsFunc(p.user.CustomAttributes, func(attr fleet.ScimUserCustomAttribute) bool {
+		return strings.EqualFold(attr.SchemaURN, s)
+	})
 }
 
 // applyKey applies one member of the value of an operation that has no path. See applyPath.
@@ -288,6 +295,10 @@ func (p *customAttributesPatch) apply(ctx context.Context, op, schemaURN, name, 
 		if value, ok = customAttributeValue(schemaURN, name, v); !ok {
 			return unsupported()
 		}
+	}
+	if subAttribute == "" && value == "" && isEnterpriseManager(schemaURN, name) {
+		// The display name set earlier in the request went with the manager.
+		p.managerDisplayNameSet = false
 	}
 	if subAttribute != "" {
 		switch {

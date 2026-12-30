@@ -11,6 +11,7 @@ import {
   parseCriterionOptionValue,
   getVitalValuePlaceholder,
   getCriterionHelpText,
+  getIdpCustomAttributeOptionLabel,
 } from "./helpers";
 
 describe("NewLabelPage helpers", () => {
@@ -116,6 +117,17 @@ describe("NewLabelPage helpers", () => {
     });
   });
 
+  describe("getIdpCustomAttributeOptionLabel", () => {
+    it("qualifies an attribute named as a built-in criterion", () => {
+      expect(getIdpCustomAttributeOptionLabel("costCenter")).toBe(
+        "Identity provider (IdP) costCenter"
+      );
+      expect(getIdpCustomAttributeOptionLabel("department")).toBe(
+        "Identity provider (IdP) department (custom attribute)"
+      );
+    });
+  });
+
   describe("getCriterionHelpText", () => {
     it("is specific to the selected criterion", () => {
       expect(getCriterionHelpText("end_user_idp_group")).toBe(
@@ -127,6 +139,11 @@ describe("NewLabelPage helpers", () => {
       expect(
         getCriterionHelpText(IDP_CUSTOM_ATTRIBUTE_CRITERION, "costCenter")
       ).toBe("Label criteria is based on the end user's IdP costCenter.");
+      expect(
+        getCriterionHelpText(IDP_CUSTOM_ATTRIBUTE_CRITERION, "Department")
+      ).toBe(
+        "Label criteria is based on the end user's IdP Department (custom attribute)."
+      );
       expect(getCriterionHelpText(CUSTOM_HOST_VITAL_CRITERION)).toBe(
         "Label criteria is based on the selected custom host vital."
       );

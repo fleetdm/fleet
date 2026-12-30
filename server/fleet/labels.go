@@ -596,10 +596,15 @@ func parseHostVitalCriteria(criteria *HostVitalCriteria, foreignVitalsGroups map
 		foreignVitalsGroups[&group] = struct{}{}
 		*values = append(*values, *criteria.CustomHostVitalID)
 	case HostVitalTypeIdpCustomAttribute:
-		if criteria.IdpCustomAttribute == nil || *criteria.IdpCustomAttribute == "" {
+		// Names are stored trimmed.
+		var name string
+		if criteria.IdpCustomAttribute != nil {
+			name = strings.TrimSpace(*criteria.IdpCustomAttribute)
+		}
+		if name == "" {
 			return "", fmt.Errorf("%s criteria must have an idp_custom_attribute", HostVitalEndUserIdpCustomAttribute)
 		}
-		if utf8.RuneCountInString(*criteria.IdpCustomAttribute) > 255 {
+		if utf8.RuneCountInString(name) > 255 {
 			return "", errors.New("idp_custom_attribute must be 255 characters or less")
 		}
 		// Its own join, not the "idp" group, which carries the recursive groups table this doesn't need. As for custom host
@@ -610,7 +615,7 @@ func parseHostVitalCriteria(criteria *HostVitalCriteria, foreignVitalsGroups map
 				"JOIN scim_user_custom_attributes ON (host_scim_user.scim_user_id = scim_user_custom_attributes.scim_user_id AND scim_user_custom_attributes.name = ?)",
 		}
 		foreignVitalsGroups[&group] = struct{}{}
-		*values = append(*values, *criteria.IdpCustomAttribute)
+		*values = append(*values, name)
 	}
 	*values = append(*values, *criteria.Value)
 

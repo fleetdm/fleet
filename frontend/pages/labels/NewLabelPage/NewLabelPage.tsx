@@ -59,6 +59,7 @@ import {
   parseCriterionOptionValue,
   getVitalValuePlaceholder,
   getCriterionHelpText,
+  getIdpCustomAttributeOptionLabel,
 } from "./helpers";
 
 interface ICriterionOption {
@@ -296,7 +297,7 @@ const NewLabelPage = ({
   const criterionOptions: ICriterionOption[] = [
     ...(idpConfigured ? IDP_CRITERIA : []),
     ...(idpConfigured ? idpCustomAttributes ?? [] : []).map((attribute) => ({
-      label: `Identity provider (IdP) ${attribute}`,
+      label: getIdpCustomAttributeOptionLabel(attribute),
       value: buildIdpCustomAttributeOptionValue(attribute),
     })),
     ...customHostVitals.map((customHostVital) => ({

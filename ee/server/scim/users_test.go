@@ -1896,6 +1896,21 @@ func TestUserHandlerCustomAttributes(t *testing.T) {
 		require.False(t, ok)
 	})
 
+	t.Run("PATCH schema that doesn't end in User", func(t *testing.T) {
+		const profileURN = "urn:example:params:scim:schemas:extension:hr:2.0:Profile"
+		// Known as a schema from the attributes the user already has.
+		for name, o := range map[string]scim.PatchOperation{
+			"path":    op(t, scim.PatchOperationReplace, profileURN, map[string]any{"badgeId": "B-2"}),
+			"no path": {Op: scim.PatchOperationReplace, Value: map[string]any{profileURN: map[string]any{"badgeId": "B-2"}}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				saved, ok := patch(t, []fleet.ScimUserCustomAttribute{attr(profileURN, "badgeId", "B-1")}, o)
+				require.True(t, ok)
+				require.Equal(t, []fleet.ScimUserCustomAttribute{attr(profileURN, "badgeId", "B-2")}, saved.CustomAttributes)
+			})
+		}
+	})
+
 	t.Run("PATCH manager", func(t *testing.T) {
 		for name, tc := range map[string]struct {
 			ops  []scim.PatchOperation
@@ -1943,6 +1958,14 @@ func TestUserHandlerCustomAttributes(t *testing.T) {
 
 		_, ok = patch(t, nil, op(t, scim.PatchOperationReplace, enterpriseURN+":manager.$ref", "../Users/9"))
 		require.False(t, ok)
+
+		// Removing the manager drops the display name set before it.
+		saved, ok = patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")},
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.displayName", "The Boss"),
+			op(t, scim.PatchOperationRemove, enterpriseURN+":manager", nil),
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id"))
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "boss-id")}, saved.CustomAttributes)
 
 		// An empty display name leaves the manager as it is.
 		saved, ok = patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")},
