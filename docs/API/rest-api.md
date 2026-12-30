@@ -12423,6 +12423,7 @@ As part of this request, Fleet generates a token w/ 1,000 year expiry for the sp
 - [Get service provider config](#get-scim-service-provider-config)
 - [Get resource types](#get-scim-resource-types)
 - [Get identity provider (IdP) details](#get-identity-provider-idp-details)
+- [List custom IdP attributes](#list-custom-idp-attributes)
 
 Fleet's SCIM ([System for Cross-domain Identity Management](https://datatracker.ietf.org/doc/html/rfc7644)) API endpoints are used to [map end user's identity providers (IdPs) details](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to their hosts and automatically delete a user's Fleet account when the user is deleted or deactivated in the IdP.
 
@@ -13264,6 +13265,48 @@ None.
   }
 }
 ```
+
+### List custom IdP attributes
+
+((Global admin))
+
+_Available in Fleet Premium_
+
+Returns the names of the custom attributes that Fleet has collected from your identity provider (IdP) for at least one user, sorted by name. Use a name as the `idp_custom_attribute` in a host vitals label's [`criteria`](#criteria).
+
+Names are returned as the IdP first sent them, without the schema they belong to. They're case-insensitive: `costCenter` and `CostCenter` are one attribute. Attributes of users that aren't linked to a host are included.
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+#### Parameters
+
+None.
+
+#### Example
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "custom_attributes": [
+    {
+      "name": "addresses_home_country"
+    },
+    {
+      "name": "costCenter"
+    },
+    {
+      "name": "employeeNumber"
+    }
+  ]
+}
+```
+
+If Fleet hasn't collected any custom attributes, `custom_attributes` is an empty list.
 
 ---
 
