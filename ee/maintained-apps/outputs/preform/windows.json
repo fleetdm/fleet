@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.66.0.679",
+      "version": "3.66.1.681",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'PreForm' AND publisher = 'Formlabs';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'PreForm' AND publisher = 'Formlabs' AND version_compare(version, '3.66.0.679') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'PreForm' AND publisher = 'Formlabs' AND version_compare(version, '3.66.1.681') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'preform.exe');"
       },
-      "installer_url": "https://downloads.formlabs.com/PreForm/Release/3.66.0/PreForm_win_3.66.0_release_releaser_679_143247.exe",
+      "installer_url": "https://downloads.formlabs.com/PreForm/Release/3.66.1/PreForm_win_3.66.1_release_releaser_681_144394.exe",
       "install_script_ref": "84a9966c",
       "uninstall_script_ref": "2d208c77",
-      "sha256": "399a1a87ad618ecc697d265591a407b1ecb7324b7170070932c18cb35c39c8c4",
+      "sha256": "b70a9f6cee979e28bbe5c61041ab41ea0102051af4463ebf4d395d4d480bff3b",
       "default_categories": [
         "Productivity"
       ]

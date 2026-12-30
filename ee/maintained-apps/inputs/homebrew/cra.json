@@ -1,0 +1,8 @@
+{
+  "name": "Cra",
+  "slug": "cra/darwin",
+  "unique_identifier": "dk.kildahl.cra",
+  "token": "cra",
+  "installer_format": "dmg",
+  "default_categories": ["Browsers"]
+}

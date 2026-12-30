@@ -89,35 +89,7 @@ describe('profile generator endpoints over HTTP', function() {
   };
   let requestProfile = (data)=>{ return post('/api/profile-generator/v1/profile', _.extend({ fleetLicenseKey: premiumLicenseKey }, data)); };
   let requestNameAndDescription = (data)=>{ return post('/api/profile-generator/v1/name-and-description', _.extend({ fleetLicenseKey: premiumLicenseKey }, data)); };
-  let requestProfileFromPage = (data, csrfToken)=>{
-    return post('/api/v1/get-llm-generated-configuration-profile', data, csrfToken ? { 'x-test-csrf-session': '1', 'x-csrf-token': csrfToken } : {});
-  };
   let generatedResult = { profileType: 'ddm', couldNotGenerateProfile: false, generatedProfile: { profile: '{}', profileFilename: 'x.json', deliveryNotes: '', items: [], additionalProfiles: [] } };
-
-  it('is a 400 when neither or both of profileType and platform are given on the page\'s route', async function() {
-    for (let data of [{}, { profileType: 'ddm', platform: 'apple' }]) {
-      let response = await requestProfileFromPage(_.extend({ naturalLanguageInstructions: 'Turn off AirDrop' }, data), csrfTokens.create(csrfSecret));
-      assert.strictEqual(response.status, 400);
-      assert.strictEqual(response.body.error, 'invalidInput');
-    }
-    assert.strictEqual(stubCalls.length, 0);
-  });
-
-  it('rejects a request to the page\'s route without a valid CSRF token', async function() {
-    for (let csrfToken of [undefined, 'not-a-token']) {
-      let response = await requestProfileFromPage({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' }, csrfToken);
-      assert.strictEqual(response.status, 403);
-    }
-    assert.strictEqual(stubCalls.length, 0);
-  });
-
-  it('ignores forFleet on the page\'s route', async function() {
-    stubbedOutcome = generatedResult;
-    let response = await requestProfileFromPage({ platform: 'apple', forFleet: true, naturalLanguageInstructions: 'Turn off AirDrop' }, csrfTokens.create(csrfSecret));
-    assert.strictEqual(response.status, 200);
-    assert.strictEqual(stubCalls.length, 1);
-    assert.strictEqual(stubCalls[0].forFleet, undefined);
-  });
 
   it('turns on Fleet\'s rules for a Fleet server', async function() {
     stubbedOutcome = generatedResult;
@@ -126,10 +98,16 @@ describe('profile generator endpoints over HTTP', function() {
     assert.strictEqual(stubCalls[0].forFleet, true);
   });
 
-  it('no longer has the page\'s name and description route', async function() {
+  it('no longer has the generator page or its routes', async function() {
     // With a valid CSRF token, so the 404 is from the route being gone rather than the 403 every token-less POST gets.
-    let response = await post('/api/v1/get-llm-generated-configuration-profile-name-and-description', { platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' }, { 'x-test-csrf-session': '1', 'x-csrf-token': csrfTokens.create(csrfSecret) });
-    assert.strictEqual(response.status, 404);
+    for (let url of ['/api/v1/get-llm-generated-configuration-profile', '/api/v1/get-llm-generated-configuration-profile-name-and-description']) {
+      let response = await post(url, { platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' }, { 'x-test-csrf-session': '1', 'x-csrf-token': csrfTokens.create(csrfSecret) });
+      assert.strictEqual(response.status, 404, url);
+    }
+    let page = await new Promise((resolve)=>{
+      sails.request({ method: 'GET', url: '/configuration-generator', headers: { cookie: 'marketingAttribution=%7B%7D' } }, (err, res)=>{ resolve(err ? err.status : res.statusCode); });
+    });
+    assert.strictEqual(page, 404);
     assert.strictEqual(stubCalls.length, 0);
   });
 

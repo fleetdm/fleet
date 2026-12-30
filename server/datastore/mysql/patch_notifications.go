@@ -258,6 +258,28 @@ WHERE notification_uuid = ? AND software_title_id IN (?)
 	return nil
 }
 
+func (ds *Datastore) FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error {
+	// The apps are checked in the update itself, so an app that joined after the caller found none keeps the
+	// notification open. A failed row with url_unresolved is one this already closed: the stand-in result of a
+	// duplicate script fetch records that reason over nothing_to_show.
+	const failStmt = `
+UPDATE notifications_end_user neu
+SET neu.status = ?, neu.last_reason = ?
+WHERE neu.uuid = ?
+	AND (neu.status IN (?, ?) OR (neu.status = ? AND neu.last_reason = ?))
+	AND NOT EXISTS (SELECT 1 FROM patch_notification_apps pna WHERE pna.notification_uuid = neu.uuid)
+`
+
+	if _, err := ds.writer(ctx).ExecContext(ctx, failStmt,
+		notifications_api.EndUserNotificationFailed, notifications_api.EndUserNotificationReasonNothingToShow, notificationUUID,
+		notifications_api.EndUserNotificationPending, notifications_api.EndUserNotificationDispatched,
+		notifications_api.EndUserNotificationFailed, notifications_api.EndUserNotificationReasonURLUnresolved,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "fail patch notification with no apps")
+	}
+	return nil
+}
+
 func (ds *Datastore) GetPatchNotification(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error) {
 	const selectStmt = `SELECT notification_uuid, install_at FROM patch_notifications WHERE notification_uuid = ?`
 

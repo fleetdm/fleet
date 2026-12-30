@@ -27,6 +27,7 @@ func TestPatchNotifications(t *testing.T) {
 		{"AppInstallStatuses", testPatchNotificationAppInstallStatuses},
 		{"ListAppsForNotifications", testPatchNotificationListAppsForNotifications},
 		{"DeleteApps", testPatchNotificationDeleteApps},
+		{"FailWithNoApps", testPatchNotificationFailWithNoApps},
 		{"InstallAt", testPatchNotificationInstallAt},
 		{"ListDue", testPatchNotificationListDue},
 		{"HostPatchDeadlineAt", testPatchNotificationHostPatchDeadlineAt},
@@ -421,6 +422,69 @@ func testPatchNotificationDeleteApps(t *testing.T, ds *Datastore) {
 	apps, err = ds.ListPatchNotificationApps(ctx, otherUUID)
 	require.NoError(t, err)
 	require.Len(t, apps, 1)
+}
+
+func testPatchNotificationFailWithNoApps(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "fail-no-apps-host", "", "fail-no-apps-key", "fail-no-apps-uuid", time.Now())
+	titleID := newTestSoftwareTitle(t, ds, "Fail No Apps App")
+
+	newNotification := func(status string, reason *string) string {
+		notificationUUID := newPatchNotification(t, ds, host.ID, status, 1)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET last_reason = ? WHERE uuid = ?`, reason, notificationUUID)
+			return err
+		})
+		return notificationUUID
+	}
+	statusAndReason := func(notificationUUID string) (string, *string) {
+		var row struct {
+			Status string  `db:"status"`
+			Reason *string `db:"last_reason"`
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `SELECT status, last_reason FROM notifications_end_user WHERE uuid = ?`, notificationUUID)
+		})
+		return row.Status, row.Reason
+	}
+
+	cases := []struct {
+		name       string
+		status     string
+		reason     *string
+		withApp    bool
+		wantStatus string
+		wantReason *string
+	}{
+		{"a dispatched notification with no apps fails", notifications_api.EndUserNotificationDispatched, nil, false,
+			notifications_api.EndUserNotificationFailed, new(notifications_api.EndUserNotificationReasonNothingToShow)},
+		{"a notification the stand-in result rescheduled fails", notifications_api.EndUserNotificationPending,
+			new(notifications_api.EndUserNotificationReasonURLUnresolved), false,
+			notifications_api.EndUserNotificationFailed, new(notifications_api.EndUserNotificationReasonNothingToShow)},
+		{"an app that joined keeps it open", notifications_api.EndUserNotificationDispatched, nil, true,
+			notifications_api.EndUserNotificationDispatched, nil},
+		{"a duplicate stand-in result's reason is replaced", notifications_api.EndUserNotificationFailed,
+			new(notifications_api.EndUserNotificationReasonURLUnresolved), false,
+			notifications_api.EndUserNotificationFailed, new(notifications_api.EndUserNotificationReasonNothingToShow)},
+		{"a notification failed for another reason keeps it", notifications_api.EndUserNotificationFailed,
+			new(notifications_api.EndUserNotificationReasonCanceled), false,
+			notifications_api.EndUserNotificationFailed, new(notifications_api.EndUserNotificationReasonCanceled)},
+		{"an expired notification is left alone", notifications_api.EndUserNotificationExpired, nil, false,
+			notifications_api.EndUserNotificationExpired, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			notificationUUID := newNotification(c.status, c.reason)
+			if c.withApp {
+				require.NoError(t, ds.AddPatchNotificationApp(ctx, notificationUUID, fleet.PatchNotificationApp{SoftwareTitleID: titleID}))
+			}
+
+			require.NoError(t, ds.FailPatchNotificationWithNoApps(ctx, notificationUUID))
+			status, reason := statusAndReason(notificationUUID)
+			require.Equal(t, c.wantStatus, status)
+			require.Equal(t, c.wantReason, reason)
+		})
+	}
 }
 
 func testPatchNotificationInstallAt(t *testing.T, ds *Datastore) {

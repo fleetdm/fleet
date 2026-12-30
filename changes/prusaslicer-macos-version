@@ -1,0 +1,1 @@
+- Fixed a false positive for CVE-2023-47268 on macOS when PrusaSlicer reported its name as part of a version newer than 2.6.1.

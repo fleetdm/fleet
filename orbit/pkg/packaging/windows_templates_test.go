@@ -244,18 +244,26 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 	require.NotEqual(t, -1, guard, "Get-LocalUser isn't on every supported Windows version")
 	assert.Less(t, unregister, guard, "the sign-in screen is unlocked first")
 	assert.Less(t, guard, removeFiles)
-	block := fn[guard:removeFiles]
+	block, _, found := strings.Cut(fn[guard:removeFiles], "#Remove the files fleetd keeps")
+	require.True(t, found)
 	assert.Contains(t, block, "try {")
 	assert.Contains(t, block, "catch {")
 	assert.NotContains(t, block, "return", "a failure here mustn't fail the uninstall")
-	name, comment := constant.WindowsSignInViewAccountName, constant.WindowsSignInViewAccountComment
-	assert.NotContains(t, name+comment, "'", "single-quoted in the script")
-	assert.Contains(t, block, `Get-LocalUser -Name '`+name+`'`)
+	for name, description := range map[string]string{
+		constant.WindowsZeroTouchSetupAccountName: constant.WindowsZeroTouchSetupAccountDescription,
+		constant.WindowsSignInViewAccountName:     constant.WindowsSignInViewAccountComment,
+	} {
+		assert.NotContains(t, name+description, "'", "single-quoted in the script")
+		assert.Contains(t, block, `@{ Name = '`+name+`'; Description = '`+description+`' }`)
+	}
+	loop, try := strings.Index(block, "foreach ($zeroTouchAccount in @("), strings.Index(block, "try {")
+	require.NotEqual(t, -1, loop)
+	assert.Less(t, loop, try, "an account that can't be removed doesn't keep the other one")
 
 	// Everything it removes is inside the branch for fleetd's own account.
-	ownAccount := `if ($viewAccount -and $viewAccount.Description -ceq '` + comment + `') {`
+	ownAccount := `if ($account -and $account.Description -ceq $zeroTouchAccount.Description) {`
 	i := strings.Index(block, ownAccount)
-	require.NotEqual(t, -1, i, "only fleetd's own account")
+	require.NotEqual(t, -1, i, "only fleetd's own accounts")
 	branch, depth := "", 0
 	for j := i + len(ownAccount) - 1; j < len(block); j++ {
 		switch block[j] {
@@ -270,12 +278,43 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		}
 	}
 	require.NotEmpty(t, branch, "the branch is closed")
-	for _, removal := range []string{
-		`Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"`,
-		"Remove-CimInstance",
-		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + name + `'`,
-	} {
-		assert.Contains(t, branch, removal)
-		assert.Equal(t, 1, strings.Count(fn, removal), removal)
+	last := -1
+	for _, removal := range []string{"Remove-LocalUser", `SpecialAccounts\UserList`} {
+		assert.Equal(t, 1, strings.Count(fn, removal), "%s: nothing is removed outside the branch", removal)
 	}
+	for _, removal := range []string{
+		"Remove-CimInstance",
+		`Remove-LocalUser -SID $account.SID -ErrorAction "Stop"`,
+		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name $account.Name`,
+	} {
+		assert.Equal(t, 1, strings.Count(fn, removal), removal)
+		at := strings.Index(branch, removal)
+		assert.Greater(t, at, last, "%s: an account that stays also stays hidden", removal)
+		last = at
+	}
+
+	// The reset files: the answer file only if it's fleetd's, and it goes before the MSI it installs.
+	assert.NotContains(t, constant.WindowsZeroTouchResetMarker, "'", "single-quoted in the script")
+	// As exact as fleetd's own check, case-sensitive: an answer file of IT's may mention the phrase.
+	answer := strings.Index(fn, `.Contains('<!-- `+constant.WindowsZeroTouchResetMarker+` -->')`)
+	msi := strings.Index(fn, `"zt-fleetd.msi"`)
+	require.NotEqual(t, -1, answer)
+	require.NotEqual(t, -1, msi)
+	assert.Less(t, answer, msi)
+	assert.Less(t, msi, removeFiles)
+	assert.Contains(t, fn, `$removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)`,
+		"the MSI stays while fleetd's answer file is there")
+	catch := strings.Index(fn[answer:], "} catch {")
+	require.NotEqual(t, -1, catch)
+	catchBody, _, found := strings.Cut(fn[answer+catch:], "\n      }")
+	require.True(t, found)
+	assert.NotContains(t, catchBody, "$removeResetFiles", "an answer file that can't be read keeps the MSI")
+	_, afterElse, found := strings.Cut(fn[msi:], "} else {")
+	require.True(t, found, "keeping the files is logged")
+	kept, _, found := strings.Cut(afterElse, "\n    }")
+	require.True(t, found)
+	assert.Contains(t, kept, `Write-Host "Kept fleetd's reset files`)
+	service := strings.Index(fn, "sc.exe delete "+constant.WindowsZeroTouchResetService)
+	require.NotEqual(t, -1, service, "the service would install fleetd again at the next boot")
+	assert.Less(t, service, answer, "whatever happens to the answer file")
 }

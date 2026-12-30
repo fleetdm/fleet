@@ -458,50 +458,6 @@ func (svc *Service) ListTeamPolicies(ctx context.Context, teamID uint, opts flee
 // Count
 /////////////////////////////////////////////////////////////////////////////////
 
-func (svc *Service) CountTeamPolicies(ctx context.Context, teamID uint, matchQuery string, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (int, int, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.Policy{
-		PolicyData: fleet.PolicyData{
-			TeamID: ptr.Uint(teamID),
-		},
-	}, fleet.ActionRead); err != nil {
-		return 0, 0, err
-	}
-
-	if err := fleet.ValidatePolicyPlatformFilter(platform); err != nil {
-		return 0, 0, ctxerr.Wrap(ctx, err)
-	}
-
-	if teamID > 0 {
-		if _, err := svc.ds.TeamLite(ctx, teamID); err != nil { // TODO see if we can use TeamExists here instead
-			return 0, 0, ctxerr.Wrapf(ctx, err, "loading team %d", teamID)
-		}
-	}
-
-	if mergeInherited {
-		count, err := svc.ds.CountMergedTeamPolicies(ctx, teamID, matchQuery, automationType, platform)
-		if err != nil {
-			return 0, 0, err
-		}
-		// CountPolicies ignores automationType when teamID is nil, so the
-		// inherited count would be wrong (too high) when an automation filter
-		// is active. Short-circuit to 0 in that case.
-		if automationType != "" {
-			return count, 0, nil
-		}
-		inheritedCount, err := svc.ds.CountPolicies(ctx, nil, matchQuery, automationType, platform)
-		if err != nil {
-			return 0, 0, err
-		}
-		return count, inheritedCount, nil
-	}
-
-	count, err := svc.ds.CountPolicies(ctx, &teamID, matchQuery, automationType, platform)
-	if err != nil {
-		return 0, 0, err
-	}
-	return count, 0, nil
-}
-
 /////////////////////////////////////////////////////////////////////////////////
 // Get by id
 /////////////////////////////////////////////////////////////////////////////////

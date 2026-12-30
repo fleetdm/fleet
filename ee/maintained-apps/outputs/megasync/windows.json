@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.0.0",
+      "version": "7.0.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'MEGAsync' AND publisher = 'Mega Limited';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'MEGAsync' AND publisher = 'Mega Limited' AND version_compare(version, '7.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'MEGAsync' AND publisher = 'Mega Limited' AND version_compare(version, '7.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'megasync.exe');"
       },
       "installer_url": "https://mega.nz/MEGAsyncSetup64.exe",
       "install_script_ref": "a3d3d007",
       "uninstall_script_ref": "43371245",
-      "sha256": "06d223da11139724a3db839b580f4ea07ca3c801c3e1365000a76df259df4326",
+      "sha256": "970ea138e48a05c0d4c024ef02c2ee2748180fbbeb5aaf86c943f800c7133ed0",
       "default_categories": [
         "Productivity"
       ]

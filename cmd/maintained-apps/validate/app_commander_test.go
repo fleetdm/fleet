@@ -24,21 +24,21 @@ func TestExpectToChangeFileSystem(t *testing.T) {
 			name:   "no changes",
 			before: func() {},
 			testFunc: func(t *testing.T) {
-				appPath, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
+				appPaths, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
 					func() error {
 						return nil
 					},
 				)
 				require.NoError(t, changerError)
 				require.NoError(t, listError)
-				require.Empty(t, appPath, "Expected no")
+				require.Empty(t, appPaths, "Expected no")
 			},
 		},
 		{
 			name:   "item added",
 			before: func() {},
 			testFunc: func(t *testing.T) {
-				appPath, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
+				appPaths, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
 					func() error {
 						err := os.Mkdir(filepath.Join(ac.cfg.installationSearchDirectory, "app1"), 0o755)
 						if err != nil {
@@ -49,8 +49,31 @@ func TestExpectToChangeFileSystem(t *testing.T) {
 				)
 				require.NoError(t, changerError)
 				require.NoError(t, listError)
-				expectedPath := filepath.Join(ac.cfg.installationSearchDirectory, "app1")
-				require.Equal(t, expectedPath, appPath, "Expected appPath to return path to new item")
+				expectedPaths := []string{filepath.Join(ac.cfg.installationSearchDirectory, "app1")}
+				require.Equal(t, expectedPaths, appPaths, "Expected appPaths to return path to new item")
+			},
+		},
+		{
+			name:   "items added",
+			before: func() {},
+			testFunc: func(t *testing.T) {
+				appPaths, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
+					func() error {
+						for _, name := range []string{"YACReaderLibrary.app", "YACReader.app"} {
+							if err := os.Mkdir(filepath.Join(ac.cfg.installationSearchDirectory, name), 0o755); err != nil {
+								t.Fatalf("Failed to create directory: %v, test cannot properly run", err)
+							}
+						}
+						return nil
+					},
+				)
+				require.NoError(t, changerError)
+				require.NoError(t, listError)
+				expectedPaths := []string{
+					filepath.Join(ac.cfg.installationSearchDirectory, "YACReader.app"),
+					filepath.Join(ac.cfg.installationSearchDirectory, "YACReaderLibrary.app"),
+				}
+				require.Equal(t, expectedPaths, appPaths, "Expected appPaths to return paths to all new items")
 			},
 		},
 		{
@@ -66,7 +89,7 @@ func TestExpectToChangeFileSystem(t *testing.T) {
 				}
 			},
 			testFunc: func(t *testing.T) {
-				appPath, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
+				appPaths, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
 					func() error {
 						err := os.Remove(filepath.Join(ac.cfg.installationSearchDirectory, "app2"))
 						if err != nil {
@@ -77,22 +100,22 @@ func TestExpectToChangeFileSystem(t *testing.T) {
 				)
 				require.NoError(t, changerError)
 				require.NoError(t, listError)
-				expectedPath := filepath.Join(ac.cfg.installationSearchDirectory, "app2")
-				require.Equal(t, expectedPath, appPath, "Expected appPath to return path to removed item")
+				expectedPaths := []string{filepath.Join(ac.cfg.installationSearchDirectory, "app2")}
+				require.Equal(t, expectedPaths, appPaths, "Expected appPaths to return path to removed item")
 			},
 		},
 		{
 			name:   "error inside change function",
 			before: func() {},
 			testFunc: func(t *testing.T) {
-				appPath, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
+				appPaths, changerError, listError := ac.expectToChangeFileSystem(t.Context(),
 					func() error {
 						return errors.New("simulated error in change function")
 					},
 				)
 				require.Error(t, changerError, "Expected an error from the change function")
 				require.NoError(t, listError)
-				require.Empty(t, appPath, "Expected no appPath due to error in change function")
+				require.Empty(t, appPaths, "Expected no appPaths due to error in change function")
 			},
 		},
 	}

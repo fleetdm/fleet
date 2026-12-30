@@ -1125,6 +1125,140 @@ func (s *integrationEnterpriseTestSuite) TestOrbitEnrollWithEUAToken() {
 	require.Equal(t, fleet.DeviceMappingMDMIdpAccounts, dms[0].Source)
 }
 
+// TestOrbitEnrollWithEntraIDToken covers end user authentication of a Linux host with an Entra-signed ID token: the 401
+// carries the token request, and an enroll request with a token for it enrolls the host and maps it to the token's user.
+func (s *integrationEnterpriseTestSuite) TestOrbitEnrollWithEntraIDToken() {
+	t := s.T()
+	ctx := t.Context()
+	signer := newTestEntraSigner(t)
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{
+		Name: t.Name(),
+		Config: fleet.TeamConfig{
+			MDM: fleet.TeamMDM{MacOSSetup: fleet.MacOSSetup{EnableEndUserAuthentication: true}},
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, s.ds.DeleteTeam(context.Background(), team.ID))
+	})
+	enrollSecret := t.Name() + "-secret"
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: enrollSecret}}))
+
+	var caps fleet.CapabilityMap
+	caps.PopulateFromString(string(fleet.CapabilityEndUserAuth))
+	capsHeaders := map[string]string{fleet.CapabilitiesHeader: caps.String()}
+
+	type authRequiredResponse struct {
+		Message           string                              `json:"message"`
+		Errors            []map[string]string                 `json:"errors"`
+		EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest `json:"entra_token_request"`
+	}
+	enroll := func(req fleet.EnrollOrbitRequest, expectedStatus int) (string, authRequiredResponse) {
+		req.EnrollSecret = enrollSecret
+		body, err := json.Marshal(req)
+		require.NoError(t, err)
+		res := s.DoRawWithHeaders("POST", "/api/fleet/orbit/enroll", body, expectedStatus, capsHeaders)
+		defer res.Body.Close()
+		raw, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		if expectedStatus == http.StatusOK {
+			var resp enrollOrbitResponse
+			require.NoError(t, json.Unmarshal(raw, &resp))
+			return resp.OrbitNodeKey, authRequiredResponse{}
+		}
+		var resp authRequiredResponse
+		require.NoError(t, json.Unmarshal(raw, &resp))
+		require.Equal(t, fleet.OrbitIDPAuthRequiredMessage, resp.Message)
+		require.Equal(t, []map[string]string{{"name": "base", "reason": fleet.OrbitIDPAuthRequiredMessage}}, resp.Errors)
+		return "", resp
+	}
+	linuxHost := func() fleet.EnrollOrbitRequest {
+		return fleet.EnrollOrbitRequest{
+			HardwareUUID:   uuid.NewString(),
+			HardwareSerial: uuid.NewString(),
+			Hostname:       "himmelblau-" + uuid.NewString()[:8],
+			Platform:       "ubuntu",
+			PlatformLike:   "debian",
+		}
+	}
+
+	// Fleet isn't connected to Entra: the response has no token request.
+	_ = s.ds.ConditionalAccessMicrosoftDelete(ctx)
+	_, resp := enroll(linuxHost(), http.StatusUnauthorized)
+	require.Nil(t, resp.EntraTokenRequest)
+
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftCreateIntegration(ctx, testEntraTenantID, testConditionalAccessProxySecret))
+	t.Cleanup(func() {
+		_ = s.ds.ConditionalAccessMicrosoftDelete(context.Background())
+	})
+	// Connected but the admin hasn't finished the setup.
+	_, resp = enroll(linuxHost(), http.StatusUnauthorized)
+	require.Nil(t, resp.EntraTokenRequest)
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+
+	// Only Linux hosts get the token request, and a token from another platform is ignored.
+	winHost := fleet.EnrollOrbitRequest{HardwareUUID: uuid.NewString(), HardwareSerial: uuid.NewString(), Hostname: "win", Platform: "windows"}
+	_, resp = enroll(winHost, http.StatusUnauthorized)
+	require.Nil(t, resp.EntraTokenRequest)
+	upn := strings.ReplaceAll(uuid.NewString(), "-", "") + "@example.onmicrosoft.com"
+	winHost.EntraIDToken = signer.sign(t, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID, upn,
+		entraEUANonce(testConditionalAccessProxySecret, winHost.HardwareUUID), time.Now()))
+	_, resp = enroll(winHost, http.StatusUnauthorized)
+	require.Nil(t, resp.EntraTokenRequest)
+
+	host := linuxHost()
+	_, resp = enroll(host, http.StatusUnauthorized)
+	wantReq := fleet.OrbitEntraDeviceTokenRequest{
+		TenantID: testEntraTenantID,
+		ClientID: testEntraClientID,
+		Nonce:    entraEUANonce(testConditionalAccessProxySecret, host.HardwareUUID),
+	}
+	require.NotNil(t, resp.EntraTokenRequest)
+	require.Equal(t, wantReq, *resp.EntraTokenRequest)
+
+	// A token for conditional access, or for another host, isn't accepted, and the request comes back for another try.
+	for _, nonce := range []string{
+		entraDeviceNonce(testConditionalAccessProxySecret, host.HardwareUUID),
+		entraEUANonce(testConditionalAccessProxySecret, uuid.NewString()),
+	} {
+		host.EntraIDToken = signer.sign(t, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID, upn, nonce, time.Now()))
+		_, resp = enroll(host, http.StatusUnauthorized)
+		require.NotNil(t, resp.EntraTokenRequest)
+		require.Equal(t, wantReq, *resp.EntraTokenRequest)
+	}
+	_, err = s.ds.HostLiteByIdentifier(ctx, host.HardwareUUID)
+	require.True(t, fleet.IsNotFound(err), "a rejected token must not enroll the host")
+
+	host.EntraIDToken = signer.sign(t, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID, upn, wantReq.Nonce, time.Now()))
+	nodeKey, _ := enroll(host, http.StatusOK)
+	require.NotEmpty(t, nodeKey)
+
+	hostLite, err := s.ds.HostLiteByIdentifier(ctx, host.HardwareUUID)
+	require.NoError(t, err)
+	idpAccount, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.HardwareUUID)
+	require.NoError(t, err)
+	require.NotNil(t, idpAccount)
+	require.Equal(t, upn, idpAccount.Email)
+	require.Equal(t, upn, idpAccount.Username)
+
+	dms, err := s.ds.ListHostDeviceMapping(ctx, hostLite.ID)
+	require.NoError(t, err)
+	require.Len(t, dms, 1)
+	require.Equal(t, upn, dms[0].Email)
+	require.Equal(t, fleet.DeviceMappingMDMIdpAccounts, dms[0].Source)
+
+	var hostResp getHostResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostLite.ID), nil, http.StatusOK, &hostResp)
+	require.Len(t, hostResp.Host.EndUsers, 1)
+	require.Equal(t, upn, hostResp.Host.EndUsers[0].IdpUserName)
+
+	// Once enrolled, the host re-enrolls without a token.
+	host.EntraIDToken = ""
+	nodeKey, _ = enroll(host, http.StatusOK)
+	require.NotEmpty(t, nodeKey)
+}
+
 func (s *integrationEnterpriseTestSuite) TestEntraJoinUserDetailQueryPopulatesIdPVitals() {
 	t := s.T()
 	ctx := t.Context()

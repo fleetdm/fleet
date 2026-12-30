@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "159.21.8.108",
+      "version": "159.21.9.113",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.talon-sec.Work';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.talon-sec.Work' AND version_compare(bundle_short_version, '159.21.8.108') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.talon-sec.Work' AND version_compare(bundle_short_version, '159.21.9.113') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.talon-sec.Work' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.talon-sec.com/releases/Prisma%20Access%20Browser/mac/packaged/universal/Prisma%20Access%20Browser-159.21.8.108-4e71d00a.pkg",
+      "installer_url": "https://updates.talon-sec.com/releases/Prisma%20Access%20Browser/mac/packaged/universal/Prisma%20Access%20Browser-159.21.9.113-04508259.pkg",
       "install_script_ref": "ca2e7b0c",
       "uninstall_script_ref": "326fff6c",
-      "sha256": "ad8d9bb29a265e5dbd0308234108f6267fc74ad5d721c31f50e21ada561562e6",
+      "sha256": "ee1432d130519e21ba35227c99793c7dbd44512497d1f447c50c50c5570582c3",
       "default_categories": [
         "Browsers"
       ]

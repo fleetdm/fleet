@@ -1,0 +1,1 @@
+- Allowed `PATCH /api/v1/fleet/fleets/:id` to save disk encryption settings when MDM is off, matching `PATCH /api/v1/fleet/config`, `POST /api/v1/fleet/disk_encryption` and GitOps. The settings take effect once MDM is turned on.

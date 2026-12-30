@@ -416,7 +416,6 @@ var hostRefs = []string{
 	"host_scim_user",
 	"batch_activity_host_results",
 	"host_mdm_commands",
-	"microsoft_compliance_partner_host_statuses",
 	"host_identity_scep_certificates",
 	"conditional_access_scep_certificates",
 	"host_conditional_access",
@@ -462,6 +461,9 @@ var hostRefs = []string{
 // MDM-enrolled with Platform SSO active, and its registered keys must keep
 // authenticating token requests. ADE re-enrollment clears them via
 // MDMAppleResetOnReenrollment.
+
+// - microsoft_compliance_partner_host_statuses: cleanupConditionalAccessOnHostDeletion keeps the
+// rows of iPhones and iPads that Entra may consider compliant until the sync has told it that they are gone.
 
 // - host_ai_sessions (and host_ai_session_events, by its foreign key): a host can have too many events
 // to delete with it, so the cleanups cron deletes the sessions of deleted hosts in batches
@@ -524,14 +526,34 @@ func (ds *Datastore) DeleteHost(ctx context.Context, hid uint) error {
 	})
 }
 
-// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has, compared
-// case-insensitively as the column's collation does. Empty UUIDs are dropped.
+// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has. Blank UUIDs are dropped.
 func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
-	uuids = slices.DeleteFunc(slices.Clone(uuids), func(u string) bool { return u == "" })
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`)
+}
+
+// hostUUIDsWithoutFleetMDMHostDB returns the UUIDs that no Apple or Android host connected to Fleet's MDM has, as
+// connected_to_fleet in GetHostMDM defines it. The MDM solution name isn't checked: Apple check-in doesn't update it.
+// Blank UUIDs are dropped.
+func hostUUIDsWithoutFleetMDMHostDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `
+		SELECT DISTINCT h.uuid FROM hosts h
+		JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
+		WHERE h.uuid IN (?) AND (
+			h.platform = 'android' OR
+			(h.platform IN ('ios', 'ipados', 'tvos', 'darwin') AND EXISTS (
+				SELECT 1 FROM nano_enrollments ne
+				WHERE ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
+			))
+		)`)
+}
+
+// hostUUIDsNotSelectedDB returns the non-blank uuids that query, given them for its one placeholder, doesn't select.
+func hostUUIDsNotSelectedDB(ctx context.Context, tx sqlx.ExtContext, uuids []string, query string) ([]string, error) {
+	uuids = slices.DeleteFunc(slices.Clone(uuids), isBlankHostUUID)
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	stmt, args, err := sqlx.In(`SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, uuids)
+	stmt, args, err := sqlx.In(query, uuids)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building select of remaining host uuids")
 	}
@@ -539,12 +561,14 @@ func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []st
 	if err := sqlx.SelectContext(ctx, tx, &remaining, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "selecting remaining host uuids")
 	}
+	// Match as the UUID columns' case-insensitive PAD SPACE collation does, or a UUID the query matched would still be returned.
+	key := func(u string) string { return strings.ToLower(strings.TrimRight(u, " ")) }
 	kept := make(map[string]struct{}, len(remaining))
 	for _, u := range remaining {
-		kept[strings.ToLower(u)] = struct{}{}
+		kept[key(u)] = struct{}{}
 	}
 	return slices.DeleteFunc(uuids, func(u string) bool {
-		_, ok := kept[strings.ToLower(u)]
+		_, ok := kept[key(u)]
 		return ok
 	}), nil
 }
@@ -589,7 +613,8 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	}
 
 	// A UUID's MDM state stays with its Windows MDM owner when that host isn't being deleted, so deleting a stale Windows host that
-	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state.
+	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state,
+	// unless a host in Fleet's MDM remains.
 	deleting := make(map[uint]struct{}, len(hostIDs))
 	for _, id := range hostIDs {
 		deleting[id] = struct{}{}
@@ -618,6 +643,13 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		if _, survives := ownerSurvives[strings.ToLower(info.UUID)]; !survives {
 			windowsHostUUIDs = append(windowsHostUUIDs, info.UUID)
 		}
+	}
+
+	if err := cleanupConditionalAccessOnHostDeletion(ctx, tx, hostIDs); err != nil {
+		return err
+	}
+	if err := recordDeletedWindowsZeroTouchHostsDB(ctx, tx, hostIDs); err != nil {
+		return err
 	}
 
 	stmt, args, err = sqlx.In(`DELETE FROM hosts WHERE id IN (?)`, hostIDs)
@@ -653,23 +685,28 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		return err
 	}
 
-	// no point trying the uuid-based tables if the host's uuid is missing
-	if len(hostUUIDs) != 0 {
-		for table, col := range additionalHostRefsByUUID {
-			uuids := hostUUIDs
-			if strings.HasPrefix(table, "host_mdm_windows_") {
-				uuids = windowsHostUUIDs
-			}
-			if len(uuids) == 0 {
-				continue
-			}
-			stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
-			if err != nil {
-				return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
-			}
+	// Apple and Android record no MDM owner of a UUID as Windows does in host_mdm_uuid_owners, and picking one (say, the first
+	// host to enroll) would hand a squatted UUID to the squatter. So their state stays while an Apple or Android host with the
+	// UUID is still connected to Fleet's MDM.
+	hostUUIDs, err = hostUUIDsWithoutFleetMDMHostDB(ctx, tx, hostUUIDs)
+	if err != nil {
+		return err
+	}
+
+	for table, col := range additionalHostRefsByUUID {
+		uuids := hostUUIDs
+		if strings.HasPrefix(table, "host_mdm_windows_") {
+			uuids = windowsHostUUIDs
+		}
+		if len(uuids) == 0 {
+			continue
+		}
+		stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
 		}
 	}
 
@@ -1835,12 +1872,14 @@ func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interfa
 	return sql, params
 }
 
-// hostMDMSeenTimeJoin joins on nano enrollment (for the type filter; consistent reads take no
-// locks) and its seen time so that the effective last-seen time can fall back to the Apple MDM
-// protocol's seen time for hosts that never check in via osquery (ios/ipados).
-// It uses a dedicated alias (nes) to avoid colliding with the connected-to-Fleet join (ne)
-const hostMDMSeenTimeJoin = `
-	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')
+// hostMDMEnrollmentJoin uses a dedicated alias (nes) to avoid colliding with
+// the connected-to-Fleet join (ne).
+const hostMDMEnrollmentJoin = `
+	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')`
+
+// hostMDMSeenTimeJoin provides the Apple MDM last-seen time for hosts that
+// never check in via osquery (iOS and iPadOS).
+const hostMDMSeenTimeJoin = hostMDMEnrollmentJoin + `
 	LEFT JOIN nano_seen_times nst ON nst.id = nes.id`
 
 // hostMobileMDMSeenTimeJoin is the mobile online/offline join. Filters to
@@ -2893,10 +2932,13 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
+			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
+			// It's assigned first, so it's compared with the old orbit node key.
 			sqlUpdate := `
       UPDATE
         hosts
       SET
+        node_key = IF(node_key = orbit_node_key, ?, node_key),
         orbit_node_key = ?,
         uuid = COALESCE(NULLIF(uuid, ''), ?),
         osquery_host_id = COALESCE(NULLIF(osquery_host_id, ''), ?),
@@ -2906,6 +2948,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
         refetch_requested = ?
       WHERE id = ?`
 			args := []any{
+				orbitNodeKey,
 				orbitNodeKey,
 				hostInfo.HardwareUUID,
 				osqueryIdentifier,
@@ -2928,8 +2971,19 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again
+			// keeps a pending lock, and a reset or wipe the device hasn't answered: its answer lets the next install in.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
+				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
+				if err != nil {
+					return err
+				}
+				if sameInstall {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
 			}
 
@@ -3032,8 +3086,15 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 		}
 
-		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
+		askedForHold := enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone
+		if askedForHold {
 			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
+				return err
+			}
+		}
+		if askedForHold || enrolledHostInfo != nil {
+			installKey := windowsZeroTouchInstallKeyOf(hostInfo)
+			if err := saveWindowsZeroTouchInstallKeyDB(ctx, tx, host.ID, installKey, askedForHold); err != nil {
 				return err
 			}
 		}
@@ -3055,6 +3116,11 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		// existing uuid via COALESCE(NULLIF(uuid, ''), ?).
 		if err := sqlx.GetContext(ctx, tx, &host.UUID, `SELECT uuid FROM hosts WHERE id = ?`, host.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "load persisted host uuid after orbit enroll")
+		}
+		if hostInfo.Platform == "windows" && host.UUID != "" {
+			if err := forgetDeletedWindowsZeroTouchHostDB(ctx, tx, host.UUID); err != nil {
+				return err
+			}
 		}
 
 		return nil
@@ -3165,6 +3231,13 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 			if enrollConfig.RequireOrbitEnrolledHost {
 				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
 			}
+			deletedInSetup, err := windowsZeroTouchDeletedHostDB(ctx, tx, hardwareUUID)
+			if err != nil {
+				return err
+			}
+			if deletedInSetup {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost, "no matching host")
+			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
@@ -3242,8 +3315,19 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock, and a
+			// reset or wipe the device hasn't answered: its orbit enrollment already cleared older actions.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if enrolledHostInfo.Platform == "windows" {
+				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
+				if err != nil {
+					return err
+				}
+				if held {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "error clearing host_mdm_actions")
 			}
 
@@ -4300,7 +4384,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupLabelMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete label membership")
 				}
-				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
+				if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
 				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
@@ -7500,35 +7584,6 @@ func (ds *Datastore) CountAllHosts(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (ds *Datastore) HostIDsByOSID(
-	ctx context.Context,
-	osID uint,
-	offset int,
-	limit int,
-) ([]uint, error) {
-	var ids []uint
-
-	stmt := dialect.From("host_operating_system").
-		Select("host_id").
-		Where(
-			goqu.C("os_id").Eq(osID),
-		).
-		Order(goqu.I("host_id").Desc()).
-		Offset(uint(offset)).
-		Limit(uint(limit))
-
-	sql, args, err := stmt.ToSQL()
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get host IDs")
-	}
-
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &ids, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get host IDs")
-	}
-
-	return ids, nil
-}
-
 // TODO Refactor this: We should be using the operating system type for this
 func (ds *Datastore) HostIDsByOSVersion(
 	ctx context.Context,
@@ -7970,38 +8025,6 @@ func (ds *Datastore) loadHostLite(ctx context.Context, id *uint, identifier *str
 	return host, nil
 }
 
-// HostnamesByIdentifiers returns a list of hostnames (exactly the
-// "hosts.hostname" column) for the given identifiers as understood by
-// HostByIdentifier.
-func (ds *Datastore) HostnamesByIdentifiers(ctx context.Context, identifiers []string) ([]string, error) {
-	const selectStmt = `
-		SELECT
-			DISTINCT h.hostname
-		FROM hosts h,
-		(%s) ids
-		WHERE ids.identifier IN (h.hostname, h.uuid, h.hardware_serial)
-`
-	if len(identifiers) == 0 {
-		return nil, nil
-	}
-
-	var sb strings.Builder
-	args := make([]any, len(identifiers))
-	for i, id := range identifiers {
-		if i > 0 {
-			sb.WriteString(` UNION `)
-		}
-		sb.WriteString(`SELECT ? AS identifier`)
-		args[i] = id
-	}
-	var hostnames []string
-	stmt := fmt.Sprintf(selectStmt, sb.String())
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &hostnames, stmt, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get hostnames by identifiers")
-	}
-	return hostnames, nil
-}
-
 func (ds *Datastore) GetHostIssuesLastUpdated(ctx context.Context, hostId uint) (time.Time, error) {
 	// Selecting from hosts returns not found for a missing host, so its caller doesn't add a host_issues row for it.
 	stmt := `SELECT hi.updated_at FROM hosts h LEFT JOIN host_issues hi ON hi.host_id = h.id WHERE h.id = ?`
@@ -8013,12 +8036,6 @@ func (ds *Datastore) GetHostIssuesLastUpdated(ctx context.Context, hostId uint) 
 		return time.Time{}, ctxerr.Wrap(ctx, err, "checking host_issues last updated")
 	}
 	return updatedAt.Time, nil
-}
-
-func (ds *Datastore) UpdateHostIssuesFailingPolicies(ctx context.Context, hostIDs []uint) error {
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return updateHostIssuesFailingPolicies(ctx, tx, hostIDs)
-	})
 }
 
 func (ds *Datastore) UpdateHostIssuesFailingPoliciesForSingleHost(ctx context.Context, hostID uint) error {

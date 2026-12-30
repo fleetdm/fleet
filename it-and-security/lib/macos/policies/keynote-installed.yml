@@ -1,0 +1,10 @@
+- name: Keynote installed (macOS)
+  query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.apple.Keynote';
+  critical: false
+  description: Checks that Keynote is installed, so Fleeties can collaborate on Keynote presentations with their Managed Apple Account.
+  resolution: "No action needed from you. Fleet installs Keynote automatically when this policy fails, and the App Store keeps it up to date. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
+  continuous_automations_enabled: true
+  install_software:
+    app_store_id: "361285480"
+  platform: darwin

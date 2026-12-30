@@ -3,6 +3,7 @@
   "slug": "azure-data-studio/windows",
   "package_identifier": "Microsoft.Azure.DataStudio",
   "unique_identifier": "Azure Data Studio",
+  "open_process_names": ["azuredatastudio.exe"],
   "program_publisher": "Microsoft Corporation",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/azure_data_studio_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/azure_data_studio_uninstall.ps1",
