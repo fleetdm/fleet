@@ -411,6 +411,32 @@ func TestGetClientConfigStripsDistributedPluginWhenWebSocketTransportEnabled(t *
 	})
 }
 
+func TestGetClientConfigDropsLoggerPathOptions(t *testing.T) {
+	ds := new(mock.Store)
+	ds.ListScheduledQueriesForAgentsFunc = func(ctx context.Context, teamID *uint, hostID *uint, queryReportsDisabled bool) ([]*fleet.Query, error) {
+		return nil, nil
+	}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			AgentOptions: new(json.RawMessage(
+				`{"config":{"options":{"logger_path":"/var/log/other","osquery_log_dir":"/var/log/other","pack_delimiter":"/"}}}`,
+			)),
+		}, nil
+	}
+	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error {
+		return nil
+	}
+
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ctx = hostctx.NewContext(ctx, &fleet.Host{ID: 1})
+
+	conf, err := svc.GetClientConfig(ctx)
+	require.NoError(t, err)
+	opts, ok := conf["options"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"pack_delimiter": "/"}, opts)
+}
+
 func TestRecordDistributedReadStats(t *testing.T) {
 	hub := agentws.NewHub(slog.New(slog.DiscardHandler), time.Minute, 30*time.Second)
 	var innerCalls int
