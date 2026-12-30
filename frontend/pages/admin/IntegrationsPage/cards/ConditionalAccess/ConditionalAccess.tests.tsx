@@ -1,4 +1,5 @@
 import {
+  act,
   render as rtlRender,
   screen,
   waitFor,
@@ -13,6 +14,7 @@ import createMockConfig from "__mocks__/configMock";
 import { notify } from "components/ToastNotification";
 import { AppContext, IAppContext, initialState } from "context/app";
 import { ConditionalAccessGoogleState, IConfig } from "interfaces/config";
+import configAPI from "services/entities/config";
 import mockServer from "test/mock-server";
 import { baseUrl, createCustomRenderer } from "test/test-utils";
 
@@ -708,6 +710,60 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(additional).not.toBeChecked();
       expect(additional).toHaveAttribute("aria-disabled", "true");
     });
+
+    it.each([{ outcome: "succeeds" }, { outcome: "fails" }])(
+      "keeps a reopened Entra settings modal when an earlier save $outcome after Cancel",
+      async ({ outcome }) => {
+        const succeeds = outcome === "succeeds";
+        const config = createMockConfig({
+          conditional_access: {
+            ...EMPTY_CONDITIONAL_ACCESS,
+            microsoft_entra_tenant_id: TEST_TENANT_ID,
+            microsoft_entra_connection_configured: true,
+          },
+        });
+        let finishSave: () => void = () => undefined;
+        const saveHeld = new Promise<void>((resolve) => {
+          finishSave = resolve;
+        });
+        const updateSpy = jest
+          .spyOn(configAPI, "update")
+          .mockImplementation(async () => {
+            await saveHeld;
+            if (!succeeds) {
+              throw new Error("save failed");
+            }
+            return config;
+          });
+        const setConfig = jest.fn();
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: { app: { isPremiumTier: true, config, setConfig } },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        );
+
+        await act(async () => {
+          finishSave();
+          await Promise.allSettled([updateSpy.mock.results[0].value]);
+        });
+        updateSpy.mockRestore();
+
+        // The save went through, so its result is kept even with the modal closed.
+        expect(setConfig).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+        expect(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        ).toBeChecked();
+        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.error).not.toHaveBeenCalled();
+      }
+    );
 
     it("Shows Okta as configured when all Okta fields are present", async () => {
       const mockConfig = createMockConfig({

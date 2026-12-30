@@ -1,4 +1,4 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
@@ -25,6 +25,16 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
   );
   const [isSaving, setIsSaving] = useState(false);
 
+  // Cancel doesn't abort the request, so a late result must not toast or close
+  // a reopened modal.
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const onChangeEnabled = (value: boolean) => {
     setEnabled(value);
     if (!value) {
@@ -48,9 +58,11 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
       });
       // The Entra connection status is only populated by GET /config.
       setConfig({ ...config, integrations: updated.integrations });
+      if (!isMountedRef.current) return;
       notify.success("Successfully updated conditional access settings.");
       onExit();
     } catch (e) {
+      if (!isMountedRef.current) return;
       notify.error("Could not update conditional access settings.", {
         response: e,
       });
