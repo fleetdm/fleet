@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -4362,6 +4363,10 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		}
 		hostIDsBatch := hostIDs[start:end]
 		var batchAffectedHostIDs []uint
+		// shortcut: pauses every host lock in this process for the batch, lock per host if transfers become frequent.
+		ds.hostTransferMu.Lock()
+		unlockTransfer := sync.OnceFunc(ds.hostTransferMu.Unlock)
+		defer unlockTransfer() // a recovered panic would otherwise block host locks for good
 		err := ds.withRetryTxx(
 			ctx, func(tx sqlx.ExtContext) error {
 				var err error
@@ -4412,6 +4417,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				return nil
 			},
 		)
+		unlockTransfer()
 		if err != nil {
 			return err
 		}
@@ -8401,6 +8407,8 @@ func (ds *Datastore) WithHostLock(ctx context.Context, hostID uint, fn func(cont
 	case <-ctx.Done():
 		return ctxerr.Wrap(ctx, ctx.Err(), "wait for host lock capacity")
 	}
+	ds.hostTransferMu.RLock()
+	defer ds.hostTransferMu.RUnlock()
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		var id uint
 		if err := sqlx.GetContext(ctx, tx, &id, "SELECT id FROM hosts WHERE id = ? FOR UPDATE", hostID); err != nil {

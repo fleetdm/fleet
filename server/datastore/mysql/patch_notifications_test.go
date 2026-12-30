@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -1236,15 +1237,16 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 		require.Empty(t, listedTitles(secondNotification))
 	})
 
-	t.Run("a move waits for the host lock before it locks the host's notifications", func(t *testing.T) {
-		host := newHostInOldFleet()
-		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
-		addApp(notificationUUID, sharedTitleID, oldInstallerID)
-
+	// Another server's move, because one in this process waits for the host lock before it opens its transaction.
+	otherServer, err := New(ds.config, clock.C)
+	require.NoError(t, err)
+	t.Cleanup(func() { otherServer.Close() })
+	// Runs fn under the host lock once the other server's move waits on the host row, then waits for the move.
+	whileMoveWaits := func(host *fleet.Host, fn func(lockCtx context.Context) error) {
 		moveDone := make(chan error, 1)
 		require.NoError(t, ds.WithHostLock(ctx, host.ID, func(lockCtx context.Context) error {
 			go func() {
-				moveDone <- ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&newFleet.ID, []uint{host.ID}))
+				moveDone <- otherServer.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&newFleet.ID, []uint{host.ID}))
 			}()
 			// No require in here: a FailNow inside the callback leaves the host lock transaction open.
 			deadline := time.Now().Add(10 * time.Second)
@@ -1258,7 +1260,17 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 				}
 				time.Sleep(50 * time.Millisecond)
 			}
+			return fn(lockCtx)
+		}))
+		require.NoError(t, <-moveDone)
+	}
 
+	t.Run("a move waits for the host lock before it locks the host's notifications", func(t *testing.T) {
+		host := newHostInOldFleet()
+		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
+		addApp(notificationUUID, sharedTitleID, oldInstallerID)
+
+		whileMoveWaits(host, func(lockCtx context.Context) error {
 			// A host lock callback writes notification rows on another connection, as a re-skip does.
 			conn, err := ds.primary.Connx(lockCtx)
 			if err != nil {
@@ -1272,8 +1284,7 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 			_, err = conn.ExecContext(lockCtx,
 				`UPDATE notifications_end_user SET next_attempt_at = NOW(6) + INTERVAL 1 HOUR WHERE host_id = ?`, host.ID)
 			return err
-		}))
-		require.NoError(t, <-moveDone)
+		})
 		require.Empty(t, listedTitles(notificationUUID))
 	})
 }

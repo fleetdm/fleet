@@ -57,6 +57,9 @@ type Datastore struct {
 
 	// Host lock callbacks need primary connections while their lock transactions stay open.
 	hostLockSlots chan struct{}
+	// Transfers take it exclusively, so they never wait on a host row locked in this process while holding a
+	// connection that the lock's callback needs.
+	hostTransferMu sync.RWMutex
 
 	// Pools reserved for HealthCheck, so it doesn't wait behind requests for a connection.
 	healthPrimary *sqlx.DB

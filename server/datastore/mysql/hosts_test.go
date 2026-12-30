@@ -17394,6 +17394,8 @@ func TestWithHostLockSingleConnection(t *testing.T) {
 	base := CreateMySQLDS(t)
 	host, err := base.NewHost(t.Context(), &fleet.Host{UUID: "host-lock-conns", Hostname: "host-lock-conns", NodeKey: new("host-lock-conns"), Platform: "darwin"})
 	require.NoError(t, err)
+	team, err := base.NewTeam(t.Context(), &fleet.Team{Name: "host-lock-conns"})
+	require.NoError(t, err)
 	for _, maxOpen := range []int{1, 2} {
 		t.Run(strconv.Itoa(maxOpen), func(t *testing.T) {
 			cfg := base.config
@@ -17404,8 +17406,19 @@ func TestWithHostLockSingleConnection(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 			called := false
+			moveDone := make(chan error, 1)
 			err = ds.WithHostLock(ctx, host.ID, func(ctx context.Context) error {
 				called = true
+				// A transfer of the same host must wait without the only connection left for this read.
+				go func() {
+					moveDone <- ds.AddHostsToTeam(t.Context(), fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID}))
+				}()
+				// It waits either here or on the host row, which only a separate pool can see.
+				for waiting := 0; ctx.Err() == nil && waiting == 0 && ds.hostTransferMu.TryRLock(); time.Sleep(10 * time.Millisecond) {
+					ds.hostTransferMu.RUnlock()
+					_ = sqlx.GetContext(ctx, base.primary, &waiting, `SELECT COUNT(*) FROM performance_schema.data_locks
+						WHERE OBJECT_SCHEMA = DATABASE() AND OBJECT_NAME = 'hosts' AND LOCK_STATUS = 'WAITING'`)
+				}
 				_, err := ds.ListLastTitleInstallDataForHosts(ctx, []uint{host.ID}, []uint{1})
 				return err
 			})
@@ -17416,6 +17429,7 @@ func TestWithHostLockSingleConnection(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.True(t, called)
+			require.NoError(t, <-moveDone)
 		})
 	}
 }
