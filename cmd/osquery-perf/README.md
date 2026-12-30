@@ -94,6 +94,10 @@ In the Policy SQL:
 - `select 1` will instruct agents to send back only passing responses
 - `select 0` will instruct agents to send back only failing responses
 
+Any other policy passes with probability `--policy_pass_prob`, re-rolled on every report. With
+`--policy_sticky`, each host decides once per policy (from its UUID and the policy) and keeps that
+result, like a real fleet, instead of a share of hosts flipping every interval.
+
 ## Running Locally (Development Environment)
 
 First, ensure your Fleet local development environment is up and running. Refer to [Building Fleet](../../docs/Contributing/getting-started/building-fleet.md) for details. Once this is done:
@@ -255,3 +259,9 @@ The agent can install software for "macos", "ubuntu", and "windows" OSs when run
 - `--software_installer_pre_install_fail_prob`: default 0.05, `select 1` always passes and `select 0` always fails
 - `--software_installer_install_fail_prob`: default 0.05, `exit 0` always passes and `exit 1` always fails
 - `--software_installer_post_install_fail_prob`: default 0.05, `exit 0` always passes and `exit 1` always fails
+- `--software_installer_permafail_prob`: default 0, the share of hosts whose installs always fail
+  (decided once per host from its UUID). The per-attempt probabilities above let a retry succeed;
+  this group never does, so it exercises Fleet's install retry limits. An `exit 0` install script
+  still passes on these hosts.
+
+Script executions exit with code 1 with probability `--script_exec_fail_prob` (default 0.5).

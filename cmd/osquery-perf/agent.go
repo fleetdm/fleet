@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"embed"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -556,6 +557,9 @@ type agent struct {
 	softwareAIToolsCount          softwareAIToolsCount
 	userCount                     entityCount
 	policyPassProb                float64
+	stickyPolicies                bool
+	scriptExecFailProb            float64
+	installPermafail              bool
 	munkiIssueProb                float64
 	munkiIssueCount               int
 	liveQueryFailProb             float64
@@ -823,7 +827,23 @@ type softwareInstaller struct {
 	preInstallFailureProb  float64
 	installFailureProb     float64
 	postInstallFailureProb float64
-	mu                     *sync.Mutex
+	// permafailProb is the share of hosts whose installs always fail. The per-attempt
+	// probabilities above let a retry eventually succeed, so they can't produce an
+	// endless retry loop like fleetdm/fleet#51086.
+	permafailProb float64
+	mu            *sync.Mutex
+}
+
+// stableFraction maps a host and a key to a value in [0, 1) that doesn't change between
+// calls or runs, so a host can decide something once (fail this policy, always fail
+// installs) instead of re-rolling it on every report.
+func stableFraction(hostUUID, key string) float64 {
+	sum := sha256.Sum256([]byte(hostUUID + "\x00" + key))
+	return float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
+}
+
+func inInstallPermafailCohort(hostUUID string, prob float64) bool {
+	return prob > 0 && stableFraction(hostUUID, "install-permafail") < prob
 }
 
 // pssoParams configures the Apple Platform SSO (PSSO) simulation for macOS MDM
@@ -962,6 +982,7 @@ func newAgent(
 		userCount:                     userCount,
 		strings:                       make(map[string]string),
 		policyPassProb:                policyPassProb,
+		installPermafail:              inInstallPermafailCohort(hostUUID, softwareInstaller.permafailProb),
 		munkiIssueProb:                munkiIssueProb,
 		munkiIssueCount:               munkiIssueCount,
 		liveQueryFailProb:             liveQueryFailProb,
@@ -2387,7 +2408,7 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		outputLen := rand.Intn(11000) // base64 encoding will make the actual output a bit bigger
 		buf := make([]byte, outputLen)
 		n, _ := io.ReadFull(cryptorand.Reader, buf)
-		exitCode := rand.Intn(2)
+		exitCode := a.scriptExitCode()
 		runtime := rand.Intn(5)
 		time.Sleep(time.Duration(runtime) * time.Second)
 
@@ -2404,6 +2425,13 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		}
 		log.Printf("did exec and save host script result: id=%s, output size=%d, runtime=%d, exit code=%d", execID, base64.StdEncoding.EncodedLen(n), runtime, exitCode)
 	}
+}
+
+func (a *agent) scriptExitCode() int {
+	if rand.Float64() < a.scriptExecFailProb { //nolint:gosec // ignore weak randomizer
+		return 1
+	}
+	return 0
 }
 
 func (a *agent) installSoftware(installerIDs []string, orbitClient *fleetclient.OrbitClient) {
@@ -2472,6 +2500,10 @@ func (a *agent) installSoftwareItem(installerID string, orbitClient *fleetclient
 		} else if installer.InstallScript == "exit 1" {
 			payload.InstallScriptExitCode = ptr.Int(1)
 			payload.InstallScriptOutput = ptr.String("Installed on osquery-perf (always fail)")
+			failed = true
+		} else if a.installPermafail {
+			payload.InstallScriptExitCode = new(1)
+			payload.InstallScriptOutput = new("Installed on osquery-perf (this host always fails)")
 			failed = true
 		} else if a.softwareInstaller.installFailureProb > 0.0 && rand.Float64() <= a.softwareInstaller.installFailureProb {
 			payload.InstallScriptExitCode = ptr.Int(1)
@@ -3667,7 +3699,7 @@ func (a *agent) genLastOpenedAt(softwareName string) *time.Time {
 	return &now
 }
 
-func (a *agent) runPolicy(query string) []map[string]string {
+func (a *agent) runPolicy(name, query string) []map[string]string {
 	// Used to control the pass or fail of a policy
 	// in the UI by setting the query to "select 1"(pass)
 	// or "select 0"(fail)
@@ -3683,7 +3715,13 @@ func (a *agent) runPolicy(query string) []map[string]string {
 		return []map[string]string{}
 	}
 
-	if rand.Float64() <= a.policyPassProb {
+	roll := rand.Float64() //nolint:gosec // ignore weak randomizer
+	if a.stickyPolicies {
+		// Keyed on the query name, which carries the policy's ID, so editing the policy's SQL
+		// doesn't re-roll every host.
+		roll = stableFraction(a.UUID, name)
+	}
+	if roll < a.policyPassProb {
 		return []map[string]string{
 			{"1": "1"},
 		}
@@ -4099,7 +4137,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		results, status, message, stats = a.runLiveQuery(query)
 		return true, results, status, message, stats
 	case strings.HasPrefix(name, hostPolicyQueryPrefix):
-		return true, a.runPolicy(query), &statusOK, nil, nil
+		return true, a.runPolicy(name, query), &statusOK, nil, nil
 	case strings.HasPrefix(name, hostLabelQueryPrefix) &&
 		strings.ToLower(strings.TrimRight(strings.TrimSpace(query), ";")) == "select 1":
 		// "select 1;" is the "All hosts" builtin label query. Its label ID varies
@@ -4881,6 +4919,8 @@ func main() {
 			"Probability of the install script failing")
 		softwareInstallerPostInstallFailureProb = flag.Float64("software_installer_post_install_fail_prob", 0.05,
 			"Probability of the post-install script failing")
+		softwareInstallerPermafailProb = flag.Float64("software_installer_permafail_prob", 0.0,
+			"Share of hosts whose installs always fail, decided once per host from its UUID [0, 1]; an \"exit 0\" install script still passes")
 
 		commonSoftwareCount                          = flag.Int("common_software_count", 10, "Number of common installed applications reported to fleet")
 		commonVSCodeExtensionsSoftwareCount          = flag.Int("common_vscode_extensions_software_count", 5, "Number of common vscode_extensions installed applications reported to fleet")
@@ -4945,6 +4985,7 @@ func main() {
 		commonUserCount             = flag.Int("common_user_count", 10, "Number of common host users reported to fleet")
 		uniqueUserCount             = flag.Int("unique_user_count", 10, "Number of unique host users reported to fleet")
 		policyPassProb              = flag.Float64("policy_pass_prob", 1.0, "Probability of policies to pass [0, 1]")
+		policySticky                = flag.Bool("policy_sticky", false, "Decide each policy's result once per host (from the host UUID and the policy) instead of re-rolling policy_pass_prob on every report")
 		orbitProb                   = flag.Float64("orbit_prob", 0.5, "Probability of a host being identified as orbit install [0, 1]")
 		munkiIssueProb              = flag.Float64("munki_issue_prob", 0.5, "Probability of a host having munki issues (note that ~50% of hosts have munki installed) [0, 1]")
 		munkiIssueCount             = flag.Int("munki_issue_count", 10, "Number of munki issues reported by hosts identified to have munki issues")
@@ -4977,7 +5018,8 @@ func main() {
 		liveQueryFailProb      = flag.Float64("live_query_fail_prob", 0.0, "Probability of a live query failing execution in the host")
 		liveQueryNoResultsProb = flag.Float64("live_query_no_results_prob", 0.2, "Probability of a live query returning no results")
 
-		disableScriptExec = flag.Bool("disable_script_exec", false, "Disable script execution support")
+		disableScriptExec  = flag.Bool("disable_script_exec", false, "Disable script execution support")
+		scriptExecFailProb = flag.Float64("script_exec_fail_prob", 0.5, "Probability of a script execution exiting with code 1 [0, 1]")
 
 		disableFleetDesktop = flag.Bool("disable_fleet_desktop", false, "Disable Fleet Desktop")
 		desktopPingInterval = flag.Duration("desktop_ping_interval", time.Minute, "Fleet Desktop ping interval while it doesn't rely on orbit's WebSocket (10s simulates older fleetd)")
@@ -5271,6 +5313,7 @@ func main() {
 				preInstallFailureProb:  *softwareInstallerPreInstallFailureProb,
 				installFailureProb:     *softwareInstallerInstallFailureProb,
 				postInstallFailureProb: *softwareInstallerPostInstallFailureProb,
+				permafailProb:          *softwareInstallerPermafailProb,
 				mu:                     new(sync.Mutex),
 			},
 			softwareEntityCount{
@@ -5365,6 +5408,8 @@ func main() {
 		)
 		a.stats = stats
 		a.nodeKeyManager = nodeKeyManager
+		a.stickyPolicies = *policySticky
+		a.scriptExecFailProb = *scriptExecFailProb
 		go a.runLoop(i, *onlyAlreadyEnrolled)
 		time.Sleep(sleepTime)
 	}
