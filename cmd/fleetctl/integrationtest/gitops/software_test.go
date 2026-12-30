@@ -171,6 +171,11 @@ func TestGitOpsTeamSoftwareInstallers(t *testing.T) {
 				return nil
 			}
 
+			if dir := filepath.Dir(c.file); filepath.Base(dir) == "subdir" {
+				// It references files next to its directory.
+				t.Chdir(filepath.Dir(dir))
+				c.file = filepath.Join("subdir", filepath.Base(c.file))
+			}
 			_, err = fleetctltest.RunAppNoChecks([]string{"gitops", "-f", c.file})
 			if c.wantErr == "" {
 				require.NoError(t, err)

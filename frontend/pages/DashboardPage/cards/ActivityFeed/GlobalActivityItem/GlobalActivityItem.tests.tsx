@@ -911,6 +911,10 @@ describe("Activity Feed", () => {
 
   it.each([
     [
+      ActivityType.EditedMSEntraConditionalAccess,
+      "edited Microsoft Entra conditional access settings.",
+    ],
+    [
       ActivityType.AddedConditionalAccessGoogle,
       "configured Google conditional access.",
     ],
