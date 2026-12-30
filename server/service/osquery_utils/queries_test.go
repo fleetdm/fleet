@@ -1529,13 +1529,20 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 		return nil, &notFoundErrorForTest{}
 	}
 	cases := []struct {
-		name                 string
-		data                 []map[string]string
+		name string
+		data []map[string]string
+		// enrollments, if set, are the device's enrollment registry entries in key order, each a discovery URL and a provider ID.
+		// The mdm_windows query turns them into data.
+		enrollments          [][2]string
 		wantEnrolled         bool
 		wantInstalledFromDep bool
 		wantIsServer         bool
 		wantServerURL        string
 		wantMDMSolName       string
+		// enrollmentAge is how long ago the host last enrolled, 0 for no record of an enrollment.
+		enrollmentAge        time.Duration
+		windowsMDMOff        bool
+		wantMDMDataUnchanged bool
 	}{
 		{
 			name: "off empty server URL",
@@ -1732,10 +1739,123 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			wantServerURL:        "https://myinstall.local",
 			wantMDMSolName:       fleet.WellKnownMDMFleet,
 		},
+		{
+			// Windows never applied Fleet's answer to the enrollment, as after a power cut during it.
+			name: "off unfinished enrollment in this fleet server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://FLEET.example.com/api/mdm/microsoft/discovery",
+					"installation_type":     "Client",
+				},
+			},
+		},
+		{
+			name:                 "unchanged while fleet's record of the unfinished enrollment is recent",
+			data:                 []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off unfinished enrollment that fleet recorded a while ago",
+			data:          []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit + time.Minute,
+		},
+		{
+			// A report collected before Windows made the enrollment, arriving after the device enrolled.
+			name:                 "unchanged without an enrollment in the registry right after the host enrolled",
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:                 "unchanged with an empty server URL right after the host enrolled",
+			data:                 []map[string]string{{"discovery_service_url": "", "installation_type": "Client"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off without an enrollment in the registry once windows mdm is turned off",
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			windowsMDMOff: true,
+		},
+		{
+			name: "on enrollment without a provider id in another server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+					"installation_type":     "Client",
+				},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+			wantMDMSolName: fleet.UnknownMDMName,
+		},
+		{
+			name: "on enrollment in this fleet server after an unfinished one",
+			enrollments: [][2]string{
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", ""},
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", fleet.WellKnownMDMFleet},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://fleet.example.com/api/mdm/microsoft/discovery",
+			wantMDMSolName: fleet.WellKnownMDMFleet,
+		},
+		{
+			name: "on enrollment in another server with a shorter URL after an unfinished one in this fleet server",
+			enrollments: [][2]string{
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", ""},
+				{"https://mdm.example.com/Discovery.svc", "MS DM Server"},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://mdm.example.com/Discovery.svc",
+			wantMDMSolName: fleet.UnknownMDMName,
+		},
 	}
-
+	// queryEnrollments returns what the mdm_windows query reports for these registry entries, see the cases' enrollments.
+	queryEnrollments := func(t *testing.T, enrollments [][2]string) []map[string]string {
+		db, err := sqlx.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		defer db.Close()
+		db.SetMaxOpenConns(1) // each connection to :memory: is its own database
+		db.MustExec(`CREATE TABLE registry (key TEXT, path TEXT, name TEXT, data TEXT)`)
+		insert := func(key, name, data string) {
+			db.MustExec(`INSERT INTO registry VALUES (?, ?, ?, ?)`, key, key+`\`+name, name, data)
+		}
+		insert(`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "InstallationType", "Client")
+		for i, enrollment := range enrollments {
+			key := `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Enrollments\` + strconv.Itoa(i)
+			insert(key, "UPN", "user@example.com")
+			insert(key, "EnrollmentState", "1")
+			insert(key, "DiscoveryServiceFullURL", enrollment[0])
+			if enrollment[1] != "" {
+				insert(key, "ProviderID", enrollment[1])
+			}
+		}
+		var rows []map[string]string
+		sqlRows, err := db.Queryx(extraDetailQueries["mdm_windows"].Query)
+		require.NoError(t, err)
+		defer sqlRows.Close()
+		for sqlRows.Next() {
+			var aadResourceID, discoveryURL, providerID, installationType sql.NullString
+			require.NoError(t, sqlRows.Scan(&aadResourceID, &discoveryURL, &providerID, &installationType))
+			rows = append(rows, map[string]string{
+				"aad_resource_id": aadResourceID.String, "discovery_service_url": discoveryURL.String,
+				"provider_id": providerID.String, "installation_type": installationType.String,
+			})
+		}
+		require.NoError(t, sqlRows.Err())
+		return rows
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.enrollments != nil {
+				c.data = queryEnrollments(t, c.enrollments)
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{
+					ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+					MDM:            fleet.MDM{WindowsEnabledAndConfigured: !c.windowsMDMOff},
+				}, nil
+			}
 			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string, installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType) error {
 				require.Equal(t, c.wantEnrolled, enrolled)
 				require.Equal(t, c.wantInstalledFromDep, installedFromDep)
@@ -1749,12 +1869,18 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
 				return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 			}
+			ds.GetMDMWindowsHostConfigStateFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsHostConfigState, error) {
+				if c.enrollmentAge == 0 {
+					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+				}
+				return &fleet.MDMWindowsHostConfigState{EnrolledAt: time.Now().Add(-c.enrollmentAge)}, nil
+			}
 			ds.SetOrUpdateMDMDataFuncInvoked = false
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFuncInvoked = false
 
 			err := directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{}, ds, c.data)
 			require.NoError(t, err)
-			require.True(t, ds.SetOrUpdateMDMDataFuncInvoked)
+			require.Equal(t, !c.wantMDMDataUnchanged, ds.SetOrUpdateMDMDataFuncInvoked)
 		})
 	}
 }
