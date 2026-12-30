@@ -421,7 +421,11 @@ internal sealed class FleetService : IDisposable
     private void OnNavigationError()
     {
         // A retry can come due after the user has moved on to signing in. RefreshTokenIfNeeded picks up the token after that.
-        if (_browserWindow?.IsSigningIn == true) return;
+        if (_browserWindow?.IsSigningIn == true)
+        {
+            _token.ResetRetries();
+            return;
+        }
         switch (_token.OnLoadFailed(DeviceToken.Read(_tokenFile)))
         {
             case TokenRecovery.Reload:
@@ -511,7 +515,8 @@ internal sealed class FleetService : IDisposable
     {
         string? baseUrl;
         lock (_stateLock) { baseUrl = _baseUrl; }
-        result = FleetUrls.BuildApiUrl(baseUrl, _token.Current, suffix);
+        // The newest token, which isn't cached yet if it rotated during a sign-in. See RefreshTokenIfNeeded.
+        result = FleetUrls.BuildApiUrl(baseUrl, DeviceToken.Read(_tokenFile) ?? _token.Current, suffix);
         return result != null;
     }
 

@@ -148,6 +148,8 @@ public class FleetUrlsTests
         "https://fleet.example.com/device/new/self-service?category_id=3&page=1")]
     [InlineData("https://fleet.example.com/device/old", "https://fleet.example.com/device/new")]
     [InlineData("https://fleet.example.com/device/", null)]
+    [InlineData("https://fleet.example.com/device/sso-error", null)]
+    [InlineData("https://fleet.example.com/device/older/policies", null)]
     [InlineData("https://fleet.example.com/api/v1/fleet/mdm/sso/callback", null)]
     [InlineData("https://fleet.example.com/api/latest/fleet/device/old/transparency", null)]
     [InlineData("http://fleet.example.com/device/old/policies", null)]
@@ -162,11 +164,13 @@ public class FleetUrlsTests
     }
 
     [Theory]
-    [InlineData("https://example.com/fleet/device/old/policies", "https://example.com/fleet/device/new/policies")]
-    [InlineData("https://example.com/device/old/policies", null)]
-    public void WithTokenKeepsTheServersUrlPrefix(string page, string? want)
+    [InlineData("https://example.com/fleet", "/device/old/policies", "https://example.com/fleet/device/new/policies")]
+    [InlineData("https://example.com/device", "/device/old/policies", "https://example.com/device/device/new/policies")]
+    [InlineData("https://example.com/device/fleet", "/device/old", "https://example.com/device/fleet/device/new")]
+    public void WithTokenKeepsTheServersUrlPrefix(string baseUrl, string page, string want)
     {
-        var home = new Uri("https://example.com/fleet/device/old/self-service");
-        Assert.Equal(want, FleetUrls.WithToken(home, new Uri(page), "new")?.AbsoluteUri);
+        var home = FleetUrls.BuildDeviceUrl(baseUrl, "old", "self-service")!;
+        Assert.Equal(want, FleetUrls.WithToken(home, new Uri(baseUrl + page), "new")?.AbsoluteUri);
+        Assert.Null(FleetUrls.WithToken(home, new Uri("https://example.com/device/old/policies"), "new"));
     }
 }

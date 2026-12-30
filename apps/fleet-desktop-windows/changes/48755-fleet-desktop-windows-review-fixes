@@ -1,4 +1,4 @@
-* The page the user is on stays open when the device token rotates, instead of switching to Self-service every hour. A rotation no longer restarts a sign-in that's in progress.
+* The page the user is on stays open when the device token rotates, instead of switching to Self-service every hour. A rotation no longer restarts a sign-in that started less than 10 minutes ago.
 * Fleet Desktop SSO works when the sign-in moves to a second identity provider host after a click, as Entra ID does for federated domains. Before, the second host opened in the default browser and the sign-in couldn't finish.
 * An error from the identity provider stays on screen, and a wrong password no longer restarts the sign-in when the provider answers it with HTTP 401.
 * "Try again" recovers after the last step of a sign-in fails.

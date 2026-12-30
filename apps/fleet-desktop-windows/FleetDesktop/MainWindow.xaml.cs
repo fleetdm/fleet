@@ -306,8 +306,8 @@ public partial class MainWindow : Window
 
         // Never run scripts on IdP pages. WebView2 counts the next few seconds as a user gesture, so the page's own redirects would look
         // like clicks, and queued JS would be spent on an intermediate page before the real target finishes loading. The page can change
-        // during the fade, so look again.
-        if (!_policy.IsFleetHost(GetCurrentHost())) return;
+        // during the fade, so check both the one that finished and the one on screen now.
+        if (!_policy.IsFleetHost(currentHost) || !_policy.IsFleetHost(GetCurrentHost())) return;
 
         await CheckPageForErrorsAsync();
 
