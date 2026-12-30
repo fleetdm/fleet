@@ -715,7 +715,7 @@ def check_android_values(ctx, f, obj, schema_name, schemas, top, path):
     props = schemas.get(schema_name, {}).get("properties", {})
     for k, v in obj.items():
         here = f"{path}.{k}" if path else k
-        if here == ANDROID_REMOVED:
+        if not top and here == ANDROID_REMOVED:
             continue
         p = props.get(k)
         if p is None:
