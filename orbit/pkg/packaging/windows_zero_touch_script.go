@@ -17,8 +17,8 @@ const (
 )
 
 // windowsZeroTouchScript returns easy-install.cmd for a folder of arch, with Windows line endings. It runs in WinPE without
-// optional components, which has no PowerShell, choice, timeout or findstr, so it uses only cmd, find, reg, diskpart, ping
-// and wpeutil.
+// optional components, which has no PowerShell, choice, timeout or findstr, so it uses only cmd, find, reg, diskpart and
+// wpeutil.
 func windowsZeroTouchScript(arch string) ([]byte, error) {
 	var wrongArch string
 	switch arch {
@@ -44,7 +44,7 @@ func windowsZeroTouchScript(arch string) ([]byte, error) {
 // windowsZeroTouchScriptTemplate checks the files and the architecture first, so nobody picks a drive for nothing. Windows
 // applies the package and the answer file only on the first boot of an image sealed for it, which State.ini records, so only
 // those drives are offered. The power-off timer runs in the background while pause waits for a key: stock WinPE has no timed
-// key wait. If ping fails, the device stays on.
+// key wait. It counts the clock's seconds because ping fails in Windows Setup's Shift+F10 prompt, where networking is off.
 const windowsZeroTouchScriptTemplate = `@echo off
 setlocal EnableExtensions DisableDelayedExpansion
 echo Welcome to Fleet's zero-touch installer.
@@ -102,7 +102,7 @@ echo Success!
 echo Powering off in 15 seconds. Press any key to stop this.
 rem A name per run, so another run can't remove this one's cancel.
 set "CANCEL=X:\fleet-zt-cancel-%RANDOM%%RANDOM%.flag"
-start "" /b cmd /c "ping -n 16 127.0.0.1 >nul && if not exist %CANCEL% wpeutil shutdown"
+start "" /b cmd /q /v:on /c "set N=0&set L=x&for /l %%I in (0,0,1) do (set S=!TIME:~6,2!&if not !S!==!L! (set L=!S!&set /a N=N+1 >nul&if !N! gtr 15 ((if not exist %CANCEL% wpeutil shutdown)&exit)))"
 pause >nul
 echo.> %CANCEL%
 exit /b 0
