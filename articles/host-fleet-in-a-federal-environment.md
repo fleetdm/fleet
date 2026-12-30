@@ -17,9 +17,9 @@ The tables below list each requirement, including the ones Fleet doesn't support
 
 ## How to read the tables
 
-- ✅ means supported. ❌ means not supported in the latest released version.
+- ✅ means supported. For Fleet, ❌ means not supported in the latest released version.
 - The Federal basis column names the federal source and says when no source requires the item.
-- Jamf Pro answers come from Jamf's public documentation and website, as of December 2026. "Not documented" means Jamf's public documentation doesn't say. It doesn't mean Jamf Pro lacks the feature. Where Jamf Cloud and on-premises Jamf Pro differ, the cell names the edition.
+- Jamf Pro answers come from Jamf's public documentation and website, as of December 2026. For Jamf Pro, ❌ means we didn't find the feature in Jamf's public documentation. If we're wrong, let us know and we'll update the guide. Where Jamf Cloud and on-premises Jamf Pro differ, the cell names the edition.
 
 ## Federal requirements this guide uses
 
@@ -43,42 +43,43 @@ Federal standards bind agencies and the systems operated for them, not software 
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
-| Server build that uses a FIPS 140-3 validated cryptographic module | FIPS 140-3; SP 800-53 SC-13; SP 800-52 section 3.3.3 | ❌ | Not documented |
-| FIPS mode that confirms the validated module is active when the server starts | Not required. Supports SP 800-53 CM-6. | ❌ | Not documented |
-| FIPS endpoints for the cloud services the server calls, such as AWS | Not required. Supports SP 800-53 SC-13. | ❌ No Fleet setting. | Not documented |
+| Server build that uses a FIPS 140-3 validated cryptographic module | FIPS 140-3; SP 800-53 SC-13; SP 800-52 section 3.3.3 | ❌ | ❌ |
+| FIPS mode that confirms the validated module is active when the server starts | Not required. Supports SP 800-53 CM-6. | ❌ | ❌ |
+| FIPS endpoints for the cloud services the server calls, such as AWS | Not required. Supports SP 800-53 SC-13. | ❌ No Fleet setting. | ❌ |
 
 ## Transport
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
-| TLS 1.3-only connections to the server | Allowed, not required. SP 800-52 Rev 2 section 3.1. | ✅ Set [`server.tls_compatibility`](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-tls-compatibility) to `modern`. Applies when the Fleet server terminates TLS. | Not documented. On-premises Jamf Pro sets [protocols and ciphers in Tomcat](https://learn.jamf.com/r/en-US/jamf-pro-security-overview/Communication_Encryption_Jamf_Pro). |
-| One TLS policy for the server's outbound connections, such as database, cache, and webhooks | Not required. Supports SP 800-52 Rev 2 section 4.1, which sets TLS versions for clients. | ❌ You turn on TLS for each connection. See [Turn on TLS for MySQL and Redis](#turn-on-tls-for-mysql-and-redis). | Not documented |
-| CNSA TLS profile | National Security Systems only | ❌ | Not documented |
-| Server refuses plaintext or unverified TLS connections to its database, cache, mail server, webhooks, and CAs | Not required of the product. Supports SP 800-53 SC-8(1) and CM-6. | ❌ | Not documented |
-| Allow-list of signature algorithms for SAML SSO | Not required. SP 800-131A section 9 lists acceptable hashes for signatures. | ❌ Choose SHA-256 or stronger at your identity provider. | Not documented. Jamf [recommends SHA-256 or higher](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/SAML-Based_Single_Sign-On). |
+| TLS 1.3-only connections to the server | Allowed, not required. SP 800-52 Rev 2 section 3.1. | ✅ Set [`server.tls_compatibility`](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-tls-compatibility) to `modern`. Applies when the Fleet server terminates TLS. | ❌ On-premises Jamf Pro sets [protocols and ciphers in Tomcat](https://learn.jamf.com/r/en-US/jamf-pro-security-overview/Communication_Encryption_Jamf_Pro). |
+| One TLS policy for the server's outbound connections, such as database, cache, and webhooks | Not required. Supports SP 800-52 Rev 2 section 4.1, which sets TLS versions for clients. | ❌ You turn on TLS for each connection. See [Turn on TLS for MySQL and Redis](#turn-on-tls-for-mysql-and-redis). | ❌ |
+| CNSA TLS profile | National Security Systems only | ❌ | ❌ |
+| Server refuses plaintext or unverified TLS connections to its database, cache, mail server, webhooks, and CAs | Not required of the product. Supports SP 800-53 SC-8(1) and CM-6. | ❌ | ❌ |
+| Allow-list of signature algorithms for SAML SSO | Not required. SP 800-131A section 9 lists acceptable hashes for signatures. | ❌ Choose SHA-256 or stronger at your identity provider. | ❌ Jamf [recommends SHA-256 or higher](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/SAML-Based_Single_Sign-On). |
+| Strict verification for SSO metadata, certificate chains, and token signature algorithms, enforced in FIPS mode | Not required. Supports SP 800-53 SC-8(1) and SC-23. | ❌ | ❌ |
 
 ## Post-quantum cryptography
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
-| Post-quantum hybrid key exchange (ML-KEM) for TLS | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum key establishment by December 31, 2030. OMB M-26-15 lets agencies choose hybrid key exchange. | ❌ | Not documented |
-| Validated module with post-quantum signatures (ML-DSA) | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum signatures by December 31, 2031. | ❌ | Not documented |
+| Post-quantum hybrid key exchange (ML-KEM) for TLS | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum key establishment by December 31, 2030. OMB M-26-15 lets agencies choose hybrid key exchange. | ❌ | ❌ |
+| Validated module with post-quantum signatures (ML-DSA) | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum signatures by December 31, 2031. | ❌ | ❌ |
 
 ## Data at rest and keys
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
 | Enforce disk encryption on macOS | SP 800-53 SC-28(1) and AC-19(5) | ✅ [Enforce disk encryption](https://fleetdm.com/guides/enforce-disk-encryption). Fleet Premium. | ✅ [FileVault](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/FileVault) |
-| Stored secrets encrypted with AES-256-GCM, with nonces generated inside a validated module | SP 800-38D section 8.2.2; SP 800-53 SC-28(1). AES-128 is also acceptable outside National Security Systems. | ❌ Fleet encrypts stored secrets, but not inside a validated module. | Not documented. Jamf documents [AES-256 for sensitive database fields](https://learn.jamf.com/r/en-US/jamf-pro-security-overview/Database_Encryption). |
-| Stored secrets wrapped by a key in your own key management service (KMS) or hardware security module (HSM), with key rotation | Not required. Supports SP 800-53 SC-12 and SC-28(3), and SP 800-57 Part 1 section 5.3. | ❌ Fleet can read its server private key from AWS Secrets Manager with [`server.private_key_arn`](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key-arn). | ✅ Jamf Cloud: [customer-managed keys with automatic rotation](https://www.jamf.com/blog/bring-your-own-key-byok-encryption-jamf-cloud/). Not documented for on-premises. |
-| FileVault recovery keys escrowed to a dedicated key and stored with AES-256 | SP 800-57 Part 1 section 5.2; SP 800-53 SC-28(1). AES-256 is required only for National Security Systems. | ❌ Fleet escrows FileVault recovery keys, without a dedicated escrow key. | Not documented. Jamf documents [256-bit AES for stored recovery keys](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Choosing_a_Recovery_Key). |
+| Stored secrets encrypted with AES-256-GCM, with nonces generated inside a validated module | SP 800-38D section 8.2.2; SP 800-53 SC-28(1). AES-128 is also acceptable outside National Security Systems. | ❌ Fleet encrypts stored secrets, but not inside a validated module. | ❌ Jamf documents [AES-256 for sensitive database fields](https://learn.jamf.com/r/en-US/jamf-pro-security-overview/Database_Encryption). |
+| Stored secrets wrapped by a key in your own key management service (KMS) or hardware security module (HSM), with key rotation | Not required. Supports SP 800-53 SC-12 and SC-28(3), and SP 800-57 Part 1 section 5.3. | ❌ Fleet can read its server private key from AWS Secrets Manager with [`server.private_key_arn`](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key-arn). | ✅ Jamf Cloud: [customer-managed keys with automatic rotation](https://www.jamf.com/blog/bring-your-own-key-byok-encryption-jamf-cloud/). ❌ for on-premises. |
+| FileVault recovery keys escrowed to a dedicated key and stored with AES-256 | SP 800-57 Part 1 section 5.2; SP 800-53 SC-28(1). AES-256 is required only for National Security Systems. | ❌ Fleet escrows FileVault recovery keys, without a dedicated escrow key. | ❌ Jamf documents [256-bit AES for stored recovery keys](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Choosing_a_Recovery_Key). |
 
 ## Signatures and hashes
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
-| Configuration profiles signed with an approved hash and a dedicated signing key | SP 800-131A section 9; SP 800-57 Part 1 section 5.2. SHA-384 with P-384 is required only for National Security Systems. | ❌ | Not documented. Jamf documents [signing uploaded profiles with your certificate](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Configuration_Profile_macOS). |
-| Only approved hash functions for security-relevant content hashes and identifiers | SP 800-131A section 9 | ❌ | Not documented |
+| Configuration profiles signed with an approved hash and a dedicated signing key | SP 800-131A section 9; SP 800-57 Part 1 section 5.2. SHA-384 with P-384 is required only for National Security Systems. | ❌ | ❌ Jamf documents [signing uploaded profiles with your certificate](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Uploading_a_Configuration_Profile_macOS). |
+| Only approved hash functions for security-relevant content hashes and identifiers | SP 800-131A section 9 | ❌ | ❌ |
 
 ## Admin authentication
 
@@ -94,16 +95,21 @@ Federal standards bind agencies and the systems operated for them, not software 
 | --- | --- | --- | --- |
 | Hardware-attested Apple device identity (ACME with Managed Device Attestation) | Supports SP 800-53 IA-3 and IA-3(4), and OMB M-22-09 | ✅ Set [`apple_require_hardware_attestation`](https://fleetdm.com/docs/configuration/yaml-files#controls). Covers Apple silicon Macs, and iPhones and iPads with an A11 Bionic chip or later on iOS or iPadOS 16 or later, that enroll through Apple Business. Fleet Premium. | ✅ Jamf describes [Managed Device Attestation with a Jamf Pro profile](https://www.jamf.com/blog/zero-touch-secure-access-jamf-network-relay/). |
 | Device certificates from your own CA, through a SCEP proxy with a dynamic challenge | SP 800-53 SC-17 | ✅ Dynamic challenge with [Microsoft NDES](https://fleetdm.com/guides/connect-end-user-to-wifi-with-certificate#microsoft-ndes) and Smallstep. Fleet also supports other SCEP CAs and, on Linux, EST CAs. Covers certificates in configuration profiles. Fleet Premium. | ✅ [External SCEP CAs](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Specifying_SCEP_Parameters_for_an_External_CA) and [AD CS](https://learn.jamf.com/r/en-US/technical-paper-integrating-ad-cs-current/Overview_ADCS) |
-| Dedicated device-identity CA that uses ECDSA P-384, with a setting that accepts only P-384 device keys | SP 800-57 Part 1 section 5.2. P-384 is required only for National Security Systems. | ❌ | Not documented |
-| Certificate revocation through a CRL or OCSP, with the location in each issued certificate | SP 800-53 IA-5(2) and SC-17 | ❌ For Fleet's built-in CA. | Not documented |
+| Dedicated device-identity (ACME) CA that uses ECDSA P-384 with SHA-384 signatures | SP 800-57 Part 1 section 5.2. P-384 is required only for National Security Systems. | ❌ | ❌ |
+| Setting that accepts only P-384 keys and ES384 signatures in device certificate (ACME) requests | Not required. P-384 is required only for National Security Systems. | ❌ | ❌ |
+| Certificate revocation through a CRL or OCSP, with the location in each issued certificate | SP 800-53 IA-5(2) and SC-17 | ❌ For Fleet's built-in CA. | ❌ |
 
 ## Deployment and evidence
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
 | Self-hosted deployment, so your organization controls the boundary | Not required | ✅ [Deploy Fleet](https://fleetdm.com/docs/deploy/deploy-fleet) | ✅ On-premises. See [system requirements](https://learn.jamf.com/r/en-US/jamf-pro-release-notes-current/System_Requirements). |
-| Published evidence of FIPS operation: release tests with non-approved algorithms blocked, a list of remaining non-approved operations, and an inventory of cryptographic dependencies | Not required of vendors. OMB M-23-02 and M-26-15 require agencies to inventory their own cryptography. | ❌ | Not documented |
-| Logs or metrics that show the cryptography in use, such as module version and TLS policy | Supports SP 800-53 AU-2 and AU-3 | ❌ | Not documented |
+| Release tests that run with non-approved algorithms blocked (Go's `fips140=only` mode) | Not required of vendors. Supports SP 800-53 SC-13 and SA-11. | ❌ | ❌ |
+| Published register of each remaining non-approved cryptographic operation, with the reason it's needed | Not required of vendors. OMB M-23-02 and M-26-15 require agencies to inventory their own cryptography. | ❌ | ❌ |
+| Published inventory of cryptographic dependencies outside the validated module, with a release check that catches new ones | Not required of vendors. OMB M-23-02 and M-26-15 require agencies to inventory their own cryptography. | ❌ | ❌ |
+| Server binary that leaves out unused cryptography, such as code for building host packages | Not required. Supports SP 800-53 CM-7. | ❌ | ❌ |
+| Cryptography changes tested on current Apple devices before they become defaults | Not required | ❌ | ❌ |
+| Logs or metrics that show the cryptography in use, such as module version and TLS policy | Supports SP 800-53 AU-2 and AU-3 | ❌ | ❌ |
 
 ## Run Fleet inside a FedRAMP boundary
 
