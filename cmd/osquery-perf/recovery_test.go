@@ -161,7 +161,9 @@ func TestReenrollKeepsHost(t *testing.T) {
 	a.nodeKeyManager = &nodeKeyManager{filepath: keyFile}
 	a.nodeKeyManager.LoadKeys()
 	a.softwareVersionMap = make(map[rune]int)
+	a.strings = make(map[string]string)
 	require.NoError(t, a.enroll(1, true))
+	require.Contains(t, a.strings, "hostname") // cached before the osquery threads share the map
 	software := func() []map[string]string {
 		_, rows, _, _, _ := a.processQuery("fleet_detail_query_software_windows", "", &cachedResults{})
 		return rows

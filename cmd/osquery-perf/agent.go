@@ -453,7 +453,13 @@ func (n *nodeKeyManager) Replace(oldKey, newKey string) {
 		return
 	}
 	keys[i] = newKey
-	if err := os.WriteFile(n.filepath, []byte(strings.Join(keys, "\n")), 0o600); err != nil {
+	// Renamed into place, so a failed write doesn't lose the other hosts' keys.
+	tmp := n.filepath + ".tmp"
+	err = os.WriteFile(tmp, []byte(strings.Join(keys, "\n")), 0o600)
+	if err == nil {
+		err = os.Rename(tmp, n.filepath)
+	}
+	if err != nil {
 		log.Printf("error writing nodekey file: %s", err)
 	}
 }
@@ -2710,6 +2716,8 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 	if key := a.nodeKeyManager.Get(i); key != "" {
 		a.setNodeKey(key)
 		a.firstNodeKey = key
+		// Without an enroll request the hostname isn't cached yet, and the osquery threads would race to do it.
+		a.CachedString("hostname")
 		a.stats.IncrementEnrollments()
 		return nil
 	}
