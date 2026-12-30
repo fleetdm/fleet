@@ -251,7 +251,7 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 	return true, nil
 }
 
-// Keep the registration and enrollment checks identical on transfers and uploads.
+// Keep the registration check identical on transfers and uploads.
 // An acknowledged erase can leave the enrollment enabled without a checkout.
 const (
 	appleMobileRegistration = `s.verified = 1 AND h.platform IN ('ios', 'ipados')

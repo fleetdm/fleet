@@ -2461,18 +2461,18 @@ func cleanupQueryResultsOnTeamChange(ctx context.Context, tx sqlx.ExtContext, ho
 }
 
 func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
-	// Mobile reporting is organization-wide. Retain the same verified, enrolled
-	// iPhone or iPad when it changes fleets. Desktop agents resubmit their registration.
+	// Mobile reporting is organization-wide, so a verified iPhone or iPad keeps its
+	// registration when it changes fleets. This includes unenrolled and wiped hosts: the
+	// sync needs the row to withdraw their access. Desktop agents resubmit their registration.
 	const cleanupQuery = `
 		DELETE s FROM microsoft_compliance_partner_host_statuses s
 		LEFT JOIN hosts h ON h.id = s.host_id
 		LEFT JOIN app_config_json ac ON ac.id = 1
-		` + appleMobileEnrollmentJoins + `
 		WHERE s.host_id IN (?) AND NOT COALESCE(
-			` + appleMobileRegistration + ` AND ` + appleMobileEnrolled + `
+			` + appleMobileRegistration + `
 			AND JSON_EXTRACT(ac.json_value, '$.integrations.entra_conditional_access.enable_ios_ipados') = true,
 			FALSE)`
-	query, args, err := sqlx.In(cleanupQuery, fleet.MDMAppleStatusAcknowledged, hostIDs)
+	query, args, err := sqlx.In(cleanupQuery, hostIDs)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build cleanup conditional access")
 	}

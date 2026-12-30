@@ -22,6 +22,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
 		{"AppleMobile", testAppleMobileConditionalAccess},
 		{"AppleMobileTransfer", testAppleMobileConditionalAccessTransfer},
+		{"AppleMobileTransferUnenrolled", testAppleMobileConditionalAccessTransferUnenrolled},
 	}
 
 	for _, c := range cases {
@@ -67,12 +68,12 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(dst, ids).WithBatchSize(2)))
 	var retained []uint
 	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &retained, "SELECT host_id FROM microsoft_compliance_partner_host_statuses ORDER BY host_id"))
-	require.Equal(t, []uint{phone.ID, tablet.ID}, retained)
+	require.Equal(t, []uint{phone.ID, tablet.ID, disconnected.ID}, retained)
 
 	// Keep the last report for the phone and the pending registration for the iPad.
 	rows, err := ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	require.True(t, *rows[0].Compliant)
 	require.Nil(t, rows[1].Compliant)
 	require.Equal(t, tablet.UUID, rows[1].DeviceID)
@@ -83,15 +84,117 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = false
 	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
-	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(src, []uint{tablet.ID})))
-	_, err = ds.LoadHostConditionalAccessStatus(ctx, tablet.ID)
-	require.True(t, fleet.IsNotFound(err))
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(src, []uint{tablet.ID, disconnected.ID})))
+	for _, h := range []*fleet.Host{tablet, disconnected} {
+		_, err = ds.LoadHostConditionalAccessStatus(ctx, h.ID)
+		require.True(t, fleet.IsNotFound(err))
+	}
 	rows, err = ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, phone.UUID, rows[0].DeviceID)
 	require.Nil(t, rows[0].TeamID)
 	require.False(t, rows[0].ConnectedToFleet)
+}
+
+// Entra keeps the last report, so a host that stops being managed must stay
+// registered through a transfer until the sync withdraws its access.
+func testAppleMobileConditionalAccessTransferUnenrolled(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cfg, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	cfg.ServerSettings.ServerURL = "https://fleet.example.com"
+	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = true
+	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "destination"})
+	require.NoError(t, err)
+
+	exec := func(t *testing.T, stmt string, args ...any) {
+		_, err := ds.writer(t.Context()).ExecContext(t.Context(), stmt, args...)
+		require.NoError(t, err)
+	}
+	setEnabled := func(t *testing.T, h *fleet.Host, enabled bool) {
+		exec(t, "UPDATE nano_enrollments SET enabled = ? WHERE id = ?", enabled, h.UUID)
+	}
+	turnOff := func(t *testing.T, h *fleet.Host) {
+		setEnabled(t, h, false)
+		_, _, err := ds.MDMTurnOff(t.Context(), h.UUID)
+		require.NoError(t, err)
+	}
+	get := func(t *testing.T, h *fleet.Host) fleet.AppleMobileConditionalAccessHost {
+		rows, err := ds.ListAppleMobileConditionalAccessHosts(t.Context(), h.ID-1, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, h.ID, rows[0].HostID)
+		return rows[0]
+	}
+	move := func(t *testing.T, h *fleet.Host) {
+		require.NoError(t, ds.AddHostsToTeam(t.Context(), fleet.NewAddHostsToTeamParams(&team.ID, []uint{h.ID})))
+	}
+
+	cases := []struct {
+		name         string
+		platform     string
+		userEnrolled bool
+		neverSynced  bool
+		unenroll     func(t *testing.T, h *fleet.Host)
+	}{
+		{name: "mdm-off", platform: "ios", unenroll: turnOff},
+		{name: "account-driven", platform: "ios", userEnrolled: true, unenroll: turnOff},
+		{name: "never-synced", platform: "ipados", neverSynced: true, unenroll: turnOff},
+		{name: "wiped", platform: "ipados", unenroll: func(t *testing.T, h *fleet.Host) {
+			exec(t, "INSERT INTO nano_commands (command_uuid, request_type, command) VALUES ('wipe', 'EraseDevice', '<?xml />')")
+			exec(t, "INSERT INTO host_mdm_actions (host_id, wipe_ref) VALUES (?, 'wipe')", h.ID)
+			exec(t, "INSERT INTO nano_command_results (id, command_uuid, status, result) VALUES (?, 'wipe', ?, '<?xml />')", h.UUID, fleet.MDMAppleStatusAcknowledged)
+		}},
+		{name: "mdm-off-for-organization", platform: "ios", unenroll: func(t *testing.T, h *fleet.Host) {
+			require.NoError(t, ds.CleanupAllHostMDMProfilesForPlatform(t.Context(), "ios"))
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
+			h := newTestHostWithPlatform(t, ds, c.name, c.platform, nil)
+			if c.userEnrolled {
+				nanoEnrollUserDeviceAndSetHostMDMData(t, ds, h)
+			} else {
+				nanoEnrollAndSetHostMDMData(t, ds, h, false)
+			}
+			_, err := ds.CreateHostConditionalAccessStatus(ctx, h.ID, h.UUID, "test@example.com", true)
+			require.NoError(t, err)
+			if !c.neverSynced {
+				require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, h.ID, true, true))
+			}
+			require.True(t, get(t, h).ConnectedToFleet)
+
+			c.unenroll(t, h)
+			before := get(t, h)
+			move(t, h)
+
+			after := get(t, h)
+			require.False(t, after.ConnectedToFleet)
+			require.Equal(t, before.Managed, after.Managed, "the move must not look like a completed report")
+			require.Equal(t, before.Compliant, after.Compliant)
+
+			// A report sent before the move can still be confirmed after it.
+			require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before.HostConditionalAccessStatus, false, false))
+			withdrawn := get(t, h)
+			require.Equal(t, new(false), withdrawn.Managed)
+			require.Equal(t, new(false), withdrawn.Compliant)
+		})
+	}
+
+	// A certificate renewal disables the enrollment until the next token update.
+	t.Run("certificate renewal", func(t *testing.T) {
+		h := newTestHostWithPlatform(t, ds, "renewal", "ios", nil)
+		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		_, err := ds.CreateHostConditionalAccessStatus(t.Context(), h.ID, h.UUID, "test@example.com", true)
+		require.NoError(t, err)
+		setEnabled(t, h, false)
+		move(t, h)
+		setEnabled(t, h, true)
+		require.True(t, get(t, h).ConnectedToFleet)
+	})
 }
 
 func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
