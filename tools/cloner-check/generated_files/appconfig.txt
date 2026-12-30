@@ -121,6 +121,9 @@ github.com/fleetdm/fleet/v4/server/fleet/Integrations	GoogleConditionalAccess	*f
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	CustomerID	string
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	AdminEmail	string
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	APIKeyJSON	fleet.GoogleServiceAccountKey	string
+github.com/fleetdm/fleet/v4/server/fleet/Integrations	EntraConditionalAccess	fleet.EntraConditionalAccessSettings
+github.com/fleetdm/fleet/v4/server/fleet/EntraConditionalAccessSettings	EnableIOSIPadOS	bool
+github.com/fleetdm/fleet/v4/server/fleet/EntraConditionalAccessSettings	RequireAdditionalChecks	bool
 github.com/fleetdm/fleet/v4/server/fleet/Integrations	CertificatesIdPIntrospectionURLs	optjson.Slice[string]
 github.com/fleetdm/fleet/v4/pkg/optjson/Slice[string]	Set	bool
 github.com/fleetdm/fleet/v4/pkg/optjson/Slice[string]	Valid	bool
