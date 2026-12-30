@@ -85,13 +85,13 @@ echo.
 echo Copying zero-touch files to the %TARGET%: drive...
 set "LOG=%TEMP%\fleet-zt-copy.txt"
 set "ANSWER=%TARGET%:\Windows\Panther\Unattend\{{unattend}}"
-set "BACKUP=%TEMP%\fleet-zt-answer.xml"
+rem A name per run, so a backup left by another run is never put back.
+set "BACKUP=%TEMP%\fleet-zt-answer-%RANDOM%%RANDOM%.xml"
 mkdir "%TARGET%:\ProgramData\Microsoft\Provisioning" >nul 2>&1
 mkdir "%TARGET%:\Windows\Panther\Unattend" >nul 2>&1
 set COPYING_ANSWER=0
 copy /y "%SOURCE%{{ppkg}}" "%TARGET%:\ProgramData\Microsoft\Provisioning\{{ppkg}}" > "%LOG%" 2>&1 || goto copy_failed
 rem An answer file already there, like an OEM's, is put back if replacing it fails.
-del /f /q "%BACKUP%" >nul 2>&1
 if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed
 set COPYING_ANSWER=1
 copy /y "%SOURCE%{{unattend}}" "%ANSWER%" > "%LOG%" 2>&1 || goto copy_failed

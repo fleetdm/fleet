@@ -157,11 +157,9 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			assert.Less(t, index("if %COUNT%==0 if not %SPECIALIZED%==0 goto specialized"), index("if %COUNT%==0 goto booted"))
 			assert.Equal(t, 3, strings.Count(script, `" > "%LOG%" 2>&1 || goto copy_failed`+"\r\n"))
 			assert.Contains(t, lines, `set "ANSWER=%TARGET%:\Windows\Panther\Unattend\`+windowsZeroTouchAnswerFile+`"`)
-			assert.Equal(t, []string{
-				`del /f /q "%BACKUP%" >nul 2>&1`,
-				`if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed`,
-				"set COPYING_ANSWER=1",
-			}, lines[index(`del /f /q "%BACKUP%" >nul 2>&1`):][:3])
+			assert.Contains(t, lines, `set "BACKUP=%TEMP%\fleet-zt-answer-%RANDOM%%RANDOM%.xml"`)
+			backup := `if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed`
+			assert.Equal(t, []string{backup, "set COPYING_ANSWER=1"}, lines[index(backup):][:2])
 			assert.Equal(t, []string{
 				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
 				`if %COPYING_ANSWER%==1 if exist "%BACKUP%" copy /y "%BACKUP%" "%ANSWER%" >nul 2>&1`,
