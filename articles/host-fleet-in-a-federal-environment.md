@@ -7,6 +7,7 @@ Fleet answers describe the latest released version of self-hosted Fleet. Fleet d
 ## What Fleet supports today
 
 - Self-hosted deployment inside your boundary, with an optional TLS 1.3-only setting when the Fleet server terminates TLS.
+- Hybrid post-quantum key exchange (ML-KEM) for TLS, on by default in Fleet 5.1.0 and later.
 - SAML single sign-on (SSO) for admins. Users with SSO turned on can't log in with a password.
 - macOS disk encryption enforcement, with FileVault recovery key escrow (Fleet Premium).
 - Recovery Lock passwords that Fleet sets, stores, and rotates for each Apple silicon Mac (Fleet Premium).
@@ -62,7 +63,7 @@ Federal standards bind agencies and the systems operated for them, not software 
 
 | Requirement | Federal basis | Fleet | Jamf Pro |
 | --- | --- | --- | --- |
-| Post-quantum hybrid key exchange (ML-KEM) for TLS | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum key establishment by December 31, 2030. OMB M-26-15 lets agencies choose hybrid key exchange. | ❌ | ❌ |
+| Post-quantum hybrid key exchange (ML-KEM) for TLS | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum key establishment by December 31, 2030. OMB M-26-15 lets agencies choose hybrid key exchange. | ✅ Fleet 5.1.0 and later. When the Fleet server terminates TLS, it offers X25519MLKEM768 and SecP384r1MLKEM1024 by default. fleetd, osquery, fleetctl, and current browsers use them with no setup. Windows MDM traffic uses them only after an admin [turns the hybrid groups on](https://fleetdm.com/guides/track-post-quantum-readiness-with-fleet-policies#require-post-quantum-key-exchange-in-tls-on-windows). The Fleet Android app doesn't offer them yet. | ❌ |
 | Validated module with post-quantum signatures (ML-DSA) | Not required today. EO 14412 directs that high value assets and high impact systems use post-quantum signatures by December 31, 2031. | ❌ | ❌ |
 
 ## Data at rest and keys
