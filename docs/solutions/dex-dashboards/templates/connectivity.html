@@ -132,14 +132,14 @@ function render() {
       h("div", { class: "big" }, h("b", {}, fmt.n(in24)), h("span", {}, `of ${noun(rows.length)}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
     h("div", { class: "rail" },
-      h("div", { class: "rail-row" }, h("span", {}, "Reporting within an hour"), h("b", {}, fmt.n(in1h))),
+      h("div", { class: "rail-row" }, h("span", {}, "Seen within an hour"), h("b", {}, fmt.n(in1h))),
       h("div", { class: "rail-row" }, h("span", {}, "Not seen for 7+ days"), h("b", { class: silent.length ? "hl-bad" : null }, fmt.n(silent.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Weak Wi-Fi now"), h("b", {}, fmt.n(weak.length))),
       h("div", { class: "rail-row" }, h("span", {}, "On a VPN tunnel"), h("b", {}, fmt.n(tunnel.length)))));
 
   const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
-    stat("Reporting within an hour", fmt.n(in1h), `${fmt.pct(pct(in1h, rows.length))} of ${noun(rows.length)}`),
+    stat("Seen within an hour", fmt.n(in1h), `${fmt.pct(pct(in1h, rows.length))} of ${noun(rows.length)}`),
     stat("Not seen for 7+ days", fmt.n(silent.length), `${fmt.pct(pct(silent.length, rows.length))} of ${noun(rows.length)}`),
     stat("Macs on Wi-Fi", fmt.n(onWifi.length), `of ${fmt.plural(macs.length, "Mac")}`),
     stat("Median signal", medRssi == null ? "---" : `${Math.round(medRssi)} dBm`, medRssi == null ? "no Wi-Fi readings" : `${qualityLabel(medRssi >= -50 ? "excellent" : medRssi >= -65 ? "good" : medRssi >= -75 ? "fair" : medRssi >= -85 ? "poor" : "unusable").toLowerCase()} signal`),

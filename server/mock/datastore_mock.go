@@ -748,7 +748,7 @@ type PolicyFunc func(ctx context.Context, id uint) (*fleet.Policy, error)
 
 type PolicyLiteFunc func(ctx context.Context, id uint) (*fleet.PolicyLite, error)
 
-type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
+type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
 
 type SavePolicyFunc func(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error
 
@@ -1565,6 +1565,8 @@ type GetWindowsZeroTouchHostByHostUUIDFunc func(ctx context.Context, hostUUID st
 type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error)
 
 type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
+
+type CleanupWindowsZeroTouchDeletedHostsFunc func(ctx context.Context) error
 
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
@@ -5017,6 +5019,9 @@ type DataStore struct {
 
 	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
 	SignInWindowsZeroTouchHostFuncInvoked bool
+
+	CleanupWindowsZeroTouchDeletedHostsFunc        CleanupWindowsZeroTouchDeletedHostsFunc
+	CleanupWindowsZeroTouchDeletedHostsFuncInvoked bool
 
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
@@ -9262,11 +9267,11 @@ func (s *DataStore) PolicyLite(ctx context.Context, id uint) (*fleet.PolicyLite,
 	return s.PolicyLiteFunc(ctx, id)
 }
 
-func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListPolicyAutomationActivitiesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status)
+	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status, hostID)
 }
 
 func (s *DataStore) SavePolicy(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error {
@@ -12123,6 +12128,13 @@ func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint,
 	s.SignInWindowsZeroTouchHostFuncInvoked = true
 	s.mu.Unlock()
 	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
+}
+
+func (s *DataStore) CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupWindowsZeroTouchDeletedHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupWindowsZeroTouchDeletedHostsFunc(ctx)
 }
 
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {

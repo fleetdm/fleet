@@ -1,6 +1,5 @@
-// TODO: make 'queryParams', 'router', and 'tableQueryData' dependencies stable (aka, memoized)
+// TODO: make 'queryParams' and 'router' dependencies stable (aka, memoized)
 
-import { isEqual } from "lodash";
 import React, {
   useCallback,
   useContext,
@@ -22,13 +21,11 @@ import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
-import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
 import { PolicyContext } from "context/policy";
-import { TableContext } from "context/table";
 import useTeamIdParam from "hooks/useTeamIdParam";
 import { IConfig } from "interfaces/config";
 import { isQueryablePlatform } from "interfaces/platform";
@@ -137,7 +134,6 @@ const ManagePolicyPage = ({
   const isPrimoMode =
     globalConfigFromContext?.partnerships?.enable_primo || false;
 
-  const { setResetSelectedRows } = useContext(TableContext);
   const {
     setLastEditedQueryName,
     setLastEditedQueryDescription,
@@ -178,6 +174,13 @@ const ManagePolicyPage = ({
   const [isUpdatingPolicies, setIsUpdatingPolicies] = useState(false);
 
   const [selectedPolicyIds, setSelectedPolicyIds] = useState<number[]>([]);
+  // Display-time selection in the Table's `RowSelectionState` shape.
+  // `selectedPolicyIds` still drives the delete flow; the two coexist so the
+  // modal confirm path stays unchanged while the Table owns what the checkbox
+  // column visually reflects.
+  const [tableSelection, setTableSelection] = useState<
+    import("components/Table").RowSelectionState
+  >({});
   const [showDeletePoliciesModal, setShowDeletePoliciesModal] = useState(false);
   const [showAutomationsModal, setShowAutomationsModal] = useState(false);
   const [
@@ -187,8 +190,10 @@ const ManagePolicyPage = ({
   // Functions to avoid race conditions
   const initialSearchQuery = (() => queryParams.query ?? "")();
   const initialSortHeader = (() =>
-    (queryParams?.order_key as "name" | "failing_host_count") ??
-    DEFAULT_SORT_COLUMN)();
+    (queryParams?.order_key as
+      | "name"
+      | "failing_host_count"
+      | "passing_host_count") ?? DEFAULT_SORT_COLUMN)();
   const initialSortDirection = (() =>
     (queryParams?.order_direction as "asc" | "desc") ??
     DEFAULT_SORT_DIRECTION)();
@@ -215,10 +220,6 @@ const ManagePolicyPage = ({
 
   // Needs update on location change or table state might not match URL
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
-  const [
-    tableQueryDataForApi,
-    setTableQueryDataForApi,
-  ] = useState<ITableQueryData>();
   const [sortHeader, setSortHeader] = useState(initialSortHeader);
   const [sortDirection, setSortDirection] = useState<
     "asc" | "desc" | undefined
@@ -477,86 +478,27 @@ const ManagePolicyPage = ({
   }, [queryClient]);
 
   // Browser Back changes the fleet without onTeamChange; a delete
-  // confirmation must not carry another fleet's selection.
+  // confirmation must not carry another fleet's selection, and the Table's
+  // visual checkboxes must drop the prior fleet's rows before the user can
+  // confirm Delete on them.
   useEffect(() => {
     setShowDeletePoliciesModal(false);
     setSelectedPolicyIds([]);
+    setTableSelection({});
   }, [teamIdForApi]);
 
   const onTeamChange = useCallback(
     (teamId: number) => {
       setSelectedPolicyIds([]);
+      setTableSelection({});
       handleTeamChange(teamId);
     },
     [handleTeamChange]
   );
 
-  // TODO: Look into useDebounceCallback with dependencies
-  const onQueryChange = useCallback(
-    async (newTableQuery: ITableQueryData) => {
-      if (!isRouteOk || isEqual(newTableQuery, tableQueryDataForApi)) {
-        return;
-      }
+  const toggleDeletePoliciesModal = () => setShowDeletePoliciesModal((v) => !v);
 
-      setTableQueryDataForApi({ ...newTableQuery });
-
-      const {
-        pageIndex: newPageIndex,
-        searchQuery: newSearchQuery,
-        sortDirection: newSortDirection,
-        sortHeader: newSortHeader,
-      } = newTableQuery;
-      // Rebuild queryParams to dispatch new browser location to react-router
-      const newQueryParams: { [key: string]: string | number | undefined } = {};
-
-      newQueryParams.query = newSearchQuery;
-
-      newQueryParams.order_key = newSortHeader;
-      newQueryParams.order_direction = newSortDirection;
-      newQueryParams.page = newPageIndex.toString();
-
-      // Reset page number to 0 for new filters
-      if (
-        newSortDirection !== sortDirection ||
-        newSortHeader !== sortHeader ||
-        newSearchQuery !== searchQuery
-      ) {
-        newQueryParams.page = "0";
-      }
-
-      if (isRouteOk && teamIdForApi !== undefined) {
-        newQueryParams.fleet_id = teamIdForApi;
-      }
-
-      const locationPath = getNextLocationPath({
-        pathPrefix: PATHS.MANAGE_POLICIES,
-        queryParams: { ...queryParams, ...newQueryParams },
-      });
-
-      if (isFirstNavigation.current) {
-        isFirstNavigation.current = false;
-        router?.replace(locationPath);
-      } else {
-        router?.push(locationPath);
-      }
-    },
-    [
-      isRouteOk,
-      tableQueryDataForApi,
-      sortDirection,
-      sortHeader,
-      searchQuery,
-      teamIdForApi,
-      queryParams,
-      router,
-    ] // Other dependencies can cause infinite re-renders as URL is source of truth
-  );
-
-  const toggleDeletePoliciesModal = () =>
-    setShowDeletePoliciesModal(!showDeletePoliciesModal);
-
-  const toggleAutomationsModal = () =>
-    setShowAutomationsModal(!showAutomationsModal);
+  const toggleAutomationsModal = () => setShowAutomationsModal((v) => !v);
 
   const onOpenManageAutomationsModal = (policy: IPolicyStats) =>
     setSelectedPolicyForAutomations(policy);
@@ -589,6 +531,64 @@ const ManagePolicyPage = ({
     setSelectedPolicyIds(selectedTableIds);
   };
 
+  // URL-sync handlers wired through useUrlSyncedTableState's `update`. One
+  // per Table capability (sort / page / search) instead of a single omnibus
+  // onQueryChange.
+  const onTableSortChange = (
+    next: import("components/Table").SortState | null
+  ) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          order_key: next?.id ?? undefined,
+          order_direction: next?.desc ? "desc" : "asc",
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePageChange = (pageIndex: number) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: { ...queryParams, page: String(pageIndex) },
+      })
+    );
+  };
+
+  const onTableSearchChange = (next: string) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          query: next || undefined,
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePlatformChange = (next: string) => {
+    // Table's reconcile effect skips while isLoading is true; a filter change
+    // that completes the list before the count leaves ghost selection in
+    // place. Clear here so Delete can't fire against a stale set.
+    setTableSelection({});
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          page: "0",
+          platform: next === "all" ? undefined : next,
+        },
+      })
+    );
+  };
+
   const onDeletePolicySubmit = useCallback(async () => {
     setIsUpdatingPolicies(true);
     try {
@@ -604,22 +604,22 @@ const ManagePolicyPage = ({
         { response: e }
       );
     } finally {
-      setResetSelectedRows(true);
       setSelectedPolicyIds([]);
+      setTableSelection({});
       invalidateAllPolicies();
-      toggleDeletePoliciesModal();
+      // Explicit close, not toggle: if the user already cancelled the modal
+      // mid-request, a toggle here would flip closed -> open.
+      setShowDeletePoliciesModal(false);
       setIsUpdatingPolicies(false);
     }
-  }, [
-    invalidateAllPolicies,
-    selectedPolicyIds,
-    setResetSelectedRows,
-    toggleDeletePoliciesModal,
-  ]);
+  }, [invalidateAllPolicies, selectedPolicyIds]);
 
   const onChangeAutomationFilter = (val: SingleValue<CustomOptionType>) => {
     const automationType = val?.value;
 
+    // See onTablePlatformChange: filter changes bypass Table's reconcile,
+    // so clear selection explicitly.
+    setTableSelection({});
     const locationPath = getNextLocationPath({
       pathPrefix: PATHS.MANAGE_POLICIES,
       queryParams: {
@@ -843,35 +843,43 @@ const ManagePolicyPage = ({
       return (
         <PoliciesTable
           policiesList={globalPolicies || []}
-          isLoading={isFetchingGlobalPolicies || isFetchingGlobalConfig}
+          // Count loads independently from rows. Without the count-fetching
+          // guard, a `?page=2` reload lands with `count=0` (the unresolved-
+          // count substitute), and Table's invalid-page recovery snaps to
+          // page 0 before the real count arrives. Also pass `count` through
+          // undefined when unknown so Table doesn't clamp against the
+          // fallback zero on a count-request failure.
+          isLoading={
+            isFetchingGlobalPolicies ||
+            isFetchingGlobalCount ||
+            isFetchingGlobalConfig
+          }
           onDeletePoliciesClick={onDeletePoliciesClick}
           onAddPolicyClick={onAddPolicyClick}
           canAddOrDeletePolicies={canAddOrDeletePolicies}
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
           isPremiumTier={isPremiumTier}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              globalPoliciesCount,
-              globalPolicies
-            )
-          }
-          count={globalPoliciesCount || 0}
+          count={globalPoliciesCount}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       );
     }
@@ -886,8 +894,10 @@ const ManagePolicyPage = ({
       <div>
         <PoliciesTable
           policiesList={displayedTeamPolicies}
+          // Count loads independently (see global branch above for rationale).
           isLoading={
             isFetchingTeamPolicies ||
+            isFetchingTeamCountMergeInherited ||
             isFetchingTeamConfig ||
             isFetchingGlobalConfig
           }
@@ -896,29 +906,27 @@ const ManagePolicyPage = ({
           canAddOrDeletePolicies={canAddOrDeletePolicies}
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              teamPoliciesCountMergeInherited,
-              displayedTeamPolicies
-            )
-          }
           isPremiumTier={isPremiumTier}
-          count={teamPoliciesCountMergeInherited || 0}
+          count={teamPoliciesCountMergeInherited}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       </div>
     );

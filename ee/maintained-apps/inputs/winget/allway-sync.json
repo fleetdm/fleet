@@ -3,6 +3,7 @@
   "slug": "allway-sync/windows",
   "package_identifier": "Botkind.AllwaySync",
   "unique_identifier": "Allway Sync",
+  "open_process_names": ["syncappw.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

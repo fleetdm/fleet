@@ -670,7 +670,10 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 			fleetd_bitlocker_pin_capable,
 			bitlocker_pin_request_pending,
 			managed_local_account_escrowed,
-			managed_local_account_rotation_requested
+			managed_local_account_rotation_requested,
+			id,
+			created_at,
+			account_sid
 		FROM mdm_windows_enrollments
 		WHERE host_uuid = ?
 		ORDER BY created_at DESC, id DESC
@@ -683,6 +686,9 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		BitLockerPINRequestPending           bool                                  `db:"bitlocker_pin_request_pending"`
 		ManagedLocalAccountEscrowed          bool                                  `db:"managed_local_account_escrowed"`
 		ManagedLocalAccountRotationRequested bool                                  `db:"managed_local_account_rotation_requested"`
+		EnrollmentID                         uint                                  `db:"id"`
+		EnrolledAt                           time.Time                             `db:"created_at"`
+		AccountSID                           string                                `db:"account_sid"`
 	}
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &row, stmt, hostUUID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -698,6 +704,9 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		BitLockerPINRequestPending:           row.BitLockerPINRequestPending,
 		ManagedLocalAccountEscrowed:          row.ManagedLocalAccountEscrowed,
 		ManagedLocalAccountRotationRequested: row.ManagedLocalAccountRotationRequested,
+		EnrollmentID:                         row.EnrollmentID,
+		EnrolledAt:                           row.EnrolledAt,
+		AccountSID:                           row.AccountSID,
 	}, nil
 }
 
@@ -942,7 +951,13 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 		delSetupExpStmt = `DELETE ser FROM setup_experience_status_results ser
 			JOIN hosts h ON ser.host_uuid = h.osquery_host_id OR ser.host_uuid = h.uuid
 			WHERE h.uuid = ?`
-		delUpcomingStmt = `DELETE ua FROM upcoming_activities ua JOIN hosts h ON h.id = ua.host_id WHERE h.uuid = ?`
+		// The steps of a setup that goes on (see setupRunsStmt) stay. Their priority tells them apart from the moment they're queued.
+		delUpcomingStmt = `DELETE ua FROM upcoming_activities ua JOIN hosts h ON h.id = ua.host_id
+			WHERE h.uuid = ? AND NOT (? AND ua.priority = ?)`
+		// The device enrolls again while its zero-touch setup runs and without a wipe: the same install, as when fleetd unenrolls
+		// from an enrollment that Windows never finished. Nothing would queue the setup's steps again.
+		setupRunsStmt = `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
+			WHERE h.uuid = ? AND wzt.status = ? AND NOT ` + windowsWipeAcknowledged + `)`
 	)
 
 	// Assigned inside the transaction, which withRetryTxx may run more than once, so it is reset on every attempt.
@@ -956,6 +971,11 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 			if hostUUID.Valid {
 				deletedHostUUID = hostUUID.String
 
+				var setupRuns bool
+				if err := sqlx.GetContext(ctx, tx, &setupRuns, setupRunsStmt, hostUUID.String,
+					fleet.WindowsZeroTouchSettingUp); err != nil {
+					return ctxerr.Wrap(ctx, err, "check windows zero-touch setup on re-enrollment")
+				}
 				if err := forgetEndUserAfterWindowsResetDB(ctx, tx, hostUUID.String); err != nil {
 					return err
 				}
@@ -975,12 +995,15 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 				if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{hostUUID.String}, false); err != nil {
 					return ctxerr.Wrap(ctx, err, "clearing windows profiles status rollup on re-enrollment")
 				}
-				// Clear setup experience results so they get re-enqueued on the new enrollment.
-				if _, err := tx.ExecContext(ctx, delSetupExpStmt, hostUUID.String); err != nil {
-					return ctxerr.Wrap(ctx, err, "delete setup_experience_status_results for host")
+				if !setupRuns {
+					// Clear setup experience results so they get re-enqueued on the new enrollment.
+					if _, err := tx.ExecContext(ctx, delSetupExpStmt, hostUUID.String); err != nil {
+						return ctxerr.Wrap(ctx, err, "delete setup_experience_status_results for host")
+					}
 				}
 				// Clear ALL stale upcoming activities (any activity_type) so they don't block new activities on re-enrollment.
-				if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String); err != nil {
+				if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String, setupRuns,
+					fleet.SetupExperienceActivityPriority); err != nil {
 					return ctxerr.Wrap(ctx, err, "delete upcoming_activities for host")
 				}
 				// Retire the escrowed managed local account password.

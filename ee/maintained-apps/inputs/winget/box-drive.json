@@ -3,6 +3,7 @@
   "slug": "box-drive/windows",
   "package_identifier": "Box.Box",
   "unique_identifier": "Box",
+  "open_process_names": ["box.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
