@@ -30,7 +30,7 @@ func TestAppleMobileCompliant(t *testing.T) {
 	h.LastMDMCheckIn = &now
 	require.False(t, appleMobileCompliant(h, true, nil, now), "missing fleet")
 	mdm := &fleet.TeamMDM{}
-	require.False(t, appleMobileCompliant(h, true, mdm, now), "no minimum configured")
+	require.True(t, appleMobileCompliant(h, true, mdm, now), "no minimum configured skips the OS check")
 	mdm.IOSUpdates.MinimumVersion = optjson.SetString("18.9")
 	mdm.IPadOSUpdates.MinimumVersion = optjson.SetString("18.11")
 	require.True(t, appleMobileCompliant(h, true, mdm, now))

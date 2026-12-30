@@ -28,6 +28,9 @@ flag_management:
     - name: android
       paths:
         - android/
+    - name: fleet-desktop-windows
+      paths:
+        - apps/fleet-desktop-windows/
 
 ignore:
   - "server/mock"

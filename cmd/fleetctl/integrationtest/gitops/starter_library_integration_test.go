@@ -73,8 +73,13 @@ func (s *starterLibraryIntegrationTestSuite) TestApplyStarterLibraryFree() {
 
 	err := service.ApplyStarterLibrary(
 		ctx,
-		s.Server.URL,
-		token,
+		service.StarterLibraryOptions{
+			Address:   s.Server.URL,
+			Token:     token,
+			ServerURL: s.Server.URL,
+			OrgName:   "Test Org",
+			Premium:   false,
+		},
 		logger,
 		func(args []string) error {
 			_, err := fleetctltest.RunAppNoChecks(args)

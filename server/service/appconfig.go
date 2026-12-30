@@ -204,6 +204,11 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 	if isGlobalAdmin || isAnyTeamAdmin {
 		smtpSettings = appConfig.SMTPSettings
 		ssoSettings = appConfig.SSOSettings
+	} else if appConfig.SMTPSettings != nil {
+		// Non-admins get only the configured flag so the UI can decide
+		// whether to allow them to edit their own email. Host, port,
+		// credentials and other fields stay hidden.
+		smtpSettings = &fleet.SMTPSettings{SMTPConfigured: appConfig.SMTPSettings.SMTPConfigured}
 	}
 	// Global GitOps users can already write the SMTP settings. They get to
 	// read them too so that fleetctl can warn when a run is about to clear
@@ -391,7 +396,10 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 func (svc *Service) validateConditionalAccessIntegrations(
 	ctx context.Context, cfg *fleet.AppConfig, enabled optjson.Bool, oldEnabled bool, oldEntra fleet.EntraConditionalAccessSettings,
 ) (bool, error) {
-	if oldEntra != cfg.Integrations.EntraConditionalAccess {
+	// Turning a setting off needs no integration, so each can still be
+	// cleared after the Microsoft integration is deleted.
+	newEntra := cfg.Integrations.EntraConditionalAccess
+	if (newEntra.EnableIOSIPadOS && !oldEntra.EnableIOSIPadOS) || (newEntra.RequireAdditionalChecks && !oldEntra.RequireAdditionalChecks) {
 		if !license.IsPremium(ctx) {
 			return false, fleet.ErrMissingLicense
 		}
