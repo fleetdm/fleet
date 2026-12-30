@@ -144,11 +144,16 @@ func TestSync(t *testing.T) {
 		{"ConnectionChangeLastBatch", testConnectionChangeLastBatch},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			defer mysqltest.TruncateTables(t, ds)
-			c.fn(t, setup(t, ds))
-		})
+		runCase(t, ds, c.name, c.fn)
 	}
+	t.Run("SoftwareInstalls", func(t *testing.T) { testSoftwareInstalls(t, ds) })
+}
+
+func runCase(t *testing.T, ds *mysql.Datastore, name string, fn func(t *testing.T, e *env)) {
+	t.Run(name, func(t *testing.T) {
+		defer mysqltest.TruncateTables(t, ds)
+		fn(t, setup(t, ds))
+	})
 }
 
 // This server's app config cache and a replica that is behind both still
@@ -159,7 +164,7 @@ func TestSyncStaleConnection(t *testing.T) {
 	// The test saves the connection past this cache, as a save on another Fleet server does.
 	cached := cached_mysql.New(e.ds, cached_mysql.WithAppConfigExpiration(time.Hour))
 	e.syncer.ds = cached
-	e.hosts("host", 4*batchSize)
+	e.hosts("host", 4*hostsPerBatch)
 	// The first sync reads everything from the primary. Only a later one uses the replica.
 	e.sync()
 	e.sql(`UPDATE hosts SET os_version = 'macOS 15.2'`)
@@ -179,13 +184,13 @@ func TestSyncStaleConnection(t *testing.T) {
 		}
 	})
 	e.sync()
-	assert.LessOrEqual(t, len(e.sn.written()), parallelRequests)
+	assert.LessOrEqual(t, len(e.sn.written()), syncParallelRequests)
 	assert.Empty(t, other.cis())
 
 	e.sn.resetLog()
 	e.sync()
 	assert.Empty(t, e.sn.written())
-	assert.Len(t, other.cis(), 4*batchSize)
+	assert.Len(t, other.cis(), 4*hostsPerBatch)
 }
 
 func testComputers(t *testing.T, e *env) {
@@ -206,7 +211,7 @@ func testComputers(t *testing.T, e *env) {
 	require.NotNil(t, ci)
 	assert.Equal(t, map[string]string{
 		"sys_id":           ci["sys_id"],
-		"sys_class_name":   classComputer,
+		"sys_class_name":   hostComputerClass,
 		"discovery_source": externalsvc.ServiceNowDiscoverySource,
 		"name":             "Ana's MacBook Pro",
 		"serial_number":    "C02XK1ABCDEF",
@@ -219,7 +224,7 @@ func testComputers(t *testing.T, e *env) {
 		"cpu_type":         "Apple M1 Pro",
 		"ram":              "16384",
 		"disk_space":       "494.38",
-		"last_discovered":  e.clock.Now().Add(-time.Minute).Format(timeFormat),
+		"last_discovered":  e.clock.Now().Add(-time.Minute).Format(syncTimeFormat),
 	}, ci, "the guide's field mapping, and nothing else")
 	assert.Equal(t, ci["sys_id"], e.linked()[mac.ID])
 
@@ -238,7 +243,7 @@ func testComputers(t *testing.T, e *env) {
 
 func testMatching(t *testing.T, e *env) {
 	e.sn.set(func() {
-		e.sn.insert(classComputer, map[string]string{"name": "old-name", "serial_number": "SERIAL-1", "asset_tag": "P1000479"})
+		e.sn.insert(hostComputerClass, map[string]string{"name": "old-name", "serial_number": "SERIAL-1", "asset_tag": "P1000479"})
 		e.sn.insert(classLinux, map[string]string{"name": "db-1", "serial_number": "SERIAL-2"})
 	})
 	laptop := e.host("laptop-1", "SERIAL-1", "uuid-1", "windows")
@@ -291,7 +296,7 @@ func testChangesOnly(t *testing.T, e *env) {
 	require.NoError(t, e.ds.MarkHostsSeen(t.Context(), []uint{b.ID}, e.clock.Now().Add(-time.Minute)))
 	e.sync()
 	require.Equal(t, [][]string{{"host-b"}}, e.sn.written())
-	assert.Equal(t, e.clock.Now().Add(-time.Minute).Format(timeFormat), e.sn.ci("name", "host-b")["last_discovered"])
+	assert.Equal(t, e.clock.Now().Add(-time.Minute).Format(syncTimeFormat), e.sn.ci("name", "host-b")["last_discovered"])
 }
 
 func testSameName(t *testing.T, e *env) {
@@ -327,7 +332,7 @@ func testSameName(t *testing.T, e *env) {
 
 func testSameNameAcrossBatches(t *testing.T, e *env) {
 	first := e.host("localhost", "", "uuid-first", "ubuntu")
-	e.hosts("filler", batchSize-1)
+	e.hosts("filler", hostsPerBatch-1)
 	second := e.host("localhost", "", "uuid-second", "ubuntu")
 
 	// The two hosts are in batches that run at the same time. Whichever is
@@ -358,7 +363,7 @@ func testSameNameAcrossBatches(t *testing.T, e *env) {
 	_, firstLinked := linked[first.ID]
 	_, secondLinked := linked[second.ID]
 	assert.NotEqual(t, firstLinked, secondLinked, "only one of the two is synced, whichever batch got there first")
-	assert.Len(t, linked, batchSize)
+	assert.Len(t, linked, hostsPerBatch)
 }
 
 func testUnreadableComputer(t *testing.T, e *env) {
@@ -419,10 +424,10 @@ func testSameSerial(t *testing.T, e *env) {
 func testAssignedTo(t *testing.T, e *env) {
 	var ana, existing map[string]string
 	e.sn.set(func() {
-		ana = e.sn.insert(tableUser, map[string]string{"email": "Ana@Example.com"})
-		e.sn.insert(tableUser, map[string]string{"email": "bo@example.com"})
-		existing = e.sn.insert(tableUser, map[string]string{"email": "someone@example.com"})
-		e.sn.insert(classComputer, map[string]string{"name": "old", "serial_number": "SERIAL-C", "assigned_to": existing["sys_id"]})
+		ana = e.sn.insert(hostUserTable, map[string]string{"email": "Ana@Example.com"})
+		e.sn.insert(hostUserTable, map[string]string{"email": "bo@example.com"})
+		existing = e.sn.insert(hostUserTable, map[string]string{"email": "someone@example.com"})
+		e.sn.insert(hostComputerClass, map[string]string{"name": "old", "serial_number": "SERIAL-C", "assigned_to": existing["sys_id"]})
 	})
 
 	// The IdP username is the one Get host returns: the IdP user linked to the host...
@@ -449,7 +454,7 @@ func testAssignedTo(t *testing.T, e *env) {
 	assert.Equal(t, e.sn.ci("name", "bos-pc")["assigned_to"], e.sn.ci("name", "unknown-users-mac")["assigned_to"])
 
 	// ServiceNow returns every user when it can't apply the filter. Fleet must not assign from that.
-	e.sn.set(func() { e.sn.ignoreUserFilter = true })
+	e.sn.set(func() { e.sn.ignoreFilter[hostUserTable] = true })
 	e.sql(`UPDATE hosts SET computer_name = 'anas-mac-renamed' WHERE hardware_serial = 'SERIAL-A'`)
 	e.sync()
 	assert.Contains(t, e.failure(0), "ignored the email filter")
@@ -490,7 +495,7 @@ func testFailureActivity(t *testing.T, e *env) {
 	require.Len(t, e.activities, 3)
 	stored := *e.status().ErrorMessage
 	assert.Equal(t, e.failure(2), stored)
-	assert.LessOrEqual(t, len(stored), maxErrorBytes)
+	assert.LessOrEqual(t, len(stored), syncMaxErrorBytes)
 	assert.True(t, strings.HasSuffix(stored, "é [truncated]"), "cut between characters")
 }
 
@@ -524,7 +529,7 @@ func testRejectedRecords(t *testing.T, e *env) {
 	// Many bad hosts don't stop the run before it reaches the hosts after them.
 	e.sn.set(func() { e.sn.rejectName, e.sn.rejectDryRunOnly = "bad-host", false })
 	// Enough of them that the batches which would stop the run all finish before the last host's batch starts.
-	e.hosts("bad-host", (maxFailedBatches+parallelRequests)*batchSize)
+	e.hosts("bad-host", (syncMaxFailedBatches+syncParallelRequests)*hostsPerBatch)
 	late := e.host("late-good-host", "SERIAL-LATE", "uuid-late", "darwin")
 	e.sync()
 	assert.Contains(t, e.linked(), late.ID)
@@ -553,7 +558,7 @@ func testRejectedOnFirstSync(t *testing.T, e *env) {
 	assert.Contains(t, e.failure(0), "ServiceNow rejected every record")
 
 	// However many rejected hosts come first, the run reaches the ones after them.
-	e.hosts("bad-host-more", (maxFailedBatches+parallelRequests)*batchSize)
+	e.hosts("bad-host-more", (syncMaxFailedBatches+syncParallelRequests)*hostsPerBatch)
 	late := e.host("late-good-host", "SERIAL-LATE", "uuid-late", "darwin")
 	e.sync()
 	assert.Contains(t, e.linked(), late.ID)
@@ -562,12 +567,12 @@ func testRejectedOnFirstSync(t *testing.T, e *env) {
 }
 
 func testFailedBatch(t *testing.T, e *env) {
-	e.hosts("host", 3*batchSize)
+	e.hosts("host", 3*hostsPerBatch)
 	e.sn.set(func() { e.sn.skipWrites, e.sn.failWrites = 1, 1 })
 
 	e.sync()
 	// The run goes on past the batch that failed, but it wasn't a full pass.
-	assert.Len(t, e.linked(), 2*batchSize)
+	assert.Len(t, e.linked(), 2*hostsPerBatch)
 	assert.Equal(t, fleet.ServiceNowStateFailing, e.status().State)
 	assert.Contains(t, e.failure(0), "write failed")
 
@@ -576,26 +581,26 @@ func testFailedBatch(t *testing.T, e *env) {
 	e.sync()
 	writes := e.sn.written()
 	require.Len(t, writes, 1)
-	assert.Len(t, writes[0], batchSize)
-	assert.Len(t, e.linked(), 3*batchSize)
-	assert.Len(t, e.sn.cis(), 3*batchSize)
+	assert.Len(t, writes[0], hostsPerBatch)
+	assert.Len(t, e.linked(), 3*hostsPerBatch)
+	assert.Len(t, e.sn.cis(), 3*hostsPerBatch)
 	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
 	assert.Len(t, e.activities, 1)
 }
 
 func testStopsWhenDown(t *testing.T, e *env) {
-	e.hosts("host", 8*batchSize)
+	e.hosts("host", 8*hostsPerBatch)
 	e.sn.set(func() { e.sn.failAll = true })
 
 	e.sync()
 	// Each batch stops at its first request, and one more can be in flight when the third fails.
-	assert.LessOrEqual(t, int(e.sn.requests.Load()), maxFailedBatches+parallelRequests-1)
+	assert.LessOrEqual(t, int(e.sn.requests.Load()), syncMaxFailedBatches+syncParallelRequests-1)
 	assert.Contains(t, e.failure(0), "instance is down")
 	assert.Empty(t, e.linked())
 
 	e.sn.set(func() { e.sn.failAll = false })
 	e.sync()
-	assert.Len(t, e.linked(), 8*batchSize)
+	assert.Len(t, e.linked(), 8*hostsPerBatch)
 	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
 }
 
@@ -659,7 +664,7 @@ func testConnectionChange(t *testing.T, e *env) {
 }
 
 func testConnectionChangeMidRun(t *testing.T, e *env) {
-	e.hosts("host", 4*batchSize)
+	e.hosts("host", 4*hostsPerBatch)
 	other := newFakeServiceNow(t)
 	changed := false
 	e.sn.set(func() {
@@ -673,14 +678,14 @@ func testConnectionChangeMidRun(t *testing.T, e *env) {
 
 	e.sync()
 	// The batches already in flight finish. No other batch is sent to the old instance.
-	assert.LessOrEqual(t, len(e.sn.cis()), parallelRequests*batchSize)
+	assert.LessOrEqual(t, len(e.sn.cis()), syncParallelRequests*hostsPerBatch)
 	assert.Empty(t, other.cis())
 	assert.Empty(t, e.activities)
 	assert.Nil(t, e.status().LastSyncedAt)
 
 	e.sync()
-	assert.Len(t, other.cis(), 4*batchSize)
-	assert.Len(t, e.linked(), 4*batchSize)
+	assert.Len(t, other.cis(), 4*hostsPerBatch)
+	assert.Len(t, e.linked(), 4*hostsPerBatch)
 	assert.NotNil(t, e.status().LastSyncedAt)
 }
 

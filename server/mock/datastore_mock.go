@@ -2494,6 +2494,10 @@ type ListServiceNowHostVitalsFunc func(ctx context.Context, afterID uint, limit 
 
 type ListServiceNowLinkedHostsFunc func(ctx context.Context, externalIDs []string) ([]*fleet.ServiceNowLinkedHost, error)
 
+type ListServiceNowHostSoftwareFunc func(ctx context.Context, hostIDs []uint) ([]*fleet.ServiceNowHostSoftware, error)
+
+type SaveServiceNowHostSoftwareFunc func(ctx context.Context, hostID uint, checksum []byte, syncedAt time.Time) error
+
 type GetGoogleConditionalAccessIntegrationFunc func(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error)
 
 type SaveGoogleConditionalAccessIntegrationFunc func(ctx context.Context, integration *fleet.ConditionalAccessGoogleIntegration) error
@@ -6445,6 +6449,12 @@ type DataStore struct {
 
 	ListServiceNowLinkedHostsFunc        ListServiceNowLinkedHostsFunc
 	ListServiceNowLinkedHostsFuncInvoked bool
+
+	ListServiceNowHostSoftwareFunc        ListServiceNowHostSoftwareFunc
+	ListServiceNowHostSoftwareFuncInvoked bool
+
+	SaveServiceNowHostSoftwareFunc        SaveServiceNowHostSoftwareFunc
+	SaveServiceNowHostSoftwareFuncInvoked bool
 
 	GetGoogleConditionalAccessIntegrationFunc        GetGoogleConditionalAccessIntegrationFunc
 	GetGoogleConditionalAccessIntegrationFuncInvoked bool
@@ -15461,6 +15471,20 @@ func (s *DataStore) ListServiceNowLinkedHosts(ctx context.Context, externalIDs [
 	s.ListServiceNowLinkedHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListServiceNowLinkedHostsFunc(ctx, externalIDs)
+}
+
+func (s *DataStore) ListServiceNowHostSoftware(ctx context.Context, hostIDs []uint) ([]*fleet.ServiceNowHostSoftware, error) {
+	s.mu.Lock()
+	s.ListServiceNowHostSoftwareFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListServiceNowHostSoftwareFunc(ctx, hostIDs)
+}
+
+func (s *DataStore) SaveServiceNowHostSoftware(ctx context.Context, hostID uint, checksum []byte, syncedAt time.Time) error {
+	s.mu.Lock()
+	s.SaveServiceNowHostSoftwareFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveServiceNowHostSoftwareFunc(ctx, hostID, checksum, syncedAt)
 }
 
 func (s *DataStore) GetGoogleConditionalAccessIntegration(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error) {
