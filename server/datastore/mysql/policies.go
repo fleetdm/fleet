@@ -2460,10 +2460,11 @@ func cleanupQueryResultsOnTeamChange(ctx context.Context, tx sqlx.ExtContext, ho
 	return nil
 }
 
-func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
+func cleanupUnreportedConditionalAccess(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
 	// Mobile reporting is organization-wide, so a verified iPhone or iPad keeps its
-	// registration when it changes fleets. This includes unenrolled and wiped hosts: the
-	// sync needs the row to withdraw their access. Desktop agents resubmit their registration.
+	// registration when it changes fleets or is deleted. This includes unenrolled and wiped
+	// hosts: the sync needs the row to withdraw their access. Desktop agents resubmit their
+	// registration.
 	const cleanupQuery = `
 		DELETE s FROM microsoft_compliance_partner_host_statuses s
 		LEFT JOIN hosts h ON h.id = s.host_id

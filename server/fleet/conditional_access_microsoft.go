@@ -57,6 +57,8 @@ type EntraConditionalAccessSettings struct {
 // with the current MDM enrollment of an iPhone or iPad.
 type AppleMobileConditionalAccessHost struct {
 	HostConditionalAccessStatus
+	// HostDeleted is true for a host that was deleted before Entra was told that it's no longer managed.
+	HostDeleted      bool       `db:"host_deleted"`
 	Platform         string     `db:"platform"`
 	TeamID           *uint      `db:"team_id"`
 	ConnectedToFleet bool       `db:"connected_to_fleet"`

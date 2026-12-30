@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -141,6 +143,10 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 				ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 				defer cancel()
 				err := svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound && h.HostDeleted {
+					// Without its Entra user, a deleted host has no access left to withdraw.
+					return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, &h.HostConditionalAccessStatus, managed, compliant)
+				}
 				if err != nil {
 					svc.logger.ErrorContext(ctx, "sync Microsoft conditional access", "host_id", h.HostID, "err", err)
 				}

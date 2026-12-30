@@ -209,3 +209,72 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncDeletedAppleMobileConditionalAccess(t *testing.T) {
+	old := conditionalAccessSetWaitTime
+	conditionalAccessSetWaitTime = time.Millisecond
+	t.Cleanup(func() { conditionalAccessSetWaitTime = old })
+	ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+	for _, tc := range []struct {
+		name          string
+		deleted       bool
+		failure       int
+		wantErr       bool
+		wantConfirmed bool
+	}{
+		{name: "deleted", deleted: true, wantConfirmed: true},
+		{name: "deleted, user no longer in Entra", deleted: true, failure: http.StatusNotFound, wantConfirmed: true},
+		{name: "deleted, Microsoft unavailable", deleted: true, failure: http.StatusInternalServerError, wantErr: true},
+		{name: "not deleted, user no longer in Entra", failure: http.StatusNotFound, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fleet.AppleMobileConditionalAccessHost{
+				HostID: 42, DeviceID: "test-device", UserPrincipalName: "user@example.com", DisplayName: "Test", OSVersion: "iPadOS 18.2",
+				Managed: new(true), Compliant: new(true), HostDeleted: tc.deleted, Platform: "ipados", LastCheckInTime: time.Now().Add(-time.Hour),
+			}
+			ds := new(mock.Store)
+			ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+				return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true, TenantID: "test-tenant", ProxyServerSecret: "test-only"}, nil
+			}
+			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}
+				return cfg, nil
+			}
+			ds.ListAppleMobileConditionalAccessHostsFunc = func(context.Context, uint, int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+				return []fleet.AppleMobileConditionalAccessHost{h}, nil
+			}
+			ds.ConfirmAppleMobileConditionalAccessFunc = func(_ context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
+				assert.Equal(t, &h.HostConditionalAccessStatus, status)
+				assert.False(t, managed)
+				assert.False(t, compliant)
+				return nil
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.Method == http.MethodGet {
+					_ = json.NewEncoder(w).Encode(map[string]string{"status": "Completed", "message_id": "receipt"})
+					return
+				}
+				var body map[string]any
+				assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+				assert.Equal(t, "test-device", body["deviceId"])
+				assert.Equal(t, false, body["deviceManagementState"])
+				assert.Equal(t, false, body["compliant"])
+				if tc.failure != 0 {
+					http.Error(w, "failed", tc.failure)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"message_id": "receipt"})
+			}))
+			defer srv.Close()
+			proxy, err := conditional_access_microsoft_proxy.New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
+			require.NoError(t, err)
+			svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), conditionalAccessMicrosoftProxy: proxy}
+
+			err = svc.SyncAppleMobileConditionalAccess(ctx)
+			require.Equal(t, tc.wantErr, err != nil, "err: %v", err)
+			require.Equal(t, tc.wantConfirmed, ds.ConfirmAppleMobileConditionalAccessFuncInvoked)
+		})
+	}
+}

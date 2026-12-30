@@ -416,7 +416,6 @@ var hostRefs = []string{
 	"host_scim_user",
 	"batch_activity_host_results",
 	"host_mdm_commands",
-	"microsoft_compliance_partner_host_statuses",
 	"host_identity_scep_certificates",
 	"conditional_access_scep_certificates",
 	"host_conditional_access",
@@ -462,6 +461,9 @@ var hostRefs = []string{
 // MDM-enrolled with Platform SSO active, and its registered keys must keep
 // authenticating token requests. ADE re-enrollment clears them via
 // MDMAppleResetOnReenrollment.
+
+// - microsoft_compliance_partner_host_statuses: cleanupConditionalAccessOnHostDeletion keeps the
+// rows of iPhones and iPads last reported as compliant until the sync has told Entra that they are gone.
 
 // - host_ai_sessions (and host_ai_session_events, by its foreign key): a host can have too many events
 // to delete with it, so the cleanups cron deletes the sessions of deleted hosts in batches
@@ -641,6 +643,10 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		if _, survives := ownerSurvives[strings.ToLower(info.UUID)]; !survives {
 			windowsHostUUIDs = append(windowsHostUUIDs, info.UUID)
 		}
+	}
+
+	if err := cleanupConditionalAccessOnHostDeletion(ctx, tx, hostIDs); err != nil {
+		return err
 	}
 
 	stmt, args, err = sqlx.In(`DELETE FROM hosts WHERE id IN (?)`, hostIDs)
@@ -4363,7 +4369,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupLabelMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete label membership")
 				}
-				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
+				if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
 				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
