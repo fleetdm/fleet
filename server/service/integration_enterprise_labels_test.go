@@ -700,6 +700,100 @@ func (s *integrationEnterpriseTestSuite) TestModifyLabelHostIDsAreTeamFiltered()
 	require.ElementsMatch(t, bothHostIDs, getLbl.Label.HostIDs)
 }
 
+func (s *integrationEnterpriseTestSuite) TestLabelHostIDsMultipleFleetAdmin() {
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	t := s.T()
+	ctx := t.Context()
+
+	hosts := s.createHosts(t, "debian", "darwin", "windows", "rhel")
+	tm1, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "multi-fleet label team1"})
+	require.NoError(t, err)
+	tm2, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "multi-fleet label team2"})
+	require.NoError(t, err)
+	tm3, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "multi-fleet label team3"})
+	require.NoError(t, err)
+
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm1.ID, []uint{hosts[0].ID})))
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm2.ID, []uint{hosts[1].ID})))
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm3.ID, []uint{hosts[2].ID})))
+	tm1Host, tm2Host, tm3Host, unassignedHost := hosts[0].ID, hosts[1].ID, hosts[2].ID, hosts[3].ID
+
+	fleetsAdmin := fleet.UserPayload{
+		Name:                     new("team1 and team2 admin"),
+		Email:                    new("labels-tm1tm2admin@example.com"),
+		Password:                 new(test.GoodPassword),
+		AdminForcedPasswordReset: new(false),
+		Teams: &[]fleet.UserTeam{
+			{ID: tm1.ID, Role: fleet.RoleAdmin},
+			{ID: tm2.ID, Role: fleet.RoleAdmin},
+		},
+	}
+	var createUser createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/admin", fleetsAdmin, http.StatusOK, &createUser)
+	globalAdminToken := s.getTestAdminToken()
+	fleetsAdminToken := s.getCachedUserToken(*fleetsAdmin.Email, *fleetsAdmin.Password)
+
+	// team users can edit the global labels they created
+	s.token = fleetsAdminToken
+	var createLbl fleet.CreateLabelResponse
+	s.DoJSON("POST", "/api/latest/fleet/labels", fleet.CreateLabelRequest{
+		Name:    "multi-fleet-global-manual",
+		HostIDs: []uint{tm1Host, tm2Host},
+	}, http.StatusOK, &createLbl)
+	require.ElementsMatch(t, []uint{tm1Host, tm2Host}, createLbl.Label.HostIDs)
+	labelPath := fmt.Sprintf("/api/latest/fleet/labels/%d", createLbl.Label.ID)
+
+	checkGet := func(token string, wantHostIDs ...uint) {
+		t.Helper()
+		s.token = token
+		var getLbl fleet.GetLabelResponse
+		s.DoJSON("GET", labelPath, nil, http.StatusOK, &getLbl)
+		require.Equal(t, len(wantHostIDs), getLbl.Label.Count)
+		require.ElementsMatch(t, wantHostIDs, getLbl.Label.HostIDs)
+	}
+	checkPatch := func(token string, payload fleet.ModifyLabelPayload, wantHostIDs ...uint) {
+		t.Helper()
+		s.token = token
+		var modifyLbl fleet.ModifyLabelResponse
+		s.DoJSON("PATCH", labelPath, payload, http.StatusOK, &modifyLbl)
+		require.Equal(t, len(wantHostIDs), modifyLbl.Label.Count)
+		require.ElementsMatch(t, wantHostIDs, modifyLbl.Label.HostIDs)
+	}
+
+	allHostIDs := []uint{tm1Host, tm2Host, tm3Host, unassignedHost}
+	checkPatch(globalAdminToken, fleet.ModifyLabelPayload{HostIDs: allHostIDs}, allHostIDs...)
+
+	// the user gets the hosts of both of their teams, and only those
+	checkGet(fleetsAdminToken, tm1Host, tm2Host)
+	checkPatch(fleetsAdminToken, fleet.ModifyLabelPayload{Description: new("updated")}, tm1Host, tm2Host)
+	checkGet(globalAdminToken, allHostIDs...)
+
+	// sending back the hosts they can see keeps the others
+	checkPatch(fleetsAdminToken, fleet.ModifyLabelPayload{HostIDs: []uint{tm1Host, tm2Host}}, tm1Host, tm2Host)
+	checkGet(globalAdminToken, allHostIDs...)
+
+	// they can remove and add hosts of either team
+	checkPatch(fleetsAdminToken, fleet.ModifyLabelPayload{HostIDs: []uint{tm1Host}}, tm1Host)
+	checkGet(globalAdminToken, tm1Host, tm3Host, unassignedHost)
+	checkPatch(fleetsAdminToken, fleet.ModifyLabelPayload{HostIDs: []uint{tm2Host}}, tm2Host)
+	checkGet(fleetsAdminToken, tm2Host)
+	checkGet(globalAdminToken, tm2Host, tm3Host, unassignedHost)
+
+	// hosts outside their teams are rejected and nothing changes
+	for _, hostID := range []uint{tm3Host, unassignedHost} {
+		s.token = fleetsAdminToken
+		s.DoJSON("PATCH", labelPath, fleet.ModifyLabelPayload{HostIDs: []uint{tm1Host, tm2Host, hostID}},
+			http.StatusForbidden, &fleet.ModifyLabelResponse{})
+		checkGet(globalAdminToken, tm2Host, tm3Host, unassignedHost)
+	}
+
+	// an empty list only removes the hosts of their teams
+	checkPatch(fleetsAdminToken, fleet.ModifyLabelPayload{HostIDs: []uint{}})
+	checkGet(fleetsAdminToken)
+	checkGet(globalAdminToken, tm3Host, unassignedHost)
+}
+
 func (s *integrationEnterpriseTestSuite) TestLabelSpecHostsAreTeamFiltered() {
 	defer func() { s.token = s.getTestAdminToken() }()
 
