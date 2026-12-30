@@ -13,8 +13,10 @@
     }
 
     function ConvertTo-Version($text) {
-        if ("$text" -match '(\d+(\.\d+){1,3})') { try { return [version]$Matches[1] } catch { } }
-        return $null
+        if ("$text" -notmatch '\d+(\.\d+){0,3}') { return $null }
+        # Compare four parts: [version] ranks 10.0.9 below 10.0.9.0 and can't parse "10".
+        $parts = $Matches[0].Split('.') + @('0', '0', '0')
+        try { return [version]($parts[0..3] -join '.') } catch { return $null }
     }
 
     # Runtimes register in the 64-bit or the 32-bit registry view depending on the installer.
@@ -128,6 +130,7 @@
                 Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
                 if (Test-Path -LiteralPath $stageDir) { Start-Sleep -Seconds 3 }
             }
+            if (Test-Path -LiteralPath $stageDir) { Write-Host "Warning: couldn't remove $stageDir." }
         }
 
         if (-not (Test-Dependency $dep)) { throw "its installer exited with code $exitCode and it is still missing" }

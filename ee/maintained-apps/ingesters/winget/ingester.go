@@ -108,6 +108,12 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 					"name", input.Name, "err", err)
 				continue
 			}
+			if _, ok := errors.AsType[*dependencyError](err); ok {
+				skippedApps++
+				logger.ErrorContext(ctx, "skipping app: a runtime it depends on can't be pinned; its current output is kept",
+					"name", input.Name, "err", err)
+				continue
+			}
 			return nil, ctxerr.Wrap(ctx, err, "ingesting winget app")
 		}
 
@@ -115,7 +121,7 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 	}
 
 	if skippedApps > 0 {
-		logger.WarnContext(ctx, "some winget apps were skipped due to upstream rate limiting or transient errors", "count", skippedApps)
+		logger.WarnContext(ctx, "some winget apps were skipped", "count", skippedApps)
 	}
 
 	return manifestApps, nil
@@ -507,7 +513,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	}
 	resolvedDependencies, err := i.resolveDependencies(ctx, declaredDependencies, input.InstallerArch)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "resolving dependencies")
+		return nil, &dependencyError{err: err}
 	}
 	installScript = prependDependencies(installScript, input.Name, resolvedDependencies)
 	processedUninstallScript, err := preProcessUninstallScript(uninstallScript, productCode)

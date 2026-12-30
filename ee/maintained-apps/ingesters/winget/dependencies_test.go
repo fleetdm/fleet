@@ -2,6 +2,7 @@ package winget
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -264,6 +265,8 @@ func TestIngestDependencies(t *testing.T) {
 		appManifest = appWith(nil, []packageDependency{{PackageIdentifier: "Microsoft.VCRedist.2015+.x64", MinimumVersion: "14'; calc; '"}})
 		_, err := newIngester().ingestOne(t.Context(), input)
 		require.ErrorContains(t, err, "unsupported minimum version")
+		_, ok := errors.AsType[*dependencyError](err)
+		require.True(t, ok, "the caller must recognize this error and skip only this app")
 	})
 
 	t.Run("a dependency installer from an unexpected host fails the app", func(t *testing.T) {
@@ -275,5 +278,18 @@ func TestIngestDependencies(t *testing.T) {
 		}}
 		_, err := newIngester().ingestOne(t.Context(), input)
 		require.ErrorContains(t, err, "not an expected download location")
+		_, ok := errors.AsType[*dependencyError](err)
+		require.True(t, ok, "the caller must recognize this error and skip only this app")
+	})
+
+	t.Run("a repeated dependency keeps its stricter minimum", func(t *testing.T) {
+		appManifest = appWith(nil, []packageDependency{
+			{PackageIdentifier: "Microsoft.VCRedist.2015+.x64"},
+			{PackageIdentifier: "Microsoft.VCRedist.2015+.x64", MinimumVersion: "14.42.34433.0"},
+			{PackageIdentifier: "Microsoft.VCRedist.2015+.x64", MinimumVersion: "14.42.34433.0"},
+		})
+		out, err := newIngester().ingestOne(t.Context(), input)
+		require.NoError(t, err)
+		require.Equal(t, 1, strings.Count(out.InstallScript, "MinVersion = '14.42.34433.0'"))
 	})
 }

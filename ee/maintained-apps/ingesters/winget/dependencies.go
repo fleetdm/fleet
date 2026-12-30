@@ -99,6 +99,13 @@ type resolvedDependency struct {
 	installers []dependencyInstaller
 }
 
+// dependencyError marks a failure caused by a runtime an app depends on, so that one bad
+// runtime manifest holds back only the apps that need it.
+type dependencyError struct{ err error }
+
+func (e *dependencyError) Error() string { return "resolving dependencies: " + e.err.Error() }
+func (e *dependencyError) Unwrap() error { return e.err }
+
 // resolveDependencies turns the dependencies an app's winget manifest declares into
 // pinned installers for the ones the install script can handle.
 func (i *wingetIngester) resolveDependencies(ctx context.Context, declared []packageDependency, appArch string) ([]resolvedDependency, error) {
@@ -134,9 +141,10 @@ func (i *wingetIngester) resolveDependencies(ctx context.Context, declared []pac
 			dep.installers = append(dep.installers, inst)
 		}
 
-		// Some manifests list the same runtime for several architectures; keep one of each.
+		// Some manifests repeat a runtime; keep one unless it asks for a different minimum.
 		if !slices.ContainsFunc(resolved, func(r resolvedDependency) bool {
-			return r.kind == dep.kind && r.arch == dep.arch && r.major == dep.major
+			return r.kind == dep.kind && r.arch == dep.arch && r.major == dep.major &&
+				(dep.minVersion == "" || dep.minVersion == r.minVersion)
 		}) {
 			resolved = append(resolved, dep)
 		}
