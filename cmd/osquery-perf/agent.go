@@ -25,6 +25,7 @@ import (
 	_ "net/http/pprof"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -432,6 +433,31 @@ func (n *nodeKeyManager) Add(nodekey string) {
 	}
 }
 
+// Replace swaps a node key the server rejected for the one from re-enrolling, in place so the file keeps its host order.
+func (n *nodeKeyManager) Replace(oldKey, newKey string) {
+	if n.filepath == "" {
+		return
+	}
+
+	n.l.Lock()
+	defer n.l.Unlock()
+
+	data, err := os.ReadFile(n.filepath)
+	if err != nil {
+		log.Printf("error reading nodekey file: %s", err)
+		return
+	}
+	keys := strings.Split(string(data), "\n")
+	i := slices.Index(keys, oldKey)
+	if i < 0 {
+		return
+	}
+	keys[i] = newKey
+	if err := os.WriteFile(n.filepath, []byte(strings.Join(keys, "\n")), 0o600); err != nil {
+		log.Printf("error writing nodekey file: %s", err)
+	}
+}
+
 type mdmAgent struct {
 	agentIndex                 int
 	model                      string
@@ -600,6 +626,8 @@ type agent struct {
 	// nodeKeyMu guards nodeKey, which reenrollOnNodeInvalid replaces while the osquery threads run.
 	nodeKeyMu  sync.RWMutex
 	reenrollMu sync.Mutex
+	// firstNodeKey picks which MSIX apps the host reports, so a re-enroll doesn't change its software.
+	firstNodeKey string
 	// Like orbit, each WebSocket event has its own channel (size 1, merging
 	// events arriving before it is served), so a pending connect can't
 	// swallow a nudge. orbitConfigNudge carries when the first pending
@@ -2681,6 +2709,7 @@ func (a *agent) orbitEnroll() error {
 func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 	if key := a.nodeKeyManager.Get(i); key != "" {
 		a.setNodeKey(key)
+		a.firstNodeKey = key
 		a.stats.IncrementEnrollments()
 		return nil
 	}
@@ -2694,6 +2723,7 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 		return err
 	}
 	a.setNodeKey(key)
+	a.firstNodeKey = key
 	a.stats.IncrementEnrollments()
 
 	a.nodeKeyManager.Add(key)
@@ -2715,8 +2745,7 @@ func (a *agent) setNodeKey(key string) {
 
 // reenrollOnNodeInvalid re-enrolls osquery when the server rejected sentKey with node_invalid, as osquery does: it
 // drops its node key and enrolls again before its next request. Threads rejected with the same key share one
-// re-enroll, and a rejected orbit key (sent on osquery's behalf with the WebSocket transport) is ignored. The new key
-// isn't written to --node_key_file; a restart with the old one re-enrolls the same way.
+// re-enroll, and a rejected orbit key (sent on osquery's behalf with the WebSocket transport) is ignored.
 func (a *agent) reenrollOnNodeInvalid(response *http.Response, sentKey string) {
 	if response.StatusCode != http.StatusUnauthorized {
 		return
@@ -2738,6 +2767,7 @@ func (a *agent) reenrollOnNodeInvalid(response *http.Response, sentKey string) {
 		return
 	}
 	a.setNodeKey(key)
+	a.nodeKeyManager.Replace(sentKey, key)
 	a.stats.IncrementOsqueryReenrollments()
 }
 
@@ -4384,7 +4414,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
-			results = append(results, windowsMSIXRows(a.osqueryNodeKey(), reportWindowsPackageFamilyNames)...)
+			results = append(results, windowsMSIXRows(a.firstNodeKey, reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true

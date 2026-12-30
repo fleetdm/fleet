@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -142,6 +144,41 @@ func TestReenrollOnNodeInvalid(t *testing.T) {
 	require.EqualValues(t, 1, enrolls.Load())
 	require.Equal(t, "new-key", a.osqueryNodeKey())
 	require.NoError(t, a.submitLogs(nil))
+}
+
+// A re-enrolled host is still the same host: its line in --node_key_file gets the new key and its software doesn't change.
+func TestReenrollKeepsHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"node_key": "new-key"}`))
+	}))
+	defer srv.Close()
+	keyFile := filepath.Join(t.TempDir(), "nodekeys")
+	require.NoError(t, os.WriteFile(keyFile, []byte("host-0\nstale-key\nhost-2\n"), 0o600))
+
+	a := newTestAgent(false)
+	a.serverAddress = srv.URL
+	a.templates = template.Must(template.New("").Parse(testEnrollTemplate))
+	a.nodeKeyManager = &nodeKeyManager{filepath: keyFile}
+	a.nodeKeyManager.LoadKeys()
+	a.softwareVersionMap = make(map[rune]int)
+	require.NoError(t, a.enroll(1, true))
+	software := func() []map[string]string {
+		_, rows, _, _, _ := a.processQuery("fleet_detail_query_software_windows", "", &cachedResults{})
+		return rows
+	}
+	before := software()
+	require.NotEmpty(t, before)
+
+	rec := httptest.NewRecorder()
+	rec.WriteHeader(http.StatusUnauthorized)
+	_, _ = rec.WriteString(`{"node_invalid": true}`)
+	a.reenrollOnNodeInvalid(rec.Result(), "stale-key")
+
+	require.Equal(t, "new-key", a.osqueryNodeKey())
+	keys, err := os.ReadFile(keyFile)
+	require.NoError(t, err)
+	require.Equal(t, "host-0\nnew-key\nhost-2\n", string(keys))
+	require.Equal(t, before, software())
 }
 
 // Each osquery request re-enrolls when rejected with osquery's node key, and only then.
