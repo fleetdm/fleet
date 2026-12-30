@@ -1309,6 +1309,36 @@ func (ds *Datastore) UpdateHostMDMProfilesVerification(ctx context.Context, host
 	})
 }
 
+func (ds *Datastore) RetryHostMDMAppleProfileByCommandUUID(ctx context.Context, hostUUID, cmdUUID string) error {
+	const stmt = `
+UPDATE
+	host_mdm_apple_profiles
+SET
+	status = NULL,
+	detail = '',
+	retries = retries + 1
+WHERE
+	host_uuid = ?
+	AND command_uuid = ?
+	AND operation_type = ?
+	AND status IS NOT NULL`
+
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		res, err := tx.ExecContext(ctx, stmt, hostUUID, cmdUUID, fleet.MDMOperationTypeInstall)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "setting retry host profile by command uuid")
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// the row now tracks a different command (or was removed), so the result is stale
+			return nil
+		}
+		if err := appleProfilesStatusRollup.refreshDB(ctx, tx, []string{hostUUID}, true); err != nil {
+			return ctxerr.Wrap(ctx, err, "updating apple profiles status rollup after retry update")
+		}
+		return nil
+	})
+}
+
 // setMDMProfilesRetryDB sets the status of the given identifiers to retry (nil) and increments the retry count
 func setMDMProfilesRetryDB(ctx context.Context, tx sqlx.ExtContext, host *fleet.Host, identifiersOrNames []string) error {
 	if len(identifiersOrNames) == 0 {

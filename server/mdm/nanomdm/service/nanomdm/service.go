@@ -257,10 +257,14 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		)
 	}
 	if results.Status != "Idle" {
-		// If the host is not idle, we use primary DB since we just wrote results of previous command.
+		// Report results were written to the primary, so subsequent reads must use it.
 		r.Context = ctxdb.RequirePrimary(r.Context, true)
 	}
-	cmd, err := s.store.RetrieveNextCommand(r, results.Status == "NotNow")
+	// Results of earlier reports (even for Idle check-ins) may not be on the replica
+	// yet, so read the next command from the primary without changing r for other services.
+	nextCmdReq := r.Clone()
+	nextCmdReq.Context = ctxdb.RequirePrimary(r.Context, true)
+	cmd, err := s.store.RetrieveNextCommand(nextCmdReq, results.Status == "NotNow")
 	if err != nil {
 		return nil, fmt.Errorf("retrieving next command: %w", err)
 	}
@@ -302,8 +306,12 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		}
 	}
 
+	// Secrets stored alongside the command may not be on the replica yet either,
+	// so read them from the primary too.
+	cmdCtx := nextCmdReq.Context
+
 	written := string(cmd.Raw)
-	expanded, err := s.store.ExpandEmbeddedSecrets(r.Context, written)
+	expanded, err := s.store.ExpandEmbeddedSecrets(cmdCtx, written)
 	if err != nil {
 		// This error should never happen since secrets have been validated on profile upload.
 		logger.Info("level", "error", "msg", "expanding embedded secrets", "err", err)
@@ -323,7 +331,7 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		if resolved := results.Resolved(); resolved != nil {
 			hostUUID = resolved.DeviceChannelID
 		}
-		hostExpanded, err := s.store.ExpandHostSecrets(r.Context, cmdRaw, hostUUID)
+		hostExpanded, err := s.store.ExpandHostSecrets(cmdCtx, cmdRaw, hostUUID)
 		if err != nil {
 			errorMsg := fmt.Sprintf("failed to expand host secrets: %v", err)
 			logger.Info("level", "error", "msg", "expanding host secrets", "err", err)

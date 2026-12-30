@@ -32,9 +32,8 @@ func TestCommandAndReportResultsPrimaryDBUse(t *testing.T) {
 	ds.StoreCommandReportFunc = func(r *mdm.Request, report *mdm.CommandResults) error {
 		return nil
 	}
-	var primaryRequired bool
 	ds.RetrieveNextCommandFunc = func(r *mdm.Request, skipNotNow bool) (*mdm.CommandWithSubtype, error) {
-		assert.Equal(t, primaryRequired, ctxdb.IsPrimaryRequired(r.Context))
+		assert.True(t, ctxdb.IsPrimaryRequired(r.Context))
 		return nil, nil
 	}
 
@@ -44,20 +43,64 @@ func TestCommandAndReportResultsPrimaryDBUse(t *testing.T) {
 	mdmCommandResults := &mdm.CommandResults{
 		Status: "Idle",
 	}
-	// We don't use primary DB with "Idle" status because we don't update the status of existing commands
+	// We use primary DB with "Idle" status too, since results of earlier reports may not be on the replica yet
 	cmd, err := s.CommandAndReportResults(mdmRequest, mdmCommandResults)
 	require.NoError(t, err)
 	require.Nil(t, cmd)
+	require.True(t, ds.RetrieveNextCommandFuncInvoked)
+	// The request passed on to other services keeps using the replica for "Idle"
+	require.False(t, ctxdb.IsPrimaryRequired(mdmRequest.Context))
 
 	// We use primary DB with non-"Idle" status
 	mdmCommandResults = &mdm.CommandResults{
 		Status: "Acknowledge",
 	}
-	primaryRequired = true
+	mdmRequest = &mdm.Request{
+		Context: context.Background(),
+	}
 	cmd, err = s.CommandAndReportResults(mdmRequest, mdmCommandResults)
 	require.NoError(t, err)
 	require.Nil(t, cmd)
 
+}
+
+func TestCommandAndReportResultsSecretsReadFromPrimaryOnIdle(t *testing.T) {
+	const hostUUID = "host-uuid-1"
+	placeholder := fleet.HostSecretPlaceholder(fleet.HostSecretRecoveryLockPassword)
+	raw := `<plist><dict><key>NewPassword</key><string>` + placeholder + `</string></dict></plist>`
+
+	ds := new(mock.MDMAppleStore)
+	ds.StoreCommandReportFunc = func(r *mdm.Request, report *mdm.CommandResults) error { return nil }
+	ds.RetrieveNextCommandFunc = func(r *mdm.Request, skipNotNow bool) (*mdm.CommandWithSubtype, error) {
+		cmd := &mdm.CommandWithSubtype{CommandUUID: "cmd-1", Raw: []byte(raw)}
+		cmd.Command.Command.RequestType = fleet.SetRecoveryLockCmdName
+		return cmd, nil
+	}
+	ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
+		assert.True(t, ctxdb.IsPrimaryRequired(ctx))
+		return document, nil
+	}
+	ds.ExpandHostSecretsFunc = func(ctx context.Context, document string, enrollmentID string) (string, error) {
+		assert.True(t, ctxdb.IsPrimaryRequired(ctx))
+		return strings.ReplaceAll(document, placeholder, "secret-password"), nil
+	}
+	enrollID := &mdm.EnrollID{ID: hostUUID, Type: mdm.Device}
+	s := &Service{
+		logger:     log.NopLogger,
+		store:      ds,
+		normalizer: func(e *mdm.Enrollment) *mdm.EnrollID { return enrollID },
+	}
+
+	req := &mdm.Request{Context: t.Context()}
+	cmd, err := s.CommandAndReportResults(req, &mdm.CommandResults{UDID: hostUUID, Status: "Idle"})
+	require.NoError(t, err)
+	require.NotNil(t, cmd)
+	require.Contains(t, string(cmd.Raw), "secret-password")
+	require.True(t, ds.ExpandEmbeddedSecretsFuncInvoked)
+	require.True(t, ds.ExpandHostSecretsFuncInvoked)
+	require.False(t, ds.SetRecoveryLockFailedFuncInvoked)
+	// The request passed on to other services keeps using the replica for "Idle"
+	require.False(t, ctxdb.IsPrimaryRequired(req.Context))
 }
 
 func TestCommandAndReportResultsRotateFileVaultKeyExpansion(t *testing.T) {
