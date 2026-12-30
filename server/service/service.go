@@ -142,6 +142,9 @@ type ConditionalAccessMicrosoftProxy interface {
 	// Delete deprovisions the tenant on Microsoft and deletes the integration in the proxy service.
 	// Returns a fleet.IsNotFound error if the integration doesn't exist.
 	Delete(ctx context.Context, tenantID string, secret string) (*conditional_access_microsoft_proxy.DeleteResponse, error)
+	// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform,
+	// assigned to the "Fleet conditional access" group.
+	CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error
 	// SetComplianceStatus sets the inventory and compliance status of a host.
 	// Returns the message ID to query the status of the operation (MS has an asynchronous API).
 	SetComplianceStatus(
@@ -154,9 +157,6 @@ type ConditionalAccessMicrosoftProxy interface {
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
-	// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform,
-	// assigned to the "Fleet conditional access" group.
-	CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error
 	// GetMessageStatusResponse returns the status of a "compliance set" operation.
 	GetMessageStatus(ctx context.Context, tenantID string, secret string, messageID string) (*conditional_access_microsoft_proxy.GetMessageStatusResponse, error)
 }

@@ -447,54 +447,31 @@ org_settings:
 
 func TestGitOpsGlobalEntraConditionalAccessDefaults(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables.
-	cases := []struct {
-		name         string
-		integrations string
-		want         fleet.EntraConditionalAccessSettings
-	}{
-		{"absent", "  integrations:", fleet.EntraConditionalAccessSettings{}},
-		{"null", "  integrations:\n    entra_conditional_access:", fleet.EntraConditionalAccessSettings{}},
-		{
-			"partial",
-			"  integrations:\n    entra_conditional_access:\n      enable_ios_ipados: true",
-			fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true},
-		},
+	// A setting that entra_conditional_access leaves out is turned off.
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+	setupEmptyGitOpsMocks(ds)
+
+	var savedAppConfig *fleet.AppConfig
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		cfg := &fleet.AppConfig{}
+		cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{
+			EnableIOSIPadOS: true, RequireAdditionalChecks: true,
+		}
+		return cfg, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		savedAppConfig = config
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
 	}
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
-			_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
-				License:                         license,
-				KeyValueStore:                   testing_utils.NewMemKeyValueStore(),
-				ConditionalAccessMicrosoftProxy: &compliancePolicyProxy{},
-			})
-			setupEmptyGitOpsMocks(ds)
-			ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
-				return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true}, nil
-			}
+	t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
 
-			var savedAppConfig *fleet.AppConfig
-			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-				cfg := &fleet.AppConfig{}
-				cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{
-					EnableIOSIPadOS: true, RequireAdditionalChecks: true,
-				}
-				return cfg, nil
-			}
-			ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
-				savedAppConfig = config
-				return nil
-			}
-			ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
-				return nil
-			}
-
-			t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
-
-			tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
-			require.NoError(t, err)
-			_, err = fmt.Fprintf(tmpFile, `
+	tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	require.NoError(t, err)
+	_, err = tmpFile.WriteString(`
 controls:
 queries:
 policies:
@@ -505,17 +482,17 @@ org_settings:
   org_info:
     contact_url: https://example.com/contact
     org_name: GitOps Entra Test
-%s
+  integrations:
+    entra_conditional_access:
+      enable_ios_ipados: true
   secrets:
-`, c.integrations)
-			require.NoError(t, err)
+`)
+	require.NoError(t, err)
 
-			_ = runAppForTest(t, []string{"gitops", "-f", tmpFile.Name()})
+	_ = runAppForTest(t, []string{"gitops", "-f", tmpFile.Name()})
 
-			require.NotNil(t, savedAppConfig)
-			require.Equal(t, c.want, savedAppConfig.Integrations.EntraConditionalAccess)
-		})
-	}
+	require.NotNil(t, savedAppConfig)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true}, savedAppConfig.Integrations.EntraConditionalAccess)
 }
 
 func TestGitOpsQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {

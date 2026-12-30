@@ -288,6 +288,13 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 		return res.Integrations.EntraConditionalAccess
 	}
 
+	var policiesCreated int
+	mockedConditionalAccessMicrosoftProxyInstance.createCompliancePolicyFunc = func(context.Context, string, string, string) error {
+		policiesCreated++
+		return nil
+	}
+	t.Cleanup(func() { mockedConditionalAccessMicrosoftProxyInstance.createCompliancePolicyFunc = nil })
+
 	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
 	require.Zero(t, getSettings())
 	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
@@ -312,6 +319,7 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false}}}`), http.StatusOK)
 	require.Zero(t, getSettings())
 	s.lastActivityOfTypeMatches(activity, `{"enable_ios_ipados":false,"require_additional_checks":false}`, 0)
+	require.Equal(t, 1, policiesCreated, "only turning iOS/iPadOS on creates the compliance policy")
 
 	s.DoRaw("PATCH", configURL, payload, http.StatusOK)
 	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
@@ -341,8 +349,10 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessIOSCompliance
 	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
 	var calls []string
 	var proxyErr error
+	var hasDeadline bool
 	mockedConditionalAccessMicrosoftProxyInstance.createCompliancePolicyFunc = func(ctx context.Context, tenantID, secret, platform string) error {
 		calls = append(calls, tenantID+"/"+secret+"/"+platform)
+		_, hasDeadline = ctx.Deadline()
 		return proxyErr
 	}
 	t.Cleanup(func() {
@@ -358,21 +368,19 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessIOSCompliance
 
 	setEnabled(true, "", http.StatusOK)
 	require.Equal(t, []string{testEntraTenantID + "/test-secret/iOS"}, calls)
+	require.True(t, hasDeadline, "the proxy client has no timeout of its own")
 	require.True(t, getEnabled())
 
-	// Only turning the setting on creates the policy.
-	setEnabled(true, "", http.StatusOK)
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":true}}}`), http.StatusOK)
-	setEnabled(false, "", http.StatusOK)
-	require.Len(t, calls, 1)
-
 	// A failure leaves the setting off.
+	setEnabled(false, "", http.StatusOK)
 	proxyErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusNotFound}
 	res := s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":true}}}`), http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(res.Body), `No "Fleet conditional access" group was found`)
 	require.False(t, getEnabled())
-	proxyErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusInternalServerError}
-	setEnabled(true, "", http.StatusInternalServerError)
+	// A 401 from fleetdm.com must not read as an expired Fleet session.
+	proxyErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusUnauthorized}
+	res = s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":true}}}`), http.StatusBadGateway)
+	require.Contains(t, extractServerErrorText(res.Body), "Couldn't create the iOS compliance policy in Microsoft Intune")
 	require.False(t, getEnabled())
 	require.Len(t, calls, 3)
 }

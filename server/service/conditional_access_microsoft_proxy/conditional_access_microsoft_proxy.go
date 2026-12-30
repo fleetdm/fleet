@@ -108,19 +108,15 @@ type createCompliancePolicyRequest struct {
 	Platform string `json:"platform"`
 }
 
-type createCompliancePolicyResponse struct {
-	PolicyID string `json:"policy_id"`
-}
-
 // CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform
 // ("macOS" or "iOS"), assigned to the "Fleet conditional access" group. It is safe to call again.
 // A *StatusError with code 404 means the tenant has no "Fleet conditional access" group.
 func (p *Proxy) CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error {
-	var resp createCompliancePolicyResponse
+	// The response only holds the policy ID, which Fleet doesn't use.
 	if err := p.post(ctx,
 		"/api/v1/microsoft-compliance-partner/compliance-policy",
 		createCompliancePolicyRequest{TenantID: tenantID, Secret: secret, Platform: platform},
-		&resp,
+		&struct{}{},
 	); err != nil {
 		return fmt.Errorf("create %s compliance policy failed: %w", platform, err)
 	}

@@ -1439,6 +1439,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return obfuscatedAppConfig, nil
 	}
 
+	// Called before the steps below write anything, so a failure at Microsoft leaves nothing half applied.
+	// Creating the policy and then failing later is harmless: creating it again reuses it.
+	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
+		return nil, err
+	}
+
 	// Perform validation of the applied SMTP settings.
 	if newAppConfig.SMTPSettings != nil {
 		// Ignore the values for SMTPEnabled and SMTPConfigured.
@@ -1568,10 +1574,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if err := bootstrapPSSOAssets(ctx, svc.ds); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "bootstrap psso assets")
 		}
-	}
-
-	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
-		return nil, err
 	}
 
 	// clear cert renewals before saving app config, as doing it after with failure can lead to incorrect renewal attempts.

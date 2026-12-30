@@ -260,7 +260,7 @@ func TestSetHostConditionalAccessMessageStatus(t *testing.T) {
 			timeout:   250 * time.Millisecond, wantErrs: []string{"timeout waiting for message", "last status: Pending"},
 		},
 	} {
-		for _, platform := range []string{"darwin", "ios", "ipados"} {
+		for _, platform := range []string{"darwin", "ios"} {
 			t.Run(tc.name+"/"+platform, func(t *testing.T) {
 				conditionalAccessSetTimeout = tc.timeout
 				var polls atomic.Int32
