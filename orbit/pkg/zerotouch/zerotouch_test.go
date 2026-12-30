@@ -1236,7 +1236,10 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, 1, h.sys.webViewStarts, "not while one runs")
 		h.sys.webViewStarted.exited = true
 		h.step()
-		require.Equal(t, 2, h.sys.webViewStarts, "again once it exited and the runtime is still too old")
+		require.Equal(t, 1, h.sys.webViewStarts, "not right after an attempt that took longer than webViewInstallRetry")
+		h.now = h.now.Add(webViewInstallRetry)
+		h.step()
+		require.Equal(t, 2, h.sys.webViewStarts, "again webViewInstallRetry after it exited, while the runtime is still too old")
 		h.sys.webViewStarted.exited = true
 		h.now = h.now.Add(webViewInstallRetry - time.Minute)
 		h.step()

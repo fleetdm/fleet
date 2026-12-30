@@ -85,8 +85,9 @@ const (
 	signInScreenCheckMaxWaits = 10
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
-	// webViewInstallRetry is how long after a WebView2 install attempt (download, check, run) the next one starts while the
-	// runtime is still missing or too old. On a test device an attempt took about a minute.
+	// webViewInstallRetry is how long after a WebView2 install attempt (download, check, run) ends the next one starts while the
+	// runtime is still missing or too old, which also gives Edge Update time to finish. On a test device an attempt took about a
+	// minute.
 	webViewInstallRetry = 5 * time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
@@ -786,14 +787,18 @@ func (r *Runner) webViewUsable() bool {
 }
 
 // installWebView starts a WebView2 install while Fleet holds the host (the network is up then), unless one runs, and again
-// webViewInstallRetry after the last attempt while the runtime stays missing or too old. After a restart it tries again at once:
+// webViewInstallRetry after the last attempt ended while the runtime stays missing or too old. After a restart it tries again at once:
 // a bootstrapper still running from before holds its file, so a second one can't start.
 func (r *Runner) installWebView(now time.Time) {
 	if !r.state.FleetHeld || r.notHeld {
 		return
 	}
-	if r.webViewInstall != nil && !r.webViewInstall.Exited() {
-		return
+	if r.webViewInstall != nil {
+		if !r.webViewInstall.Exited() {
+			return
+		}
+		// On a slow link an attempt can take longer than webViewInstallRetry.
+		r.webViewInstall, r.webViewInstallNext = nil, now.Add(webViewInstallRetry)
 	}
 	if now.Before(r.webViewInstallNext) {
 		return
