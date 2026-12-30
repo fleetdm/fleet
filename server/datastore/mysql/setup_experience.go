@@ -178,18 +178,21 @@ func (ds *Datastore) enqueueSetupExperienceItems(ctx context.Context, hostPlatfo
 					}
 				}
 				// A zero-touch host enrolls during Windows setup and can wait days at the sign-in screen. Its setup experience starts
-				// when the hold ends.
-				var windowsZeroTouchHoldEnded bool
-				if err := sqlx.GetContext(ctx, ds.reader(ctx), &windowsZeroTouchHoldEnded, `
+				// when the hold ends, or when the device enrolls in Windows MDM if that's later: fleetd waits for the enrollment.
+				var windowsZeroTouchInSetupWindow bool
+				if err := sqlx.GetContext(ctx, ds.reader(ctx), &windowsZeroTouchInSetupWindow, `
 					SELECT EXISTS (
 						SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
-						WHERE (h.osquery_host_id = ? OR h.uuid = ?) AND h.platform = 'windows'
-							AND wzt.status = ? AND wzt.hold_ended_at > NOW(6) - INTERVAL ? SECOND
+						WHERE (h.osquery_host_id = ? OR h.uuid = ?) AND h.platform = 'windows' AND wzt.status = ?
+							AND (wzt.hold_ended_at > NOW(6) - INTERVAL ? SECOND OR EXISTS (
+								SELECT 1 FROM mdm_windows_enrollments mwe
+								WHERE mwe.host_uuid = h.uuid AND mwe.created_at > NOW(6) - INTERVAL ? SECOND
+							))
 					)`, hostUUID, hostUUID, fleet.WindowsZeroTouchSettingUp,
-					int(fleet.WindowsZeroTouchSetupWindow.Seconds())); err != nil {
+					int(fleet.WindowsZeroTouchSetupWindow.Seconds()), int(fleet.WindowsZeroTouchSetupWindow.Seconds())); err != nil {
 					return false, ctxerr.Wrap(ctx, err, "checking windows zero-touch hold end for setup experience age guard")
 				}
-				if windowsZeroTouchHoldEnded || (found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone ||
+				if windowsZeroTouchInSetupWindow || (found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone ||
 					time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow)) {
 					ds.logger.DebugContext(ctx, "Windows host enrolled >24h ago but has fresh MDM enrollment state; running setup experience for re-enrollment",
 						"host_uuid", hostUUID,

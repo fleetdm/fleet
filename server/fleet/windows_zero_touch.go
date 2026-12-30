@@ -84,7 +84,8 @@ const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour
 
 // WindowsZeroTouchSetupWindow is how long after the sign-in a zero-touch host's setup experience can start and lists its device
 // profiles. It's well past WindowsZeroTouchSetupTimeLimit, which fleetd measures on its own clock: profiles that stopped
-// being listed would look done to fleetd.
+// being listed would look done to fleetd. For a device that enrolled in Windows MDM after the sign-in, the window runs from the
+// enrollment: fleetd doesn't start setup before it.
 const WindowsZeroTouchSetupWindow = 24 * time.Hour
 
 // WindowsZeroTouchNoIdPMessage is shown on the sign-in screen of a held host when no IdP is connected for end user authentication.

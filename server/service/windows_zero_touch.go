@@ -273,8 +273,7 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
-	if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp || zt.HoldEndedAt == nil ||
-		svc.clock.Now().Sub(*zt.HoldEndedAt) >= fleet.WindowsZeroTouchSetupWindow {
+	if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp || zt.HoldEndedAt == nil {
 		return nil, nil
 	}
 	// Without Windows MDM, nothing delivers the profiles.
@@ -301,6 +300,11 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 			return nil, nil
 		}
 		return nil, ctxerr.Wrap(ctx, err, "get windows mdm enrollment of zero-touch host")
+	}
+	// fleetd starts setup once the device is enrolled, which can be long after the sign-in, so the window runs from the later one.
+	now := svc.clock.Now()
+	if now.Sub(*zt.HoldEndedAt) >= fleet.WindowsZeroTouchSetupWindow && now.Sub(device.CreatedAt) >= fleet.WindowsZeroTouchSetupWindow {
+		return nil, nil
 	}
 
 	// Queue the profiles the reconciler hasn't yet, so a host whose end user signed in moments ago waits for them too.
