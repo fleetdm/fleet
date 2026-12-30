@@ -4,6 +4,7 @@
   "package_identifier": "GitHub.CopilotApp",
   "unique_identifier": "GitHub Copilot",
   "open_process_names": ["github.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\GitHub Copilot\\github.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

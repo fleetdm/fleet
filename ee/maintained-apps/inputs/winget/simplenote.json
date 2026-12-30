@@ -4,6 +4,7 @@
   "package_identifier": "Automattic.Simplenote",
   "unique_identifier": "Simplenote",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\Simplenote\\Simplenote.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "",

@@ -4,6 +4,7 @@
   "package_identifier": "DominikReichl.KeePass",
   "unique_identifier": "KeePass Password Safe",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\KeePass Password Safe 2\\KeePass.exe"],
   "installer_arch": "x86",
   "installer_type": "exe",
   "installer_scope": "machine",

@@ -5,6 +5,7 @@
   "unique_identifier": "PowerToys",
   "fuzzy_match_name": "PowerToys%x64",
   "program_publisher": "Microsoft Corporation",
+  "close_and_reopen_paths": ["%ProgramFiles%\\PowerToys\\PowerToys.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

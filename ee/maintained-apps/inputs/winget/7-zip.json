@@ -5,6 +5,7 @@
   "unique_identifier": "7-Zip",
   "open_process_names": ["7zfm.exe", "7zg.exe"],
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\7-Zip\\7zFM.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

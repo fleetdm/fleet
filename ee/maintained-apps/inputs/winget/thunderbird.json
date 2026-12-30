@@ -3,6 +3,7 @@
   "slug": "thunderbird/windows",
   "package_identifier": "Mozilla.Thunderbird",
   "unique_identifier": "Mozilla Thunderbird (x64 en-US)",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Mozilla Thunderbird\\thunderbird.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",
