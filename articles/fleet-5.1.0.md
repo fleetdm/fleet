@@ -8,7 +8,7 @@
 
 Fleet 5.1.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.1.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs.
 
-Fleet 5.1.0 includes breaking changes. Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
+Fleet 5.1.0 includes breaking changes to improve security. Fleet follows semantic versioning, but [makes an exception for security](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility). Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
 
 ## Highlights
 
