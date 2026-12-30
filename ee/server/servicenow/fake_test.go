@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
@@ -32,7 +31,6 @@ const (
 // write without a last discovered time setting it to the time of the write.
 type fakeServiceNow struct {
 	*httptest.Server
-	requests atomic.Int32
 
 	mu         sync.Mutex
 	fields     map[string][]string
@@ -211,7 +209,6 @@ func (f *fakeServiceNow) fail(w http.ResponseWriter, status int, message string)
 }
 
 func (f *fakeServiceNow) serve(w http.ResponseWriter, r *http.Request) {
-	f.requests.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

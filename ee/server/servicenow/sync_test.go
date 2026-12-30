@@ -589,18 +589,23 @@ func testFailedBatch(t *testing.T, e *env) {
 }
 
 func testStopsWhenDown(t *testing.T, e *env) {
-	e.hosts("host", 8*hostsPerBatch)
-	e.sn.set(func() { e.sn.failAll = true })
+	const batches = 8
+	e.hosts("host", batches*hostsPerBatch)
+	// Only writes fail: a failed first request would end the run before any batch.
+	e.sn.set(func() { e.sn.failWrites = batches })
 
 	e.sync()
-	// Each batch stops at its first request, and one more can be in flight when the third fails.
-	assert.LessOrEqual(t, int(e.sn.requests.Load()), syncMaxFailedBatches+syncParallelRequests-1)
-	assert.Contains(t, e.failure(0), "instance is down")
+	var attempts int
+	e.sn.set(func() { attempts = batches - e.sn.failWrites })
+	// One more batch can be in flight when the third fails.
+	assert.GreaterOrEqual(t, attempts, syncMaxFailedBatches)
+	assert.LessOrEqual(t, attempts, syncMaxFailedBatches+syncParallelRequests-1)
+	assert.Contains(t, e.failure(0), "write failed")
 	assert.Empty(t, e.linked())
 
-	e.sn.set(func() { e.sn.failAll = false })
+	e.sn.set(func() { e.sn.failWrites = 0 })
 	e.sync()
-	assert.Len(t, e.linked(), 8*hostsPerBatch)
+	assert.Len(t, e.linked(), batches*hostsPerBatch)
 	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
 }
 
