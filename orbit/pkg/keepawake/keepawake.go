@@ -9,19 +9,18 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Start keeps the computer awake, and its display on with display, until the returned stop is called or limit passes: work that
-// can't end mustn't keep a laptop awake for good. reason is what the operating system shows for it (powercfg /requests on
+// Start keeps the computer awake until the returned stop is called or limit passes: work that can't end mustn't keep a laptop
+// awake for good. The display may still turn off. reason is what the operating system shows for it (powercfg /requests on
 // Windows). It does nothing where fleetd has no way to ask.
-func Start(reason string, display bool, limit time.Duration) (stop func()) {
-	return start(acquire, reason, display, limit)
+func Start(reason string, limit time.Duration) (stop func()) {
+	return start(acquire, reason, limit)
 }
 
-func start(acquire func(reason string, display bool) (release func(), err error), reason string, display bool, limit time.Duration,
-) (stop func()) {
+func start(acquire func(reason string) (release func(), err error), reason string, limit time.Duration) (stop func()) {
 	if limit <= 0 {
 		return func() {}
 	}
-	release, err := acquire(reason, display)
+	release, err := acquire(reason)
 	if err != nil {
 		if !errors.Is(err, errors.ErrUnsupported) {
 			log.Error().Err(err).Str("reason", reason).Msg("keep the computer awake")

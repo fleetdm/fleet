@@ -291,7 +291,7 @@ type System interface {
 	// FleetMDMEnrollment reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account from
 	// unattend.xml.
 	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
-	// KeepAwake keeps the computer and its display from going to sleep when idle, until stop is called or limit passes.
+	// KeepAwake keeps the computer from going to sleep when idle, until stop is called or limit passes.
 	KeepAwake(limit time.Duration) (stop func())
 }
 

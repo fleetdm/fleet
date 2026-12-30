@@ -3,7 +3,6 @@
 package keepawake
 
 import (
-	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -26,20 +25,16 @@ func TestAcquire(t *testing.T) {
 		body, _, _ := strings.Cut(rest, ":\n")
 		return body
 	}
-	for _, display := range []bool{false, true} {
-		t.Run(fmt.Sprintf("display %t", display), func(t *testing.T) {
-			release, err := acquire(reason, display)
-			require.NoError(t, err)
-			held, err := powerRequests()
-			release()
-			if err != nil {
-				t.Skipf("powercfg /requests needs an elevated process: %v: %s", err, held)
-			}
-			require.Contains(t, section(held, "SYSTEM"), reason)
-			require.Equal(t, display, strings.Contains(section(held, "DISPLAY"), reason), held)
-			afterRelease, err := powerRequests()
-			require.NoError(t, err)
-			require.NotContains(t, afterRelease, reason)
-		})
+	release, err := acquire(reason)
+	require.NoError(t, err)
+	held, err := powerRequests()
+	release()
+	if err != nil {
+		t.Skipf("powercfg /requests needs an elevated process: %v: %s", err, held)
 	}
+	require.Contains(t, section(held, "SYSTEM"), reason)
+	require.NotContains(t, section(held, "DISPLAY"), reason)
+	afterRelease, err := powerRequests()
+	require.NoError(t, err)
+	require.NotContains(t, afterRelease, reason)
 }

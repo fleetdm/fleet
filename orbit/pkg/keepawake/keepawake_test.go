@@ -27,10 +27,10 @@ func TestStart(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var acquired bool
 			var released atomic.Int32
-			stop := start(func(string, bool) (func(), error) {
+			stop := start(func(string) (func(), error) {
 				acquired = true
 				return func() { released.Add(1) }, c.acquireErr
-			}, "test", false, c.limit)
+			}, "test", c.limit)
 			require.Equal(t, c.limit > 0, acquired)
 			if c.wantReleasedAtLimit {
 				require.Eventually(t, func() bool { return released.Load() == 1 }, 5*time.Second, 5*time.Millisecond)

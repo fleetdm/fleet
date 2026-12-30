@@ -2106,9 +2106,9 @@ func orbitAction(c *cli.Context) error {
 
 	if runSetupExperience {
 		log.Debug().Msg("web setup experience enabled")
-		// Only Windows is kept awake so far. The display may turn off: someone is signed in, and their session should still lock.
+		// Only Windows is kept awake so far.
 		keepAwake := func(limit time.Duration) (stop func()) {
-			return keepawake.Start("Fleet setup experience is in progress", false, limit)
+			return keepawake.Start("Fleet setup experience is in progress", limit)
 		}
 		if err := processSetupExperience(orbitClient, c.String("root-dir"), openMyDevicePage, keepAwake); err != nil {
 			log.Error().Err(err).Msg("initiating setup experience")

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"unsafe"
 
-	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 )
 
@@ -18,11 +17,8 @@ var (
 	procPowerClearRequest  = modkernel32.NewProc("PowerClearRequest")
 )
 
-// POWER_REQUEST_TYPE values.
-const (
-	powerRequestDisplayRequired uintptr = 0
-	powerRequestSystemRequired  uintptr = 1
-)
+// powerRequestSystemRequired is the POWER_REQUEST_TYPE fleetd asks for. A display request is per session, and a service has none.
+const powerRequestSystemRequired uintptr = 1
 
 // REASON_CONTEXT values.
 const (
@@ -40,7 +36,7 @@ type reasonContext struct {
 }
 
 // acquire holds a Windows power request until release. Windows also drops it when fleetd exits.
-func acquire(reason string, display bool) (release func(), err error) {
+func acquire(reason string) (release func(), err error) {
 	text, err := windows.UTF16PtrFromString(reason)
 	if err != nil {
 		return nil, fmt.Errorf("power request reason: %w", err)
@@ -50,22 +46,12 @@ func acquire(reason string, display bool) (release func(), err error) {
 	if handle == 0 || windows.Handle(handle) == windows.InvalidHandle {
 		return nil, fmt.Errorf("PowerCreateRequest: %w", err)
 	}
-	release = func() {
-		// Clearing a request that was never set fails, which is fine.
-		_, _, _ = procPowerClearRequest.Call(handle, powerRequestSystemRequired)
-		_, _, _ = procPowerClearRequest.Call(handle, powerRequestDisplayRequired)
-		_ = windows.CloseHandle(windows.Handle(handle))
-	}
 	if ok, _, err := procPowerSetRequest.Call(handle, powerRequestSystemRequired); ok == 0 {
-		release()
+		_ = windows.CloseHandle(windows.Handle(handle))
 		return nil, fmt.Errorf("PowerSetRequest: %w", err)
 	}
-	// Microsoft: the display stays on only with a system request next to the display request.
-	if display {
-		if ok, _, err := procPowerSetRequest.Call(handle, powerRequestDisplayRequired); ok == 0 {
-			// The computer still stays awake without it, so the system request is kept.
-			log.Error().Err(err).Str("reason", reason).Msg("keep the display on")
-		}
-	}
-	return release, nil
+	return func() {
+		_, _, _ = procPowerClearRequest.Call(handle, powerRequestSystemRequired)
+		_ = windows.CloseHandle(windows.Handle(handle))
+	}, nil
 }

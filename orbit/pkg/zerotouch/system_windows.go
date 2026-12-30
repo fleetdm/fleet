@@ -69,9 +69,8 @@ type WindowsSystem struct {
 	mdmEnrollJob windows.Handle
 }
 
-// KeepAwake keeps the display on too: nobody is signed in, so no session is left unlocked.
 func (s *WindowsSystem) KeepAwake(limit time.Duration) (stop func()) {
-	return keepawake.Start("Fleet zero-touch setup is in progress", true, limit)
+	return keepawake.Start("Fleet zero-touch setup is in progress", limit)
 }
 
 type staleLogonUI struct {
