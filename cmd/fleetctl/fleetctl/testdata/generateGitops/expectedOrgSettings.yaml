@@ -85,7 +85,7 @@ integrations:
   certificates_idp_introspection_urls:
   conditional_access_enabled: true
   entra_conditional_access:
-    enable_ios_ipados: false
+    enable_ios_ipados: true
     require_additional_checks: false
   google_calendar:
     - api_key_json: ___GITOPS_COMMENT_0___

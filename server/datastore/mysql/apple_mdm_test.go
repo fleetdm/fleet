@@ -6890,6 +6890,15 @@ func testLockUnlockWipeIphone(t *testing.T, ds *Datastore) {
 	appleStore, err := ds.NewMDMAppleMDMStorage()
 	require.NoError(t, err)
 
+	require.NoError(t, ds.SetOrUpdateHostMDMAppleDeviceVitals(ctx, host.UUID, fleet.MDMAppleDeviceVitals{IsMDMLostModeEnabled: new(false)}))
+	// A command that fails doesn't change whether Lost Mode is on.
+	checkLostModeAfterFailure := func(requestType string, want bool) {
+		require.NoError(t, ds.UpdateHostLockWipeStatusFromAppleMDMResult(ctx, host.UUID, uuid.NewString(), requestType, false))
+		require.NoError(t, ds.LoadHostMDMAppleDeviceVitals(ctx, host))
+		require.Equal(t, &want, host.IsMDMLostModeEnabled)
+	}
+	checkLostModeAfterFailure("EnableLostMode", false)
+
 	// record a request to enable lost mode on the host
 	cmd := &mdm.Command{
 		CommandUUID: uuid.NewString(),
@@ -6917,6 +6926,7 @@ func testLockUnlockWipeIphone(t *testing.T, ds *Datastore) {
 
 	err = ds.UpdateHostLockWipeStatusFromAppleMDMResult(ctx, host.UUID, cmd.CommandUUID, "EnableLostMode", true)
 	require.NoError(t, err)
+	checkLostModeAfterFailure("DisableLostMode", true)
 
 	// Record a location from the DeviceLocation command
 	err = ds.InsertHostLocationData(ctx, fleet.HostLocationData{HostID: host.ID, Latitude: 42.42, Longitude: -42.42})
@@ -6954,6 +6964,7 @@ func testLockUnlockWipeIphone(t *testing.T, ds *Datastore) {
 
 	err = ds.UpdateHostLockWipeStatusFromAppleMDMResult(ctx, host.UUID, cmd.CommandUUID, "DisableLostMode", true)
 	require.NoError(t, err)
+	checkLostModeAfterFailure("DisableLostMode", false)
 
 	// it is now unlocked
 	status, err = ds.GetHostLockWipeStatus(ctx, host)
