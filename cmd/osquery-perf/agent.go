@@ -21,6 +21,7 @@ import (
 	"log"
 	"maps"
 	"math/rand"
+	randv2 "math/rand/v2"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
@@ -102,7 +103,7 @@ var (
 
 	installerMetadataCache installer_cache.Metadata
 
-	linuxRandomBuildNumber = randomString(8)
+	linuxRandomBuildNumber string
 )
 
 func loadMacOSVulnerableSoftware() {
@@ -337,14 +338,13 @@ func loadWindowsMSIXSoftware() []windowsMSIXApp {
 }
 
 // windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
-// stable ~95% subset of the rest, keyed on the node key so hosts differ a little.
-// The node key survives restarts with -node_key_file; the host UUID doesn't.
-func windowsMSIXRows(nodeKey string, withPackageFamilyName bool) []map[string]string {
+// stable ~95% subset of the rest, keyed on hostKey so hosts differ a little.
+func windowsMSIXRows(hostKey string, withPackageFamilyName bool) []map[string]string {
 	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
 	for _, app := range windowsMSIXSoftware {
 		if !app.Core {
 			h := fnv.New32a()
-			_, _ = h.Write([]byte(nodeKey + "|" + app.PackageFamilyName))
+			_, _ = h.Write([]byte(hostKey + "|" + app.PackageFamilyName))
 			if h.Sum32()%100 < 5 {
 				continue
 			}
@@ -447,6 +447,7 @@ type mdmAgent struct {
 	isPersonalEnrollment       bool
 	apnsPushURL                string
 	apnsTopic                  string
+	id                         hostSeed
 }
 
 // defaultMDMAPNSTopic is what simulated Apple devices send as their APNs topic when
@@ -478,7 +479,7 @@ func (a *mdmAgent) CachedString(key string) string {
 	if val, ok := a.strings[key]; ok {
 		return val
 	}
-	val := randomString(12)
+	val := a.id.str("cached:"+key, stringVals, 12)
 	a.strings[key] = val
 	return val
 }
@@ -493,15 +494,7 @@ func (a *mdmAgent) selectSoftwareVersion(softwareName, baseVersion, alternateVer
 	firstChar := rune(softwareName[0])
 	versionOption, exists := a.softwareVersionMap[firstChar]
 	if !exists {
-		r := rand.Float64()
-		switch {
-		case r < 0.99:
-			versionOption = 0
-		case r < 0.999:
-			versionOption = 1
-		default:
-			versionOption = 2 + rand.Intn(30)
-		}
+		versionOption = softwareVersionOption(a.id, firstChar)
 		a.softwareVersionMap[firstChar] = versionOption
 	}
 
@@ -546,6 +539,7 @@ var adamIDsToSoftware = map[int]*fleet.Software{
 
 type agent struct {
 	agentIndex                    int
+	id                            hostSeed
 	hostCount                     int
 	totalHostCount                int
 	hostIndexOffset               int
@@ -587,6 +581,9 @@ type agent struct {
 	// WindowsMDMSyncRequest notification), mirroring real fleetd waking the device. Buffered with capacity 1, sent
 	// non-blocking, so coalesced wakes never block the orbit config loop. Non-nil only for Windows MDM agents.
 	winMDMWake chan struct{}
+	// The Windows MDM client is created after orbit enrollment, so its stable IDs wait here.
+	winMDMDeviceID   string
+	winMDMHardwareID string
 
 	// ws simulates orbit's WebSocket notification transport; non-nil only
 	// while the server's orbit-config directive has it enabled (see
@@ -896,16 +893,17 @@ func newAgent(
 	psso pssoParams,
 	mdmAPNSPushURL string,
 	websocketProb float64,
+	id hostSeed,
 ) *agent {
 	var deviceAuthToken *string
-	if rand.Float64() <= orbitProb {
-		deviceAuthToken = ptr.String(uuid.NewString())
+	if id.fraction("orbit") <= orbitProb {
+		deviceAuthToken = new(uuid.NewString())
 	}
-	serialNumber := mdmtest.RandSerialNumber()
-	if rand.Float64() <= emptySerialProb {
+	serialNumber := id.str("serial", serialCharset, 12)
+	if id.fraction("empty-serial") <= emptySerialProb {
 		serialNumber = ""
 	}
-	hostUUID := strings.ToUpper(uuid.New().String())
+	hostUUID := strings.ToUpper(id.uuid("host-uuid"))
 
 	// determine the simulated host's OS based on the template name (see
 	// validTemplateNames below for the list of possible names, the OS is always
@@ -920,17 +918,18 @@ func newAgent(
 		macMDMClient *mdmtest.TestAppleMDMClient
 		winMDMClient *mdmtest.TestWindowsMDMClient
 	)
-	mdmRoll := rand.Float64() // nolint:gosec // ignore weak randomizer
+	mdmRoll := id.fraction("mdm")
 	switch {
 	case agentOS == "macos" && mdmRoll < mdmProbMacOS:
+		// An MDM-enrolled Mac always has a serial number.
+		if serialNumber == "" {
+			serialNumber = id.str("mdm-serial", serialCharset, 12)
+		}
 		macMDMClient = mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
 			SCEPChallenge: mdmSCEPChallenge,
 			SCEPURL:       serverAddress + apple_mdm.SCEPPath,
 			MDMURL:        serverAddress + apple_mdm.MDMPath,
-		}, "MacBookPro16,1", mdmtest.WithPushTopic(mdmAPNSTopic))
-		// Have the osquery agent match the MDM device serial number and UUID.
-		serialNumber = macMDMClient.SerialNumber
-		hostUUID = macMDMClient.UUID
+		}, "MacBookPro16,1", mdmtest.WithPushTopic(mdmAPNSTopic), mdmtest.WithDeviceIdentity(hostUUID, serialNumber))
 
 	case agentOS == "windows" && mdmRoll < mdmProbWindows:
 		// windows MDM enrollment requires orbit enrollment
@@ -946,10 +945,11 @@ func newAgent(
 	}
 
 	// Determine if this agent should use HTTP message signatures
-	useHTTPSig := rand.Float64() < httpMessageSignatureProb // nolint:gosec // ignore weak randomizer
+	useHTTPSig := id.fraction("http-signature") < httpMessageSignatureProb
 
 	agent := &agent{
 		agentIndex:                    agentIndex,
+		id:                            id,
 		hostCount:                     hostCount,
 		totalHostCount:                totalHostCount,
 		hostIndexOffset:               hostIndexOffset,
@@ -977,7 +977,7 @@ func newAgent(
 		UUID:                          hostUUID,
 		SerialNumber:                  serialNumber,
 		defaultSerialProb:             defaultSerialProb,
-		OSPatchLevel:                  rand.Intn(25), // Random patch level 0-24
+		OSPatchLevel:                  id.rng("os-patch-level").IntN(25),
 
 		softwareQueryFailureProb:         softwareQueryFailureProb,
 		softwareVSCodeExtensionsFailProb: softwareVSCodeExtensionsQueryFailureProb,
@@ -992,7 +992,7 @@ func newAgent(
 		macMDMClient:   macMDMClient,
 		winMDMClient:   winMDMClient,
 		mdmUserProb:    mdmUserProb,
-		wsSupported:    rand.Float64() < websocketProb, // nolint:gosec // ignore weak randomizer
+		wsSupported:    id.fraction("websocket") < websocketProb,
 		mdmAPNSPushURL: mdmAPNSPushURL,
 		ddmDeclTokens:  make(map[string]string),
 
@@ -1015,26 +1015,28 @@ func newAgent(
 		// Every 20th host (5%) withholds its issued SCEP certs to exercise the server's verification backstop (test-only failure).
 		withholdSCEPCert: agentIndex%20 == 0,
 
-		entraIDDeviceID:          uuid.NewString(),
-		entraIDUserPrincipalName: fmt.Sprintf("fake-%s@example.com", randomString(5)),
+		entraIDDeviceID:          id.uuid("entra-device-id"),
+		entraIDUserPrincipalName: fmt.Sprintf("fake-%s@example.com", id.str("entra-upn", stringVals, 5)),
 		configTLSETag:            configTLSETag,
 	}
 
 	// AI agent sessions come from fleetd tables, so only fleetd hosts report them.
-	if deviceAuthToken != nil && rand.Float64() < aiSessions.prob { //nolint:gosec // ignore weak randomizer
-		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, rand.Int63(), time.Now()) //nolint:gosec // ignore weak randomizer
+	if deviceAuthToken != nil && id.fraction("ai-sessions") < aiSessions.prob {
+		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, id.rng("ai-sessions").Int64(), time.Now())
 	}
 
 	// Windows MDM agents can be woken on demand by the server, so give them a wake channel for the MDM loop.
 	if winMDMClient != nil {
 		agent.winMDMWake = make(chan struct{}, 1)
+		agent.winMDMDeviceID = id.uuid("windows-mdm-device-id")
+		agent.winMDMHardwareID = id.uuid("windows-mdm-hardware-id")
 	}
 
 	// A subset of macOS MDM agents also simulate Platform SSO. The PSSO device
 	// rides on the MDM client (it reuses its UUID and reads the registration
 	// token out of an MDM-delivered profile), so it only makes sense when the
 	// agent is an enrolled Mac.
-	if macMDMClient != nil && psso.clientID != "" && rand.Float64() < psso.prob {
+	if macMDMClient != nil && psso.clientID != "" && id.fraction("psso") < psso.prob {
 		pssoDevice, err := mdmtest.NewApplePSSODevice(macMDMClient, serverAddress, psso.clientID)
 		if err != nil {
 			log.Printf("agent %d: creating PSSO device: %s", agentIndex, err)
@@ -1054,17 +1056,18 @@ func newAgent(
 	}, useHTTPSig, httpMessageSignatureP384Prob)
 
 	// Pre-select kernels for Linux agents to ensure consistency across queries
+	kernelRNG := id.rng("kernels")
 	switch agentOS {
 	case "ubuntu":
-		agent.linuxKernels = selectKernels(ubuntuKernels)
+		agent.linuxKernels = selectKernels(kernelRNG, ubuntuKernels)
 	case "rhel":
 		switch osVariant {
 		case "8":
-			agent.linuxKernels = selectKernels(rhel8Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel8Kernels)
 		case "9":
-			agent.linuxKernels = selectKernels(rhel9Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel9Kernels)
 		case "10":
-			agent.linuxKernels = selectKernels(rhel10Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel10Kernels)
 		}
 	}
 
@@ -1114,7 +1117,8 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 			return
 		}
 		if a.winMDMClient != nil {
-			a.winMDMClient = mdmtest.NewTestMDMClientWindowsProgramatic(a.serverAddress, *a.orbitNodeKey)
+			a.winMDMClient = mdmtest.NewTestMDMClientWindowsProgramatic(a.serverAddress, *a.orbitNodeKey,
+				mdmtest.TestWindowsMDMClientWithDeviceIDs(a.winMDMDeviceID, a.winMDMHardwareID))
 		}
 	}
 
@@ -1145,7 +1149,7 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 		a.seedEnrollmentProfile()
 		a.stats.IncrementMDMEnrollments()
 
-		if rand.Float64() < a.mdmUserProb {
+		if a.id.fraction("mdm-user") < a.mdmUserProb {
 			a.macMDMClient.GenerateUserIdentity()
 			mdmEnrollWithRetry("macOS user channel", a.stats.IncrementMDMUserErrors, a.macMDMClient.UserTokenUpdate)
 			a.setMDMUserEnrolled()
@@ -2903,17 +2907,7 @@ func (a *agent) selectSoftwareVersion(softwareName, baseVersion, alternateVersio
 	// Check if we've already assigned a version option for this character
 	versionOption, exists := a.softwareVersionMap[firstChar]
 	if !exists {
-		// Randomly assign option with distribution matching original randomizeVersion:
-		// 99% base (0), 0.9% alternate (1), 0.1% patch versions (2-31)
-		r := rand.Float64()
-		switch {
-		case r < 0.99:
-			versionOption = 0 // base version
-		case r < 0.999:
-			versionOption = 1 // alternate version
-		default:
-			versionOption = 2 + rand.Intn(30) // patch version: 2-31 maps to patch 0-29
-		}
+		versionOption = softwareVersionOption(a.id, firstChar)
 		a.softwareVersionMap[firstChar] = versionOption
 	}
 
@@ -2933,7 +2927,9 @@ func (a *agent) CachedString(key string) string {
 	if val, ok := a.strings[key]; ok {
 		return val
 	}
-	val := randomString(12)
+	// Seed-derived: unique software names are built from the hostname, so a restarted host
+	// must report the same one or it adds new software titles.
+	val := a.id.str("cached:"+key, stringVals, 12)
 	a.strings[key] = val
 	return val
 }
@@ -2967,6 +2963,15 @@ func (a *agent) hostUsers() []map[string]string {
 		users[i], users[j] = users[j], users[i]
 	})
 	return users
+}
+
+// msixKey picks which MSIX apps the host reports. A restarted host keeps its node key with
+// --node_key_file, and its UUID with the same --seed.
+func (a *agent) msixKey() string {
+	if a.nodeKeyManager != nil && a.nodeKeyManager.filepath != "" {
+		return a.nodeKey
+	}
+	return a.UUID
 }
 
 func (a *agent) softwareMacOS() []map[string]string {
@@ -3546,9 +3551,9 @@ func (a *agent) softwareAITools() []map[string]string {
 	return rows
 }
 
-func selectKernels(kernelList []map[string]string) []map[string]string {
+func selectKernels(rng *randv2.Rand, kernelList []map[string]string) []map[string]string {
 	// Determine number of kernels based on probability distribution
-	r := rand.Float64()
+	r := rng.Float64()
 	var numKernels int
 	switch {
 	case r < 0.05:
@@ -3572,7 +3577,7 @@ func selectKernels(kernelList []map[string]string) []map[string]string {
 	}
 
 	// Randomly select unique kernels
-	indices := rand.Perm(len(kernelList))
+	indices := rng.Perm(len(kernelList))
 	kernels := make([]map[string]string, 0, numKernels)
 
 	for i := 0; i < numKernels && i < len(indices); i++ {
@@ -4285,7 +4290,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
-			results = append(results, windowsMSIXRows(a.nodeKey, reportWindowsPackageFamilyNames)...)
+			results = append(results, windowsMSIXRows(a.msixKey(), reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true
@@ -4688,15 +4693,15 @@ func (a *agent) submitLogs(results []resultLog) error {
 }
 
 func (a *mdmAgent) runAppleIDeviceMDMLoop(mdmSCEPChallenge string) {
-	udid := mdmtest.RandUDID()
+	// Same shape as mdmtest.RandUDID, but stable for a given seed and index.
+	udid := a.id.str("udid", serialCharset, 24)
+	udid = udid[:8] + "-" + udid[8:]
 
 	mdmClient := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
 		SCEPChallenge: mdmSCEPChallenge,
 		SCEPURL:       a.serverAddress + apple_mdm.SCEPPath,
 		MDMURL:        a.serverAddress + apple_mdm.MDMPath,
-	}, a.model, mdmtest.WithPushTopic(a.apnsTopic))
-	mdmClient.UUID = udid
-	mdmClient.SerialNumber = mdmtest.RandSerialNumber()
+	}, a.model, mdmtest.WithPushTopic(a.apnsTopic), mdmtest.WithDeviceIdentity(udid, a.id.str("serial", serialCharset, 12)))
 	deviceName := fmt.Sprintf("%s-%d", a.model, a.agentIndex)
 	productName := a.model
 	softwareSource := "ios_apps"
@@ -5006,6 +5011,16 @@ func main() {
 	flag.Parse()
 	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
+	// Drawn from the seed so restarted Linux hosts keep their unique software titles and versions.
+	linuxRandomBuildNumber = hostSeed{seed: *randSeed}.str("linux-build-number", stringVals, 8)
+
+	seedSet := false
+	flag.Visit(func(f *flag.Flag) { seedSet = seedSet || f.Name == "seed" })
+	if seedSet && *httpMessageSignatureProb > 0 {
+		// The host identity key lives only in memory, and Fleet won't issue a second
+		// certificate for the same host, so these hosts can't come back after a restart.
+		log.Printf("WARNING: with a fixed --seed, hosts using HTTP message signatures (--http_message_signature_prob %v) can't re-enroll after a restart; set it to 0 for restartable hosts", *httpMessageSignatureProb)
+	}
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu
 	// have embedded fallback fixtures, and RHEL kernels are embedded too — the
@@ -5013,7 +5028,7 @@ func main() {
 	// rather than fatal so running from the repo root (where the default
 	// relative path doesn't resolve) still works.
 	if *softwareDatabasePath != "" {
-		db, err := softwaredb.LoadFromDatabase(*softwareDatabasePath)
+		db, err := softwaredb.LoadFromDatabase(*softwareDatabasePath, *randSeed)
 		if err != nil {
 			log.Printf("WARNING: failed to load software database (%v); falling back to embedded software data", err)
 		} else {
@@ -5111,8 +5126,12 @@ func main() {
 		log.Fatalf("Argument mdm_apns_url must be specified when mdm_prob or mdm_prob_macos is greater than 0 for macOS hosts")
 	}
 
-	tmplsm := make(map[*template.Template]int)
+	type requestedTemplate struct {
+		tmpl  *template.Template
+		hosts int
+	}
 	requestedTemplates := strings.Split(*osTemplates, ",")
+	tmpls := make([]requestedTemplate, 0, len(requestedTemplates))
 	tmplsTotalHostCount := 0
 	for _, nm := range requestedTemplates {
 		numberOfHosts := 0
@@ -5136,7 +5155,7 @@ func main() {
 		if err != nil {
 			log.Fatal("parse templates: ", err)
 		}
-		tmplsm[tmpl] = numberOfHosts
+		tmpls = append(tmpls, requestedTemplate{tmpl: tmpl, hosts: numberOfHosts})
 		tmplsTotalHostCount += numberOfHosts
 	}
 	if tmplsTotalHostCount != 0 && tmplsTotalHostCount != *hostCount {
@@ -5158,27 +5177,27 @@ func main() {
 		nodeKeyManager.LoadKeys()
 	}
 
-	var tmplss []*template.Template
-	for tmpl := range tmplsm {
-		tmplss = append(tmplss, tmpl)
+	// Each host's OS comes from the seed, so a container restarted with the same seed gives
+	// every host the same OS as before. With counts, the OSes are shuffled together so hosts
+	// of each OS spread across the start period.
+	hostTemplates := make([]*template.Template, 0, *hostCount)
+	if tmplsTotalHostCount > 0 {
+		for _, t := range tmpls {
+			for range t.hosts {
+				hostTemplates = append(hostTemplates, t.tmpl)
+			}
+		}
+		hostSeed{seed: *randSeed}.rng("templates").Shuffle(len(hostTemplates), func(i, j int) {
+			hostTemplates[i], hostTemplates[j] = hostTemplates[j], hostTemplates[i]
+		})
+	} else {
+		for i := range *hostCount {
+			hostTemplates = append(hostTemplates, tmpls[i%len(tmpls)].tmpl)
+		}
 	}
 
 	for i := 0; i < *hostCount; i++ {
-		var tmpl *template.Template
-		if tmplsTotalHostCount > 0 {
-			for tmpl_, hostCount := range tmplsm {
-				if hostCount > 0 {
-					tmpl = tmpl_
-					tmplsm[tmpl_]--
-					break
-				}
-			}
-			if tmpl == nil {
-				log.Fatalf("Failed to determine template for host: %d", i)
-			}
-		} else {
-			tmpl = tmplss[i%len(tmplss)]
-		}
+		tmpl := hostTemplates[i]
 
 		if tmpl.Name() == "iphone_14.6.tmpl" || tmpl.Name() == "ipad_13.18.tmpl" || tmpl.Name() == "iphone_17.tmpl" {
 			if *mdmAPNSURL == "" {
@@ -5202,7 +5221,8 @@ func main() {
 				serverAddress:              *serverURL,
 				osVersion:                  osVersion,
 				supplementalOSVersionExtra: supplementalOSVersionExtra,
-				isPersonalEnrollment:       rand.Float64() < *mdmIOSBYODProb, //nolint:gosec // G404: load testing, not security-sensitive
+				isPersonalEnrollment:       hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1}.fraction("ios-byod") < *mdmIOSBYODProb,
+				id:                         hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 				softwareCount: softwareEntityCount{
 					entityCount: entityCount{
 						common: *commonSoftwareCount,
@@ -5362,6 +5382,8 @@ func main() {
 			},
 			*mdmAPNSURL,
 			*websocketProb,
+			// The offset keeps containers that share a --seed from simulating the same hosts.
+			hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 		)
 		a.stats = stats
 		a.nodeKeyManager = nodeKeyManager

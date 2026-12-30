@@ -369,7 +369,8 @@ func TestWindowsMSIXRows(t *testing.T) {
 }
 
 // The MSIX omission set must not change when osquery-perf restarts with the
-// same -node_key_file, even though newAgent picks a new host UUID.
+// same -node_key_file and a new --seed (so a new host UUID), or with the same
+// --seed and no node key file (so a new node key).
 func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	var enrolls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -386,8 +387,8 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "nodekeys")
 	t.Cleanup(func() { reportWindowsPackageFamilyNames = true })
 
-	// start models one process start: load the key file, build agent i, enroll.
-	start := func(i int) *agent {
+	// start models one process start with --seed seed: load the key file, build agent i, enroll.
+	start := func(i int, seed int64) *agent {
 		nkm := &nodeKeyManager{filepath: keyFile}
 		nkm.LoadKeys()
 		a := newAgent(i+1, 1, 1, 0, srv.URL, "secret", tmpl,
@@ -396,7 +397,8 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 			softwareInstaller{},
 			softwareEntityCount{}, softwareExtraEntityCount{}, softwareExtraEntityCount{}, entityCount{}, softwareAIToolsCount{},
 			aiSessionsConfig{}, entityCount{},
-			0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", 0, 0, true, true, 0, 0, false, false, "", 0, 0, 0, 0, false, pssoParams{}, "", 0)
+			0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", 0, 0, true, true, 0, 0, false, false, "", 0, 0, 0, 0, false, pssoParams{}, "", 0,
+			hostSeed{seed: seed, index: i + 1})
 		a.stats = &osquery_perf.Stats{StartTime: time.Now()}
 		a.nodeKeyManager = nkm
 		require.NoError(t, a.enroll(i, false))
@@ -420,16 +422,23 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	}
 
 	reportWindowsPackageFamilyNames = false
-	first := start(0)
-	other := start(1)
+	first := start(0, 1)
+	other := start(1, 1)
 	firstOmitted := omitted(first)
 	require.NotEmpty(t, firstOmitted)
 
 	reportWindowsPackageFamilyNames = true
-	restarted := start(0)
+	restarted := start(0, 2)
 	require.Equal(t, int32(2), enrolls.Load(), "restart must reuse the saved node key")
 	require.Equal(t, first.nodeKey, restarted.nodeKey)
 	require.NotEqual(t, first.UUID, restarted.UUID)
 	require.Equal(t, firstOmitted, omitted(restarted))
 	require.NotEqual(t, firstOmitted, omitted(other))
+
+	keyFile = ""
+	seeded, seededRestarted := start(0, 3), start(0, 3)
+	require.NotEqual(t, seeded.nodeKey, seededRestarted.nodeKey)
+	require.Equal(t, seeded.UUID, seededRestarted.UUID)
+	require.Equal(t, omitted(seeded), omitted(seededRestarted))
+	require.NotEqual(t, omitted(seeded), omitted(start(1, 3)))
 }
