@@ -109,7 +109,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 
   If none of your configurations look like this, you don't need to do anything. We haven't found any apps that use this format, but it's possible.
 
-  Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. This ships in a minor version under Fleet's [exception for new reserved names](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility). If your configuration looks like the example, Fleet now installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
+  Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. It's the same key Apple uses to hold these options in its [InstallApplication MDM command](https://developer.apple.com/documentation/devicemanagement/install-application-command). This ships in a minor version under Fleet's [exception for new reserved names](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility). If your configuration looks like the example, Fleet now installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
 
   ```xml
   <dict>
