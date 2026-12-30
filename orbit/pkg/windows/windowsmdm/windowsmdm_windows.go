@@ -32,9 +32,12 @@ var (
 	// UnregisterDeviceWithManagement unregisters a device from a MDM service:
 	// https://learn.microsoft.com/en-us/windows/win32/api/mdmregistration/nf-mdmregistration-unregisterdevicewithmanagement
 	procUnregisterDeviceWithManagement *windows.LazyProc = dllMDMRegistration.NewProc("UnregisterDeviceWithManagement")
+
+	// RegFlushKey writes a registry key's hive to disk: https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regflushkey
+	procRegFlushKey *windows.LazyProc = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegFlushKey")
 )
 
-// Enroll enrolls the device in Fleet's Windows MDM.
+// Enroll enrolls the device in Fleet's Windows MDM. With args.AttemptRecordPath it returns once Windows finished the enrollment.
 func Enroll(args EnrollmentArgs) error {
 	installType, err := readInstallationType()
 	if err != nil {
@@ -44,7 +47,149 @@ func Enroll(args EnrollmentArgs) error {
 		// do not enroll, it is a server
 		return ErrWindowsServer
 	}
-	return enrollHostToMDM(args)
+	if args.AttemptRecordPath != "" {
+		// An earlier attempt that was cut off comes first: this attempt's record would replace its record.
+		switch pending, err := ResolveInterruptedAttempt(args.AttemptRecordPath); {
+		case err != nil:
+			return err
+		case pending:
+			return errUnfinishedEnrollmentIsRecent
+		}
+	}
+	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
+		return err
+	}
+	if args.AttemptRecordPath == "" {
+		return enrollHostToMDM(args)
+	}
+	// It stays if the process is stopped or the device loses power before Windows finished the enrollment.
+	if err := writeAttemptRecord(args.AttemptRecordPath, args.DiscoveryURL); err != nil {
+		log.Error().Err(err).Msg("writing the record of the Windows MDM enrollment attempt failed")
+	}
+	err = enrollHostToMDM(args)
+	if err == nil {
+		log.Info().Msg("Windows returned from the MDM enrollment, waiting for it to finish the enrollment")
+		if err := awaitEnrollmentFinished(args.DiscoveryURL, readEnrollments, time.Sleep); err != nil {
+			return err
+		}
+		// After a power cut the registry can be older than fleetd's files: the entry must not come back unfinished without its record.
+		if err := flushEnrollments(); err != nil {
+			log.Error().Err(err).Msg("writing the Windows MDM enrollment to disk failed")
+		}
+	}
+	if err := removeAttemptRecord(args.AttemptRecordPath); err != nil {
+		log.Error().Err(err).Msg("removing the record of the Windows MDM enrollment attempt failed")
+	}
+	return err
+}
+
+// flushEnrollments writes the registry hive that holds the enrollment entries to disk.
+func flushEnrollments() error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Enrollments`, registry.QUERY_VALUE)
+	if err != nil {
+		return fmt.Errorf("open enrollments registry key: %w", err)
+	}
+	defer key.Close()
+	if code, _, _ := procRegFlushKey.Call(uintptr(key)); code != 0 {
+		return fmt.Errorf("flush enrollments registry key: %w", syscall.Errno(code))
+	}
+	return nil
+}
+
+// ResolveInterruptedAttempt is resolveInterruptedAttempt for this device. It must not be called while an enrollment attempt runs.
+func ResolveInterruptedAttempt(recordPath string) (pending bool, err error) {
+	return resolveInterruptedAttempt(recordPath, removeUnfinishedEnrollment, readEnrollments)
+}
+
+var unfinishedEnrollmentSeen unfinishedEnrollmentWatch
+
+// removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see unfinishedEnrollment. It returns
+// an error while that enrollment may still be running or is still there, so that fleetd doesn't enroll beside it.
+func removeUnfinishedEnrollment(discoveryURL string) error {
+	entries, err := readEnrollments()
+	if err != nil {
+		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
+		return nil
+	}
+	name := unfinishedEnrollment(entries, discoveryURL, interruptedAttemptState.Load())
+	longEnough := unfinishedEnrollmentSeen.seenLongEnough(name, time.Now())
+	switch {
+	case name == "":
+		return nil
+	case !longEnough:
+		return errUnfinishedEnrollmentIsRecent
+	}
+	log.Info().Str("enrollment_id", name).Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
+	if err := noteUnenrolling(name); err != nil {
+		return fmt.Errorf("note the Windows MDM enrollment to unenroll: %w", err)
+	}
+	unenrollErr := unenrollHostFromMDM()
+	entries, err = readEnrollments()
+	switch {
+	case err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedAttemptState.Load()) == "":
+		// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
+		if unenrollErr != nil {
+			log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
+		}
+		return nil
+	case unenrollErr != nil:
+		return fmt.Errorf("unenroll from an unfinished Windows MDM enrollment: %w", unenrollErr)
+	}
+	// Windows is still removing it. No second call for the same entry until it had its time.
+	unfinishedEnrollmentSeen.restart(time.Now())
+	return errUnfinishedEnrollmentIsRecent
+}
+
+// readEnrollments returns the entries under HKLM\SOFTWARE\Microsoft\Enrollments.
+func readEnrollments() ([]enrollmentEntry, error) {
+	const enrollmentsPath = `SOFTWARE\Microsoft\Enrollments`
+	root, err := registry.OpenKey(registry.LOCAL_MACHINE, enrollmentsPath, registry.READ)
+	if err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("open enrollments registry key: %w", err)
+	}
+	defer root.Close()
+
+	names, err := root.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, fmt.Errorf("read enrollment subkeys: %w", err)
+	}
+	entries := make([]enrollmentEntry, 0, len(names))
+	for _, name := range names {
+		entry, err := readEnrollment(enrollmentsPath+`\`+name, name)
+		switch {
+		case errors.Is(err, registry.ErrNotExist):
+			// Removed since the names were read.
+		case err != nil:
+			// An entry that can't be read may be another MDM server's.
+			return nil, fmt.Errorf("read enrollment %s: %w", name, err)
+		default:
+			entries = append(entries, entry)
+		}
+	}
+	return entries, nil
+}
+
+func readEnrollment(path, name string) (enrollmentEntry, error) {
+	entry := enrollmentEntry{subkeyName: name}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return entry, err
+	}
+	defer k.Close()
+	var errURL, errProvider, errState error
+	entry.discoveryURL, _, errURL = k.GetStringValue("DiscoveryServiceFullURL")
+	entry.providerID, _, errProvider = k.GetStringValue("ProviderID")
+	entry.state, _, errState = k.GetIntegerValue("EnrollmentState")
+	for _, err := range []error{errURL, errProvider, errState} {
+		// An entry doesn't have every value.
+		if err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return entry, err
+		}
+	}
+	return entry, nil
 }
 
 // Unenroll unenrolls the device from MDM.
@@ -263,9 +408,17 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		}
 		providerID, _, providerErr := k.GetStringValue("ProviderID")
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
+		discoveryURL, _, urlErr := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
+		if interruptedAttemptState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
+			continue
+		}
 		// A malformed subkey name (not a valid GUID) makes isActiveFleetEnrollment return false, so we keep scanning for a well-formed one.
 		if providerErr == nil && stateErr == nil && isActiveFleetEnrollment(providerID, state, name) {
+			if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) && interruptedAttemptState.Load() != nil {
+				// It can't be told from what the interrupted attempt left.
+				return "", fmt.Errorf("read the discovery URL of enrollment %s: %w", name, urlErr)
+			}
 			return name, nil
 		}
 	}

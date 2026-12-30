@@ -902,6 +902,35 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 		}
 	})
 
+	t.Run("setup experience scripts", func(t *testing.T) {
+		cases := []struct {
+			teamID   *uint
+			teamName string
+		}{
+			{teamID: nil, teamName: "Unassigned"},
+			{teamID: &foobarTeam.ID, teamName: "Foobar"},
+		}
+		for _, c := range cases {
+			_, err := ds.SetSetupExperienceScript(ctx, &fleet.Script{
+				Name:           "setup.sh",
+				ScriptContents: "echo $FLEET_SECRET_FOOBAR",
+				TeamID:         c.teamID,
+			})
+			require.NoError(t, err)
+
+			_, err = ds.DeleteSecretVariable(ctx, id)
+			require.Error(t, err)
+			s := &fleet.SecretUsedError{}
+			require.ErrorAs(t, err, &s)
+			require.Equal(t, "FOOBAR", s.SecretName)
+			require.Equal(t, "setup_experience_script", s.Entity.Type)
+			require.Equal(t, "setup.sh", s.Entity.Name)
+			require.Equal(t, c.teamName, s.Entity.TeamName)
+
+			require.NoError(t, ds.DeleteSetupExperienceScript(ctx, c.teamID))
+		}
+	})
+
 	t.Run("host name templates", func(t *testing.T) {
 		// Set a team host name template that uses the variable.
 		foobarTeam.Config.MDM.HostNameTemplate = "iPad $FLEET_SECRET_FOOBAR"
