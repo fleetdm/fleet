@@ -1,1 +1,0 @@
-* Fixed Microsoft Entra conditional access to log the reason when Microsoft fails a compliance report, instead of a timeout.
