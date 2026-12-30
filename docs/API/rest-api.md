@@ -9402,6 +9402,8 @@ Updates the specified label. Note: Label queries, platforms, and fleets are immu
 
 `hosts` and `host_ids` can only be used to update a manual label. Including either one when updating a dynamic label returns an error, even if the list is empty.
 
+`hosts` and `host_ids` replace all hosts in the label. If a user with a fleet-level role updates a global label, only hosts in fleets where they can add and remove labels are replaced. Other hosts stay in the label, and including one returns a `403` error.
+
 #### Example
 
 `PATCH /api/v1/fleet/labels/21`
