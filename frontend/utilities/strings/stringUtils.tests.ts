@@ -7,6 +7,7 @@ import {
   hyphenateString,
   matchLoosePrefixToKey,
   equalsIgnoreCase,
+  joinWithAnd,
 } from "./stringUtils";
 
 describe("string utilities", () => {
@@ -228,5 +229,14 @@ describe("string utilities", () => {
       // toLocaleLowerCase would map "I" to a dotless "i" under a Turkish locale and break the match.
       expect(equalsIgnoreCase("ID-1", "id-1")).toBe(true);
     });
+  });
+});
+
+describe("joinWithAnd", () => {
+  it("joins one, two, three, and four items", () => {
+    expect(joinWithAnd(["A"])).toBe("A");
+    expect(joinWithAnd(["A", "B"])).toBe("A and B");
+    expect(joinWithAnd(["A", "B", "C"])).toBe("A, B, and C");
+    expect(joinWithAnd(["A", "B", "C", "D"])).toBe("A, B, C, and D");
   });
 });
