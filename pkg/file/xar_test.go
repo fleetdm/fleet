@@ -401,6 +401,17 @@ func TestGetPackageInfoPackageIdentifier(t *testing.T) {
 			expectedPackageIDs: []string{"org.example.proof.container", "org.example.proof.container.addon", "org.example.proof.container.pkg"},
 		},
 		{
+			name: "package writes inside its own app through a dot segment",
+			pkg: packageInfoXML{
+				Identifier: "org.example.proof.dotsegment.pkg",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/DotSegment.app", ID: "org.example.proof.dotsegment"},
+					{Path: "./Applications/./DotSegment.app/Contents/PlugIns/Addon.plugin", ID: "org.example.proof.dotsegment.addon"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.dotsegment", "org.example.proof.dotsegment.addon", "org.example.proof.dotsegment.pkg"},
+		},
+		{
 			name: "package without bundles",
 			pkg: packageInfoXML{
 				Identifier:      "org.example.proof.script",

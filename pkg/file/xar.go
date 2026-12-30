@@ -580,6 +580,9 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 		}
 		installPath = strings.TrimPrefix(installPath, "/")
 		installPath = strings.TrimPrefix(installPath, "./")
+		if installPath != "" {
+			installPath = filepath.Clean(installPath)
+		}
 		installPath = filepath.ToSlash(installPath)
 		installPath = strings.TrimRight(installPath, "/")
 		installPaths = append(installPaths, installPath)
