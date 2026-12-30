@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.7.2",
+      "version": "5.7.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Tera Term %' AND publisher = 'TeraTerm Project';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Tera Term %' AND publisher = 'TeraTerm Project' AND version_compare(version, '5.7.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Tera Term %' AND publisher = 'TeraTerm Project' AND version_compare(version, '5.7.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ttermpro.exe');"
       },
-      "installer_url": "https://github.com/TeraTermProject/teraterm/releases/download/v5.7.2/teraterm-5.7.2-x86.exe",
+      "installer_url": "https://github.com/TeraTermProject/teraterm/releases/download/v5.7.3/teraterm-5.7.3-x86.exe",
       "install_script_ref": "9b8b233f",
       "uninstall_script_ref": "9915aa73",
-      "sha256": "a0ba83c3f953b83c50185b1ccc563b1ffa817d05bccff983731901b7473d8c89",
+      "sha256": "a06d56fd422a9591e16ebece61110852d91ee47502cf47057652e43122371fee",
       "default_categories": [
         "Utilities"
       ]
