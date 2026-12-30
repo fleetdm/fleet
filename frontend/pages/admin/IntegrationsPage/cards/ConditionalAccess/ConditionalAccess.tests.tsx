@@ -1,4 +1,5 @@
 import {
+  act,
   render as rtlRender,
   screen,
   waitFor,
@@ -13,6 +14,7 @@ import createMockConfig from "__mocks__/configMock";
 import { notify } from "components/ToastNotification";
 import { AppContext, IAppContext, initialState } from "context/app";
 import { ConditionalAccessGoogleState, IConfig } from "interfaces/config";
+import configAPI from "services/entities/config";
 import mockServer from "test/mock-server";
 import { baseUrl, createCustomRenderer } from "test/test-utils";
 
@@ -576,10 +578,192 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
         expect(screen.getByText(TEST_TENANT_ID)).toBeInTheDocument();
       });
 
-      // Should only have Delete button for Entra (no Edit button per Figma design)
+      expect(screen.getByRole("button", { name: "Settings" })).toBeEnabled();
       expect(screen.getByText("Delete")).toBeInTheDocument();
       expect(screen.queryByText("Edit")).not.toBeInTheDocument();
     });
+
+    it("saves only the global Entra settings and keeps the connection", async () => {
+      const config = createMockConfig({
+        conditional_access: {
+          ...EMPTY_CONDITIONAL_ACCESS,
+          microsoft_entra_tenant_id: TEST_TENANT_ID,
+          microsoft_entra_connection_configured: true,
+        },
+      });
+      const settings = {
+        enable_ios_ipados: true,
+        require_additional_checks: true,
+      };
+      let patch: unknown;
+      mockServer.use(
+        http.patch(baseUrl("/config"), async ({ request }) => {
+          patch = await request.json();
+          return HttpResponse.json({
+            ...config,
+            conditional_access: EMPTY_CONDITIONAL_ACCESS,
+            integrations: {
+              ...config.integrations,
+              entra_conditional_access: settings,
+            },
+          });
+        })
+      );
+      const setConfig = jest.fn();
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: { app: { isPremiumTier: true, config, setConfig } },
+      });
+      const { user } = render(<ConditionalAccess />);
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      const enable = screen.getByRole("checkbox", {
+        name: "Enable for iOS/iPadOS",
+      });
+      const additional = screen.getByRole("checkbox", {
+        name: "Require additional checks",
+      });
+      expect(enable).not.toBeChecked();
+      expect(additional).not.toBeChecked();
+      expect(additional).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      await user.click(enable);
+      await user.click(additional);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(setConfig).toHaveBeenCalled());
+      expect(patch).toEqual({
+        integrations: { entra_conditional_access: settings },
+      });
+      expect(setConfig).toHaveBeenCalledWith({
+        ...config,
+        integrations: {
+          ...config.integrations,
+          entra_conditional_access: settings,
+        },
+      });
+    });
+
+    it.each([
+      { fleet: "a fleet", id: 3, query: "&fleet_id=3" },
+      { fleet: "Unassigned", id: 0, query: "&fleet_id=0" },
+      { fleet: "All fleets", id: -1, query: "" },
+    ])(
+      "keeps the selected fleet in the Entra settings policies link ($fleet)",
+      async ({ fleet, id, query }) => {
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: {
+            app: {
+              isPremiumTier: true,
+              currentTeam: { id, name: fleet },
+              config: createMockConfig({
+                conditional_access: {
+                  ...EMPTY_CONDITIONAL_ACCESS,
+                  microsoft_entra_tenant_id: TEST_TENANT_ID,
+                  microsoft_entra_connection_configured: true,
+                },
+              }),
+            },
+          },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        expect(
+          screen.getByRole("link", { name: "Policies > Manage automations" })
+        ).toHaveAttribute(
+          "href",
+          `/policies/manage?manage_automations=1${query}`
+        );
+      }
+    );
+
+    it("clears additional checks when iOS/iPadOS is turned off", async () => {
+      const baseConfig = createMockConfig({
+        conditional_access: {
+          ...EMPTY_CONDITIONAL_ACCESS,
+          microsoft_entra_tenant_id: TEST_TENANT_ID,
+          microsoft_entra_connection_configured: true,
+        },
+      });
+      const config = {
+        ...baseConfig,
+        integrations: {
+          ...baseConfig.integrations,
+          entra_conditional_access: {
+            enable_ios_ipados: true,
+            require_additional_checks: true,
+          },
+        },
+      };
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: { app: { isPremiumTier: true, config, setConfig: jest.fn() } },
+      });
+      const { user } = render(<ConditionalAccess />);
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      const additional = screen.getByRole("checkbox", {
+        name: "Require additional checks",
+      });
+      expect(additional).toBeChecked();
+      await user.click(
+        screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+      );
+      expect(additional).not.toBeChecked();
+      expect(additional).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it.each([{ outcome: "succeeds" }, { outcome: "fails" }])(
+      "keeps a reopened Entra settings modal when an earlier save $outcome after Cancel",
+      async ({ outcome }) => {
+        const succeeds = outcome === "succeeds";
+        const config = createMockConfig({
+          conditional_access: {
+            ...EMPTY_CONDITIONAL_ACCESS,
+            microsoft_entra_tenant_id: TEST_TENANT_ID,
+            microsoft_entra_connection_configured: true,
+          },
+        });
+        let finishSave: () => void = () => undefined;
+        const saveHeld = new Promise<void>((resolve) => {
+          finishSave = resolve;
+        });
+        const updateSpy = jest
+          .spyOn(configAPI, "update")
+          .mockImplementation(async () => {
+            await saveHeld;
+            if (!succeeds) {
+              throw new Error("save failed");
+            }
+            return config;
+          });
+        const setConfig = jest.fn();
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: { app: { isPremiumTier: true, config, setConfig } },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        );
+
+        await act(async () => {
+          finishSave();
+          await Promise.allSettled([updateSpy.mock.results[0].value]);
+        });
+        updateSpy.mockRestore();
+
+        // The save went through, so its result is kept even with the modal closed.
+        expect(setConfig).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+        expect(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        ).toBeChecked();
+        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.error).not.toHaveBeenCalled();
+      }
+    );
 
     it("Shows Okta as configured when all Okta fields are present", async () => {
       const mockConfig = createMockConfig({
@@ -840,7 +1024,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
   });
 
   describe("GitOps mode", () => {
-    it("Disables bypass toggle, Save, and Okta Delete under GitOps; leaves Entra Delete enabled (Entra setup is DB-backed, not YAML)", async () => {
+    it("makes Entra settings and Okta controls read-only under GitOps while allowing Entra deletion", async () => {
       const mockConfig = createMockConfig({
         conditional_access: {
           microsoft_entra_tenant_id: TEST_TENANT_ID,
@@ -868,7 +1052,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
         },
       });
 
-      render(<ConditionalAccess />);
+      const { user } = render(<ConditionalAccess />);
 
       // Checkbox exposes aria-label from `name`; disabled lives on aria-disabled.
       const bypassCheckbox = screen.getByRole("checkbox", {
@@ -883,6 +1067,22 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(deleteButtons).toHaveLength(2);
       expect(deleteButtons[0]).toBeDisabled();
       expect(deleteButtons[1]).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      const modal = within(screen.getByRole("dialog"));
+      expect(
+        modal.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+      ).toHaveAttribute("aria-disabled", "true");
+      expect(
+        modal.getByRole("checkbox", { name: "Require additional checks" })
+      ).toHaveAttribute("aria-disabled", "true");
+      const save = modal.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+
+      await user.hover(save);
+      expect(
+        await modal.findByText("(GitOps mode enabled)")
+      ).toBeInTheDocument();
     });
 
     it("Keeps bypass Save disabled when GitOps flips on with a dirty form (isolates the GitOps gate from the unchanged-form check)", async () => {

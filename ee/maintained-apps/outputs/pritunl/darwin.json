@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.4.4823.50",
+      "version": "1.4.4856.96",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.pritunl';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.pritunl' AND version_compare(bundle_short_version, '1.4.4823.50') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.pritunl' AND version_compare(bundle_short_version, '1.4.4856.96') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.pritunl' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/pritunl/pritunl-client-electron/releases/download/1.4.4823.50/Pritunl.pkg.zip",
+      "installer_url": "https://github.com/pritunl/pritunl-client-electron/releases/download/1.4.4856.96/Pritunl.pkg.zip",
       "install_script_ref": "4e06c813",
       "uninstall_script_ref": "dc75afb2",
-      "sha256": "31c26a1866a0917950d6ba2130011f412601429e443a6590db6d98ea14f7329f",
+      "sha256": "d49ef2e0dd17c150a4c587e7fb8d1b0ac8a98b97ab8f89aa4950be4c01b1f2e6",
       "default_categories": [
         "Productivity"
       ]

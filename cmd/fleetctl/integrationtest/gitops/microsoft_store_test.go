@@ -35,6 +35,9 @@ var msStorePathRe = regexp.MustCompile(`^/v9\.0/(packageManifests|products)/([^/
 
 // startFakeMicrosoftStore serves the fixtures of the service integration tests as the Microsoft Store.
 func startFakeMicrosoftStore(t *testing.T) {
+	// Absolute, because tests change the working directory.
+	fixtures, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "server", "service", "testdata", "microsoft_store"))
+	require.NoError(t, err)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m := msStorePathRe.FindStringSubmatch(r.URL.Path)
 		if m == nil {
@@ -45,7 +48,7 @@ func startFakeMicrosoftStore(t *testing.T) {
 		if m[1] == "products" {
 			kind, market = "products", r.URL.Query().Get("market")
 		}
-		body, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "server", "service", "testdata", "microsoft_store",
+		body, err := os.ReadFile(filepath.Join(fixtures,
 			fmt.Sprintf("%s-%s-%s.json", strings.ToUpper(m[2]), kind, strings.ToUpper(market))))
 		if err != nil || strings.Contains(string(body), `"code"`) {
 			w.WriteHeader(http.StatusNotFound)
@@ -79,13 +82,14 @@ func (s *enterpriseIntegrationGitopsTestSuite) msGitOpsSetup(t *testing.T) *msGi
 	require.NoError(t, admin.SetPassword(test.GoodPassword, 10, 10))
 	_, err := s.DS.NewUser(t.Context(), &admin)
 	require.NoError(t, err)
-	scripts, err := filepath.Abs(filepath.Join("testdata", "microsoft_store"))
-	require.NoError(t, err)
+	dir := t.TempDir()
+	scripts := filepath.Join(dir, "scripts")
+	require.NoError(t, os.CopyFS(scripts, os.DirFS(filepath.Join("testdata", "microsoft_store"))))
 	return &msGitOps{
 		s: s, t: t,
 		gitopsCfg:   s.createFleetctlConfig(t, user).Name(),
 		adminCfg:    s.createFleetctlConfig(t, admin).Name(),
-		dir:         t.TempDir(),
+		dir:         dir,
 		scriptsPath: scripts,
 	}
 }
@@ -418,6 +422,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestMicrosoftStoreGenerateGitOpsR
 			assert.True(t, found, "%s: a generated script file contains %q", c.fleetName, want)
 		}
 
+		t.Chdir(genDir)
 		out, err := g.run(files[0], true)
 		require.NoError(t, err, out)
 		g.apply(files[0])
