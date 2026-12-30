@@ -4,7 +4,6 @@
 */
 
 import React from "react";
-import { InjectedRouter } from "react-router";
 import { CellProps, Column } from "react-table";
 
 import CustomLink from "components/CustomLink";
@@ -159,7 +158,6 @@ export const compareOSTableVersions = (
 
 const generateDefaultTableHeaders = (
   teamId?: number,
-  router?: InjectedRouter,
   configOptions?: IOSTableConfigOptions
 ): ITableColumnConfig[] => [
   {
@@ -181,8 +179,6 @@ const generateDefaultTableHeaders = (
       const onClickSoftware = (e: React.MouseEvent) => {
         // Allows for button to be clickable in a clickable row
         e.stopPropagation();
-
-        router?.push(softwareOsDetailsPath);
       };
 
       return (
@@ -308,10 +304,9 @@ const generateDefaultTableHeaders = (
 // this is also used by frontend/pages/SoftwarePage/SoftwareOS/SoftwareOSTable/SoftwareOSTable.tsx
 const generateTableHeaders = (
   teamId?: number,
-  router?: InjectedRouter,
   configOptions?: IOSTableConfigOptions
 ): ITableColumnConfig[] => {
-  let tableConfig = generateDefaultTableHeaders(teamId, router, configOptions);
+  let tableConfig = generateDefaultTableHeaders(teamId, configOptions);
 
   if (!configOptions?.includeName) {
     tableConfig = tableConfig.filter((column) => column.accessor !== "os_name");

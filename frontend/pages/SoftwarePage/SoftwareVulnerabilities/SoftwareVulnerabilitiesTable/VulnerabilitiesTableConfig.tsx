@@ -1,5 +1,4 @@
 import React from "react";
-import { InjectedRouter } from "react-router";
 
 import { HumanTimeDiffWithDateTip } from "components/HumanTimeDiffWithDateTip";
 import ProbabilityOfExploit from "components/ProbabilityOfExploit/ProbabilityOfExploit";
@@ -62,7 +61,6 @@ interface IVulnerabilitiesTableConfigOptions {
 
 const generateTableHeaders = (
   isPremiumTier?: boolean,
-  router?: InjectedRouter,
   configOptions?: IVulnerabilitiesTableConfigOptions,
   teamId?: number
 ): IDataColumn[] => {
@@ -87,8 +85,6 @@ const generateTableHeaders = (
         const onClickVulnerability = (e: React.MouseEvent) => {
           // Allows for button to be clickable in a clickable row
           e.stopPropagation();
-
-          router?.push(softwareVulnerabilitiesDetailsPath);
         };
 
         return (

@@ -8,6 +8,7 @@ import {
 import type { UserEvent } from "@testing-library/user-event";
 import userEvent from "@testing-library/user-event";
 import { Location } from "history";
+import PropTypes from "prop-types";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "react-query";
 import { InjectedRouter } from "react-router";
@@ -189,6 +190,22 @@ export const createMockRouter = (overrides?: Partial<InjectedRouter>) => {
     ...overrides,
   };
 };
+
+// react-router's <Link> reads the router from legacy context to handle clicks.
+export class WithRouterContext extends React.Component<{
+  router: InjectedRouter;
+  children: React.ReactNode;
+}> {
+  static childContextTypes = { router: PropTypes.object };
+
+  getChildContext() {
+    return { router: this.props.router };
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
 
 export const createMockLocation = (overrides?: Partial<Location>): Location => {
   return {

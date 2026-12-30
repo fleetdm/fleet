@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
@@ -7,7 +7,7 @@ import {
   createMockOSVersionsResponse,
   createMockSoftwareVulnerability,
 } from "__mocks__/softwareMock";
-import { createMockRouter } from "test/test-utils";
+import { createMockRouter, WithRouterContext } from "test/test-utils";
 
 import SoftwareOSTable from "./SoftwareOSTable";
 
@@ -251,5 +251,39 @@ describe("Software operating systems table", () => {
     expect(
       container.querySelector(".os_version__header button.sortable-header")
     ).not.toBeNull();
+  });
+
+  it("lets the link handle clicks, so a Cmd/Ctrl-click does not navigate the current tab", async () => {
+    const router = createMockRouter({ push: jest.fn() });
+    render(
+      <WithRouterContext router={router}>
+        <SoftwareOSTable
+          router={router}
+          isSoftwareEnabled
+          data={createMockOSVersionsResponse({
+            count: 1,
+            os_versions: [
+              createMockOSVersion({ os_version_id: 7, os_name: "macOS" }),
+            ],
+          })}
+          perPage={20}
+          orderDirection="desc"
+          orderKey="hosts_count"
+          currentPage={0}
+          teamId={1}
+          isLoading={false}
+        />
+      </WithRouterContext>
+    );
+    const link = screen.getByText("macOS");
+
+    [{ metaKey: true }, { ctrlKey: true }].forEach((modifier) => {
+      fireEvent.click(link, modifier);
+    });
+    expect(router.push).not.toHaveBeenCalled();
+
+    fireEvent.click(link);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith("/software/os/7?fleet_id=1");
   });
 });

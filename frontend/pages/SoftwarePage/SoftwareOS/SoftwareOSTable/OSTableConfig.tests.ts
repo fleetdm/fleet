@@ -124,7 +124,7 @@ describe("compareOSVersionStrings", () => {
 
 describe("generateTableHeaders", () => {
   const findVersionColumn = (disableVersionSort?: boolean) =>
-    generateTableHeaders(undefined, undefined, { disableVersionSort }).find(
+    generateTableHeaders(undefined, { disableVersionSort }).find(
       (column) => column.accessor === "os_version"
     );
 

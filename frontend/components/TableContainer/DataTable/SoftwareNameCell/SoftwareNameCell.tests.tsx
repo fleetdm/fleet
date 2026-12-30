@@ -1,10 +1,12 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import PropTypes from "prop-types";
 import React from "react";
-import { InjectedRouter } from "react-router";
 
-import { createCustomRenderer, createMockRouter } from "test/test-utils";
+import {
+  createCustomRenderer,
+  createMockRouter,
+  WithRouterContext,
+} from "test/test-utils";
 import { internationalTimeOnlyFormat } from "utilities/helpers";
 
 import SoftwareNameCell from "./SoftwareNameCell";
@@ -447,22 +449,6 @@ describe("SoftwareNameCell icon rendering", () => {
     });
   });
 });
-
-// react-router's <Link> reads the router from legacy context to handle clicks.
-class WithRouterContext extends React.Component<{
-  router: InjectedRouter;
-  children: React.ReactNode;
-}> {
-  static childContextTypes = { router: PropTypes.object };
-
-  getChildContext() {
-    return { router: this.props.router };
-  }
-
-  render() {
-    return this.props.children;
-  }
-}
 
 describe("SoftwareNameCell link clicks", () => {
   it("navigates in the current tab on a plain click", async () => {

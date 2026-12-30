@@ -341,11 +341,6 @@ const SoftwareNameCell = ({
   const onClickSoftware = (e: React.MouseEvent) => {
     // Allows for button to be clickable in a clickable row
     e.stopPropagation();
-    // Let the browser handle Cmd/Ctrl/Shift-clicks (open in a new tab/window)
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-      return;
-    }
-    router.push(path);
   };
 
   return (
