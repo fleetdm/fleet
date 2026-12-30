@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read # result of the previous run
       contents: read
       issues: read # labels on linked issues
       pull-requests: write # assign PRs
@@ -67,11 +68,22 @@ jobs:
               dryRun: process.env.DRY_RUN === 'true',
             });
 
-      - name: Slack notification on failure
-        if: ${{ failure() }}
+      # Runs hourly, so only post when the last scheduled run that finished passed. Cancelled and timed-out
+      # runs never reach this step, so they don't count. If the lookup fails, post anyway.
+      - name: Slack notification on first failure
+        if: ${{ failure() && github.event_name == 'schedule' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_G_HELP_ENGINEERING_WEBHOOK_URL }}
           RUN_URL: https://github.com/fleetdm/fleet/actions/runs/${{ github.run_id }}
         run: |
-          jq -n --arg text "❌ The assign community PRs workflow failed"$'\n'"$RUN_URL" '{text: $text}' |
-            curl -sfS -X POST "$SLACK_WEBHOOK_URL" -H 'Content-Type: application/json' --data @-
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/assign-community-prs.yml/runs?event=schedule&status=completed&per_page=20" \
+            --jq '[.workflow_runs[].conclusion | select(. == "success" or . == "failure")][0] // "none"') || previous="unknown"
+          echo "Previous scheduled run: $previous"
+          if [ "$previous" = "failure" ]; then
+            echo "Already reported, not posting again."
+            exit 0
+          fi
+          text=$(printf '❌ The assign community PRs workflow failed. It runs hourly, and will not post again until a run succeeds.\n%s' "$RUN_URL")
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -sfS --retry 3 -X POST "$SLACK_WEBHOOK_URL" -H 'Content-Type: application/json' --data @-
