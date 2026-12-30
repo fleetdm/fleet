@@ -312,12 +312,12 @@ export const Table = <TData extends RowData>(
   // so browser Back/Forward + any filter change that doesn't fire a handler
   // still drops stale checkboxes. Reconcile alone can't catch this: rows that
   // still match the new filter keep their IDs, so there's nothing to prune.
-  const firstResetKeyEffectRef = useRef(true);
+  // Prev-ref (not boolean) so React 18 StrictMode's setup-cleanup-setup
+  // replay doesn't wipe a valid initial selection on mount.
+  const prevResetKeyRef = useRef(selection?.resetKey);
   useEffect(() => {
-    if (firstResetKeyEffectRef.current) {
-      firstResetKeyEffectRef.current = false;
-      return;
-    }
+    if (prevResetKeyRef.current === selection?.resetKey) return;
+    prevResetKeyRef.current = selection?.resetKey;
     if (selection?.allPages?.isSelected) {
       selection.allPages.onToggle(false);
     }

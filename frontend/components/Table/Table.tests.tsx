@@ -516,6 +516,42 @@ describe("Table", () => {
       await user.click(screen.getByText("change-key"));
       expect(onSelectionChange).toHaveBeenLastCalledWith({});
     });
+
+    it("does NOT clear selection on mount or stable-key re-render (StrictMode safe)", async () => {
+      // Regression: a boolean first-mount ref gets flipped to false after the
+      // first effect run; React 18 StrictMode's setup-cleanup-setup replay
+      // then sees the flag as false and proceeds to clear a valid initial
+      // selection. Prev-key ref pattern survives replay (prev === current on
+      // replay, early return) and also no-ops on unrelated re-renders.
+      const onSelectionChange = jest.fn();
+      const Wrapper = () => {
+        const [, forceRender] = React.useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => forceRender((n) => n + 1)}>
+              re-render
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              selection={{
+                mode: "multi",
+                value: { "1": true },
+                onChange: onSelectionChange,
+                resetKey: "stable-key",
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("re-render"));
+      await user.click(screen.getByText("re-render"));
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("search", () => {
