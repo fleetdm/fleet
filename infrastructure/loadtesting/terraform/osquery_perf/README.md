@@ -40,6 +40,10 @@ Although deployments through the github action should be prioritized, for manual
     - `Apply` will deploy changes to the environment
     - `Destroy` will destroy your environment
 
+# Stable host identities
+
+Set the workflow's `stable_host_identities` input (or `-var=stable_host_identities=true`) to run each container as its own ECS service with its own `--seed`. A container that ECS replaces, or that you redeploy with a new osquery-perf build or new flags, comes back as the same hosts instead of enrolling new ones. It passes `--http_message_signature_prob 0` ahead of `extra_flags`: hosts that sign their requests can't re-enroll after a restart, so a nonzero value in `extra_flags` means those hosts don't come back. MDM hosts re-enroll after a restart, so Fleet resends their profiles. This needs an osquery-perf build that derives its hosts from `--seed`.
+
 # Deploy osquery perf manually
 
 1. Clone the repository
@@ -169,6 +173,8 @@ terraform workspace delete <workspace_name>
 | Name | Type |
 |------|------|
 | [aws_ecr_repository.loadtest](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_repository) | resource |
+| [aws_ecs_service.osquery_perf_stable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_service) | resource |
+| [aws_ecs_task_definition.osquery_perf_stable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_task_definition) | resource |
 | [aws_kms_key.main](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
 | [docker_image.loadtest](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs/resources/image) | resource |
 | [docker_registry_image.loadtest](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs/resources/registry_image) | resource |
@@ -177,6 +183,7 @@ terraform workspace delete <workspace_name>
 | [aws_ecr_authorization_token.token](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ecr_authorization_token) | data source |
 | [aws_ecr_repository.fleet](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ecr_repository) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
+| [aws_secretsmanager_secret_version.enroll_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/secretsmanager_secret_version) | data source |
 | [git_repository.tf](https://registry.terraform.io/providers/metio/git/2025.10.10/docs/data-sources/repository) | data source |
 | [terraform_remote_state.infra](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/data-sources/remote_state) | data source |
 | [terraform_remote_state.shared](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/data-sources/remote_state) | data source |
@@ -188,6 +195,7 @@ terraform workspace delete <workspace_name>
 | <a name="input_extra_flags"></a> [extra\_flags](#input\_extra\_flags) | Comma delimited list (string) for passing extra flags to osquery-perf containers | `list(string)` | <pre>[<br/>  "--orbit_prob",<br/>  "0.0"<br/>]</pre> | no |
 | <a name="input_git_tag_branch"></a> [git\_tag\_branch](#input\_git\_tag\_branch) | The tag or git branch to use to build loadtest containers. | `string` | n/a | yes |
 | <a name="input_loadtest_containers"></a> [loadtest\_containers](#input\_loadtest\_containers) | Number of loadtest containers to deploy | `number` | `1` | no |
+| <a name="input_stable_host_identities"></a> [stable\_host\_identities](#input\_stable\_host\_identities) | Run each container as its own service with its own --seed, so a restarted or replaced container comes back as the same hosts instead of enrolling new ones | `bool` | `false` | no |
 | <a name="input_task_size"></a> [task\_size](#input\_task\_size) | n/a | <pre>object({<br/>    cpu    = optional(number, 256)<br/>    memory = optional(number, 1024)<br/>  })</pre> | <pre>{<br/>  "cpu": 256,<br/>  "memory": 1024<br/>}</pre> | no |
 
 ## Outputs
