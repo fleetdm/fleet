@@ -1,0 +1,4 @@
+Filesystem     1024-blocks      Used Available Capacity  Mounted on
+/dev/disk3s1s1   971350180  12000000 312345678     4%    /
+map auto_home            0         0         0   100%    /System/Volumes/Data/home
+/dev/disk5s1       1048576   1047552      1024   100%    /Volumes/My Disk

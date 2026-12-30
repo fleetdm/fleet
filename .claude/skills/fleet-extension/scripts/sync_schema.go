@@ -1,0 +1,155 @@
+//go:build ignore
+
+// Copies one fleetd table's schema/tables/<table>.yml into
+// schema/osquery_fleet_schema.json and leaves every other entry as it is.
+//
+//	go run .claude/skills/fleet-extension/scripts/sync_schema.go <table>
+//
+// website/scripts/generate-merged-schema.js does the same for every table, but
+// needs the website's npm packages and also pulls in unrelated upstream changes.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const jsonPath = "schema/osquery_fleet_schema.json"
+
+func main() {
+	log.SetFlags(0)
+	if len(os.Args) != 2 {
+		log.Fatal("usage: sync_schema.go <table>   (from the root of the repo)")
+	}
+	table := os.Args[1]
+	raw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var tables []json.RawMessage
+	if err := json.Unmarshal(raw, &tables); err != nil {
+		log.Fatal(err)
+	}
+	i, found := slices.BinarySearchFunc(tables, table, func(m json.RawMessage, name string) int {
+		return strings.Compare(field(m, "name"), name)
+	})
+	if found {
+		// An entry that isn't only defined by the YAML merges in osquery's own
+		// columns, which this script doesn't do.
+		if field(tables[i], "osqueryRepoUrl") != "" || bytes.Contains(tables[i], []byte(`"cacheable"`)) {
+			log.Fatalf("%s is an osquery table: use website/scripts/generate-merged-schema.js", table)
+		}
+		tables = slices.Delete(tables, i, i+1)
+	}
+	entry, err := entryFromYAML(table)
+	if err != nil {
+		log.Fatalf("schema/tables/%s.yml: %s", table, err)
+	}
+	tables = slices.Insert(tables, i, json.RawMessage(entry))
+
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(tables); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(jsonPath, out.Bytes(), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("updated %s in %s\n", table, jsonPath)
+}
+
+func field(m json.RawMessage, key string) string {
+	var obj map[string]any
+	if err := json.Unmarshal(m, &obj); err != nil {
+		log.Fatal(err)
+	}
+	s, _ := obj[key].(string)
+	return s
+}
+
+func entryFromYAML(table string) ([]byte, error) {
+	raw, err := os.ReadFile("schema/tables/" + table + ".yml")
+	if err != nil {
+		return nil, err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	var t struct {
+		Name, Description string
+		Platforms         []string
+		Columns           []struct {
+			Name, Description, Type string
+			Required                *bool
+		}
+	}
+	if err := doc.Decode(&t); err != nil {
+		return nil, err
+	}
+	if t.Name != table || t.Description == "" || len(t.Platforms) == 0 || len(t.Columns) == 0 {
+		return nil, fmt.Errorf("name (matching the file), description, platforms, and columns are required")
+	}
+	for _, c := range t.Columns {
+		if c.Name == "" || c.Description == "" || c.Type == "" || c.Required == nil {
+			return nil, fmt.Errorf("column %q needs a name, description, type, and required", c.Name)
+		}
+	}
+
+	var b bytes.Buffer
+	if err := writeJSON(&b, doc.Content[0]); err != nil {
+		return nil, err
+	}
+	b.Truncate(b.Len() - 1)
+	fmt.Fprintf(&b, `,"url":"https://fleetdm.com/tables/%[1]s","fleetRepoUrl":"https://github.com/fleetdm/fleet/blob/main/schema/tables/%[1]s.yml"}`, table)
+	return b.Bytes(), nil
+}
+
+// writeJSON encodes a YAML node with its keys in the order they were written.
+func writeJSON(b *bytes.Buffer, n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.MappingNode, yaml.SequenceNode:
+		open, end, step := byte('{'), byte('}'), 2
+		if n.Kind == yaml.SequenceNode {
+			open, end, step = '[', ']', 1
+		}
+		b.WriteByte(open)
+		for i := 0; i < len(n.Content); i += step {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			if err := writeJSON(b, n.Content[i]); err != nil {
+				return err
+			}
+			if step == 2 {
+				b.WriteByte(':')
+				if err := writeJSON(b, n.Content[i+1]); err != nil {
+					return err
+				}
+			}
+		}
+		b.WriteByte(end)
+		return nil
+	default:
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return err
+		}
+		enc := json.NewEncoder(b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+		b.Truncate(b.Len() - 1)
+		return nil
+	}
+}
