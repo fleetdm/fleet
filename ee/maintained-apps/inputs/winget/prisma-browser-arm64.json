@@ -4,6 +4,7 @@
   "package_identifier": "PaloAltoNetworks.PrismaAccessBrowser",
   "unique_identifier": "Prisma Access Browser",
   "open_process_names": ["PrismaAccessBrowser.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\Palo Alto Networks\\PrismaAccessBrowser\\Application\\PrismaAccessBrowser.exe"],
   "installer_arch": "arm64",
   "installer_type": "msi",
   "installer_scope": "machine",

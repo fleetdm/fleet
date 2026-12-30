@@ -3,6 +3,7 @@
   "slug": "8x8-work/windows",
   "package_identifier": "8x8.Work",
   "unique_identifier": "8x8 Work",
+  "close_and_reopen_paths": ["%ProgramFiles%\\8x8 Inc\\8x8 Work\\8x8 Work.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

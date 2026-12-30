@@ -3,6 +3,7 @@
   "slug": "texstudio/windows",
   "package_identifier": "TeXstudio.TeXstudio",
   "unique_identifier": "TeXstudio - TeXstudio is a fully featured LaTeX editor.",
+  "close_and_reopen_paths": ["%ProgramFiles%\\texstudio\\texstudio.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

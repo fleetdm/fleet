@@ -6,6 +6,7 @@
   "fuzzy_match_name": true,
   "use_display_version_when_listed": true,
   "open_process_names": ["treesizefree.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\JAM Software\\TreeSize Free\\TreeSizeFree.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

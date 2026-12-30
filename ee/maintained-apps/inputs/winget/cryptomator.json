@@ -3,6 +3,7 @@
   "slug": "cryptomator/windows",
   "package_identifier": "Cryptomator.Cryptomator",
   "unique_identifier": "Cryptomator",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Cryptomator\\Cryptomator.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -4,6 +4,7 @@
   "package_identifier": "cjpais.Handy",
   "unique_identifier": "Handy",
   "program_publisher": "pais",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Handy\\handy.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -5,6 +5,7 @@
   "unique_identifier": "Burp Suite",
   "exists_query": "SELECT 1 FROM programs WHERE (name LIKE 'Burp Suite 2%' OR name LIKE 'Burp Suite Professional %' OR name LIKE 'Burp Suite Community Edition %') AND publisher = 'PortSwigger Web Security';",
   "open_process_names": ["burpsuite.exe", "burpsuitepro.exe", "burpsuitecommunity.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\BurpSuite\\BurpSuite.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

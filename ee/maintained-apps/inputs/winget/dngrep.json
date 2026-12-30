@@ -4,6 +4,7 @@
   "package_identifier": "dnGrep.dnGrep",
   "unique_identifier": "dnGrep",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\dnGrep\\dnGREP.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

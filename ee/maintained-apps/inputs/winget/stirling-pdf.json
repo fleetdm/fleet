@@ -5,6 +5,7 @@
   "unique_identifier": "Stirling PDF",
   "program_publisher": "Stirling PDF Inc.",
   "open_process_names": ["stirling-pdf.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\Stirling PDF\\Stirling-PDF.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

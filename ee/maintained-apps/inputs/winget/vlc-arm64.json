@@ -4,6 +4,7 @@
   "package_identifier": "VideoLAN.VLC",
   "unique_identifier": "VLC media player",
   "open_process_names": ["vlc.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\VideoLAN\\VLC\\vlc.exe"],
   "installer_arch": "arm64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -3,6 +3,7 @@
   "slug": "itunes/windows",
   "package_identifier": "Apple.iTunes",
   "unique_identifier": "iTunes",
+  "close_and_reopen_paths": ["%ProgramFiles%\\iTunes\\iTunes.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

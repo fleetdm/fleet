@@ -3,6 +3,7 @@
   "slug": "zeal/windows",
   "package_identifier": "OlegShparber.Zeal",
   "unique_identifier": "Zeal",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Zeal\\zeal.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

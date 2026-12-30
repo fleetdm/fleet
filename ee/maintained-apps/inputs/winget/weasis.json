@@ -3,6 +3,7 @@
   "slug": "weasis/windows",
   "package_identifier": "WeasisTeam.Weasis",
   "unique_identifier": "Weasis",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Weasis\\Weasis.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
