@@ -154,11 +154,11 @@ describe("Software inventory table", () => {
     });
 
     expect(
-      screen.getByText("No items match the current search criteria")
+      screen.getByText("No vulnerable software matches your filters")
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Expecting to see vulnerable software? Check back later."
+        "Vulnerability data will appear after the next scheduled check-in."
       )
     ).toBeInTheDocument();
     expect(searchBox()).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe("Software inventory table", () => {
       });
 
       expect(
-        screen.getByText("No items match the current search criteria")
+        screen.getByText("No software matches your filters")
       ).toBeInTheDocument();
       expect(searchBox()).toBeEnabled();
       expect(screen.getByRole("button", { name: "Filtered" })).toBeEnabled();

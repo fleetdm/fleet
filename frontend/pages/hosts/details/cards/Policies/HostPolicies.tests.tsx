@@ -190,7 +190,7 @@ describe("HostPolicies", () => {
       await user.type(screen.getByPlaceholderText("Search by name"), "zzz");
 
       expect(
-        await screen.findByText("No items match the current search criteria")
+        await screen.findByText("No policies match your filters")
       ).toBeInTheDocument();
       expect(screen.queryByText("No policies checked")).not.toBeInTheDocument();
     });
