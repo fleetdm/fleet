@@ -20,6 +20,10 @@ Fleet 5.1.0 includes breaking changes. Fleet follows semantic versioning, but [m
 
 ### Windows zero-touch without Autopilot
 
+<div purpose="embedded-content">
+   <iframe src="https://www.youtube.com/embed/pir9jn_gBxQ" allowfullscreen></iframe>
+</div>
+
 _Available in Fleet Premium_
 
 IT admins can now ship a new Windows computer straight to an end user, without Windows Autopilot or Microsoft Entra ID. The end user turns it on, connects to Wi-Fi, and signs in with your identity provider (IdP), such as Okta or Google Workspace. Fleet installs their software before they reach the desktop.
