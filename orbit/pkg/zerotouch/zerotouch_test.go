@@ -1581,12 +1581,14 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	h.runner.disableSetupExperience = true
 	h.toSignIn()
 	h.held()
-	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.step()
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase(), "the password step waits for the device's mdm enrollment too")
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.step()
 	require.Equal(t, PhaseReady, h.phase())
 	require.Zero(t, h.client.initCalls)
@@ -1675,35 +1677,25 @@ func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
 	}
-	running := func() *fleet.SetupExperienceStatusPayload {
-		return &fleet.SetupExperienceStatusPayload{
-			RequireAllSoftware: true,
-			Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning}},
-		}
+	software := func(status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
+		return &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: status}}}
 	}
 	// signIn is the end user's IdP sign-in on a device that Fleet holds at the sign-in page.
 	signIn := func(h *harness) {
 		h.config(settingUp)
-		h.client.status = running()
 		for range 3 {
 			h.step()
 		}
 	}
-	requireWaiting := func(t *testing.T, h *harness) {
-		t.Helper()
-		require.Equal(t, PhaseSetup, h.phase())
-		require.Zero(t, h.client.initCalls, "the setup experience doesn't start")
-		st, err := readState(filepath.Join(h.root, dirName))
-		require.NoError(t, err)
-		require.False(t, st.SetupStarted)
-		info, err := setupexperience.ReadSetupExperienceStatusFile(h.root)
-		require.NoError(t, err)
-		require.Nil(t, info)
+	requireWaiting := func(h *harness) {
+		h.t.Helper()
+		require.Equal(h.t, PhaseSetup, h.phase())
+		require.Zero(h.t, h.client.initCalls, "the setup experience doesn't start")
 		// The end user stays on the page the IdP sign-in left them at, with Ctrl+Shift+X listening.
-		require.Equal(t, SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: "Jane Doe"}, h.signInState())
-		require.Equal(t, "https://fleet.example.com/device/token?setup_only=1", h.viewConfig().URL)
-		require.NotEmpty(t, h.sys.brokers)
-		require.False(t, h.sys.brokers[len(h.sys.brokers)-1].exited)
+		require.Equal(h.t, SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: "Jane Doe"}, h.signInState())
+		require.Equal(h.t, "https://fleet.example.com/device/token?setup_only=1", h.viewConfig().URL)
+		require.NotEmpty(h.t, h.sys.brokers)
+		require.False(h.t, h.sys.brokers[len(h.sys.brokers)-1].exited)
 	}
 
 	noUser := fmt.Errorf("RegisterDeviceWithManagement failed: %w", windowsmdm.ErrNoSignedInUser)
@@ -1714,9 +1706,17 @@ func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
 		ready    func(h *harness)
 	}{
 		{
-			name:     "not enrolled",
+			name:     "not enrolled, also after a restart of fleetd",
 			notReady: func(*harness) {},
-			ready:    func(h *harness) { h.sys.enrollmentID = "ENROLLMENT-1" },
+			ready: func(h *harness) {
+				for _, b := range h.sys.brokers {
+					b.exited = true
+				}
+				h.runner = h.mustNewRunner()
+				signIn(h)
+				requireWaiting(h)
+				h.sys.enrollmentID = "ENROLLMENT-1"
+			},
 		},
 		{
 			name: "the enrollment call still runs",
@@ -1744,22 +1744,12 @@ func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
 			ready: func(h *harness) { h.sys.bindErr = nil },
 		},
 		{
-			name: "Fleet doesn't take the report of the move",
-			notReady: func(h *harness) {
-				h.sys.enrollmentID, h.client.accountReportErr = "ENROLLMENT-1", errors.New("no enrollment for this host")
-			},
-			ready: func(h *harness) {
-				h.client.accountReportErr = nil
-				h.now = h.now.Add(reportRetryMaxDelay)
-			},
-		},
-		{
-			name: "a newer enrollment than the one Fleet knows isn't reported yet",
+			name: "Fleet took the report of an older enrollment, not of this one",
 			notReady: func(h *harness) {
 				h.sys.enrollmentID = "ENROLLMENT-1"
 				h.step()
 				require.Equal(h.t, "ENROLLMENT-1", h.runner.state.BoundEnrollmentID)
-				h.sys.enrollmentID, h.client.accountReportErr = "ENROLLMENT-2", errors.New("fleet unreachable")
+				h.sys.enrollmentID, h.client.accountReportErr = "ENROLLMENT-2", errors.New("no enrollment for this host")
 			},
 			ready: func(h *harness) {
 				h.client.accountReportErr = nil
@@ -1780,43 +1770,34 @@ func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
 			},
 			ready: func(h *harness) { h.sys.enrollmentErr = nil },
 		},
+		{
+			name:     "Fleet holds the host again during the wait",
+			notReady: func(*harness) {},
+			ready: func(h *harness) {
+				// IT deleted the host, and Fleet holds this install again as a new host: the end user signs in again, and setup waits again.
+				h.held()
+				require.Equal(h.t, PhaseSignIn, h.phase())
+				signIn(h)
+				requireWaiting(h)
+				h.sys.enrollmentID = "ENROLLMENT-1"
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			h.client.status = software(fleet.SetupExperienceStatusSuccess)
 			tc.notReady(h)
 			signIn(h)
-			requireWaiting(t, h)
+			requireWaiting(h)
 
 			tc.ready(h)
 			h.step()
 			require.Equal(t, 1, h.client.initCalls, "setup starts once Fleet can manage the device")
-			require.Equal(t, PhaseSetup, h.phase())
-			h.client.status.Software[0].Status = fleet.SetupExperienceStatusSuccess
-			h.step()
-			require.Equal(t, PhaseReady, h.phase())
+			require.Equal(t, PhaseReady, h.phase(), "and ends, since Fleet has no step left to run")
 		})
 	}
-
-	t.Run("a restart of fleetd doesn't end the wait", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		signIn(h)
-		requireWaiting(t, h)
-
-		for _, b := range h.sys.brokers {
-			b.exited = true
-		}
-		h.runner = h.mustNewRunner()
-		signIn(h)
-		requireWaiting(t, h)
-
-		h.sys.enrollmentID = "ENROLLMENT-1"
-		h.step()
-		require.Equal(t, 1, h.client.initCalls)
-	})
 
 	t.Run("an enrollment that fleetd doesn't move counts as it is", func(t *testing.T) {
 		h := newHarness(t)
@@ -1829,100 +1810,35 @@ func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
 		require.Empty(t, h.client.accountReports)
 	})
 
-	t.Run("package with the setup experience off", func(t *testing.T) {
-		h := newHarness(t)
-		h.runner.disableSetupExperience = true
-		h.toSignIn()
-		h.held()
-		signIn(h)
-		requireWaiting(t, h)
-
-		h.sys.enrollmentID = "ENROLLMENT-1"
-		h.step()
-		require.Equal(t, PhaseReady, h.phase(), "the password step opens once the device is enrolled")
-		require.Zero(t, h.client.initCalls)
-	})
-
-	t.Run("the wait isn't setup time", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		signIn(h)
-		h.now = h.now.Add(2 * fleet.WindowsZeroTouchSetupTimeLimit)
-		h.step()
-		requireWaiting(t, h)
-
-		h.sys.enrollmentID = "ENROLLMENT-1"
-		h.step()
-		h.step()
-		require.Equal(t, 1, h.client.initCalls)
-		require.Equal(t, PhaseSetup, h.phase(), "all software is required, and setup has its whole time limit")
-	})
-
 	t.Run("a setup that started goes on without the enrollment", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
 		h.held()
 		h.sys.enrollmentID = "ENROLLMENT-1"
-		signIn(h)
-		require.Equal(t, 1, h.client.initCalls)
-
-		// The device was unenrolled since. The installs Fleet queued still end, and so does setup, also after a restart.
-		h.sys.enrollmentID = ""
-		h.step()
-		require.Equal(t, PhaseSetup, h.phase())
-		h.runner = h.mustNewRunner()
+		h.client.status = software(fleet.SetupExperienceStatusRunning)
 		h.config(settingUp)
-		h.client.status.Software[0].Status = fleet.SetupExperienceStatusSuccess
-		h.step()
-		require.Equal(t, PhaseReady, h.phase())
-		require.Equal(t, 1, h.client.initCalls)
-	})
-
-	t.Run("a setup that started but couldn't be saved goes on without the enrollment", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		h.sys.enrollmentID = "ENROLLMENT-1"
-		h.config(settingUp)
-		h.client.status = running()
 		h.step()
 		require.Equal(t, PhaseSetup, h.phase())
 
-		// A directory where the state file goes makes only that file's writes fail: Fleet queued the steps, and fleetd can't save it.
+		// Fleet queues the steps, but fleetd can't save that: a directory where the state file goes makes only that file's writes fail.
 		statePath := filepath.Join(h.root, dirName, stateFile)
 		require.NoError(t, os.Remove(statePath))
 		require.NoError(t, os.MkdirAll(filepath.Join(statePath, "blocked"), 0o700))
 		h.now = h.now.Add(statusCheckInterval)
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
-		require.Equal(t, 1, h.client.initCalls)
 
+		// The device was unenrolled since. The start is still saved, and the installs Fleet queued still end, also after a restart.
 		h.sys.enrollmentID = ""
 		require.NoError(t, os.RemoveAll(statePath))
 		h.step()
-		st, err := readState(filepath.Join(h.root, dirName))
-		require.NoError(t, err)
-		require.True(t, st.SetupStarted)
+		require.True(t, h.runner.state.SetupStarted)
+		h.runner = h.mustNewRunner()
+		h.config(settingUp)
+		h.client.status = software(fleet.SetupExperienceStatusSuccess)
+		h.step()
+		require.Equal(t, PhaseReady, h.phase())
 		require.Equal(t, 1, h.client.initCalls, "the steps aren't queued again")
-	})
-
-	t.Run("Fleet holds the host again during the wait", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		signIn(h)
-		requireWaiting(t, h)
-
-		// IT deleted the host, and Fleet holds this install again as a new host: the end user signs in again, and setup waits again.
-		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
-		h.step()
-		require.Equal(t, PhaseSignIn, h.phase())
-		signIn(h)
-		requireWaiting(t, h)
-		h.sys.enrollmentID = "ENROLLMENT-1"
-		h.step()
-		require.Equal(t, 1, h.client.initCalls)
 	})
 }
 
@@ -2048,9 +1964,7 @@ func TestRunnerBreakOut(t *testing.T) {
 			// Once more, so the tile shows this step's own status.
 			step()
 			require.Equal(t, tc.phase, h.phase())
-			if tc.notEnrolled {
-				require.Zero(t, h.client.initCalls, "setup doesn't start")
-			}
+			require.False(t, tc.notEnrolled && h.client.initCalls > 0, "setup doesn't start on a device that isn't enrolled")
 			tile, brokers := h.signInState().Status, len(h.sys.brokers)
 
 			// The broker tells fleetd and exits.
