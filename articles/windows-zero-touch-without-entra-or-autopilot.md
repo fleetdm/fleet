@@ -139,11 +139,11 @@ If you reimage the computer instead, delete its host in Fleet first.
 
 ## Troubleshoot
 
-**The computer stays on "Getting ready"**
+**Windows stays on "Getting ready" before the first setup page**
 
 Smart App Control is probably still in evaluation mode, so Windows never finishes installing fleetd. Reinstall Windows, then follow [Step 4](#step-4-put-the-files-on-the-computers) again, including the commands that turn off Smart App Control.
 
-**The computer stays on "Getting this computer ready"**
+**The sign-in screen stays on "Getting this computer ready"**
 
 Check that the computer is connected to the internet. If it is, the computer is probably already a host in Fleet, for example because it was reimaged without a reset. Delete the host in Fleet. The computer enrolls again and shows Fleet's **Authentication required** page within a few minutes.
 
