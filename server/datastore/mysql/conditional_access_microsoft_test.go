@@ -90,6 +90,8 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	require.Equal(t, tablet.UUID, rows[1].DeviceID)
 	require.Equal(t, dst, rows[1].TeamID)
 	require.True(t, rows[3].ConnectedToFleet)
+	require.True(t, rows[3].AccountDriven)
+	require.False(t, rows[0].AccountDriven)
 
 	// Entra keeps the last report, so a host that stops being managed keeps its registration until
 	// the sync withdraws its access. A report sent before the transfer can still be confirmed.

@@ -46,6 +46,11 @@ func TestAppleMobileCompliant(t *testing.T) {
 
 	h.LostModeEnabled = nil
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "unknown Lost Mode")
+	h.AccountDriven = true
+	require.True(t, appleMobileCompliant(h, true, mdm, now), "account-driven hosts can't report Lost Mode")
+	h.OSVersion = "iPadOS 18.9"
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "the other checks apply to account-driven hosts")
+	h.AccountDriven, h.OSVersion = false, "iPadOS 18.10"
 	h.LostModeEnabled = new(true)
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "Lost Mode is enabled")
 	h.LostModeEnabled = new(false)

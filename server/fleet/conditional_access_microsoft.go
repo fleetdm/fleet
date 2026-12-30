@@ -65,5 +65,8 @@ type AppleMobileConditionalAccessHost struct {
 	LastCheckInTime  time.Time  `db:"last_check_in_time"`
 	LastMDMCheckIn   *time.Time `db:"last_mdm_check_in"`
 	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
-	TargetOSVersion  string     `db:"target_os_version"`
+	// AccountDriven is true for a personal host enrolled with a work account. Apple doesn't let it
+	// report Lost Mode.
+	AccountDriven   bool   `db:"account_driven"`
+	TargetOSVersion string `db:"target_os_version"`
 }

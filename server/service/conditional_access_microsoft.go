@@ -41,7 +41,8 @@ func appleMobileOSVersion(version string) string {
 }
 
 // Enrolled devices pass by default. With additional checks enabled, missing
-// evidence for any of the three requirements fails compliance.
+// evidence for any of the three requirements fails compliance, except for Lost
+// Mode on account-driven enrollments, which can't report it.
 func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalChecks bool, mdm *fleet.TeamMDM, now time.Time) bool {
 	if !h.ConnectedToFleet || !additionalChecks {
 		return h.ConnectedToFleet
@@ -49,7 +50,10 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalC
 	if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > 24*time.Hour {
 		return false
 	}
-	if h.LostModeEnabled == nil || *h.LostModeEnabled || mdm == nil {
+	if h.LostModeEnabled == nil && !h.AccountDriven {
+		return false
+	}
+	if (h.LostModeEnabled != nil && *h.LostModeEnabled) || mdm == nil {
 		return false
 	}
 	updates := mdm.IOSUpdates
