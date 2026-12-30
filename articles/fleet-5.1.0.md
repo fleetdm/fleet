@@ -22,19 +22,25 @@ Fleet 5.1.0 includes breaking changes. Fleet follows semantic versioning, but [m
 
 ### Windows zero-touch without Autopilot
 
+_Available in Fleet Premium_
+
 IT admins can now ship a new Windows computer straight to an end user, without Windows Autopilot or Microsoft Entra ID. The end user turns it on, connects to Wi-Fi, and signs in with your identity provider (IdP), such as Okta or Google Workspace. Fleet installs their software before they reach the desktop.
 
-This is a Fleet Premium feature. Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
+Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
 GitHub issue: [#57796](https://github.com/fleetdm/fleet/issues/57796)
 
 ### Install Microsoft Store apps on Windows
+
+_Available in Fleet Premium_
 
 IT admins can now deploy Microsoft Store apps to Windows hosts. Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps).
 
 GitHub issue: [#43493](https://github.com/fleetdm/fleet/issues/43493)
 
 ### A better Windows lock
+
+_Available in Fleet Premium_
 
 IT admins can now lock a Windows host without stranding remote end users after the unlock. Before, Fleet's lock turned off cached logins, so remote end users with an Active Directory account couldn't sign in until their computer reached a domain controller.
 
@@ -46,9 +52,9 @@ GitHub issue: [#52076](https://github.com/fleetdm/fleet/issues/52076)
 
 ### Allow only zero-touch enrollment for Android
 
-IT admins can now make sure only company-owned Android devices enroll. When the new setting is on, Fleet blocks fully managed enrollment with the QR code and work profile enrollment. Only devices that enroll through Android zero-touch can enroll.
+_Available in Fleet Premium_
 
-Go to **Settings > Organization settings > Advanced** and turn on **Allow only Android zero-touch enrollments**. In GitOps, set `controls.only_allow_android_zero_touch_enrollment` to `true` in `default.yml`. The setting applies to all fleets, and hosts that are already enrolled stay enrolled. This is a Fleet Premium feature.
+IT admins can now make sure only company-owned Android devices enroll. When the new setting is on, Fleet blocks fully managed enrollment with the QR code and work profile enrollment. Only devices that enroll through Android zero-touch can enroll.
 
 Learn more in the [Android zero-touch enrollment guide](https://fleetdm.com/guides/android-zero-touch-enrollment#allow-only-android-zero-touch-enrollments).
 
@@ -56,9 +62,9 @@ GitHub issue: [#56446](https://github.com/fleetdm/fleet/issues/56446)
 
 ### Manage Apple TVs
 
-IT admins can now manage Apple TVs in Fleet. You can deploy configuration profiles, enforce OS updates, install App Store (VPP) and `.ipa` apps, and wipe Apple TVs. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts.
+_Available in Fleet Premium_
 
-Each Apple Business token has a tvOS default fleet, and there's a new built-in **tvOS** label. Fleet refetches vitals and installed apps over MDM every hour, or when you select **Refetch**. Apple TVs enroll without end user authentication, even in fleets that require it, because tvOS can't complete it during Setup Assistant. In GitOps, use `controls.tvos_updates` for OS updates and `org_settings.mdm.apple_business[].tvos_fleet` for the default fleet. This is a Fleet Premium feature.
+IT admins can now manage Apple TVs in Fleet. You can deploy configuration profiles, enforce OS updates, install App Store (VPP) and `.ipa` apps, and wipe Apple TVs. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts.
 
 Before you upgrade, check the compatibility notes in [Changes that may require action](#changes-that-may-require-action). Learn more in the [Apple TV guide](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
 
@@ -76,9 +82,9 @@ GitHub issues: [#58204](https://github.com/fleetdm/fleet/issues/58204), [#56095]
 
 ### Per-app VPN for iOS and iPadOS apps
 
-IT admins can now set up per-app VPN for iOS and iPadOS App Store (VPP) and `.ipa` apps. In the app's **Configuration**, set `VPNUUID` under `Command` > `Attributes` to the `VPNUUID` in the configuration profile that holds the per-app VPN settings.
+_Available in Fleet Premium_
 
-You can also set `ManagementFlags` to `0` under `Command`. On company-owned hosts, the app then stays on the device after it unenrolls. On personal (BYOD) hosts, Apple always removes managed apps.
+IT admins can now set up per-app VPN for iOS and iPadOS App Store (VPP) and `.ipa` apps. You can also keep an app on company-owned hosts after they unenroll.
 
 Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#managed-configuration).
 
