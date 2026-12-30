@@ -12758,10 +12758,15 @@ As part of this request, Fleet generates a token w/ 1,000 year expiry for the sp
 - [Get service provider config](#get-scim-service-provider-config)
 - [Get resource types](#get-scim-resource-types)
 - [Get identity provider (IdP) details](#get-identity-provider-idp-details)
+- [List custom IdP attributes](#list-custom-idp-attributes)
 
 Fleet's SCIM ([System for Cross-domain Identity Management](https://datatracker.ietf.org/doc/html/rfc7644)) API endpoints are used to [map end user's identity providers (IdPs) details](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to their hosts and automatically delete a user's Fleet account when the user is deleted or deactivated in the IdP.
 
-Fleet also collects every custom attribute your IdP sends for a user, like cost center or manager, without any setup in Fleet. To choose which attributes Fleet gets, add them to the Fleet app's attribute mappings in Okta or Microsoft Entra ID. With [Google Workspace](https://fleetdm.com/docs/configuration/yaml-files#google-workspace), Fleet collects your users' custom schema fields. Custom attributes show in each host's `end_users[].idp_custom_attributes`, by name as your IdP sends them, without the schema URN. Reference one as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`), or as `idp_custom_attribute` in a Host vitals label's [`criteria`](#criteria). Variables and labels are tied to the attribute's name. If you change the name your IdP sends (for example, the target attribute in the Fleet app's mapping in Okta), update the scripts, configuration profiles, and labels that use it. Until you do, scripts and configuration profiles that use it fail, with an error that names the attribute your IdP didn't send.
+Fleet also collects every custom attribute your IdP sends for a user, like cost center or manager, without any setup in Fleet. To choose which attributes Fleet gets, add them to the Fleet app's attribute mappings in Okta or Microsoft Entra ID. With [Google Workspace](https://fleetdm.com/docs/configuration/yaml-files#google-workspace), Fleet collects your users' custom attributes (custom schema fields), plus their employee ID (`employeeNumber`), cost center (`costCenter`), job title (`title`), manager's email (`manager`), addresses, and phone numbers. Custom attributes show in each host's `end_users[].idp_custom_attributes`, by name as your IdP sends them, without the schema URN. Reference one as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`), or as `idp_custom_attribute` in a Host vitals label's [`criteria`](#criteria). Variables and labels are tied to the attribute's name. If you change the name your IdP sends (for example, the target attribute in the Fleet app's mapping in Okta), update the scripts, configuration profiles, and labels that use it. Until you do, scripts and configuration profiles that use it fail, with an error that names the attribute your IdP didn't send.
+
+Addresses, phone numbers, and other attributes that hold a list of typed entries are collected as one custom attribute per type and field: `addresses_<type>_<field>` (for example, `addresses_home_country` or `addresses_work_postalCode`) and `phoneNumbers_<type>` (for example, `phoneNumbers_work`). Entries without a type aren't collected. If a user has two entries of the same type, Fleet collects the first. For example, Microsoft Entra ID sends a user's country as the country of their home address, so it shows as `addresses_home_country`.
+
+Custom attribute names and values can be up to 255 characters, and Fleet collects up to 100 custom attributes per user. Fleet skips attributes over these limits and still collects the rest.
 
 SCIM resource type names (e.g. `Users`, `Groups`, `Schemas`) are defined by the [SCIM spec](https://datatracker.ietf.org/doc/html/rfc7644#section-2) and must be capitalized exactly as shown to work with identity providers. This is why they differ from Fleet's usual lowercase API naming convention.
 
@@ -13595,6 +13600,48 @@ None.
   }
 }
 ```
+
+### List custom IdP attributes
+
+((Global admin))
+
+_Available in Fleet Premium_
+
+Returns the names of the custom attributes that Fleet has collected from your identity provider (IdP) for at least one user, sorted by name. Use a name as the `idp_custom_attribute` in a host vitals label's [`criteria`](#criteria).
+
+Names are returned as the IdP first sent them, without the schema they belong to. They're case-insensitive: `costCenter` and `CostCenter` are one attribute. Attributes of users that aren't linked to a host are included.
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+#### Parameters
+
+None.
+
+#### Example
+
+`GET /api/v1/fleet/scim/custom_attributes`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "custom_attributes": [
+    {
+      "name": "addresses_home_country"
+    },
+    {
+      "name": "costCenter"
+    },
+    {
+      "name": "employeeNumber"
+    }
+  ]
+}
+```
+
+If Fleet hasn't collected any custom attributes, `custom_attributes` is an empty list.
 
 ---
 

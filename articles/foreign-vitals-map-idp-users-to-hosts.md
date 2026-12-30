@@ -45,7 +45,7 @@ To map users from Okta to hosts in Fleet, we'll do the following steps:
 3. For the **Unique identifier field for users**, enter `userName`.
 4. For the **Supported provisioning actions**, select **Push New Users**, **Push Profile Updates**, and **Push Groups**.
 5. For the **Authentication Mode**, select **HTTP Header**.
-6. [Create a Fleet API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with admin permissions and access to all [`/scim/*` API endpoints](https://fleetdm.com/docs/rest-api/rest-api#scim).
+6. [Create a Fleet API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with global admin permissions and access to all [`/scim/*` API endpoints](https://fleetdm.com/docs/rest-api/rest-api#scim).
 7. Copy the API token for that user and paste it in Okta's **Authorization** field.
 8. Select the **Test Connector Configuration** button. You should see a success message pop up in Okta. You can close this message.
 9. In Fleet, head to **Settings > Integrations > User mapping** and verify that Fleet successfully received the request from Okta.
@@ -107,7 +107,7 @@ To map users from Entra ID to hosts in Fleet, we'll do the following steps:
 1. From the side menu, select **Attribute mapping** and then select **Provision Microsoft Entra ID Groups**.
 ![Entra SCIM attributes mapping for groups](../website/assets/images/articles/entra-group-scim-attributes-504x134@2x.png)    
 2. Select **Provision Microsoft Entra ID Users**.
-3. Ensure that the attributes `userName`, `givenName`, `familyName`, `department`, `active`, and `externalId` are mapped to **Microsoft Entra ID Attribute**. Currently, Fleet requires the `userName` `givenName`, and `familyName` SCIM attributes. Keep the mappings for any [custom attributes](#custom-attributes) you want in Fleet, like cost center or manager, and delete the rest. Then, elect **Save** and select the close icon in the top right corner.
+3. Ensure that the target attributes `userName`, `givenName`, `familyName`, `department`, `active`, and `externalId` are mapped to **Microsoft Entra ID Attribute**. Currently, Fleet requires the `userName` `givenName`, and `familyName` SCIM attributes. Keep the mappings for any [custom attributes](#custom-attributes) you want in Fleet, like cost center or manager, and delete the rest. Then, elect **Save** and select the close icon in the top right corner.
 ![Entra SCIM attributes mapping for users](../website/assets/images/articles/entra-user-scim-attributes-480x160@2x.png)  
 4. Next, from the side menu, select **Users and groups** , **+ Add user/group**, and **None Selected**.
 5. Select the users and groups that you want to map to hosts in Fleet and then select **Assign**. 
@@ -217,11 +217,23 @@ To map groups, configure your IdP to provision (push) them to Fleet.
 Fleet collects every custom attribute your IdP sends, like cost center or manager. There's nothing to set up in Fleet. To choose which attributes Fleet gets, add or remove them in your IdP:
 
 - **Okta and Microsoft Entra ID:** map the attribute in the Fleet app's attribute mappings. Fleet uses the target attribute's name, without the schema URN (for example, `costCenter`).
-- **Google Workspace:** Fleet collects the fields in your users' custom schemas.
+- **Google Workspace:** Fleet collects your users' custom attributes (the fields in your custom schemas), named by the field, without the schema's name. Fleet also collects each user's employee ID (`employeeNumber`), cost center (`costCenter`), job title (`title`), manager's email (`manager`), addresses, and phone numbers. If a custom attribute has the same name as one of these, Fleet keeps the built-in one.
+
+Fleet collects addresses and phone numbers as one custom attribute per type and field: `addresses_<type>_<field>` and `phoneNumbers_<type>`. For example, the country of a user's home address is `addresses_home_country`, and their work phone number is `phoneNumbers_work`. Microsoft Entra ID maps a user's country to their home address by default, so it shows as `addresses_home_country`. Fleet doesn't collect entries without a type. If a user has two entries of the same type, Fleet collects the first.
+
+A custom attribute that has several values is stored as one value, separated by commas (for example, `en,pt`).
+
+Fleet doesn't collect:
+
+- Attributes named `password`.
+- Attributes with a name or value longer than 255 characters.
+- More than 100 custom attributes per user.
+
+Fleet skips these and still collects the user's other attributes.
 
 To see a host's custom attributes, go to the host, and on the **User** card, select **View all**. Custom attributes are listed under **Custom**, separate from the built-in IdP fields. If you change a host's IdP username, Fleet shows that user's custom attributes.
 
-Use a custom attribute as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`). Learn more in the [variables guide](https://fleetdm.com/guides/fleet-variables). You can also use it as criteria for a [host vitals label](https://fleetdm.com/guides/managing-labels-in-fleet).
+Use a custom attribute as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`). Learn more in the [variables guide](https://fleetdm.com/guides/fleet-variables). You can also use it as criteria for a [host vitals label](https://fleetdm.com/guides/managing-labels-in-fleet). A label matches the attribute's whole value, so for an attribute with several values, use the full comma-separated value. In the Fleet UI, only global admins can choose IdP criteria when adding a label.
 
 > Variables and labels are tied to the attribute's name. If you rename an attribute in your IdP (for example, the target attribute in the Fleet app's mapping in Okta), update the profiles, scripts, and labels that use it. Until you do, profiles and scripts that use it fail, with an error that names the attribute your IdP didn't send.
 
