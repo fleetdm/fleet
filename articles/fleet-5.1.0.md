@@ -95,9 +95,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 ### Changes that may require action
 
 - **Breaking change:** Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you're a managed-cloud customer, you don't need to do anything. If you self-host Fleet and don't have a key, generate one with `openssl rand -base64 32` and add it before you upgrade. If you already have a key, keep using it. If you run `fleet prepare db` in a separate job, give that job the same key. This ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
-- **Breaking change:** If an iOS, iPadOS, or tvOS app has its own setting called `Command`, the app may no longer get its configuration. Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. We haven't found any apps that do this, but it's possible.
-
-  This only affects you if `Command` is the only top-level key in the configuration, and it holds the app's own settings. For example:
+- **Breaking change:** This only affects you if an iOS, iPadOS, or tvOS app's configuration looks like this, with `Command` as the only top-level key and the app's own settings directly under it:
 
   ```xml
   <dict>
@@ -109,7 +107,9 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
   </dict>
   ```
 
-  Before, the app got this configuration. Now, Fleet installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
+  If none of your configurations look like this, you don't need to do anything. We haven't found any apps that use this format, but it's possible.
+
+  Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. If your configuration looks like the example, Fleet now installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
 
   ```xml
   <dict>
