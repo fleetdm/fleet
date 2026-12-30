@@ -640,6 +640,40 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       });
     });
 
+    it.each([
+      { fleet: "a fleet", id: 3, query: "&fleet_id=3" },
+      { fleet: "Unassigned", id: 0, query: "&fleet_id=0" },
+      { fleet: "All fleets", id: -1, query: "" },
+    ])(
+      "keeps the selected fleet in the Entra settings policies link ($fleet)",
+      async ({ fleet, id, query }) => {
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: {
+            app: {
+              isPremiumTier: true,
+              currentTeam: { id, name: fleet },
+              config: createMockConfig({
+                conditional_access: {
+                  ...EMPTY_CONDITIONAL_ACCESS,
+                  microsoft_entra_tenant_id: TEST_TENANT_ID,
+                  microsoft_entra_connection_configured: true,
+                },
+              }),
+            },
+          },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        expect(
+          screen.getByRole("link", { name: "Policies > Manage automations" })
+        ).toHaveAttribute(
+          "href",
+          `/policies/manage?manage_automations=1${query}`
+        );
+      }
+    );
+
     it("Shows Okta as configured when all Okta fields are present", async () => {
       const mockConfig = createMockConfig({
         conditional_access: {

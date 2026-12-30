@@ -155,6 +155,7 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 	kept := add("kept", "ios", true)
 	notCompliant := add("not-compliant", "ios", true)
 	neverReported := add("never-reported", "ios", true)
+	other := newTestHostWithPlatform(t, ds, "other", "darwin", nil)
 	checkIn := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	setNanoSeenTime(t, ds, phone.UUID, checkIn)
 	for _, h := range []*fleet.Host{phone, tablet, mac, unverified, kept} {
@@ -167,6 +168,9 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 
 	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
 	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, mac.ID, unverified.ID, notCompliant.ID, neverReported.ID}))
+	// Deleting them again, alone or along with other hosts, keeps their rows until they are reported.
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{phone.ID}))
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, other.ID}))
 	require.Equal(t, []uint{phone.ID, tablet.ID, kept.ID, neverReported.ID}, rowHostIDs(), "devices Entra may consider compliant are kept")
 	after := list()
 	require.Len(t, after, 4)

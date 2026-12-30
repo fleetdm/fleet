@@ -360,12 +360,16 @@ func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtCont
 	if err := sqlx.SelectContext(ctx, tx, &locked, stmt, args...); err != nil {
 		return ctxerr.Wrap(ctx, err, "lock deleted hosts")
 	}
-	if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDs); err != nil {
+	// A host that was already deleted may have a row waiting to be reported, so leave it alone.
+	if len(locked) == 0 {
+		return nil
+	}
+	if err := cleanupUnreportedConditionalAccess(ctx, tx, locked); err != nil {
 		return err
 	}
 	stmt, args, err = sqlx.In(`
 		DELETE FROM microsoft_compliance_partner_host_statuses
-		WHERE host_id IN (?) AND compliant = FALSE`, hostIDs)
+		WHERE host_id IN (?) AND compliant = FALSE`, locked)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build delete non-compliant conditional access of deleted hosts")
 	}
@@ -383,7 +387,7 @@ func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtCont
 			'display_name', COALESCE(hdn.display_name, h.hostname),
 			'last_check_in_time', COALESCE(nst.seen_time, nes.created_at, h.created_at)
 		)
-		WHERE s.host_id IN (?)`, hostIDs)
+		WHERE s.host_id IN (?)`, locked)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build keep conditional access of deleted hosts")
 	}
