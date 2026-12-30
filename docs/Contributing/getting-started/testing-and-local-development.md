@@ -1087,6 +1087,15 @@ FLEET_DEV_AI_AUTOFILL_BASE_URL="http://localhost:2024" ./build/fleet serve --dev
 
 The variable is ignored without `--dev`. Pointing it at an unreachable URL exercises the AI service failure path.
 
+GitHub withholds provider API keys from fork pull requests. For Go profile generator changes, CI on forks runs the following tests with fake clients and recorded responses. You can run them locally without API keys.
+
+```sh
+go test ./cmd/profile-generator ./pkg/profilegenerator ./pkg/profilegenerator/eval
+go test ./pkg/profilegenerator/llm
+```
+
+Pull requests from branches in the same repository run live Anthropic and OpenAI evaluations. Maintainers can also run the **Test configuration profile generator changes** workflow manually for either provider.
+
 ## MDM setup and testing
 
 To run your local server with the MDM features enabled, you need to get certificates and keys.

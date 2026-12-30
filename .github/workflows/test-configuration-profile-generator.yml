@@ -172,7 +172,13 @@ jobs:
           go-version-file: 'go.mod'
           cache: false
 
-      - run: go run ./cmd/profile-generator eval
+      # GitHub withholds API keys from fork PRs. Keep testing generation and scoring with fake clients.
+      - name: Test the Go generator and eval without API keys
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: go test ./cmd/profile-generator ./pkg/profilegenerator ./pkg/profilegenerator/eval
+
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        run: go run ./cmd/profile-generator eval
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
 
@@ -202,7 +208,12 @@ jobs:
           go-version-file: 'go.mod'
           cache: false
 
-      - run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol
+      - name: Test provider clients with recorded responses
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: go test ./pkg/profilegenerator/llm
+
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
 
