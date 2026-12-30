@@ -66,6 +66,8 @@ type WindowsSystem struct {
 	staleLogonUI map[uint32]*staleLogonUI
 	// registeredDLL is the file name of the credential provider copy this process registered.
 	registeredDLL string
+	// mdmEnrollJob ends an MDM enrollment as the setup account when fleetd exits.
+	mdmEnrollJob windows.Handle
 }
 
 type staleLogonUI struct {
@@ -404,6 +406,8 @@ func (s *WindowsSystem) NameTaken(name string) (bool, error) {
 	}
 	return true, nil
 }
+
+func (s *WindowsSystem) SignInAccountExists() (bool, error) { return signInAccountExists() }
 
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return windowsmdm.BindFleetEnrollmentToSystem()

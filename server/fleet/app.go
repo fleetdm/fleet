@@ -1093,12 +1093,6 @@ func (mos *MacOSSetup) SetDefaultsIfNeeded() {
 	}
 }
 
-func NewMacOSSetupWithDefaults() *MacOSSetup {
-	mos := &MacOSSetup{}
-	mos.SetDefaultsIfNeeded()
-	return mos
-}
-
 // MacOSSetupSoftware represents a VPP app or a software package to install
 // during the setup experience of a macOS device.
 type MacOSSetupSoftware struct {
@@ -2219,12 +2213,6 @@ func (e *EnrollSecret) ExtraAuthz() (map[string]interface{}, error) {
 	return map[string]interface{}{
 		"is_global_secret": e.TeamID == nil,
 	}, nil
-}
-
-// IsGlobalSecret returns whether the secret is global.
-// This method is defined for the Policy Rego code (is_global_secret).
-func (e *EnrollSecret) IsGlobalSecret() bool {
-	return e.TeamID == nil
 }
 
 const (

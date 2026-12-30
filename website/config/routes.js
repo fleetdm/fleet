@@ -1652,6 +1652,7 @@ module.exports.routes = {
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
   'GET /learn-more-about/os-settings': '/os-settings',
+  'GET /learn-more-about/autopilot-account-type': '/guides/windows-mdm-setup#force-a-standard-user-account',
 
 
   // Sitemap

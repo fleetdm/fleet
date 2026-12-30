@@ -1096,6 +1096,92 @@ software:
 	require.NotContains(t, out, "certificate authority \"")
 }
 
+// TestDryRunCertificateAuthorityAddedInSameRun checks that a dry run accepts profiles and Android certificates that use a CA added
+// in the same run, which the dry run doesn't save, and still rejects ones that name a CA the run doesn't have.
+func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAddedInSameRun() {
+	t := s.T()
+	fleetctlConfig := s.createFleetctlConfig(t, s.createGitOpsUser(t))
+	scepURL := scep_server.StartTestSCEPServer(t).URL + "/scep"
+	t.Setenv("FLEET_URL", s.Server.URL)
+
+	profileDir := t.TempDir()
+	scepTemplate, err := os.ReadFile("../../../../server/service/testdata/profiles/custom-scep.mobileconfig")
+	require.NoError(t, err)
+	// scepProfile writes a custom SCEP profile that uses the named CA and returns its path.
+	scepProfile := func(name, caName string) string {
+		p := filepath.Join(profileDir, name+".mobileconfig")
+		contents := fmt.Sprintf(string(scepTemplate), caName, caName, name, "com.fleetdm.test."+name, uuid.NewString())
+		require.NoError(t, os.WriteFile(p, []byte(contents), 0o600))
+		return p
+	}
+	// appleProfile and androidCertificate return controls that use the named CA.
+	appleProfile := func(name, caName string) string {
+		return "  apple_settings:\n    configuration_profiles:\n      - path: " + scepProfile(name, caName) + "\n"
+	}
+	androidCertificate := func(caName string) string {
+		return "  android_settings:\n    certificates:\n      - name: TestCert\n        certificate_authority_name: " + caName +
+			"\n        subject_name: CN=test\n"
+	}
+	// gitops runs default.yml, which adds the NEW_SCEP CA when addCA is set, and a fleet file, each with the controls given.
+	gitops := func(addCA bool, globalControls, fleetControls string, flags ...string) (string, error) {
+		var cas string
+		if addCA {
+			cas = fmt.Sprintf("  certificate_authorities:\n    custom_scep_proxy:\n      - name: NEW_SCEP\n        url: %s\n        challenge: challenge\n", scepURL)
+		}
+		globalFile := s.writeConfigFile(t, fmt.Sprintf(`
+agent_options:
+controls:
+%sorg_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+%spolicies:
+reports:
+`, globalControls, cas))
+		fleetFile := s.writeConfigFile(t, fmt.Sprintf(`
+name: CA Dry Run Fleet
+controls:
+%ssettings:
+  secrets:
+    - secret: ca_dry_run_fleet_secret
+agent_options:
+policies:
+reports:
+software:
+`, fleetControls))
+		out, err := fleetctltest.RunAppNoChecks(append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", fleetFile}, flags...))
+		return out.String(), err
+	}
+
+	notExist := "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist."
+	certNotFound := `certificate authority "TYPO_SCEP" not found for certificate "TestCert"`
+	globalProfile := appleProfile("GlobalSCEP", "NEW_SCEP")
+	usesNewCA := appleProfile("FleetSCEP", "NEW_SCEP") + androidCertificate("NEW_SCEP")
+	// Before the fleet exists, only fleetctl checks its profiles and certificates.
+	_, err = gitops(true, globalProfile, usesNewCA, "--dry-run")
+	require.NoError(t, err)
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, notExist)
+	_, err = gitops(true, globalProfile, androidCertificate("TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, certNotFound)
+
+	_, err = gitops(false, "", "")
+	require.NoError(t, err)
+
+	out, err := gitops(true, globalProfile, usesNewCA, "--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, out, `[+] would've added certificate authority "NEW_SCEP" (custom_scep_proxy)`)
+	require.Contains(t, out, "[+] would've applied 1 Android certificate")
+	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
+	require.NoError(t, err)
+	require.Empty(t, groupedCAs.CustomScepProxy)
+
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, notExist)
+}
+
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
 	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "*.yml")
