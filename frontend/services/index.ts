@@ -20,6 +20,22 @@ const handleUnauthorized = (error: unknown) => {
   }
 };
 
+const DOT_SEGMENT = /^(\.|%2e){1,2}$/i;
+
+// Paths are built by interpolating values that can be attacker-chosen (route
+// params, stored IDs). The browser resolves dot segments, treats "\" as "/" and
+// drops tabs and newlines before sending, so such a value could retarget a
+// request that carries the user's session.
+const assertSafePath = (path: string) => {
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (
+    /[\\\t\n\r]/.test(pathname) ||
+    pathname.split("/").some((segment) => DOT_SEGMENT.test(segment))
+  ) {
+    throw new Error("send request: invalid path");
+  }
+};
+
 export const sendRequestWithProgress = async ({
   method,
   path,
@@ -45,6 +61,7 @@ export const sendRequestWithProgress = async ({
 }) => {
   const { origin } = global.window.location;
 
+  assertSafePath(path);
   const url = `${origin}${URL_PREFIX}/api${path}`;
 
   try {
@@ -92,6 +109,7 @@ export const sendRequest = async (
 ) => {
   const { origin } = global.window.location;
 
+  assertSafePath(path);
   const url = `${origin}${URL_PREFIX}/api${path}`;
 
   try {
@@ -141,6 +159,7 @@ export const sendRequestWithHeaders = async (
 ) => {
   const { origin } = global.window.location;
 
+  assertSafePath(path);
   const url = `${origin}${URL_PREFIX}/api${path}`;
 
   try {
@@ -206,6 +225,7 @@ export const sendRequestWithProgressAndHeaders = async ({
 }) => {
   const { origin } = global.window.location;
 
+  assertSafePath(path);
   const url = `${origin}${URL_PREFIX}/api${path}`;
 
   try {

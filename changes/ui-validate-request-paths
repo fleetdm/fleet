@@ -1,0 +1,1 @@
+- Fleet UI: API request paths that contain relative path segments or backslashes are now rejected before they are sent.

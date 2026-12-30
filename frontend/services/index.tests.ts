@@ -1,5 +1,10 @@
 import { http, HttpResponse } from "msw";
 
+import sendRequest, {
+  sendRequestWithHeaders,
+  sendRequestWithProgress,
+  sendRequestWithProgressAndHeaders,
+} from "services";
 import mdmAPI from "services/entities/mdm";
 import softwareAPI from "services/entities/software";
 import mockServer from "test/mock-server";
@@ -45,6 +50,64 @@ const setup = (
   );
   return seen;
 };
+
+describe("request path guard", () => {
+  const senders: [string, (path: string) => Promise<unknown>][] = [
+    ["sendRequest", (path) => sendRequest("POST", path)],
+    ["sendRequestWithHeaders", (path) => sendRequestWithHeaders("POST", path)],
+    [
+      "sendRequestWithProgress",
+      (path) => sendRequestWithProgress({ method: "POST", path }),
+    ],
+    [
+      "sendRequestWithProgressAndHeaders",
+      (path) => sendRequestWithProgressAndHeaders({ method: "POST", path }),
+    ],
+  ];
+
+  const unsafePaths = [
+    "/latest/fleet/device/../hosts/5/wipe?\\..\\token/setup_experience/status",
+    "/latest/fleet/hosts/7/commands/../../../fleets/2",
+    "/latest/fleet/device/..%2Fhosts\\..\\token",
+    "/latest/fleet/device/./token",
+    "/latest/fleet/device/%2e%2E/hosts",
+    "/latest/fleet/device/.%2e/hosts",
+    "/latest/fleet/device/.\t./hosts",
+    "/latest/fleet/device/..",
+    "/latest/fleet/device/..#fragment",
+  ];
+
+  it.each(senders)(
+    "%s rejects unsafe paths without sending",
+    async (_, send) => {
+      let requests = 0;
+      mockServer.use(
+        http.all("*", () => {
+          requests += 1;
+          return HttpResponse.json({});
+        })
+      );
+      await Promise.all(
+        unsafePaths.map((path) =>
+          expect(send(path)).rejects.toThrow("invalid path")
+        )
+      );
+      expect(requests).toBe(0);
+    }
+  );
+
+  it.each(senders)("%s allows dots outside path segments", async (_, send) => {
+    const seen: string[] = [];
+    mockServer.use(
+      http.post(baseUrl("/hosts/1/files/a..b.txt"), ({ request }) => {
+        seen.push(new URL(request.url).search);
+        return HttpResponse.json({});
+      })
+    );
+    await send("/latest/fleet/hosts/1/files/a..b.txt?query=../x\\y");
+    expect(seen).toHaveLength(1);
+  });
+});
 
 const file = new File(["abc"], "a.pkg");
 
