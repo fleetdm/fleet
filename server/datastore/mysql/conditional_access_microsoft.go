@@ -283,7 +283,7 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 		SELECT s.host_id, s.device_id, s.user_principal_name, s.managed, s.compliant, s.updated_at,
 			h.id IS NULL AS host_deleted, h.team_id,
 			COALESCE(h.platform, s.host_details->>'$.platform') AS platform,
-			COALESCE(h.os_version, s.host_details->>'$.os_version') AS os_version,
+			COALESCE(NULLIF(h.os_version, ''), s.host_details->>'$.os_version', '') AS os_version,
 			COALESCE(hdn.display_name, s.host_details->>'$.display_name') AS display_name,
 			COALESCE(nst.seen_time, nes.created_at, h.created_at, CAST(s.host_details->>'$.last_check_in_time' AS DATETIME)) AS last_check_in_time,
 			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
@@ -349,7 +349,8 @@ func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, st
 // cleanupConditionalAccessOnHostDeletion must run before the hosts are deleted. It keeps the
 // rows of the iPhones and iPads that Entra may consider compliant, with what the sync needs to
 // tell it that they no longer are. That includes those with no confirmed report, since Microsoft
-// may have applied one. The others have no access to withdraw.
+// may have applied one. The others have no access to withdraw. A host restored from Apple Business
+// after an earlier deletion has no OS version, so the one already saved is kept.
 func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
 	// Registration locks its host first too, so it either completes before the deletion or
 	// finds no host.
@@ -384,7 +385,7 @@ func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtCont
 		`+hostMDMSeenTimeJoin+`
 		SET s.host_details = JSON_OBJECT(
 			'platform', h.platform,
-			'os_version', h.os_version,
+			'os_version', COALESCE(NULLIF(h.os_version, ''), s.host_details->>'$.os_version', ''),
 			'display_name', COALESCE(hdn.display_name, h.hostname),
 			'last_check_in_time', COALESCE(nst.seen_time, nes.created_at, h.created_at)
 		)

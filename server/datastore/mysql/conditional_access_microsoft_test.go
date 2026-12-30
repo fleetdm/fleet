@@ -168,6 +168,8 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 	require.Len(t, before, 5)
 	require.False(t, before[0].HostDeleted)
 
+	phone, err := ds.Host(ctx, phone.ID)
+	require.NoError(t, err)
 	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
 	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, mac.ID, unverified.ID, notCompliant.ID, neverReported.ID}))
 	// Deleting them again, alone or along with other hosts, keeps their rows until they are reported.
@@ -206,6 +208,20 @@ func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
 	// A sign-in that finishes after the host is deleted doesn't bring the registration back.
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "entra-new", "phone@example.com", true)
 	require.True(t, fleet.IsNotFound(err), "err: %v", err)
+
+	// Deleting a host assigned to Fleet in Apple Business restores it as pending, with no OS version.
+	// Entra must still be told with the last known one, even if the pending host is deleted too.
+	require.NotEmpty(t, before[0].OSVersion)
+	for range 2 {
+		require.NoError(t, ds.RestoreMDMApplePendingDEPHost(ctx, phone))
+		pending := list()[0]
+		require.Equal(t, phone.ID, pending.HostID)
+		require.False(t, pending.HostDeleted)
+		require.False(t, pending.ConnectedToFleet)
+		require.Equal(t, before[0].OSVersion, pending.OSVersion)
+		require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+		require.Equal(t, before[0].OSVersion, list()[0].OSVersion)
+	}
 
 	setReporting(false)
 	require.NoError(t, ds.DeleteHost(ctx, kept.ID))
