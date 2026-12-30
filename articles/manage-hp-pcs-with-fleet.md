@@ -11,7 +11,10 @@ HP Connect lets Intune push HP's BIOS updates and settings, and Sure Start is a 
 - For Sure Start events, HP Notifications installed on your HP PCs.
 - If your HP PCs have a BIOS admin password, a custom variable named `BIOS_PASSWORD` in **Controls** > **Variables** (scripts call it `$FLEET_SECRET_BIOS_PASSWORD`). Create it first, because Fleet won't save a script that uses a variable it doesn't know yet.
 
-> **Note:** Fleet doesn't yet store a different BIOS password for each host ([#59972](https://github.com/fleetdm/fleet/issues/59972)), so for now one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every device. The password itself still stays out of your scripts and out of Git. Fleet already runs in production on HP PCs at healthcare, finance, and government organizations, and this hasn't stood in their way. If you'd like to talk through your setup, [we're happy to help](https://fleetdm.com/support).
+> **Note:** Managing BIOS settings is coming to Fleet soon ([#60037](https://github.com/fleetdm/fleet/issues/60037)). For now, one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every device. The password itself still stays out of your scripts and out of Git. Fleet already runs in production on HP PCs at healthcare, finance, and government organizations, and this hasn't stood in their way. If you'd like to talk through your setup, [we're happy to help](https://fleetdm.com/support).
+
+> **Warning:** Don't use these scripts on hosts where Fleet sets the BIOS password (**Controls** > **OS settings** > **Passwords** > **Windows** > **Turn on and escrow BIOS password**). Fleet sets a different BIOS password on each of those hosts, so the shared `BIOS_PASSWORD` won't match and the scripts will fail.
+
 
 ## Step 1: Label your HP PCs
 

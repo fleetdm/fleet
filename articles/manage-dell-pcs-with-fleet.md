@@ -14,7 +14,10 @@ In my defense, firmware is a big topic (see November 22).
 - Hosts enrolled with fleetd, with [scripts enabled](https://fleetdm.com/guides/scripts), in a fleet. (Automations don't work on policies for "All fleets".)
 - If your Dell PCs have a BIOS admin password, a custom variable named `BIOS_PASSWORD`. Add it in **Controls** > **Variables** before you upload any scripts, because Fleet won't save a script that mentions a variable it hasn't heard of.
 
-> **Note:** Fleet can't yet store a different BIOS password for each host ([#59972](https://github.com/fleetdm/fleet/issues/59972)), so for now one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every PC. It still keeps the password out of your scripts and Git. Fleet already runs in production on Dell hardware in healthcare, finance, and government, and this hasn't been a blocker there. If you'd like to talk through your setup, [reach out](https://fleetdm.com/support).
+> **Note:** Managing BIOS settings is coming to Fleet soon ([#60037](https://github.com/fleetdm/fleet/issues/60037)). For now, one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every PC. It still keeps the password out of your scripts and Git. Fleet already runs in production on Dell hardware in healthcare, finance, and government, and this hasn't been a blocker there. If you'd like to talk through your setup, [reach out](https://fleetdm.com/support).
+
+> **Warning:** Don't use these scripts on hosts where Fleet sets the BIOS password (**Controls** > **OS settings** > **Passwords** > **Windows** > **Turn on and escrow BIOS password**). Fleet sets a different BIOS password on each of those hosts, so the shared `BIOS_PASSWORD` won't match and the scripts will fail.
+
 
 ## Step 1: Label your Dell PCs
 
