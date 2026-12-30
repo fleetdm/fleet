@@ -166,6 +166,8 @@ After a software package is installed on a host, it can be uninstalled on the ho
 
 > Deleting a software package from a fleet will cancel pending installs for hosts that are not in the middle of installing the software, but will not uninstall the software from hosts where it is already installed.
 
+> You can't delete an in-house app (.ipa) while a declaration in the same fleet uses its manifest URL variable. Remove the declaration first. Learn more in [Variables](https://fleetdm.com/guides/fleet-variables).
+
 ## Manage packages with Fleet's REST API
 
 Fleet also provides a REST API for managing software programmatically. The API allows you to add, update, retrieve, list, and delete software. Detailed documentation on Fleet's [REST API is available](https://fleetdm.com/docs/rest-api/rest-api#software), including endpoints for installing and uninstalling packages.
