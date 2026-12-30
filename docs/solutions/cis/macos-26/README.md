@@ -6,7 +6,7 @@ Fleet policies for the **CIS Apple macOS 26 Tahoe Benchmark, v1.1.0**.
 
 | Folder | Description |
 |--------|-------------|
-| `policies/` | GitOps-compatible policy YAML — import via `fleetctl apply` or reference with `- path:` in `fleet.yml` |
+| `policies/` | GitOps-compatible policy YAML. Copy into your GitOps repository and reference with `- path:` in `default.yml` or a fleet's YAML file. Not using GitOps? See [Add policies without GitOps](https://fleetdm.com/guides/cis-benchmarks#add-policies-without-gitops) |
 | `test/` | Pass/fail scripts and profiles used to test the policies (see [CIS-BENCHMARKS.md](../CIS-BENCHMARKS.md)) |
 
 ## Status
