@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.27.1b",
+      "version": "1.28b",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.zen-browser.zen';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.zen-browser.zen' AND version_compare(rtrim(bundle_short_version, 'abcdefghijklmnopqrstuvwxyz'), '1.27.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.zen-browser.zen' AND version_compare(rtrim(bundle_short_version, 'abcdefghijklmnopqrstuvwxyz'), '1.28') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.zen-browser.zen' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/zen-browser/desktop/releases/download/1.27.1b/zen.macos-universal.dmg",
+      "installer_url": "https://github.com/zen-browser/desktop/releases/download/1.28b/zen.macos-universal.dmg",
       "install_script_ref": "086010e3",
       "uninstall_script_ref": "23083b17",
-      "sha256": "b8fe12337a940662ce647684bb012dc11fcac5b2643163ded81d393ae9e47cdd",
+      "sha256": "16a9a3919fc8c57df82044066099a216dc8d27662caeec238f977e8c39810958",
       "default_categories": [
         "Browsers"
       ]

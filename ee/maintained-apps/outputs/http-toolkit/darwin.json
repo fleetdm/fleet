@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.27.4",
+      "version": "1.28.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'tech.httptoolkit.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'tech.httptoolkit.desktop' AND version_compare(bundle_short_version, '1.27.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'tech.httptoolkit.desktop' AND version_compare(bundle_short_version, '1.28.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'tech.httptoolkit.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/httptoolkit/httptoolkit-desktop/releases/download/v1.27.4/HttpToolkit-1.27.4-arm64.dmg",
+      "installer_url": "https://github.com/httptoolkit/httptoolkit-desktop/releases/download/v1.28.0/HttpToolkit-1.28.0-arm64.dmg",
       "install_script_ref": "25f416e9",
       "uninstall_script_ref": "45d68f09",
-      "sha256": "06397ca729d7c77fbb43fc27029301b782f5fed4917b7b9f3c2394a56c3808be",
+      "sha256": "1ea4fe0ce1d61a01c7687a60e3666160ba2af84a92d49b85c682705977b060c3",
       "default_categories": [
         "Developer tools"
       ]

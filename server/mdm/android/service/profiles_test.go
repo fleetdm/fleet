@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -1429,8 +1430,8 @@ func testCertificateTemplates(t *testing.T, ds fleet.Datastore, client *mock.Cli
 	err = ds.SaveAppConfig(ctx, appConfig)
 	require.NoError(t, err)
 
-	// AddFleetAgentToAndroidPolicy calls EnterprisesPoliciesModifyPolicyApplications
-	// easier to mock that than the AddFleetAgentToAndroidPolicy
+	// addFleetAgentToAndroidPolicy calls EnterprisesPoliciesModifyPolicyApplications
+	// easier to mock that than the addFleetAgentToAndroidPolicy
 	var capturedPolicyName string
 	var capturedPolicies []*androidmanagement.ApplicationPolicy
 	client.EnterprisesPoliciesModifyPolicyApplicationsFunc = func(ctx context.Context, policyName string, policies []*androidmanagement.ApplicationPolicy) (*androidmanagement.Policy, error) {

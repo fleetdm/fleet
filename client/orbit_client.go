@@ -905,19 +905,20 @@ func (oc *OrbitClient) enroll() (string, error) {
 
 	verb, path := "POST", "/api/fleet/orbit/enroll"
 	params := fleet.EnrollOrbitRequest{
-		EnrollSecret:      oc.enrollSecret,
-		HardwareUUID:      oc.hostInfo.HardwareUUID,
-		HardwareSerial:    oc.hostInfo.HardwareSerial,
-		Hostname:          oc.hostInfo.Hostname,
-		Platform:          oc.hostInfo.Platform,
-		PlatformLike:      oc.hostInfo.PlatformLike,
-		OsqueryIdentifier: oc.hostInfo.OsqueryIdentifier,
-		ComputerName:      oc.hostInfo.ComputerName,
-		HardwareModel:     oc.hostInfo.HardwareModel,
-		EUAToken:          oc.euaToken,
-		EntraIDToken:      oc.entraIDToken,
-		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
-		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
+		EnrollSecret:               oc.enrollSecret,
+		HardwareUUID:               oc.hostInfo.HardwareUUID,
+		HardwareSerial:             oc.hostInfo.HardwareSerial,
+		Hostname:                   oc.hostInfo.Hostname,
+		Platform:                   oc.hostInfo.Platform,
+		PlatformLike:               oc.hostInfo.PlatformLike,
+		OsqueryIdentifier:          oc.hostInfo.OsqueryIdentifier,
+		ComputerName:               oc.hostInfo.ComputerName,
+		HardwareModel:              oc.hostInfo.HardwareModel,
+		EUAToken:                   oc.euaToken,
+		EntraIDToken:               oc.entraIDToken,
+		AutopilotDeviceID:          oc.hostInfo.AutopilotDeviceID,
+		WindowsZeroTouch:           oc.hostInfo.WindowsZeroTouch,
+		WindowsZeroTouchInstallKey: oc.hostInfo.WindowsZeroTouchInstallKey,
 	}
 	if oc.asksForWindowsZeroTouchHold != nil && !oc.asksForWindowsZeroTouchHold() {
 		params.WindowsZeroTouch = false

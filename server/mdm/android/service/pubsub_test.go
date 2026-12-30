@@ -546,13 +546,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return &fleet.EnrollSecret{Secret: secret, TeamID: &enrollSecretTeamID}, nil
 		}
 
-		// "Last known team" from android_devices is team 19 (admin transferred).
-		// This should NOT be used — the enroll secret's team should win.
-		priorTeamID := uint(19)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 			capturedTeamID = host.TeamID
@@ -578,7 +571,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err = svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the enroll secret's team (1), not the "last known team" (19).
+		// Should use the enroll secret's team (1), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, enrollSecretTeamID, *capturedTeamID)
 	})
@@ -602,12 +595,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return id == tokenTeamID, nil
 		}
 
-		// "Last known team" is team 42 — should NOT be used.
-		priorTeamID := uint(42)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.NewAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, companyOwned bool) (*fleet.AndroidHost, error) {
 			capturedTeamID = host.TeamID
@@ -622,7 +609,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err := svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the token's fleet_id (7), not the "last known team" (42).
+		// Should use the token's fleet_id (7), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, tokenTeamID, *capturedTeamID)
 	})
@@ -658,12 +645,6 @@ func TestPubSubEnrollment(t *testing.T) {
 			return id == tokenTeamID, nil
 		}
 
-		// "Last known team" is team 42 — should NOT be used.
-		priorTeamID := uint(42)
-		mockDS.GetAndroidDeviceLastTeamIDFunc = func(ctx context.Context, esID string) (*uint, bool, error) {
-			return &priorTeamID, true, nil
-		}
-
 		var capturedTeamID *uint
 		mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 			capturedTeamID = host.TeamID
@@ -693,7 +674,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		err := svc.ProcessPubSubPush(t.Context(), "value", enrollmentMessage)
 		require.NoError(t, err)
 
-		// Should use the token's fleet_id (7), not the "last known team" (42).
+		// Should use the token's fleet_id (7), not the "last known team".
 		require.NotNil(t, capturedTeamID)
 		require.Equal(t, tokenTeamID, *capturedTeamID)
 	})

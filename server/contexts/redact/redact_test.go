@@ -72,6 +72,21 @@ func TestWriter(t *testing.T) {
 	require.Equal(t, "invalid PayloadType: [redacted], [redacted] and \"[redacted]\"\n", sb.String())
 }
 
+func TestWriterJSONEncodedForms(t *testing.T) {
+	const secret = "p&ss<x>"
+	enc, err := json.Marshal(secret)
+	require.NoError(t, err)
+	require.Contains(t, string(enc), `\u0026`)
+
+	for _, msg := range []string{secret, fmt.Sprintf("%q", secret), fmt.Sprintf("%+q", secret), string(enc)} {
+		var sb strings.Builder
+		_, err := fmt.Fprint(Writer(&sb, []string{secret}), msg)
+		require.NoError(t, err)
+		require.NotContains(t, sb.String(), "ss")
+		require.Contains(t, sb.String(), Placeholder)
+	}
+}
+
 func TestPlaceholderNotRewritten(t *testing.T) {
 	t.Run("Writer single secret occurring in placeholder", func(t *testing.T) {
 		var sb strings.Builder

@@ -272,6 +272,12 @@
         pointer-events: auto;
       }
 
+      // Show the press at once, like other buttons. The fade above is more
+      // specific than the shared button's own `:active` rule.
+      &:active {
+        transition: none;
+      }
+
       // React-select's dropdown opacity must be controlled at input level for keyboard nav
       // So must be controlled at input level here as well
       &.actions-dropdown {

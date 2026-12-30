@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.4.2",
+      "version": "2.0.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.clipy-app.Clipy';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.clipy-app.Clipy' AND version_compare(bundle_short_version, '1.4.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.clipy-app.Clipy' AND version_compare(bundle_short_version, '2.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.clipy-app.Clipy' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Clipy/Clipy/releases/download/1.4.2/Clipy_1.4.2.dmg",
+      "installer_url": "https://github.com/Clipy/Clipy/releases/download/2.0.0/Clipy_2.0.0.dmg",
       "install_script_ref": "59cdb678",
       "uninstall_script_ref": "bee0096f",
-      "sha256": "1eaa6076c11d31e3427f775c12b7afdbdd14dedf96828390cf365376adc225a2",
+      "sha256": "b0c9ea51d640ac860049a078b2db0c26fff890afa889da93d20e409d921d22e6",
       "default_categories": [
         "Utilities"
       ]

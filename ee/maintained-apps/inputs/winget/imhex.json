@@ -3,6 +3,7 @@
   "slug": "imhex/windows",
   "package_identifier": "WerWolv.ImHex",
   "unique_identifier": "ImHex",
+  "open_process_names": ["imhex-gui.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

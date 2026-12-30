@@ -66,6 +66,8 @@ type WindowsSystem struct {
 	staleLogonUI map[uint32]*staleLogonUI
 	// registeredDLL is the file name of the credential provider copy this process registered.
 	registeredDLL string
+	// mdmEnrollJob ends an MDM enrollment as the setup account when fleetd exits.
+	mdmEnrollJob windows.Handle
 }
 
 type staleLogonUI struct {
@@ -129,11 +131,24 @@ func (s *WindowsSystem) ResetPending() (bool, error) {
 	if armed, err := s.ResetArmed(); err != nil || !armed {
 		return false, err
 	}
-	exists, err := localAccountExists(SetupAccountName)
+	return s.SetupAccountExists()
+}
+
+func (s *WindowsSystem) SetupAccountExists() (bool, error) {
+	return ownAccountExists(SetupAccountName, SetupAccountDescription)
+}
+
+func (s *WindowsSystem) ViewAccountExists() (bool, error) {
+	return ownAccountExists(ViewAccountName, constant.WindowsSignInViewAccountComment)
+}
+
+// ownAccountExists reports whether a local account with this name exists and has the description Fleet gives it.
+func ownAccountExists(name, comment string) (bool, error) {
+	exists, err := localAccountExists(name)
 	if err != nil || !exists {
 		return false, err
 	}
-	return isOwnAccount(SetupAccountName, SetupAccountDescription)
+	return isOwnAccount(name, comment)
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
@@ -404,6 +419,8 @@ func (s *WindowsSystem) NameTaken(name string) (bool, error) {
 	}
 	return true, nil
 }
+
+func (s *WindowsSystem) SignInAccountExists() (bool, error) { return signInAccountExists() }
 
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return windowsmdm.BindFleetEnrollmentToSystem()

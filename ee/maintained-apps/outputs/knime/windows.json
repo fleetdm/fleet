@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.8.3",
+      "version": "5.12.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'KNIME Analytics Platform' AND publisher = 'KNIME AG';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'KNIME Analytics Platform' AND publisher = 'KNIME AG' AND version_compare(version, '5.8.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'KNIME Analytics Platform' AND publisher = 'KNIME AG' AND version_compare(version, '5.12.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'knime.exe');"
       },
-      "installer_url": "https://download.knime.com/analytics-platform/win/KNIME%205.8.3%20Installer%20(64bit).exe",
+      "installer_url": "https://download.knime.org/analytics-platform/win/KNIME%205.12.1%20Installer%20(64bit).exe",
       "install_script_ref": "99f6abc9",
       "uninstall_script_ref": "c29a5650",
-      "sha256": "40efce357ee16382cd230f0f7d2135e6112ba288f78b931390f4c4194c92b9a6",
+      "sha256": "9903210412f1aa44d5da2d6a4534818b315c68f9020215a5648586e70ca0ed58",
       "default_categories": [
         "Productivity"
       ]

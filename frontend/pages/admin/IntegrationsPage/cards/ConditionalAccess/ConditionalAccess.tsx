@@ -569,7 +569,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={oktaConfigured ? undefined : renderCardHeader("okta")}
+        header={renderCardHeader("okta")}
         iconName={oktaConfigured ? "success" : undefined}
         cta={oktaCta}
       >
@@ -639,12 +639,7 @@ const ConditionalAccess = () => {
           >
             Settings
           </Button>
-          <Button
-            variant="subdued"
-            onClick={handleEntraDelete}
-            icon="trash"
-            iconPosition="right"
-          >
+          <Button variant="subdued" onClick={handleEntraDelete} icon="trash">
             Delete
           </Button>
         </div>
@@ -678,11 +673,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={
-          entraIsConfigured || entraIsAwaitingOAuth
-            ? undefined
-            : renderCardHeader("microsoft-entra")
-        }
+        header={renderCardHeader("microsoft-entra")}
         iconName={entraIconName}
         cta={entraCta}
       >
@@ -720,7 +711,6 @@ const ConditionalAccess = () => {
               variant="subdued"
               onClick={handleGoogleDelete}
               icon="trash"
-              iconPosition="right"
               disabled={disableChildren}
             >
               Delete
@@ -732,7 +722,7 @@ const ConditionalAccess = () => {
 
     if (googleConnected) {
       return (
-        <SectionCard iconName="success" cta={googleCta}>
+        <SectionCard header={header} iconName="success" cta={googleCta}>
           <span>
             <TooltipWrapper
               tipContent={

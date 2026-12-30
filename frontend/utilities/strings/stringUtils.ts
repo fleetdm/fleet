@@ -137,6 +137,14 @@ export const matchLoosePrefixToKey = <T extends Record<string, unknown>>(
 export const equalsIgnoreCase = (a: string, b: string): boolean =>
   a.toLowerCase() === b.toLowerCase();
 
+/** Joins items as "A", "A and B", or "A, B, and C". */
+export const joinWithAnd = (items: string[]): string => {
+  if (items.length <= 2) {
+    return items.join(" and ");
+  }
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+};
+
 export default {
   capitalize,
   capitalizeRole,

@@ -3,6 +3,7 @@
   "slug": "cyberduck-cli/windows",
   "package_identifier": "Iterate.CyberduckCLI",
   "unique_identifier": "Cyberduck CLI",
+  "open_process_names": ["duck.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
