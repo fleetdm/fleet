@@ -24,6 +24,7 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -453,15 +454,23 @@ func (n *nodeKeyManager) Replace(oldKey, newKey string) {
 		return
 	}
 	keys[i] = newKey
-	// Renamed into place, so a failed write doesn't lose the other hosts' keys.
-	tmp := n.filepath + ".tmp"
-	err = os.WriteFile(tmp, []byte(strings.Join(keys, "\n")), 0o600)
-	if err == nil {
-		err = os.Rename(tmp, n.filepath)
-	}
-	if err != nil {
+	if err := replaceFile(n.filepath, []byte(strings.Join(keys, "\n"))); err != nil {
 		log.Printf("error writing nodekey file: %s", err)
 	}
+}
+
+// replaceFile writes data to a private temporary file and renames it over path, so a failed write leaves path as it was.
+func replaceFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // fails harmlessly after the rename
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 type mdmAgent struct {

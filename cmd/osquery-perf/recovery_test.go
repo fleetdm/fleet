@@ -180,6 +180,12 @@ func TestReenrollKeepsHost(t *testing.T) {
 	keys, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
 	require.Equal(t, "host-0\nnew-key\nhost-2\n", string(keys))
+	files, err := os.ReadDir(filepath.Dir(keyFile))
+	require.NoError(t, err)
+	require.Len(t, files, 1, "no temporary file left behind")
+	info, err := files[0].Info()
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode())
 	require.Equal(t, before, software())
 }
 
