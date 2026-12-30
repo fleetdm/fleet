@@ -1,0 +1,1 @@
+- Windows zero-touch: fixed setup starting before the device is enrolled in Windows MDM. After the end user signs in with the IdP, fleetd now waits for the enrollment before it starts the setup experience or shows the password step.

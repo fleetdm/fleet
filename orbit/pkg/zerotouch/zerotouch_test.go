@@ -1259,6 +1259,7 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example"},
@@ -1546,6 +1547,7 @@ func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1579,6 +1581,7 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	h.runner.disableSetupExperience = true
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1620,6 +1623,7 @@ func TestRunnerSetupPageUnavailable(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status:  fleet.WindowsZeroTouchSettingUp,
 				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1642,6 +1646,7 @@ func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1661,6 +1666,264 @@ func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 	h.client.status.ConfigurationProfiles[0].Status = fleet.MDMDeliveryFailed
 	h.step()
 	require.Equal(t, PhaseReady, h.phase())
+}
+
+// Fleet installs setup software and enforces settings over MDM, and creates the managed local admin with it, so after the IdP
+// sign-in nothing starts until the device's MDM enrollment is in place.
+func TestRunnerSetupWaitsForMDMEnrollment(t *testing.T) {
+	settingUp := &fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchSettingUp,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
+	}
+	running := func() *fleet.SetupExperienceStatusPayload {
+		return &fleet.SetupExperienceStatusPayload{
+			RequireAllSoftware: true,
+			Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning}},
+		}
+	}
+	// signIn is the end user's IdP sign-in on a device that Fleet holds at the sign-in page.
+	signIn := func(h *harness) {
+		h.config(settingUp)
+		h.client.status = running()
+		for range 3 {
+			h.step()
+		}
+	}
+	requireWaiting := func(t *testing.T, h *harness) {
+		t.Helper()
+		require.Equal(t, PhaseSetup, h.phase())
+		require.Zero(t, h.client.initCalls, "the setup experience doesn't start")
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.False(t, st.SetupStarted)
+		info, err := setupexperience.ReadSetupExperienceStatusFile(h.root)
+		require.NoError(t, err)
+		require.Nil(t, info)
+		// The end user stays on the page the IdP sign-in left them at, with Ctrl+Shift+X listening.
+		require.Equal(t, SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: "Jane Doe"}, h.signInState())
+		require.Equal(t, "https://fleet.example.com/device/token?setup_only=1", h.viewConfig().URL)
+		require.NotEmpty(t, h.sys.brokers)
+		require.False(t, h.sys.brokers[len(h.sys.brokers)-1].exited)
+	}
+
+	noUser := fmt.Errorf("RegisterDeviceWithManagement failed: %w", windowsmdm.ErrNoSignedInUser)
+	for _, tc := range []struct {
+		name string
+		// notReady is why Fleet can't manage the device yet, and ready ends that.
+		notReady func(h *harness)
+		ready    func(h *harness)
+	}{
+		{
+			name:     "not enrolled",
+			notReady: func(*harness) {},
+			ready:    func(h *harness) { h.sys.enrollmentID = "ENROLLMENT-1" },
+		},
+		{
+			name: "the enrollment call still runs",
+			notReady: func(h *harness) {
+				h.sys.mdmEnrollErr = noUser
+				require.Error(h.t, h.runner.EnrollInMDM(windowsmdm.EnrollmentArgs{}))
+				h.step()
+				require.Len(h.t, h.sys.mdmEnrollments, 1)
+				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+			},
+			ready: func(h *harness) { h.sys.mdmEnrollments[0].exited = true },
+		},
+		{
+			name: "an enrollment attempt that was cut off may have left a dead enrollment",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID, h.sys.mdmAttemptPending = "ENROLLMENT-1", true
+			},
+			ready: func(h *harness) { h.sys.mdmAttemptPending = false },
+		},
+		{
+			name: "the enrollment can't be moved to system",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID, h.sys.bindErr = "ENROLLMENT-1", errors.New("access denied")
+			},
+			ready: func(h *harness) { h.sys.bindErr = nil },
+		},
+		{
+			name: "Fleet doesn't take the report of the move",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID, h.client.accountReportErr = "ENROLLMENT-1", errors.New("no enrollment for this host")
+			},
+			ready: func(h *harness) {
+				h.client.accountReportErr = nil
+				h.now = h.now.Add(reportRetryMaxDelay)
+			},
+		},
+		{
+			name: "a newer enrollment than the one Fleet knows isn't reported yet",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID = "ENROLLMENT-1"
+				h.step()
+				require.Equal(h.t, "ENROLLMENT-1", h.runner.state.BoundEnrollmentID)
+				h.sys.enrollmentID, h.client.accountReportErr = "ENROLLMENT-2", errors.New("fleet unreachable")
+			},
+			ready: func(h *harness) {
+				h.client.accountReportErr = nil
+				h.now = h.now.Add(reportRetryMaxDelay)
+			},
+		},
+		{
+			name: "the setup account's enrollment showed up after the step looked for one to move",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount, h.sys.bindMovesNothing = "ENROLLMENT-1", true, true
+			},
+			ready: func(h *harness) { h.sys.bindMovesNothing = false },
+		},
+		{
+			name: "the check for an enrollment that fleetd doesn't move fails",
+			notReady: func(h *harness) {
+				h.sys.enrollmentID, h.sys.bindMovesNothing, h.sys.enrollmentErr = "ENROLLMENT-1", true, errors.New("registry unreadable")
+			},
+			ready: func(h *harness) { h.sys.enrollmentErr = nil },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			tc.notReady(h)
+			signIn(h)
+			requireWaiting(t, h)
+
+			tc.ready(h)
+			h.step()
+			require.Equal(t, 1, h.client.initCalls, "setup starts once Fleet can manage the device")
+			require.Equal(t, PhaseSetup, h.phase())
+			h.client.status.Software[0].Status = fleet.SetupExperienceStatusSuccess
+			h.step()
+			require.Equal(t, PhaseReady, h.phase())
+		})
+	}
+
+	t.Run("a restart of fleetd doesn't end the wait", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		signIn(h)
+		requireWaiting(t, h)
+
+		for _, b := range h.sys.brokers {
+			b.exited = true
+		}
+		h.runner = h.mustNewRunner()
+		signIn(h)
+		requireWaiting(t, h)
+
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		require.Equal(t, 1, h.client.initCalls)
+	})
+
+	t.Run("an enrollment that fleetd doesn't move counts as it is", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		// An Entra ID enrollment isn't tied to a local account, so there's no move to report.
+		h.sys.enrollmentID, h.sys.bindMovesNothing = "ENROLLMENT-1", true
+		signIn(h)
+		require.Equal(t, 1, h.client.initCalls)
+		require.Empty(t, h.client.accountReports)
+	})
+
+	t.Run("package with the setup experience off", func(t *testing.T) {
+		h := newHarness(t)
+		h.runner.disableSetupExperience = true
+		h.toSignIn()
+		h.held()
+		signIn(h)
+		requireWaiting(t, h)
+
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		require.Equal(t, PhaseReady, h.phase(), "the password step opens once the device is enrolled")
+		require.Zero(t, h.client.initCalls)
+	})
+
+	t.Run("the wait isn't setup time", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		signIn(h)
+		h.now = h.now.Add(2 * fleet.WindowsZeroTouchSetupTimeLimit)
+		h.step()
+		requireWaiting(t, h)
+
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		h.step()
+		require.Equal(t, 1, h.client.initCalls)
+		require.Equal(t, PhaseSetup, h.phase(), "all software is required, and setup has its whole time limit")
+	})
+
+	t.Run("a setup that started goes on without the enrollment", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		signIn(h)
+		require.Equal(t, 1, h.client.initCalls)
+
+		// The device was unenrolled since. The installs Fleet queued still end, and so does setup, also after a restart.
+		h.sys.enrollmentID = ""
+		h.step()
+		require.Equal(t, PhaseSetup, h.phase())
+		h.runner = h.mustNewRunner()
+		h.config(settingUp)
+		h.client.status.Software[0].Status = fleet.SetupExperienceStatusSuccess
+		h.step()
+		require.Equal(t, PhaseReady, h.phase())
+		require.Equal(t, 1, h.client.initCalls)
+	})
+
+	t.Run("a setup that started but couldn't be saved goes on without the enrollment", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.config(settingUp)
+		h.client.status = running()
+		h.step()
+		require.Equal(t, PhaseSetup, h.phase())
+
+		// A directory where the state file goes makes only that file's writes fail: Fleet queued the steps, and fleetd can't save it.
+		statePath := filepath.Join(h.root, dirName, stateFile)
+		require.NoError(t, os.Remove(statePath))
+		require.NoError(t, os.MkdirAll(filepath.Join(statePath, "blocked"), 0o700))
+		h.now = h.now.Add(statusCheckInterval)
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Equal(t, 1, h.client.initCalls)
+
+		h.sys.enrollmentID = ""
+		require.NoError(t, os.RemoveAll(statePath))
+		h.step()
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.True(t, st.SetupStarted)
+		require.Equal(t, 1, h.client.initCalls, "the steps aren't queued again")
+	})
+
+	t.Run("Fleet holds the host again during the wait", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		signIn(h)
+		requireWaiting(t, h)
+
+		// IT deleted the host, and Fleet holds this install again as a new host: the end user signs in again, and setup waits again.
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		signIn(h)
+		requireWaiting(t, h)
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		require.Equal(t, 1, h.client.initCalls)
+	})
 }
 
 func TestRunnerBreakOut(t *testing.T) {
@@ -1753,10 +2016,13 @@ func TestRunnerBreakOut(t *testing.T) {
 		status *fleet.SetupExperienceStatusPayload
 		// startErr fails the start of the setup experience, and with it every step of setup.
 		startErr error
-		phase    Phase
+		// notEnrolled is a device that isn't enrolled in MDM yet, which setup waits for.
+		notEnrolled bool
+		phase       Phase
 	}{
 		{name: "before the IdP sign-in", config: awaiting, phase: PhaseSignIn},
 		{name: "after the IdP sign-in", config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp}, phase: PhaseSignIn},
+		{name: "while setup waits for the mdm enrollment", config: settingUp, notEnrolled: true, phase: PhaseSetup},
 		{name: "during setup", config: settingUp, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
 		{name: "while setup can't start", config: settingUp, startErr: errors.New("no such host"), phase: PhaseSetup},
 		{name: "after a failed install", config: settingUp, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
@@ -1766,6 +2032,9 @@ func TestRunnerBreakOut(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			if !tc.notEnrolled {
+				h.sys.enrollmentID = "ENROLLMENT-1"
+			}
 			h.config(tc.config)
 			h.client.status, h.client.initErr = tc.status, tc.startErr
 			step := func() {
@@ -1779,6 +2048,9 @@ func TestRunnerBreakOut(t *testing.T) {
 			// Once more, so the tile shows this step's own status.
 			step()
 			require.Equal(t, tc.phase, h.phase())
+			if tc.notEnrolled {
+				require.Zero(t, h.client.initCalls, "setup doesn't start")
+			}
 			tile, brokers := h.signInState().Status, len(h.sys.brokers)
 
 			// The broker tells fleetd and exits.
@@ -2445,6 +2717,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(tc.config)
 			h.client.status = tc.status
 			h.step()
@@ -2593,6 +2866,7 @@ func TestRunnerBreakOutAfterEndUserSignedIn(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -2811,6 +3085,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(settingUp)
 	h.client.status = &fleet.SetupExperienceStatusPayload{
 		RequireAllSoftware: true,
@@ -2896,6 +3171,7 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status:  fleet.WindowsZeroTouchSettingUp,
 				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
@@ -2972,6 +3248,7 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
+			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status:  fleet.WindowsZeroTouchSettingUp,
 				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -3006,6 +3283,7 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
 		h.held()
+		h.sys.enrollmentID = "ENROLLMENT-1"
 		h.config(&fleet.OrbitWindowsZeroTouch{
 			Status:  fleet.WindowsZeroTouchSettingUp,
 			EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -3122,6 +3400,7 @@ func TestRunnerReadyViewCloseFails(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.held()
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
