@@ -1,4 +1,4 @@
-<!-- CIS Windows 11 Intune v8.1 – Local Security Options (Section 2.3) -->
+<!-- CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 – Local Security Options -->
 <Replace>
   <!-- 2.3.1.3: Accounts: Guest account status = Disabled -->
   <Item>
@@ -124,18 +124,6 @@
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.3.8.2: Microsoft network client: Digitally sign communications (if server agrees) = Enabled -->
-  <Item>
-    <Meta>
-      <Format xmlns="syncml:metinf">int</Format>
-    </Meta>
-    <Target>
-      <LocURI>./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/MicrosoftNetworkClient_DigitallySignCommunicationsIfServerAgrees</LocURI>
-    </Target>
-    <Data>1</Data>
-  </Item>
-</Replace>
-<Replace>
   <!-- 2.3.9.1: Microsoft network server: Digitally sign communications (always) = Enabled -->
   <Item>
     <Meta>
@@ -143,18 +131,6 @@
     </Meta>
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/MicrosoftNetworkServer_DigitallySignCommunicationsAlways</LocURI>
-    </Target>
-    <Data>1</Data>
-  </Item>
-</Replace>
-<Replace>
-  <!-- 2.3.9.2: Microsoft network server: Digitally sign communications (if client agrees) = Enabled -->
-  <Item>
-    <Meta>
-      <Format xmlns="syncml:metinf">int</Format>
-    </Meta>
-    <Target>
-      <LocURI>./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/MicrosoftNetworkServer_DigitallySignCommunicationsIfClientAgrees</LocURI>
     </Target>
     <Data>1</Data>
   </Item>
@@ -233,19 +209,7 @@
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.3.11.4: Network security: Do not store LAN Manager hash value = Enabled -->
-  <Item>
-    <Meta>
-      <Format xmlns="syncml:metinf">int</Format>
-    </Meta>
-    <Target>
-      <LocURI>./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/NetworkSecurity_DoNotStoreLANManagerHashValueOnNextPasswordChange</LocURI>
-    </Target>
-    <Data>1</Data>
-  </Item>
-</Replace>
-<Replace>
-  <!-- 2.3.11.5: Network security: LAN Manager authentication level = NTLMv2 only (5). Refuse LM & NTLM (5) -->
+  <!-- 49.21: Network security: LAN Manager authentication level = Send NTLMv2 responses only. Refuse LM and NTLM (5) -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">int</Format>

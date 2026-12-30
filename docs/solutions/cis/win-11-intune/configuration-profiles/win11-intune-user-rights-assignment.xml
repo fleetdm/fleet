@@ -1,7 +1,8 @@
-<!-- CIS Windows 11 Intune v8.1 – User Rights Assignment (Section 2.2) -->
+<!-- CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 – User Rights Assignment -->
 <!-- SID Reference: S-1-5-6=SERVICE, S-1-5-19=LOCAL SERVICE, S-1-5-20=NETWORK SERVICE,
      S-1-5-32-544=Administrators, S-1-5-32-545=Users, S-1-5-32-546=Guests,
-     S-1-5-32-555=Remote Desktop Users, S-1-5-113=Local account -->
+     S-1-5-32-555=Remote Desktop Users, S-1-5-113=Local account,
+     S-1-5-99=RESTRICTED SERVICES\PrintSpoolerService -->
 <Replace>
   <!-- 2.2.1: Access Credential Manager as a trusted caller = No One -->
   <Item>
@@ -195,7 +196,7 @@
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.2.23: Generate security audits = LOCAL SERVICE, NETWORK SERVICE -->
+  <!-- 90.19: Generate security audits = LOCAL SERVICE, NETWORK SERVICE, RESTRICTED SERVICES\PrintSpoolerService -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -203,11 +204,11 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/GenerateSecurityAudits</LocURI>
     </Target>
-    <Data>*S-1-5-19&#xF000;*S-1-5-20</Data>
+    <Data>*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229</Data>
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.2.24: Impersonate a client after authentication = Administrators, LOCAL SERVICE, NETWORK SERVICE, SERVICE -->
+  <!-- 90.20: Impersonate a client after authentication = Administrators, LOCAL SERVICE, NETWORK SERVICE, SERVICE, RESTRICTED SERVICES\PrintSpoolerService -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -215,11 +216,11 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/ImpersonateClient</LocURI>
     </Target>
-    <Data>*S-1-5-32-544&#xF000;*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-6</Data>
+    <Data>*S-1-5-32-544&#xF000;*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-6&#xF000;*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229</Data>
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.2.25: Increase scheduling priority = Administrators -->
+  <!-- 2.2.25: Increase scheduling priority = Administrators, Window Manager\Window Manager Group -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -227,7 +228,7 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/IncreaseSchedulingPriority</LocURI>
     </Target>
-    <Data>*S-1-5-32-544</Data>
+    <Data>*S-1-5-32-544&#xF000;*S-1-5-90-0</Data>
   </Item>
 </Replace>
 <Replace>

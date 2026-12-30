@@ -1,4 +1,4 @@
-<!-- CIS Windows 11 Intune v8.1 – Windows Defender Firewall (Section 9) -->
+<!-- CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 – Windows Defender Firewall -->
 <Replace>
   <!-- 9.1.1: Domain Profile – Firewall state = On -->
   <Item>

@@ -1,4 +1,4 @@
-<!-- CIS Windows 11 Intune v8.1 – Audit Policies (Section 17) -->
+<!-- CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 – Audit Policies -->
 <Replace>
   <!-- 17.1.1: Credential Validation = Success and Failure (3) -->
   <Item>
@@ -252,7 +252,7 @@
   </Item>
 </Replace>
 <Replace>
-  <!-- 17.8.1: Sensitive Privilege Use = Success and Failure (3) -->
+  <!-- 6.23: Privilege Use: Audit Sensitive Privilege Use = Success (1) -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">int</Format>
@@ -260,7 +260,7 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/Audit/PrivilegeUse_AuditSensitivePrivilegeUse</LocURI>
     </Target>
-    <Data>3</Data>
+    <Data>1</Data>
   </Item>
 </Replace>
 <Replace>

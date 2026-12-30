@@ -1,0 +1,181 @@
+<!-- CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 – SMB (Lanman Server/Workstation), LSASS and lock screen hardening added in v5.0.0 -->
+<Replace>
+  <!-- 1.2: Allow Toasts = Block (0) -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/AboveLock/AllowToasts</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 4.10.24.1: Allow Custom SSPs and APs to be loaded into LSASS = Disabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">chr</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LocalSecurityAuthority/AllowCustomSSPsAPs</LocURI>
+    </Target>
+    <Data><![CDATA[<disabled/>]]></Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.1: Lanman Server: Audit Client Does Not Support Encryption = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/AuditClientDoesNotSupportEncryption</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.2: Lanman Server: Audit Client Does Not Support Signing = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/AuditClientDoesNotSupportSigning</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.3: Lanman Server: Audit Insecure Guest Logon = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/AuditInsecureGuestLogon</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.4: Lanman Server: Auth Rate Limiter Delay In Ms = 2000 -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/AuthRateLimiterDelayInMs</LocURI>
+    </Target>
+    <Data>2000</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.5: Lanman Server: Enable Auth Rate Limiter = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/EnableAuthRateLimiter</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.6: Lanman Server: Enable Mailslots = Disabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/EnableMailslots</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 45.7: Lanman Server: Min Smb2 Dialect = SMB 3.1.1 (785) -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanServer/MinSmb2Dialect</LocURI>
+    </Target>
+    <Data>785</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.1: Lanman Workstation: Audit Insecure Guest Logon = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/AuditInsecureGuestLogon</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.2: Lanman Workstation: Audit Server Does Not Support Encryption = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/AuditServerDoesNotSupportEncryption</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.3: Lanman Workstation: Audit Server Does Not Support Signing = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/AuditServerDoesNotSupportSigning</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.5: Lanman Workstation: Enable Mailslots = Disabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/EnableMailslots</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.6: Lanman Workstation: Min Smb2 Dialect = SMB 3.1.1 (785) -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/MinSmb2Dialect</LocURI>
+    </Target>
+    <Data>785</Data>
+  </Item>
+</Replace>
+<Replace>
+  <!-- 46.7: Lanman Workstation: Require Encryption = Enabled -->
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/LanmanWorkstation/RequireEncryption</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
