@@ -1616,8 +1616,9 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 			name        string
 			then        func(h *harness)
 			wantReports int
-			// Not reported later either: a replaced enrollment, and one Fleet refused for an hour.
-			wantPending, wantBound string
+			// Not reported later either: a replaced enrollment, and one Fleet refused for an hour. Each stays saved as moved,
+			// for a power loss that undoes the move.
+			wantMoved, wantBound string
 		}{
 			{"Fleet takes it once it links the enrollment", func(h *harness) {
 				h.client.accountReportErr = statusError(http.StatusBadRequest)
@@ -1632,11 +1633,11 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				h.step()
 				require.Equal(h.t, PhasePreparing, h.phase())
 				h.now = h.now.Add(keptReportGiveUp/2 - reportRetryMaxDelay)
-			}, 3, "", ""},
+			}, 3, "ENROLLMENT-1", "ENROLLMENT-1"},
 			{"a kept account's enrollment replaced it", func(h *harness) {
 				h.client.accountReportErr = nil
 				h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
-			}, 1, "", ""},
+			}, 1, "ENROLLMENT-1", "ENROLLMENT-1"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				h := newHarness(t)
@@ -1658,8 +1659,46 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				require.NotContains(t, h.sys.setupAccountEvents, "kept account's enrollment moved")
 				st, err := readState(filepath.Join(h.root, dirName))
 				require.NoError(t, err)
-				require.Equal(t, tc.wantPending, st.MovedEnrollmentID)
+				require.Equal(t, tc.wantMoved, st.MovedEnrollmentID)
 				require.Equal(t, tc.wantBound, st.BoundEnrollmentID)
+			})
+		}
+	})
+
+	t.Run("a power loss that undoes the move once zero-touch stopped moves it again before the setup account goes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			reportErr error
+		}{
+			{"Fleet took the report", nil},
+			{"zero-touch gave up on the report", statusError(http.StatusBadRequest)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newHarness(t)
+				st := h.runner.state
+				st.AfterReset = true
+				require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+				h.runner = h.mustNewRunner()
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.sys.keptUser = true
+				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+				h.client.accountReportErr = tc.reportErr
+				h.step()
+				if tc.reportErr != nil {
+					h.now = h.now.Add(keptReportGiveUp)
+					h.step()
+				}
+				require.Equal(t, PhaseInactive, h.phase())
+				require.Equal(t, []string{"password", "enrollment moved"}, h.sys.setupAccountEvents)
+
+				h.runner = h.mustNewRunner()
+				h.sys.enrollmentAsSetupAccount = true
+				h.sys.inSetup = false
+				h.step()
+				require.NotContains(t, h.sys.setupAccountEvents, "deleted")
+				require.Equal(t, "enrollment moved", h.sys.setupAccountEvents[len(h.sys.setupAccountEvents)-1])
+				h.step()
+				require.Equal(t, "deleted", h.sys.setupAccountEvents[len(h.sys.setupAccountEvents)-1])
 			})
 		}
 	})
