@@ -72,9 +72,7 @@ GitHub issue: [#38791](https://github.com/fleetdm/fleet/issues/38791)
 
 ### Public IP and location for mobile hosts and Apple TVs
 
-IT admins who manage devices across several offices can now see where each iPhone, iPad, Android device, and Apple TV is connecting from. Fleet shows the public IP address and location on the **Host details** page and returns `public_ip` and `geolocation` in the API. Android hosts need Fleet's Android agent. Location requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip).
-
-**Location** now links to Google Maps for every platform. If an iOS or iPadOS host reports its exact location in Lost Mode, the link opens that pin. Otherwise, it searches for the city and the state or region shown. The `geolocation` object also has new `source` and `region_iso` fields.
+IT admins who manage devices across several offices can now see the public IP address and location of each iPhone, iPad, Android device, and Apple TV. Location requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip).
 
 Learn more in the [REST API docs](https://fleetdm.com/docs/rest-api/rest-api#get-host).
 
