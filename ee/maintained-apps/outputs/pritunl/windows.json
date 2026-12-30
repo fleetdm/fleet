@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.4.4823.50",
+      "version": "1.4.4856.96",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Pritunl %' AND publisher = 'Pritunl';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pritunl %' AND publisher = 'Pritunl' AND version_compare(version, '1.4.4823.50') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pritunl %' AND publisher = 'Pritunl' AND version_compare(version, '1.4.4856.96') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'pritunl.exe');"
       },
-      "installer_url": "https://github.com/pritunl/pritunl-client/releases/download/1.4.4823.50/Pritunl.exe",
+      "installer_url": "https://github.com/pritunl/pritunl-client/releases/download/1.4.4856.96/Pritunl.exe",
       "install_script_ref": "83fd35ff",
       "uninstall_script_ref": "c81cc77c",
-      "sha256": "78b803659a260a0a40a4aaa14d7e12f136718f6b684f2bee6f5e9c5708b40d44",
+      "sha256": "c01aadb3c45258d77d25beeebaa03910b4f56495882b7fd5010e369b383ae7f9",
       "default_categories": [
         "Productivity"
       ]

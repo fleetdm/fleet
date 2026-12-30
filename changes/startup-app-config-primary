@@ -1,0 +1,1 @@
+- Fixed Fleet server startup reverting recent organization settings when the MySQL read replica is behind the primary.

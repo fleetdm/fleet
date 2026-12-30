@@ -252,6 +252,12 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 			return ctxerr.Wrap(ctx, err, "entra conditional access configured")
 		}
 
+		if stats.EntraConditionalAccessConfigured {
+			entra := appConfig.Integrations.EntraConditionalAccess
+			stats.EntraConditionalAccessIOSIPadOSEnabled = entra.EnableIOSIPadOS
+			stats.EntraConditionalAccessAdditionalChecksRequired = entra.EnableIOSIPadOS && entra.RequireAdditionalChecks
+		}
+
 		stats.GoogleConditionalAccessConfigured, err = ds.googleConditionalAccessConfigured(ctx)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "google conditional access configured")
