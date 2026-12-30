@@ -84,12 +84,17 @@ echo.
 :copy
 echo Copying zero-touch files to the %TARGET%: drive...
 set "LOG=%TEMP%\fleet-zt-copy.txt"
+set "ANSWER=%TARGET%:\Windows\Panther\Unattend\{{unattend}}"
+set "BACKUP=%TEMP%\fleet-zt-answer.xml"
 mkdir "%TARGET%:\ProgramData\Microsoft\Provisioning" >nul 2>&1
 mkdir "%TARGET%:\Windows\Panther\Unattend" >nul 2>&1
 set COPYING_ANSWER=0
 copy /y "%SOURCE%{{ppkg}}" "%TARGET%:\ProgramData\Microsoft\Provisioning\{{ppkg}}" > "%LOG%" 2>&1 || goto copy_failed
+rem An answer file already there, like an OEM's, is put back if replacing it fails.
+del /f /q "%BACKUP%" >nul 2>&1
+if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed
 set COPYING_ANSWER=1
-copy /y "%SOURCE%{{unattend}}" "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" > "%LOG%" 2>&1 || goto copy_failed
+copy /y "%SOURCE%{{unattend}}" "%ANSWER%" > "%LOG%" 2>&1 || goto copy_failed
 
 echo.
 echo Success!
@@ -114,6 +119,10 @@ echo {{specialized}}
 exit /b 1
 
 :no_windows
+rem Windows on a drive BitLocker locked can't be found. Windows' error for such a drive names BitLocker.
+set "LOCKED="
+for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined LOCKED call :check_locked %%D
+if defined LOCKED goto locked
 call :count_internal_disks
 rem On a localized WinPE, diskpart's output can't be read here: the likelier message is then the better one.
 if %ENGLISH%==1 if %INTERNAL%==0 goto no_disk
@@ -128,13 +137,19 @@ exit /b 1
 echo This computer has already booted in Windows. Zero-touch requires a computer that hasn't been turned on.
 exit /b 1
 
+:locked
+echo Failed to copy zero-touch files to %LOCKED%:.
+type "%TEMP%\fleet-zt-dir.txt"
+exit /b 1
+
 :copy_failed
 rem One file without the other, including one left by an earlier run, mustn't reach the first boot. An answer file that isn't
-rem Fleet's, like an OEM's, stays unless this run started replacing it. Fleet's gives the setup account Fleet's description.
+rem Fleet's, like an OEM's, is put back: copy /y can fail after emptying it. Putting back a read-only one fails, but it wasn't
+rem touched. Fleet's gives the setup account Fleet's description.
 del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\{{ppkg}}" >nul 2>&1
-if %COPYING_ANSWER%==0 find "<Description>{{description}}</Description>" "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" >nul 2>&1 || goto copy_failed_log
-del /f /q "%TARGET%:\Windows\Panther\Unattend\{{unattend}}" >nul 2>&1
-:copy_failed_log
+if %COPYING_ANSWER%==1 if exist "%BACKUP%" copy /y "%BACKUP%" "%ANSWER%" >nul 2>&1
+if %COPYING_ANSWER%==1 if not exist "%BACKUP%" del /f /q "%ANSWER%" >nul 2>&1
+find "<Description>{{description}}</Description>" "%ANSWER%" >nul 2>&1 && del /f /q "%ANSWER%" >nul 2>&1
 echo Failed to copy zero-touch files to %TARGET%:.
 type "%LOG%"
 exit /b 1
@@ -147,6 +162,11 @@ call :sealed %1
 if errorlevel 1 goto :eof
 set /a COUNT+=1
 set "DRIVE_%COUNT%=%1"
+goto :eof
+
+:check_locked
+dir "%1:\" >nul 2> "%TEMP%\fleet-zt-dir.txt"
+find "BitLocker" "%TEMP%\fleet-zt-dir.txt" >nul && set "LOCKED=%1"
 goto :eof
 
 :sealed
