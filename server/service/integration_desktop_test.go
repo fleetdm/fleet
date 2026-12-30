@@ -287,6 +287,14 @@ func clearRedisKey(t *testing.T, redisPool fleet.RedisPool, key string) {
 	require.NoError(t, err)
 }
 
+func clearRedisKeys(t *testing.T, redisPool fleet.RedisPool, pattern string) {
+	keys, err := redis.ScanKeys(redisPool, pattern, 100)
+	require.NoError(t, err)
+	for _, key := range keys {
+		clearRedisKey(t, redisPool, key)
+	}
+}
+
 func redisKeyExists(t *testing.T, redisPool fleet.RedisPool, key string) bool {
 	conn := redis.ConfigureDoer(redisPool, redisPool.Get())
 	defer conn.Close()
@@ -303,7 +311,7 @@ func (s *integrationTestSuite) TestRateLimitOfEndpoints() {
 
 	// Clear any previous usage of forgot_password in the test suite to start from scatch.
 	clearKeys := func() {
-		clearRedisKey(s.T(), s.redisPool, "ratelimit::forgot_password")
+		clearRedisKeys(s.T(), s.redisPool, "ratelimit::forgot_password:*")
 	}
 	clearKeys()
 	s.T().Cleanup(clearKeys)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -273,14 +272,6 @@ func (l Label) AuthzType() string {
 const (
 	LabelKind = "label"
 )
-
-type LabelQueryExecution struct {
-	ID        uint
-	UpdatedAt time.Time
-	Matches   bool
-	LabelID   uint
-	HostID    uint
-}
 
 type HostsSlice []string
 

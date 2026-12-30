@@ -473,11 +473,9 @@ type GetPolicyByIDFunc func(ctx context.Context, policyID uint) (*fleet.Policy, 
 
 type ResetPolicyFunc func(ctx context.Context, policyID uint, hostID *uint) error
 
-type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
+type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
 
 type ApplyPolicySpecsFunc func(ctx context.Context, policies []*fleet.PolicySpec) error
-
-type CountGlobalPoliciesFunc func(ctx context.Context, matchQuery string, platform string) (int, error)
 
 type AutofillPolicySqlFunc func(ctx context.Context, sql string) (description string, resolution string, err error)
 
@@ -550,8 +548,6 @@ type DeleteTeamPoliciesFunc func(ctx context.Context, teamID uint, ids []uint) (
 type ModifyTeamPolicyFunc func(ctx context.Context, teamID uint, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error)
 
 type GetTeamPolicyByIDFunc func(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error)
-
-type CountTeamPoliciesFunc func(ctx context.Context, teamID uint, matchQuery string, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (int, int, error)
 
 type LookupGeoIPFunc func(ctx context.Context, ip string) *fleet.GeoLocation
 
@@ -1706,9 +1702,6 @@ type Service struct {
 	ApplyPolicySpecsFunc        ApplyPolicySpecsFunc
 	ApplyPolicySpecsFuncInvoked bool
 
-	CountGlobalPoliciesFunc        CountGlobalPoliciesFunc
-	CountGlobalPoliciesFuncInvoked bool
-
 	AutofillPolicySqlFunc        AutofillPolicySqlFunc
 	AutofillPolicySqlFuncInvoked bool
 
@@ -1816,9 +1809,6 @@ type Service struct {
 
 	GetTeamPolicyByIDFunc        GetTeamPolicyByIDFunc
 	GetTeamPolicyByIDFuncInvoked bool
-
-	CountTeamPoliciesFunc        CountTeamPoliciesFunc
-	CountTeamPoliciesFuncInvoked bool
 
 	LookupGeoIPFunc        LookupGeoIPFunc
 	LookupGeoIPFuncInvoked bool
@@ -4107,11 +4097,11 @@ func (s *Service) ResetPolicy(ctx context.Context, policyID uint, hostID *uint) 
 	return s.ResetPolicyFunc(ctx, policyID, hostID)
 }
 
-func (s *Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (s *Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListPolicyAutomationActivitiesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, opts, status)
+	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, opts, status, hostID)
 }
 
 func (s *Service) ApplyPolicySpecs(ctx context.Context, policies []*fleet.PolicySpec) error {
@@ -4119,13 +4109,6 @@ func (s *Service) ApplyPolicySpecs(ctx context.Context, policies []*fleet.Policy
 	s.ApplyPolicySpecsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ApplyPolicySpecsFunc(ctx, policies)
-}
-
-func (s *Service) CountGlobalPolicies(ctx context.Context, matchQuery string, platform string) (int, error) {
-	s.mu.Lock()
-	s.CountGlobalPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountGlobalPoliciesFunc(ctx, matchQuery, platform)
 }
 
 func (s *Service) AutofillPolicySql(ctx context.Context, sql string) (description string, resolution string, err error) {
@@ -4378,13 +4361,6 @@ func (s *Service) GetTeamPolicyByID(ctx context.Context, teamID uint, policyID u
 	s.GetTeamPolicyByIDFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetTeamPolicyByIDFunc(ctx, teamID, policyID)
-}
-
-func (s *Service) CountTeamPolicies(ctx context.Context, teamID uint, matchQuery string, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (int, int, error) {
-	s.mu.Lock()
-	s.CountTeamPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountTeamPoliciesFunc(ctx, teamID, matchQuery, mergeInherited, automationType, platform)
 }
 
 func (s *Service) LookupGeoIP(ctx context.Context, ip string) *fleet.GeoLocation {
