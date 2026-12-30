@@ -2484,16 +2484,32 @@ func TestEarlyPatchNotificationUpdateNowPartialQueue(t *testing.T) {
 	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
 	require.False(t, dropped)
 	f.actions.acts = true
+	var queued []uint
 	f.ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _ uint, installerID uint, _ fleet.HostSoftwareInstallOptions) (string, error) {
 		if installerID == 21 {
 			return "", errors.New("queue failed")
 		}
+		queued = append(queued, installerID)
 		return "install", nil
 	}
 	_, err := f.k.OnAction(t.Context(), f.row, "update_now")
 	require.ErrorContains(t, err, "queue failed")
-	// app 10's install went out unrecorded, so the notice stays acted rather than queueing it again
-	require.Empty(t, f.actions.setStatus)
+	require.Equal(t, f.row.Status, f.actions.setStatus)
+	require.Equal(t, []uint{20}, queued)
+
+	// The install history reports app 10's install as pending, so the next press queues only app 11.
+	f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
+		return map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData{
+			{HostID: 1, SoftwareTitleID: 10}: {{Status: new(fleet.SoftwareInstallPending)}},
+		}, nil
+	}
+	f.ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _ uint, installerID uint, _ fleet.HostSoftwareInstallOptions) (string, error) {
+		queued = append(queued, installerID)
+		return "install", nil
+	}
+	_, err = f.k.OnAction(t.Context(), f.row, "update_now")
+	require.NoError(t, err)
+	require.Equal(t, []uint{20, 21}, queued)
 }
 
 func TestEarlyPatchNotificationUpdateNowSkipAndFailure(t *testing.T) {
@@ -2684,6 +2700,11 @@ func TestEarlyPatchNotificationUpdateNowErrors(t *testing.T) {
 				require.False(t, f.actions.actInvoked)
 			} else {
 				require.True(t, f.actions.actInvoked)
+			}
+			if failure == "render" || failure == "status" {
+				// the installs are out, so the notice stays acted
+				require.Empty(t, f.actions.setStatus)
+			} else if !beforeClaim {
 				require.Equal(t, f.row.Status, f.actions.setStatus)
 			}
 		})

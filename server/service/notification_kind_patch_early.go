@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
@@ -278,7 +277,7 @@ func (k *patchNotificationKind) renderEarlyView(ctx context.Context, notificatio
 	}, nil
 }
 
-func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification *notifications_api.EndUserNotification) (view *notifications_api.NotificationView, err error) {
+func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification *notifications_api.EndUserNotification) (*notifications_api.NotificationView, error) {
 	if notification.Status != notifications_api.EndUserNotificationPending && notification.Status != notifications_api.EndUserNotificationDispatched {
 		return nil, nil
 	}
@@ -296,13 +295,6 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 	if !claimed {
 		return k.renderEarlyView(ctx, notification, true)
 	}
-	// A partial queue failure leaves the installs that went out unrecorded, so handing the notice back would queue them again.
-	partialQueue := false
-	defer func() {
-		if err != nil && !partialQueue {
-			k.putPatchNotificationBack(ctx, notification)
-		}
-	}()
 	err = k.ds.WithHostLock(ctx, notification.HostID, func(ctx context.Context) error {
 		// A fleet transfer can commit between the check above and this lock, so read the apps again.
 		_, current, err := validEarlyPatchTarget(ctx, k.ds, k.notificationSvc, notification)
@@ -324,20 +316,12 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 		}
 		// Queue only the apps renderEarlyView still lists.
 		remaining, _, _ := splitUpdatedPatchNotificationApps(notification.HostID, apps, installedVersionsByTitle(versions), installs)
-		var queueErrs []error
-		queued := false
-		for _, app := range remaining {
-			inserted, err := k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, []fleet.PatchNotificationAppDetail{app}, installs, false)
-			if err != nil {
-				queueErrs = append(queueErrs, err)
-				continue
-			}
-			queued = queued || inserted
-		}
-		partialQueue = queued && len(queueErrs) > 0
-		return ctxerr.Wrap(ctx, errors.Join(queueErrs...), "queue early patch notice installs")
+		_, err = k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, remaining, installs, false)
+		return ctxerr.Wrap(ctx, err, "queue early patch notice installs")
 	})
 	if err != nil {
+		// The next press skips the installs this one queued, because the install history reports them as pending.
+		k.putPatchNotificationBack(ctx, notification)
 		return nil, ctxerr.Wrap(ctx, err, "update early patch notice apps under host lock")
 	}
 	return k.renderEarlyView(ctx, notification, true)

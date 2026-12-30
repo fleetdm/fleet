@@ -841,7 +841,6 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 	// a later pass the notification was acted on with installs still to go out.
 	var queuedTitleIDs []uint
 	var queueErrs []error
-	inserted := false
 	for _, app := range apps {
 		if app.SoftwareInstallerID == nil {
 			k.logger.InfoContext(ctx, "skipping patch notification install for software with no installer",
@@ -891,13 +890,12 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 			continue
 		}
 
-		inserted = true
 		queuedTitleIDs = append(queuedTitleIDs, app.SoftwareTitleID)
 	}
 
 	// the installs are already out, so a failure here leaves them unrecorded and a second attempt would repeat them
 	if !markQueued {
-		return inserted, errors.Join(queueErrs...)
+		return true, errors.Join(queueErrs...)
 	}
 	err = k.ds.SetPatchNotificationAppsQueued(ctx, notificationUUID, queuedTitleIDs)
 	if err != nil {
