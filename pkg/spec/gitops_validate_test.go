@@ -531,18 +531,21 @@ func TestFilterWarnings(t *testing.T) {
 	})
 }
 
-// A removed YAML key's error message comes from pkg/removednames, so every removedkey tag reachable from a GitOps file
-// needs an entry there, at the path the validator reports.
-func TestRemovedKeysRegistered(t *testing.T) {
-	t.Parallel()
-
-	found := 0
-	// Types on the current path only, so a type reached by several paths is checked under each of them.
+// walkGitOpsKeys calls visit for every key reachable from typ in a GitOps file, with the path the validator reports for its
+// parent.
+func walkGitOpsKeys(typ reflect.Type, path string, visit func(path, name string, fi fieldInfo)) {
+	// Types on the current path only, so a type reached by several paths is visited under each of them.
 	onPath := map[reflect.Type]bool{}
 	var walk func(typ reflect.Type, path string)
 	walk = func(typ reflect.Type, path string) {
-		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice {
-			typ = typ.Elem()
+		for {
+			if wrapper, ok := reflect.TypeAssert[interface{ JSONValueType() reflect.Type }](reflect.Zero(typ)); ok && typ.Kind() == reflect.Struct {
+				typ = wrapper.JSONValueType()
+			} else if typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice {
+				typ = typ.Elem()
+			} else {
+				break
+			}
 		}
 		if typ.Kind() != reflect.Struct || onPath[typ] {
 			return
@@ -550,13 +553,12 @@ func TestRemovedKeysRegistered(t *testing.T) {
 		onPath[typ] = true
 		defer delete(onPath, typ)
 		for name, fi := range knownJSONKeys(typ) {
-			if fi.removed {
-				found++
-				_, ok := removednames.Find(removednames.KindYAMLKey, path+"."+name, "")
-				assert.True(t, ok, "%s.%s has no entry in pkg/removednames", path, name)
+			pathName := cmp.Or(fi.pathName, name)
+			if !fi.removed && name != pathName {
 				continue
 			}
-			if pathName := cmp.Or(fi.pathName, name); name == pathName {
+			visit(path, name, fi)
+			if !fi.removed {
 				child := fi.typ
 				if override, ok := anyFieldTypes[typ][name]; ok {
 					child = override
@@ -565,8 +567,24 @@ func TestRemovedKeysRegistered(t *testing.T) {
 			}
 		}
 	}
-	walk(reflect.TypeFor[GitOpsControls](), "controls")
-	walk(reflect.TypeFor[GitOpsOrgSettings](), "org_settings")
-	walk(reflect.TypeFor[GitOpsFleetSettings](), "settings")
+	walk(typ, path)
+}
+
+// A removed YAML key's error message comes from pkg/removednames, so every removedkey tag reachable from a GitOps file
+// needs an entry there, at the path the validator reports.
+func TestRemovedKeysRegistered(t *testing.T) {
+	t.Parallel()
+
+	found := 0
+	visit := func(path, name string, fi fieldInfo) {
+		if fi.removed {
+			found++
+			_, ok := removednames.Find(removednames.KindYAMLKey, path+"."+name, "")
+			assert.True(t, ok, "%s.%s has no entry in pkg/removednames", path, name)
+		}
+	}
+	walkGitOpsKeys(reflect.TypeFor[GitOpsControls](), "controls", visit)
+	walkGitOpsKeys(reflect.TypeFor[GitOpsOrgSettings](), "org_settings", visit)
+	walkGitOpsKeys(reflect.TypeFor[GitOpsFleetSettings](), "settings", visit)
 	assert.Positive(t, found)
 }

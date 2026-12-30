@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 
 import { createMockActivity } from "__mocks__/activityMock";
+import { ActivityType } from "interfaces/activity";
 import { baseUrl } from "test/test-utils";
 
 export const defaultActivityHandler = http.get(baseUrl("/activities"), () => {
@@ -46,6 +47,28 @@ export const activityHandlerHasPreviousActivities = http.get(
       meta: {
         has_next_results: false,
         has_previous_results: true,
+      },
+    });
+  }
+);
+
+export const activityHandlerEntraSettingsEdited = http.get(
+  baseUrl("/activities"),
+  () => {
+    return HttpResponse.json({
+      activities: [
+        createMockActivity({
+          type: ActivityType.EditedMSEntraConditionalAccess,
+          actor_full_name: "Anna Chao",
+          details: {
+            enable_ios_ipados: true,
+            require_additional_checks: false,
+          },
+        }),
+      ],
+      meta: {
+        has_next_results: false,
+        has_previous_results: false,
       },
     });
   }
