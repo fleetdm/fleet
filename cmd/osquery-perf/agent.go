@@ -5011,8 +5011,9 @@ func main() {
 	flag.Parse()
 	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
-	// Drawn from the seed so restarted Linux hosts keep their unique software titles and versions.
-	linuxRandomBuildNumber = hostSeed{seed: *randSeed}.str("linux-build-number", stringVals, 8)
+	// Drawn from the seed so restarted Linux hosts keep their unique software titles and versions. The offset keeps
+	// containers that share a seed apart, since those titles and versions only add the host's index in its container.
+	linuxRandomBuildNumber = hostSeed{seed: *randSeed, index: *hostIndexOffset}.str("linux-build-number", stringVals, 8)
 
 	seedSet := false
 	flag.Visit(func(f *flag.Flag) { seedSet = seedSet || f.Name == "seed" })
