@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -313,8 +315,10 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 
 	s.DoRaw("PATCH", configURL, payload, http.StatusOK)
 	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusUnprocessableEntity)
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false,"require_additional_checks":false}}}`), http.StatusOK)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false}}}`), http.StatusOK)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{RequireAdditionalChecks: true}, getSettings())
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":true}}}`), http.StatusUnprocessableEntity)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusOK)
 	require.Zero(t, getSettings())
 	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
 }
@@ -371,6 +375,129 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessIOSCompliance
 	setEnabled(true, "", http.StatusInternalServerError)
 	require.False(t, getEnabled())
 	require.Len(t, calls, 3)
+}
+
+func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessAppleMobileSync() {
+	t := s.T()
+	ctx := t.Context()
+	old := conditionalAccessSetWaitTime
+	conditionalAccessSetWaitTime = time.Millisecond
+	t.Cleanup(func() { conditionalAccessSetWaitTime = old })
+
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftCreateIntegration(ctx, testEntraTenantID, "test-secret"))
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+	setReporting := func(enabled bool) {
+		s.DoRaw("PATCH", "/api/latest/fleet/config",
+			fmt.Appendf(nil, `{"integrations":{"entra_conditional_access":{"enable_ios_ipados":%t}}}`, enabled), http.StatusOK)
+	}
+	setReporting(true)
+	t.Cleanup(func() {
+		setReporting(false)
+		require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.Background()))
+	})
+
+	exec := func(stmt string, args ...any) {
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, stmt, args...)
+			return err
+		})
+	}
+	newRegisteredHost := func(name string) *fleet.Host {
+		h := test.NewHost(t, s.ds, name, "", uuid.NewString(), uuid.NewString(), time.Now(), test.WithPlatform("ios"))
+		require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, h.ID, false, true, s.server.URL, true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
+		exec(`INSERT INTO nano_devices (id, authenticate, platform) VALUES (?, 'test', 'ios')`, h.UUID)
+		exec(`INSERT INTO nano_enrollments (id, device_id, type, topic, push_magic, token_hex, token_update_tally)
+			VALUES (?, ?, 'Device', 'topic', 'magic', 'token', 1)`, h.UUID, h.UUID)
+		_, err := s.ds.CreateHostConditionalAccessStatus(ctx, h.ID, "entra-"+name, name+"@example.com", true)
+		require.NoError(t, err)
+		return h
+	}
+	setEnrolled := func(h *fleet.Host, enrolled bool) {
+		exec(`UPDATE nano_enrollments SET enabled = ? WHERE id = ?`, enrolled, h.UUID)
+	}
+	registered := func(h *fleet.Host) bool {
+		var n int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, h.ID)
+		})
+		return n > 0
+	}
+
+	type report struct {
+		deviceID, upn, deviceName string
+		managed, compliant        bool
+	}
+	var (
+		reports   []report
+		uploadErr error
+		receipt   = "receipt"
+	)
+	proxy := &mockedConditionalAccessMicrosoftProxy{
+		setComplianceStatusFunc: func(
+			_ context.Context, _, _, deviceID, upn string, managed bool, deviceName, _, _, _ string, compliant bool, _ time.Time,
+		) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
+			reports = append(reports, report{deviceID, upn, deviceName, managed, compliant})
+			return &conditional_access_microsoft_proxy.SetComplianceStatusResponse{MessageID: "receipt"}, uploadErr
+		},
+		getMessageStatusFunc: func(context.Context, string, string, string) (*conditional_access_microsoft_proxy.GetMessageStatusResponse, error) {
+			return &conditional_access_microsoft_proxy.GetMessageStatusResponse{
+				MessageID: receipt, Status: conditional_access_microsoft_proxy.MessageStatusCompleted,
+			}, nil
+		},
+	}
+	svc := &Service{ds: s.ds, logger: slog.New(slog.DiscardHandler), conditionalAccessMicrosoftProxy: proxy}
+	syncCtx := license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	runSync := func() ([]report, error) {
+		reports = nil
+		err := svc.SyncAppleMobileConditionalAccess(syncCtx)
+		return reports, err
+	}
+	requireReports := func(want ...report) {
+		got, err := runSync()
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+
+	phone := newRegisteredHost("phone")
+	compliant := report{"entra-phone", "phone@example.com", phone.DisplayName(), true, true}
+	notCompliant := report{"entra-phone", "phone@example.com", phone.DisplayName(), false, false}
+	setEnrolled(phone, false)
+	requireReports(notCompliant)
+	requireReports()
+
+	// Microsoft applies a report but Fleet never gets the confirmation. The phone then goes back to
+	// its last confirmed status, which Entra no longer has.
+	setEnrolled(phone, true)
+	receipt = "lost"
+	got, err := runSync()
+	require.Error(t, err)
+	require.Equal(t, []report{compliant}, got)
+	setEnrolled(phone, false)
+	receipt = "receipt"
+	requireReports(notCompliant)
+	requireReports()
+
+	// A phone deleted while compliant stays registered until Entra has been told.
+	setEnrolled(phone, true)
+	requireReports(compliant)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", phone.ID), nil, http.StatusOK)
+	uploadErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusInternalServerError}
+	got, err = runSync()
+	require.Error(t, err)
+	require.Equal(t, []report{notCompliant}, got)
+	require.True(t, registered(phone))
+	uploadErr = nil
+	requireReports(notCompliant)
+	require.False(t, registered(phone))
+	requireReports()
+
+	// If its user is no longer in Entra, there's no access to withdraw.
+	departed := newRegisteredHost("departed")
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", departed.ID), nil, http.StatusOK)
+	uploadErr = fmt.Errorf("set compliance status response failed: %w", &conditional_access_microsoft_proxy.StatusError{Code: http.StatusNotFound})
+	requireReports(report{"entra-departed", "departed@example.com", departed.DisplayName(), false, false})
+	require.False(t, registered(departed))
 }
 
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessBasicSetup() {

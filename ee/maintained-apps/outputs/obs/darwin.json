@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "33.0.3",
+      "version": "33.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.obsproject.obs-studio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.obsproject.obs-studio' AND version_compare(bundle_short_version, '33.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.obsproject.obs-studio' AND version_compare(bundle_short_version, '33.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.obsproject.obs-studio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn-fastly.obsproject.com/downloads/obs-studio-33.0.3-macos-apple.dmg",
+      "installer_url": "https://cdn-fastly.obsproject.com/downloads/obs-studio-33.1.0-macos-apple.dmg",
       "install_script_ref": "d328e57b",
       "uninstall_script_ref": "fc737aa5",
-      "sha256": "92212873b6f84c54285203cac3f846590ac00dfad76b312cf266100ff5edf0c8",
+      "sha256": "c881f919b9f5e44f5021828828f519ee7d08f4a1b3bf86a42c5495f306aa33a2",
       "default_categories": [
         "Productivity"
       ]

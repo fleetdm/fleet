@@ -100,6 +100,7 @@ func main() {
 		shellCommand,
 		entraDeviceTokenCommand,
 		windowsSignInBrokerCommand,
+		windowsMDMEnrollCommand,
 	}
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{
@@ -1037,6 +1038,9 @@ func orbitAction(c *cli.Context) error {
 		update.ApplyRememberedAgentNames(c.String("root-dir"))
 	}
 
+	// Also after the early update check, so a failure here can't block updates.
+	shareFleetURLFile(c)
+
 	// Clear leftover files from updates
 	if err := filepath.Walk(c.String("root-dir"), func(path string, info fs.FileInfo, err error) error {
 		// Ignore anything not containing .old extension
@@ -1089,6 +1093,7 @@ func orbitAction(c *cli.Context) error {
 	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
 	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
 	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
+	orbitHostInfo.WindowsZeroTouchInstallKey = windowsZeroTouchInstallKey(c.String("root-dir"), windowsZeroTouch, serviceStop)
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {
 		log.Debug().Err(err).Msg("read autopilot device id")
@@ -1618,8 +1623,8 @@ func orbitAction(c *cli.Context) error {
 			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 
 	case "windows":
-		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(
-			windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient)
+		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency,
+			orbitHostInfo.HardwareUUID, orbitClient, zeroTouchMDMEnroll(zeroTouchRunner.Load()))
 		registerConfigReceiver(orbitClient, &gate, "windows mdm enrollment receiver", mdmEnrollment, hostManagement)
 		registerConfigReceiver(orbitClient, &gate, "windows mdm sync receiver",
 			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency), hostManagement)
@@ -3086,6 +3091,28 @@ func writeOrbitFile(contents string, orbitRoot string, fileName string) error {
 // Fleet URL originally came from a config profile, which was subsequently removed.
 func writeFleetURL(contents string, orbitRoot string) error {
 	return writeOrbitFile(contents, orbitRoot, constant.FleetURLFileName)
+}
+
+// shareFleetURLFile makes the Fleet URL file readable on Macs configured via a
+// configuration profile. A failure is only logged, so it never blocks startup.
+func shareFleetURLFile(c *cli.Context) {
+	if runtime.GOOS != "darwin" || !c.Bool("use-system-configuration") {
+		return
+	}
+	if err := makeFleetURLFileReadable(c.String("root-dir")); err != nil {
+		log.Error().Err(err).Msg("make fleet URL file world-readable")
+	}
+}
+
+// makeFleetURLFileReadable lets Fleet Desktop, which runs as the logged-in user, read the
+// Fleet URL file. The URL isn't sensitive: it's already world-readable in the
+// configuration profile and the orbit launchd plist.
+func makeFleetURLFileReadable(orbitRoot string) error {
+	err := os.Chmod(filepath.Join(orbitRoot, constant.FleetURLFileName), constant.DefaultWorldReadableFileMode)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("chmod fleet URL file: %w", err)
+	}
+	return nil
 }
 
 // serverOverridesRunner is a oklog.Group runner that polls for configuration overrides from Fleet.

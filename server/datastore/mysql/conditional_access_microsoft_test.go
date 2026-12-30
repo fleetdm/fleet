@@ -22,6 +22,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
 		{"AppleMobile", testAppleMobileConditionalAccess},
 		{"AppleMobileTransfer", testAppleMobileConditionalAccessTransfer},
+		{"AppleMobileDeleteHosts", testAppleMobileConditionalAccessDeleteHosts},
 	}
 
 	for _, c := range cases {
@@ -47,51 +48,184 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 		return &team.ID
 	}
 	src, dst := newTeam("source"), newTeam("destination")
-	add := func(name, platform string, teamID *uint, verified bool) *fleet.Host {
+	addEnrolled := func(name, platform string, teamID *uint, verified bool, enroll func(h *fleet.Host)) *fleet.Host {
 		h := newTestHostWithPlatform(t, ds, name, platform, teamID)
-		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		enroll(h)
 		_, err := ds.CreateHostConditionalAccessStatus(ctx, h.ID, h.UUID, "test@example.com", verified)
 		require.NoError(t, err)
 		return h
+	}
+	add := func(name, platform string, teamID *uint, verified bool) *fleet.Host {
+		return addEnrolled(name, platform, teamID, verified, func(h *fleet.Host) { nanoEnrollAndSetHostMDMData(t, ds, h, false) })
 	}
 	phone := add("phone", "ios", src, true)
 	tablet := add("tablet", "ipados", nil, true)
 	mac := add("mac", "darwin", src, true)
 	unverified := add("unverified", "ios", src, false)
 	disconnected := add("disconnected", "ipados", src, true)
+	accountDriven := addEnrolled("account-driven", "ios", src, true, func(h *fleet.Host) { nanoEnrollUserDeviceAndSetHostMDMData(t, ds, h) })
+	for _, h := range []*fleet.Host{phone, disconnected} {
+		require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, h.ID, true, true))
+	}
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", disconnected.UUID)
 	require.NoError(t, err)
-	require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, phone.ID, true, true))
+	_, _, err = ds.MDMTurnOff(ctx, disconnected.UUID)
+	require.NoError(t, err)
+	before, err := ds.ListAppleMobileConditionalAccessHosts(ctx, disconnected.ID-1, 1)
+	require.NoError(t, err)
+	require.Len(t, before, 1)
 
-	ids := []uint{phone.ID, tablet.ID, mac.ID, unverified.ID, disconnected.ID}
+	ids := []uint{phone.ID, tablet.ID, mac.ID, unverified.ID, disconnected.ID, accountDriven.ID}
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(dst, ids).WithBatchSize(2)))
 	var retained []uint
 	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &retained, "SELECT host_id FROM microsoft_compliance_partner_host_statuses ORDER BY host_id"))
-	require.Equal(t, []uint{phone.ID, tablet.ID}, retained)
+	require.Equal(t, []uint{phone.ID, tablet.ID, disconnected.ID, accountDriven.ID}, retained)
 
 	// Keep the last report for the phone and the pending registration for the iPad.
 	rows, err := ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 4)
 	require.True(t, *rows[0].Compliant)
 	require.Nil(t, rows[1].Compliant)
 	require.Equal(t, tablet.UUID, rows[1].DeviceID)
 	require.Equal(t, dst, rows[1].TeamID)
+	require.True(t, rows[3].ConnectedToFleet)
+	require.True(t, rows[3].AccountDriven)
+	require.False(t, rows[0].AccountDriven)
+
+	// Entra keeps the last report, so a host that stops being managed keeps its registration until
+	// the sync withdraws its access. A report sent before the transfer can still be confirmed.
+	require.False(t, rows[2].ConnectedToFleet)
+	require.True(t, *rows[2].Compliant)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before[0].HostConditionalAccessStatus, false, false))
+	rows, err = ds.ListAppleMobileConditionalAccessHosts(ctx, disconnected.ID-1, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.False(t, *rows[0].Managed)
+	require.False(t, *rows[0].Compliant)
 
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{phone.ID})))
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
 	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = false
 	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
-	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(src, []uint{tablet.ID})))
-	_, err = ds.LoadHostConditionalAccessStatus(ctx, tablet.ID)
-	require.True(t, fleet.IsNotFound(err))
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(src, []uint{tablet.ID, disconnected.ID, accountDriven.ID})))
+	for _, h := range []*fleet.Host{tablet, disconnected, accountDriven} {
+		_, err = ds.LoadHostConditionalAccessStatus(ctx, h.ID)
+		require.True(t, fleet.IsNotFound(err))
+	}
 	rows, err = ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, phone.UUID, rows[0].DeviceID)
 	require.Nil(t, rows[0].TeamID)
 	require.False(t, rows[0].ConnectedToFleet)
+}
+
+func testAppleMobileConditionalAccessDeleteHosts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	setReporting := func(enabled bool) {
+		cfg, err := ds.AppConfig(ctx)
+		require.NoError(t, err)
+		cfg.ServerSettings.ServerURL = "https://fleet.example.com"
+		cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = enabled
+		require.NoError(t, ds.SaveAppConfig(ctx, cfg))
+	}
+	setReporting(true)
+	add := func(name, platform string, verified bool) *fleet.Host {
+		h := newTestHostWithPlatform(t, ds, name, platform, nil)
+		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		_, err := ds.CreateHostConditionalAccessStatus(ctx, h.ID, "entra-"+name, name+"@example.com", verified)
+		require.NoError(t, err)
+		return h
+	}
+	list := func() []fleet.AppleMobileConditionalAccessHost {
+		rows, err := ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 100)
+		require.NoError(t, err)
+		return rows
+	}
+	rowHostIDs := func() []uint {
+		var ids []uint
+		require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &ids, "SELECT host_id FROM microsoft_compliance_partner_host_statuses ORDER BY host_id"))
+		return ids
+	}
+
+	phone := add("phone", "ios", true)
+	tablet := add("tablet", "ipados", true)
+	mac := add("mac", "darwin", true)
+	unverified := add("unverified", "ios", false)
+	kept := add("kept", "ios", true)
+	notCompliant := add("not-compliant", "ios", true)
+	neverReported := add("never-reported", "ios", true)
+	other := newTestHostWithPlatform(t, ds, "other", "darwin", nil)
+	checkIn := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	setNanoSeenTime(t, ds, phone.UUID, checkIn)
+	for _, h := range []*fleet.Host{phone, tablet, mac, unverified, kept} {
+		require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, h.ID, true, true))
+	}
+	require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, notCompliant.ID, true, false))
+	before := list()
+	require.Len(t, before, 5)
+	require.False(t, before[0].HostDeleted)
+
+	phone, err := ds.Host(ctx, phone.ID)
+	require.NoError(t, err)
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, mac.ID, unverified.ID, notCompliant.ID, neverReported.ID}))
+	// Deleting them again, alone or along with other hosts, keeps their rows until they are reported.
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{phone.ID}))
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{tablet.ID, other.ID}))
+	require.Equal(t, []uint{phone.ID, tablet.ID, kept.ID, neverReported.ID}, rowHostIDs(), "devices Entra may consider compliant are kept")
+	after := list()
+	require.Len(t, after, 4)
+	require.True(t, after[3].HostDeleted)
+	require.Nil(t, after[3].Compliant)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &after[3].HostConditionalAccessStatus, false, false))
+	require.True(t, after[0].HostDeleted)
+	require.False(t, after[0].ConnectedToFleet)
+	require.Equal(t, new(true), after[0].Compliant)
+	require.Equal(t, "entra-phone", after[0].DeviceID)
+	require.Equal(t, "phone@example.com", after[0].UserPrincipalName)
+	require.Equal(t, "ios", after[0].Platform)
+	require.Equal(t, before[0].OSVersion, after[0].OSVersion)
+	require.Equal(t, before[0].DisplayName, after[0].DisplayName)
+	require.True(t, checkIn.Equal(after[0].LastCheckInTime))
+	require.Equal(t, "ipados", after[1].Platform)
+	require.Equal(t, new(true), after[1].Compliant)
+	require.False(t, after[2].HostDeleted)
+
+	// A report prepared before the deletion must not be sent, nor settle the row if it already was.
+	current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &before[1].HostConditionalAccessStatus)
+	require.NoError(t, err)
+	require.False(t, current)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before[1].HostConditionalAccessStatus, false, false))
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &before[1].HostConditionalAccessStatus, true, true))
+	require.Equal(t, new(true), list()[1].Compliant)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &after[1].HostConditionalAccessStatus, false, false))
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &after[2].HostConditionalAccessStatus, false, false))
+	require.Equal(t, []uint{phone.ID, kept.ID}, rowHostIDs(), "only the reported deleted host's row is removed")
+
+	// A sign-in that finishes after the host is deleted doesn't bring the registration back.
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "entra-new", "phone@example.com", true)
+	require.True(t, fleet.IsNotFound(err), "err: %v", err)
+
+	// Deleting a host assigned to Fleet in Apple Business restores it as pending, with no OS version.
+	// Entra must still be told with the last known one, even if the pending host is deleted too.
+	require.NotEmpty(t, before[0].OSVersion)
+	for range 2 {
+		require.NoError(t, ds.RestoreMDMApplePendingDEPHost(ctx, phone))
+		pending := list()[0]
+		require.Equal(t, phone.ID, pending.HostID)
+		require.False(t, pending.HostDeleted)
+		require.False(t, pending.ConnectedToFleet)
+		require.Equal(t, before[0].OSVersion, pending.OSVersion)
+		require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+		require.Equal(t, before[0].OSVersion, list()[0].OSVersion)
+	}
+
+	setReporting(false)
+	require.NoError(t, ds.DeleteHost(ctx, kept.ID))
+	require.Equal(t, []uint{phone.ID}, rowHostIDs())
 }
 
 func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
@@ -152,9 +286,26 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.False(t, revoked[0].ConnectedToFleet)
 	require.True(t, *revoked[0].Compliant)
 
+	// Clearing the report before an upload doesn't stop that upload from being confirmed.
+	for range 2 {
+		current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &revoked[0].HostConditionalAccessStatus)
+		require.NoError(t, err)
+		require.True(t, current)
+		cleared := list(0, 1)
+		require.Nil(t, cleared[0].Managed)
+		require.Nil(t, cleared[0].Compliant)
+		require.Equal(t, revoked[0].UpdatedAt, cleared[0].UpdatedAt)
+	}
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, true, true))
+	require.True(t, *list(0, 1)[0].Compliant)
+	revoked = list(0, 10)
+
 	// An in-flight response must not settle a new registration after a wipe.
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "new-id", upn, true)
 	require.NoError(t, err)
+	current, err := ds.ClearAppleMobileConditionalAccessReport(ctx, &revoked[0].HostConditionalAccessStatus)
+	require.NoError(t, err)
+	require.False(t, current)
 	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, false, false))
 	latest := list(0, 10)
 	require.Len(t, latest, 2)
@@ -527,4 +678,24 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	assertDeviceID(win2.ID, "macDeviceID")
+
+	// The registration of a deleted iPhone is kept until Entra is told, but the device can come back
+	// as a new host before that. Only a verified claim takes its device ID.
+	cfg, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = true
+	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "phoneDeviceID", "user4@example.com", true)
+	require.NoError(t, err)
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	assertDeviceID(phone.ID, "phoneDeviceID")
+	recreated := newTestHostWithPlatform(t, ds, "recreated", "ios", nil)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, recreated.ID, "phoneDeviceID", "user4@example.com", false)
+	require.ErrorAs(t, err, &conflictErr)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, recreated.ID, "phoneDeviceID", "user4@example.com", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(recreated.ID, "phoneDeviceID")
+	assertDeviceID(phone.ID, "")
 }

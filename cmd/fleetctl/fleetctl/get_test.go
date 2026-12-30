@@ -3785,11 +3785,20 @@ func TestGetConfigAgentOptionsSSOAndSMTP(t *testing.T) {
     }
   }
 }`)
+	// Populate SMTPSettings with distinguishable sensitive values so the
+	// observer cases can prove credentials and host details don't leak.
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{
 			AgentOptions: &agentOpts,
 			SSOSettings:  &fleet.SSOSettings{},
-			SMTPSettings: &fleet.SMTPSettings{},
+			SMTPSettings: &fleet.SMTPSettings{
+				SMTPConfigured:    true,
+				SMTPSenderAddress: "noreply@example.com",
+				SMTPServer:        "smtp.example.com",
+				SMTPPort:          587,
+				SMTPUserName:      "smtpuser",
+				SMTPPassword:      "smtpsecretpassword",
+			},
 		}, nil
 	}
 
@@ -3820,8 +3829,16 @@ func TestGetConfigAgentOptionsSSOAndSMTP(t *testing.T) {
 				Email:      "go@example.com",
 				GlobalRole: ptr.String(fleet.RoleObserverPlus),
 			},
+			// Non-admins now see smtp_settings carrying only the configured
+			// flag so the My account Email gate can read it. sso_settings,
+			// credentials, host, and port must stay out.
 			checkOutput: func(output string) bool {
-				return !strings.Contains(output, "sso_settings") && !strings.Contains(output, "smtp_settings")
+				return !strings.Contains(output, "sso_settings") &&
+					strings.Contains(output, "smtp_settings") &&
+					!strings.Contains(output, "smtp.example.com") &&
+					!strings.Contains(output, "smtpsecretpassword") &&
+					!strings.Contains(output, "noreply@example.com") &&
+					!strings.Contains(output, "smtpuser")
 			},
 		},
 		{
@@ -3835,7 +3852,12 @@ func TestGetConfigAgentOptionsSSOAndSMTP(t *testing.T) {
 				Teams:      []fleet.UserTeam{{Role: fleet.RoleObserver}},
 			},
 			checkOutput: func(output string) bool {
-				return !strings.Contains(output, "sso_settings") && !strings.Contains(output, "smtp_settings")
+				return !strings.Contains(output, "sso_settings") &&
+					strings.Contains(output, "smtp_settings") &&
+					!strings.Contains(output, "smtp.example.com") &&
+					!strings.Contains(output, "smtpsecretpassword") &&
+					!strings.Contains(output, "noreply@example.com") &&
+					!strings.Contains(output, "smtpuser")
 			},
 		},
 	} {

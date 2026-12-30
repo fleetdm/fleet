@@ -9,9 +9,9 @@ MDM commands can be sent to Apple (macOS, iOS, iPadOS), Windows, and Android hos
 
 ## Step 1: Create an MDM command payload
 
-An MDM command payload can be created in mulitple ways.
+You can use AI to write the payload. To set it up, see [Connect your AI tool to Fleet](https://fleetdm.com/guides/connect-your-ai-tool-to-fleet). To find the command you need, see Fleet's [MDM commands reference](https://fleetdm.com/mdm-commands).
 
-For Apple devices, the payload is a  `.plist` that can be copied like this example from [Apple's developer documentation](https://developer.apple.com/documentation/devicemanagement/remove-profile-command), created with the [iMazing Profile Editor](https://imazing.com/profile-editor) or exported from a 3rd party MDM solution.
+For Apple devices, the payload is a `.plist`. You can copy an example from [Apple's developer documentation](https://developer.apple.com/documentation/devicemanagement/remove-profile-command) or export one from another MDM solution.
 
 For Windows, the payload is standard `xml` and command options can be referenced in the [Microsoft CSP Policy docuementation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider).
 

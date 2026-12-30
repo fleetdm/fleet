@@ -6461,9 +6461,11 @@ func writeGitOpsFile(t *testing.T, dir, cfg string) string {
 }
 
 func TestGitOpsEULASetting(t *testing.T) {
+	fixturesDir := t.TempDir()
+
 	// Create a temporary PDF file
 	pdfContent := []byte("%PDF-1\npdf-test")
-	tmpPDF, err := os.CreateTemp(t.TempDir(), "*.pdf")
+	tmpPDF, err := os.CreateTemp(fixturesDir, "*.pdf")
 	require.NoError(t, err)
 	// Write a minimal valid PDF header so the file is recognized as a PDF.
 	_, err = tmpPDF.Write(pdfContent)
@@ -6472,7 +6474,7 @@ func TestGitOpsEULASetting(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create an invalid temp PDF file
-	tmpInvalidPDF, err := os.CreateTemp(t.TempDir(), "*.txt")
+	tmpInvalidPDF, err := os.CreateTemp(fixturesDir, "*.txt")
 	require.NoError(t, err)
 	_, err = tmpInvalidPDF.Write([]byte("not-a-pdf"))
 	require.NoError(t, err)
@@ -6693,11 +6695,10 @@ func TestGitOpsEULASetting(t *testing.T) {
 				return nil
 			}
 
-			dir := t.TempDir()
-			cfgPath := writeGitOpsFile(t, dir, tt.cfg)
+			cfgPath := writeGitOpsFile(t, fixturesDir, tt.cfg)
 
 			// these mocks are defined in the individual test cases
-			tt.mockSetup(t, ds, dir)
+			tt.mockSetup(t, ds, fixturesDir)
 
 			// Dry run
 			out, err := runAppNoChecks([]string{"gitops", "-f", cfgPath, "--dry-run"})
@@ -7346,6 +7347,21 @@ software: null
 	require.NoError(t, err)
 	_, err = teamFile.WriteString(fmt.Sprintf(teamConfig, teamName, 1, 2))
 	require.NoError(t, err)
+
+	// A dry run checks the certificates of the fleet, which doesn't exist yet, without comparing them with the Unassigned ones.
+	ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions,
+	) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+		var templates []*fleet.CertificateTemplateResponseSummary
+		if teamID == 0 {
+			templates = append(templates, &fleet.CertificateTemplateResponseSummary{ID: 1, Name: "Unassigned", CertificateAuthorityId: 1})
+		}
+		return templates, &fleet.PaginationMetadata{}, nil
+	}
+	out, err := runAppNoChecks([]string{"gitops", "-f", teamFile.Name(), "--dry-run"})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "[+] would've applied 2 Android certificates")
+	require.NotContains(t, out.String(), "would've deleted 1 Android certificate")
+	require.Empty(t, createdCertificates)
 
 	// Run GitOps
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamFile.Name()})
@@ -9396,7 +9412,8 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 	setupDefaultTeamConfigMocks(ds)
 
 	// Create a setup experience script file on disk
-	scriptFile, err := os.CreateTemp(t.TempDir(), "*.sh")
+	dir := t.TempDir()
+	scriptFile, err := os.CreateTemp(dir, "*.sh")
 	require.NoError(t, err)
 	_, err = scriptFile.WriteString(`echo "setup script"`)
 	require.NoError(t, err)
@@ -9414,7 +9431,7 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 			return nil, nil
 		}
 
-		teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		teamFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = teamFile.WriteString(fmt.Sprintf(`
 controls:
@@ -9443,7 +9460,7 @@ software:
 	})
 
 	t.Run("no team", func(t *testing.T) {
-		globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		globalFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = globalFile.WriteString(fmt.Sprintf(`
 agent_options:
@@ -9458,7 +9475,7 @@ reports:
 `, fleetServerURL, orgName))
 		require.NoError(t, err)
 
-		noTeamFilePath := filepath.Join(t.TempDir(), "unassigned.yml")
+		noTeamFilePath := filepath.Join(dir, "unassigned.yml")
 		noTeamFile, err := os.Create(noTeamFilePath)
 		require.NoError(t, err)
 		_, err = noTeamFile.WriteString(fmt.Sprintf(`name: Unassigned
@@ -10898,7 +10915,7 @@ software:
 `)
 		appConfig := &fleet.EnrichedAppConfig{}
 		appConfig.License = license
-		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {})
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {}, spec.GitOpsOptions{RootDir: dir})
 		require.NoError(t, err)
 		require.Len(t, parsed.Software.AppStoreApps, 1)
 		app := parsed.Software.AppStoreApps[0]

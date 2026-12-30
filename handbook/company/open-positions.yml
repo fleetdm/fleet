@@ -142,7 +142,7 @@
   hiringManagerName: Luke Heath
   hiringManagerGithubUsername: lukeheath
   hiringManagerLinkedInUrl: https://www.linkedin.com/in/lukeheath/
-  onTargetEarnings: "$170,000 - $210,000"
+  onTargetEarnings: "$160,000 - $225,000+"
   responsibilities: |
     - 👥 Lead multiple cross-functional [product groups](https://fleetdm.com/handbook/company/product-groups) of product designers, tech leads, QA engineers, and software engineers.
     - 🚀 Own day-to-day progress and release planning, keeping high-quality changes flowing to customers.
@@ -163,30 +163,30 @@
     - 🟢 Results: You prioritize keeping it simple and avoid preemptive structure.
     - ➕ Bonus: Cybersecurity or IT background.
 
-- jobTitle: 🐋 Channel Manager, EMEA
-  department: Sales
-  hiringManagerName: Chaz MacLaughlin
-  hiringManagerLinkedInUrl: https://www.linkedin.com/in/chazmaclaughlin/
-  hiringManagerGithubUsername: chazmac6
-  onTargetEarnings: '$200,000 - $280,000'
-  responsibilities: |
-    - 🤝 Develop and nurture strong, productive relationships with channel partners, executives, and sales teams, acting as the primary liaison for Fleet.
-    - 📈 Execute Fleet's channel strategy, supporting partner acquisition and achieving revenue targets through partner organizations.
-    - 🎯 Facilitate and manage joint selling initiatives between channel partners and Fleet's direct sales team, ensuring seamless coordination and minimizing conflict.
-    - 🚀 Support the development and launch of new partner offerings and go-to-market strategies, identifying opportunities for incremental joint revenue and ensuring partner compliance with programs and agreements.
-    - 🌐 Collaborate extensively with internal teams such as Product Marketing, Product Design, Customer Success, and Engineering, as well as external stakeholders, to enhance product offerings, provide partner feedback, and capture market opportunities.
-    - 🧠 Understand the market dynamics, industry-specific trends, and landscapes to bring new insights and solutions that foster sustainable business growth through the channel.
-    - 🦢 Work with the Product Design, Customer Success, and Engineering teams to facilitate feature development based on channel and prospect asks.
-    - 🤝 Collaborate with Product Marketing to help execute and track campaigns, to achieve quarterly pipeline and revenue targets.
-  experience: |
-    - 🦉 Proven experience in channel sales or partner management, ideally within B2B SaaS or enterprise technology, with a track record of driving revenue through partnerships.
-    - 🗣️ Exceptional communication, negotiation, and relationship-building skills, with the ability to influence key decision-makers and stakeholders at all levels.
-    - ⚙️ System-oriented thinker with a hands-on approach, capable of supporting process improvements and operational efficiency within a channel ecosystem.
-    - ⚡ Agile and adaptable, thriving in a fast-paced, results-driven, remote-first environment while managing multiple priorities and complex projects.
-    - 🧑‍💻 Love technology and can explain how things work in detail, with experience marketing to or working with IT engineers, security engineers, or DevOps teams.
-    - 🧪 Experience with Slack, Salesforce, Google Suite, GitHub, and other tools in an all-remote setting.
-    - ✈️ Travel: This role requires approximately 30% travel for customer and partner meetings, industry events, and internal meetings.
-    - ➕ Bonus: Direct experience with Fleet, MDM, osquery or SQL query writing, and working with Client Platform Engineering, SRE, or Security Engineering teams.
+#- jobTitle: 🐋 Channel Manager, EMEA
+#  department: Sales
+#  hiringManagerName: Chaz MacLaughlin
+#  hiringManagerLinkedInUrl: https://www.linkedin.com/in/chazmaclaughlin/
+#  hiringManagerGithubUsername: chazmac6
+#  onTargetEarnings: '$200,000 - $280,000'
+#  responsibilities: |
+#    - 🤝 Develop and nurture strong, productive relationships with channel partners, executives, and sales teams, acting as the primary liaison for Fleet.
+#    - 📈 Execute Fleet's channel strategy, supporting partner acquisition and achieving revenue targets through partner organizations.
+#    - 🎯 Facilitate and manage joint selling initiatives between channel partners and Fleet's direct sales team, ensuring seamless coordination and minimizing conflict.
+#    - 🚀 Support the development and launch of new partner offerings and go-to-market strategies, identifying opportunities for incremental joint revenue and ensuring partner compliance with programs and agreements.
+#    - 🌐 Collaborate extensively with internal teams such as Product Marketing, Product Design, Customer Success, and Engineering, as well as external stakeholders, to enhance product offerings, provide partner feedback, and capture market opportunities.
+#    - 🧠 Understand the market dynamics, industry-specific trends, and landscapes to bring new insights and solutions that foster sustainable business growth through the channel.
+#    - 🦢 Work with the Product Design, Customer Success, and Engineering teams to facilitate feature development based on channel and prospect asks.
+#    - 🤝 Collaborate with Product Marketing to help execute and track campaigns, to achieve quarterly pipeline and revenue targets.
+#  experience: |
+#    - 🦉 Proven experience in channel sales or partner management, ideally within B2B SaaS or enterprise technology, with a track record of driving revenue through partnerships.
+#    - 🗣️ Exceptional communication, negotiation, and relationship-building skills, with the ability to influence key decision-makers and stakeholders at all levels.
+#    - ⚙️ System-oriented thinker with a hands-on approach, capable of supporting process improvements and operational efficiency within a channel ecosystem.
+#    - ⚡ Agile and adaptable, thriving in a fast-paced, results-driven, remote-first environment while managing multiple priorities and complex projects.
+#    - 🧑‍💻 Love technology and can explain how things work in detail, with experience marketing to or working with IT engineers, security engineers, or DevOps teams.
+#    - 🧪 Experience with Slack, Salesforce, Google Suite, GitHub, and other tools in an all-remote setting.
+#    - ✈️ Travel: This role requires approximately 30% travel for customer and partner meetings, industry events, and internal meetings.
+#    - ➕ Bonus: Direct experience with Fleet, MDM, osquery or SQL query writing, and working with Client Platform Engineering, SRE, or Security Engineering teams.
 
 - jobTitle: 🐋 Account Executive
   department: Sales
@@ -275,6 +275,34 @@
 #  - 🦉 5+ years of work experience managing relationships with enterprise customers in the device management space. Experience with executing and tracking results tied to customer escalations, customer renewals, and customer expansion opportunities.
 #  - 🛠️ You are outgoing, enjoy being customer facing, and have a passion for problem solving while assisting external stakeholders.
 #  - ➕ Bonus: Familiarity with osquery, SQLite, GitOps workflows, Terraform, Tines and open source projects. Experience working with IT, SRE, CPE, or SecOps teams.
+
+- jobTitle: 🚀 Quality Assurance Engineer
+  department: Engineering
+  hiringManagerName: Andrey Kizimenko
+  hiringManagerGithubUsername: AndreyKizimenko
+  hiringManagerLinkedInUrl: https://www.linkedin.com/in/andrey-kizimenko-988900214/
+  onTargetEarnings: "$80,000 - $160,000"
+  responsibilities: |
+    - 🤝 Work as the embedded quality assurance engineer in a [product group](https://fleetdm.com/handbook/company/product-groups#current-product-groups), alongside a product designer, engineering manager, tech lead, and software engineers.
+    - 🧪 Develop and execute testing plans based on feature specifications, outlining step-by-step actions for each user role to confirm that features function as intended.
+    - 🚀 Perform manual testing of newly developed features on all supported devices, platforms, and browsers.
+    - 🐞 Identify, document, and report any bugs or unusual behavior, creating and assigning bug tickets to the appropriate engineering manager for resolution.
+    - 🔧 Verify that bugs have been resolved after engineers have addressed them, repeating the testing process as needed.
+    - 💨 Conduct smoke testing before each release.
+    - 🌟 Contribute to the overall success of your product group by ensuring users receive valuable new features that work as intended.
+  experience: |
+    - 💭 3-5 years of experience in a product quality, QA, or testing role.
+    - 💖 Proficient in creating comprehensive testing plans.
+    - 🎯 Strong attention to detail and ability to identify inconsistencies or deviations from specifications.
+    - 🌐 Experience in manual testing across various devices, platforms, and browsers.
+    - 💡 Excellent communication and collaboration skills, with the ability to work closely with engineering and product teams.
+    - 🏃‍♂️ Familiarity with agile, continuous-flow development processes.
+    - 🤖 You use AI tools (Claude, Copilot, etc.) in your daily workflow to move faster and produce better work.
+    - 👥 A customer-centric mindset, focusing on delivering value and a positive user experience.
+    - 🤝 Collaboration: You work best in a participatory, team-based environment.
+    - 🛠️ Technical: You understand the software development processes.
+    - 🟣 Openness: You are flexible and open to new ideas and ways of working.
+    - ➕ Bonus: Cybersecurity or IT background.
 
 - jobTitle: 🚀 Software Engineer
   department: Engineering

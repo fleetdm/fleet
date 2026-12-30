@@ -2428,6 +2428,12 @@ def exp_code(sig, value):
     return EXP_CODES[max(0, min(sig["cap"], int(value // sig["step"])))]
 
 
+def meets(score, cutoff):
+    """Whether a score reaches a cutoff, by the whole number the pages show. Same as base.js's
+    meets(): halves round up, where Python's round() would take 80.5 to 80."""
+    return int(score + 0.5) >= cutoff
+
+
 def exp_scorer(cfg):
     """score(block, platform) -> (composite or None, {category: score}) for one
     computer-day. Same arithmetic, in the same order, as the page's scorer."""
@@ -2684,7 +2690,7 @@ def build_experience(snap, hist, pages, page_hists, scoring=None, scoring_source
                 continue
             d = (start + dt.timedelta(days=di)).isoformat()
             count_into(day_rows.setdefault(d, {}), fleet, plat, scored=1, score10=round(comp * 10),
-                       good=int(comp >= cfg["target"]),
+                       good=int(meets(comp, cfg["target"])),
                        **{f"c_{c}": round(v * 10) for c, v in cats.items()}, **{f"n_{c}": 1 for c in cats})
     kept = {d: v for d, v in (hist.get("trend") or {}).items() if d < start.isoformat()}
     hist["trend"] = trim_daily({**kept, **day_rows}, TREND_DAYS, today)
@@ -2832,24 +2838,27 @@ def page_files(data):
 
 
 def render(templates, page, data):
-    """The page's HTML and {published path: encoded text} for its data files. A
-    dashboard's script waits for dexReady() to fetch them."""
+    """The page's HTML and {published path: encoded text} for its data files. Each page's
+    script runs inside dexReady(): it waits for the data files, and its names stay its own
+    when base.js swaps one page for another without a reload."""
     def read(name):
         with open(os.path.join(templates, name)) as f:
             return f.read()
     page_html = read(f"{page}.html")
+    # In the page itself, so the top nav draws before the data arrives.
+    nav = {k: data.get(k) for k in ("page", "links", "logo")}
     if page in INLINE_PAGES:
         head, files = data, {}
         if len(dumps(data)) > INLINE_RAW_LIMIT:
             # generated_at stays readable: the routine checks it in the live page.
-            head = {"generated_at": data["generated_at"], "__gz__": encode(data)}
+            head = {"generated_at": data["generated_at"], **nav, "__gz__": encode(data)}
     else:
         files = page_files(data)
-        head = {"__parts__": list(files)}
-    if "__gz__" in head or "__parts__" in head:
-        start = page_html.index("<script>", page_html.index("/*__BASE_JS__*/")) + len("<script>")
-        end = page_html.index("</script>", start)
-        page_html = page_html[:start] + "\ndexReady(function () {" + page_html[start:end] + "});\n" + page_html[end:]
+        head = {**nav, "__parts__": list(files)}
+    tag = '<script id="dex-page">'
+    start = page_html.index(tag) + len(tag)
+    end = page_html.index("</script>", start)
+    page_html = page_html[:start] + "\ndexReady(function (leave) {" + page_html[start:end] + "});\n" + page_html[end:]
     blob = dumps(head).replace("</", "<\\/")
     return (page_html
             .replace("{{DEX_TITLE}}", html.escape(TITLE))

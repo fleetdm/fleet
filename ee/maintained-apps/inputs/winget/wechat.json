@@ -1,8 +1,10 @@
 {
   "name": "WeChat",
   "slug": "wechat/windows",
-  "package_identifier": "Tencent.WeChat",
+  "package_identifier": "Tencent.WeChat.Universal",
   "unique_identifier": "WeChat",
+  "exists_query": "SELECT 1 FROM programs WHERE name IN ('WeChat', '微信') AND publisher = '腾讯科技(深圳)有限公司';",
+  "open_process_names": ["wechat.exe", "weixin.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

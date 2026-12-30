@@ -1,4 +1,5 @@
 import {
+  act,
   render as rtlRender,
   screen,
   waitFor,
@@ -13,6 +14,7 @@ import createMockConfig from "__mocks__/configMock";
 import { notify } from "components/ToastNotification";
 import { AppContext, IAppContext, initialState } from "context/app";
 import { ConditionalAccessGoogleState, IConfig } from "interfaces/config";
+import configAPI from "services/entities/config";
 import mockServer from "test/mock-server";
 import { baseUrl, createCustomRenderer } from "test/test-utils";
 
@@ -37,6 +39,18 @@ const triggerConditionalAccessHandler = http.post(
 
 const TEST_TENANT_ID = "abcdefg";
 const TEST_OKTA_IDP_ID = "okta-idp-123";
+
+// The card header also shows the provider name, so scope to the
+// "connected" line, whose provider name carries the ID tooltip.
+const getConnectedProviderName = (name: string) => {
+  const line = screen
+    .getAllByText(/conditional access connected/)
+    .find((el) => el.textContent?.includes(name));
+  if (!line) {
+    throw new Error(`No connected line for ${name}`);
+  }
+  return within(line).getByText(name);
+};
 
 const updateConfigHandler = http.patch(baseUrl("/config"), () => {
   return HttpResponse.json(
@@ -277,6 +291,9 @@ describe("Conditional access", () => {
           )
         ).toBeInTheDocument();
       });
+      expect(
+        screen.getByRole("heading", { level: 3, name: /^Microsoft Entra/ })
+      ).toBeInTheDocument();
     });
 
     it("Opens the Okta modal when clicking Connect on Okta card", async () => {
@@ -550,7 +567,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
 
       const { user } = render(<ConditionalAccess />);
 
-      const entraCopy = screen.getByText(/Microsoft Entra/);
+      const entraCopy = getConnectedProviderName("Microsoft Entra");
       expect(entraCopy).toBeInTheDocument();
       expect(
         screen.getByText(/conditional access connected/)
@@ -625,6 +642,40 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       });
     });
 
+    it.each([
+      { fleet: "a fleet", id: 3, query: "&fleet_id=3" },
+      { fleet: "Unassigned", id: 0, query: "&fleet_id=0" },
+      { fleet: "All fleets", id: -1, query: "" },
+    ])(
+      "keeps the selected fleet in the Entra settings policies link ($fleet)",
+      async ({ fleet, id, query }) => {
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: {
+            app: {
+              isPremiumTier: true,
+              currentTeam: { id, name: fleet },
+              config: createMockConfig({
+                conditional_access: {
+                  ...EMPTY_CONDITIONAL_ACCESS,
+                  microsoft_entra_tenant_id: TEST_TENANT_ID,
+                  microsoft_entra_connection_configured: true,
+                },
+              }),
+            },
+          },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        expect(
+          screen.getByRole("link", { name: "Policies > Manage automations" })
+        ).toHaveAttribute(
+          "href",
+          `/policies/manage?manage_automations=1${query}`
+        );
+      }
+    );
+
     it("clears additional checks when iOS/iPadOS is turned off", async () => {
       const baseConfig = createMockConfig({
         conditional_access: {
@@ -660,6 +711,60 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(additional).toHaveAttribute("aria-disabled", "true");
     });
 
+    it.each([{ outcome: "succeeds" }, { outcome: "fails" }])(
+      "keeps a reopened Entra settings modal when an earlier save $outcome after Cancel",
+      async ({ outcome }) => {
+        const succeeds = outcome === "succeeds";
+        const config = createMockConfig({
+          conditional_access: {
+            ...EMPTY_CONDITIONAL_ACCESS,
+            microsoft_entra_tenant_id: TEST_TENANT_ID,
+            microsoft_entra_connection_configured: true,
+          },
+        });
+        let finishSave: () => void = () => undefined;
+        const saveHeld = new Promise<void>((resolve) => {
+          finishSave = resolve;
+        });
+        const updateSpy = jest
+          .spyOn(configAPI, "update")
+          .mockImplementation(async () => {
+            await saveHeld;
+            if (!succeeds) {
+              throw new Error("save failed");
+            }
+            return config;
+          });
+        const setConfig = jest.fn();
+        const render = createCustomRenderer({
+          withBackendMock: true,
+          context: { app: { isPremiumTier: true, config, setConfig } },
+        });
+        const { user } = render(<ConditionalAccess />);
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await user.click(screen.getByRole("button", { name: "Settings" }));
+        await user.click(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        );
+
+        await act(async () => {
+          finishSave();
+          await Promise.allSettled([updateSpy.mock.results[0].value]);
+        });
+        updateSpy.mockRestore();
+
+        // The save went through, so its result is kept even with the modal closed.
+        expect(setConfig).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+        expect(
+          screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+        ).toBeChecked();
+        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.error).not.toHaveBeenCalled();
+      }
+    );
+
     it("Shows Okta as configured when all Okta fields are present", async () => {
       const mockConfig = createMockConfig({
         conditional_access: {
@@ -685,7 +790,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
 
       const { user } = render(<ConditionalAccess />);
 
-      const oktaCopy = screen.getByText(/Okta/);
+      const oktaCopy = getConnectedProviderName("Okta");
       expect(oktaCopy).toBeInTheDocument();
       expect(
         screen.getByText(/conditional access connected/)
@@ -788,7 +893,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
 
       const { user } = render(<ConditionalAccess />);
 
-      const entraCopy = screen.getByText(/Microsoft Entra/);
+      const entraCopy = getConnectedProviderName("Microsoft Entra");
       expect(entraCopy).toBeInTheDocument();
 
       await user.hover(entraCopy);
@@ -796,7 +901,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
         expect(screen.getByText(TEST_TENANT_ID)).toBeInTheDocument();
       });
 
-      const oktaCopy = screen.getByText(/Okta/);
+      const oktaCopy = getConnectedProviderName("Okta");
       expect(oktaCopy).toBeInTheDocument();
       await user.hover(oktaCopy);
       await waitFor(() => {
@@ -833,7 +938,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
 
       const { user } = render(<ConditionalAccess />);
 
-      const oktaCopy = screen.getByText(/Okta/);
+      const oktaCopy = getConnectedProviderName("Okta");
       expect(oktaCopy).toBeInTheDocument();
       expect(
         screen.getByText(/conditional access connected/)
@@ -861,6 +966,59 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       ).toBeGreaterThan(0);
       expect(
         screen.getByRole("button", { name: "Cancel" })
+      ).toBeInTheDocument();
+    });
+
+    it("Shows the provider name and platform icons on connected Okta and Entra cards", async () => {
+      const mockConfig = createMockConfig({
+        conditional_access: {
+          microsoft_entra_tenant_id: TEST_TENANT_ID,
+          microsoft_entra_connection_configured: true,
+          okta_idp_id: TEST_OKTA_IDP_ID,
+          okta_assertion_consumer_service_url: "https://example.com/acs",
+          okta_audience_uri: "https://example.com",
+          okta_certificate: "cert-data",
+          bypass_disabled: false,
+        },
+      });
+
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPremiumTier: true,
+            config: mockConfig,
+          },
+        },
+      });
+
+      const { user } = render(<ConditionalAccess />);
+
+      const oktaHeading = screen.getByRole("heading", {
+        level: 3,
+        name: /^Okta/,
+      });
+      expect(
+        within(oktaHeading).getByTestId("darwin-icon")
+      ).toBeInTheDocument();
+      expect(
+        within(oktaHeading).getByTestId("windows-icon")
+      ).toBeInTheDocument();
+
+      const entraHeading = screen.getByRole("heading", {
+        level: 3,
+        name: /^Microsoft Entra/,
+      });
+      expect(
+        within(entraHeading).getByTestId("darwin-icon")
+      ).toBeInTheDocument();
+      expect(
+        within(entraHeading).getByTestId("windows-icon")
+      ).toBeInTheDocument();
+
+      await user.hover(within(oktaHeading).getByTestId("darwin-icon"));
+      expect(
+        await screen.findByText("Supported for macOS and Windows")
       ).toBeInTheDocument();
     });
   });
@@ -918,7 +1076,13 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(
         modal.getByRole("checkbox", { name: "Require additional checks" })
       ).toHaveAttribute("aria-disabled", "true");
-      expect(modal.getByRole("button", { name: "Save" })).toBeDisabled();
+      const save = modal.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+
+      await user.hover(save);
+      expect(
+        await modal.findByText("(GitOps mode enabled)")
+      ).toBeInTheDocument();
     });
 
     it("Keeps bypass Save disabled when GitOps flips on with a dirty form (isolates the GitOps gate from the unchanged-form check)", async () => {
@@ -1393,6 +1557,26 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
   });
 
   describe("Google", () => {
+    it("Shows the provider name and platform icons on the connected card", async () => {
+      const { user } = renderGoogle(createGoogleConfig("connected"));
+
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: /^Google/,
+      });
+      ["android-icon", "ios-icon", "ipados-icon"].forEach((testId) => {
+        expect(within(heading).getByTestId(testId)).toBeInTheDocument();
+      });
+      expect(
+        screen.getByText(/conditional access connected/)
+      ).toBeInTheDocument();
+
+      await user.hover(within(heading).getByTestId("android-icon"));
+      expect(
+        await screen.findByText("Supported for Android, iOS, and iPadOS")
+      ).toBeInTheDocument();
+    });
+
     it("Shows inline errors and makes no request when submitting empty fields", async () => {
       let posted = false;
       mockServer.use(

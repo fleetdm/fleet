@@ -14,7 +14,7 @@ import CustomLink from "components/CustomLink";
 import TableDataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import PageDescription from "components/PageDescription";
-import TableContainer from "components/TableContainer";
+import { Table } from "components/Table";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -31,11 +31,52 @@ import { getGitOpsModeTipContent } from "utilities/helpers";
 import CreateFleetModal from "./components/CreateFleetModal";
 import DeleteFleetModal from "./components/DeleteFleetModal";
 import RenameFleetModal from "./components/RenameFleetModal";
-import { generateTableHeaders, generateDataSet } from "./FleetTableConfig";
+import {
+  generateFleetsColumns,
+  generateDataSet,
+  IFleetTableData,
+} from "./FleetTableConfig";
 import { getFleetNameError } from "./helpers";
 
 const baseClass = "manage-fleets";
 const noFleetsClass = "no-fleets";
+
+// Primo and GitOps modes both disable creation; `disabledTooltip` carries
+// the reason copy (null when enabled). Used as both the Table's
+// actionButton and the empty-state primaryButton (with a layout className).
+interface IAddFleetButtonProps {
+  disabledTooltip: React.ReactNode;
+  onClick: () => void;
+  className?: string;
+}
+
+const AddFleetButton = ({
+  disabledTooltip,
+  onClick,
+  className,
+}: IAddFleetButtonProps): JSX.Element => {
+  const button = (
+    <Button
+      disabled={!!disabledTooltip}
+      onClick={onClick}
+      className={className}
+    >
+      Add fleet
+    </Button>
+  );
+  if (!disabledTooltip) return button;
+  return (
+    <TooltipWrapper
+      tipContent={disabledTooltip}
+      position="top"
+      underline={false}
+      showArrow
+      tipOffset={8}
+    >
+      {button}
+    </TooltipWrapper>
+  );
+};
 
 interface IManageFleetsPageProps {
   router: InjectedRouter;
@@ -67,11 +108,9 @@ const ManageFleetsPage = ({
     !!config?.partnerships?.enable_primo ||
     !!(config?.gitops?.gitops_mode_enabled && config?.gitops?.repository_url);
 
-  // Open the create modal when arriving with ?create_fleet=1 (e.g., from
-  // the command palette). Gate on the same predicate as the in-page
-  // button — the param alone must not bypass Primo/GitOps restrictions.
-  // Wait for config to load before evaluating so the deep link can't
-  // slip through while isCreateFleetDisabled is still a stale false.
+  // Open the create modal when arriving with ?create_fleet=1 (e.g., from the
+  // command palette). Gate on the same predicate as the in-page button, and
+  // wait for config so a stale false can't slip through.
   useEffect(() => {
     if (location.query.create_fleet !== "1") return;
     if (!config) return;
@@ -119,37 +158,26 @@ const ManageFleetsPage = ({
     }
   );
 
-  // TODO: Cleanup useCallbacks, add missing dependencies, use state setter functions, e.g.,
-  // `setShowCreateFleetModal((prevState) => !prevState)`, instead of including state
-  // variables as dependencies for toggles, etc.
-
   const toggleCreateFleetModal = useCallback(() => {
-    setShowCreateFleetModal(!showCreateFleetModal);
+    setShowCreateFleetModal((v) => !v);
     setBackendValidators({});
-  }, [showCreateFleetModal, setShowCreateFleetModal, setBackendValidators]);
+  }, []);
 
-  const toggleDeleteFleetModal = useCallback(
-    (fleet?: IFleet) => {
-      setShowDeleteFleetModal(!showDeleteFleetModal);
-      fleet ? setFleetEditing(fleet) : setFleetEditing(undefined);
-    },
-    [showDeleteFleetModal, setShowDeleteFleetModal, setFleetEditing]
-  );
+  const toggleDeleteFleetModal = useCallback((fleet?: IFleet) => {
+    setShowDeleteFleetModal((v) => !v);
+    setFleetEditing(fleet);
+  }, []);
 
-  const toggleRenameFleetModal = useCallback(
-    (fleet?: IFleet) => {
-      setShowRenameFleetModal(!showRenameFleetModal);
-      setBackendValidators({});
-      fleet ? setFleetEditing(fleet) : setFleetEditing(undefined);
-    },
-    [
-      showRenameFleetModal,
-      setShowRenameFleetModal,
-      setFleetEditing,
-      setBackendValidators,
-    ]
-  );
+  const toggleRenameFleetModal = useCallback((fleet?: IFleet) => {
+    setShowRenameFleetModal((v) => !v);
+    setBackendValidators({});
+    setFleetEditing(fleet);
+  }, []);
 
+  // Completion handlers close modals explicitly instead of toggling them.
+  // Toggling is racy against user-initiated cancel mid-request: Cancel closes
+  // the modal, then the request's success/error toggle flips closed -> open,
+  // reopening the dismissed modal.
   const onCreateSubmit = useCallback(
     (formData: IFleetFormData) => {
       setIsUpdatingFleets(true);
@@ -158,7 +186,7 @@ const ManageFleetsPage = ({
         .then(() => {
           notify.success(`Successfully created ${formData.name}.`);
           setBackendValidators({});
-          toggleCreateFleetModal();
+          setShowCreateFleetModal(false);
           refetchMe();
           refetchFleets();
         })
@@ -170,14 +198,15 @@ const ManageFleetsPage = ({
             notify.error("Could not create fleet. Please try again.", {
               response: createError,
             });
-            toggleCreateFleetModal();
+            setShowCreateFleetModal(false);
+            setBackendValidators({});
           }
         })
         .finally(() => {
           setIsUpdatingFleets(false);
         });
     },
-    [toggleCreateFleetModal, refetchMe, refetchFleets]
+    [refetchMe, refetchFleets]
   );
 
   const onDeleteSubmit = useCallback(() => {
@@ -200,22 +229,17 @@ const ManageFleetsPage = ({
           setIsUpdatingFleets(false);
           refetchMe();
           refetchFleets();
-          toggleDeleteFleetModal();
+          setShowDeleteFleetModal(false);
+          setFleetEditing(undefined);
         });
     }
-  }, [
-    currentTeam,
-    fleetEditing,
-    refetchMe,
-    refetchFleets,
-    setCurrentTeam,
-    toggleDeleteFleetModal,
-  ]);
+  }, [currentTeam, fleetEditing, refetchMe, refetchFleets, setCurrentTeam]);
 
   const onRenameSubmit = useCallback(
     (formData: IFleetFormData) => {
       if (formData.name === fleetEditing?.name) {
-        toggleRenameFleetModal();
+        setShowRenameFleetModal(false);
+        setFleetEditing(undefined);
       } else if (fleetEditing) {
         setIsUpdatingFleets(true);
         teamsAPI
@@ -225,7 +249,8 @@ const ManageFleetsPage = ({
               `Successfully updated fleet name to ${formData.name}.`
             );
             setBackendValidators({});
-            toggleRenameFleetModal();
+            setShowRenameFleetModal(false);
+            setFleetEditing(undefined);
             refetchFleets();
           })
           .catch((updateError: unknown) => {
@@ -244,7 +269,7 @@ const ManageFleetsPage = ({
           });
       }
     },
-    [fleetEditing, toggleRenameFleetModal, refetchFleets]
+    [fleetEditing, refetchFleets]
   );
 
   const onActionSelection = useCallback(
@@ -262,25 +287,22 @@ const ManageFleetsPage = ({
     [toggleRenameFleetModal, toggleDeleteFleetModal]
   );
 
-  const tableHeaders = useMemo(() => generateTableHeaders(onActionSelection), [
+  const tableColumns = useMemo(() => generateFleetsColumns(onActionSelection), [
     onActionSelection,
   ]);
   const tableData = useMemo(() => (fleets ? generateDataSet(fleets) : []), [
     fleets,
   ]);
 
-  const renderFleetCount = useCallback(() => {
-    return <TableCount name="fleets" count={fleets?.length} />;
-  }, [fleets]);
-
-  const disabledPrimaryActionTooltip = (() => {
+  const getDisabledPrimaryActionTooltip = (): React.ReactNode => {
     if (!isCreateFleetDisabled) return null;
     if (config?.partnerships?.enable_primo) return PRIMO_TOOLTIP;
     if (config?.gitops?.repository_url) {
       return getGitOpsModeTipContent(config.gitops.repository_url);
     }
     return null;
-  })();
+  };
+  const disabledPrimaryActionTooltip = getDisabledPrimaryActionTooltip();
 
   return (
     <div className={baseClass}>
@@ -297,59 +319,37 @@ const ManageFleetsPage = ({
           </>
         }
       />
-      {loadingFleetsError ? (
-        <TableDataError />
-      ) : (
-        <TableContainer
-          columnConfigs={tableHeaders}
+      {loadingFleetsError && <TableDataError />}
+      {!loadingFleetsError && (
+        <Table<IFleetTableData>
+          ariaLabel="Fleets"
+          columns={tableColumns}
           data={tableData}
+          getRowId={(fleet) => String(fleet.id)}
           isLoading={isFetchingFleets}
-          defaultSortHeader="name"
-          defaultSortDirection="asc"
-          actionButton={{
-            name: "create fleet",
-            buttonText: "Add fleet",
-            variant: "default",
-            onClick: toggleCreateFleetModal,
-            hideButton: false,
-            disabledTooltipContent: disabledPrimaryActionTooltip,
-          }}
-          resultsTitle="fleets"
-          emptyComponent={() => {
-            const rawButton = (
-              <Button
-                disabled={!!disabledPrimaryActionTooltip}
-                onClick={toggleCreateFleetModal}
-                className={`${noFleetsClass}__create-button`}
-              >
-                Add fleet
-              </Button>
-            );
-            const primaryButton = disabledPrimaryActionTooltip ? (
-              <TooltipWrapper
-                tipContent={disabledPrimaryActionTooltip}
-                position="top"
-                underline={false}
-                showArrow
-                tipOffset={8}
-              >
-                {rawButton}
-              </TooltipWrapper>
-            ) : (
-              rawButton
-            );
-            return (
-              <EmptyState
-                header="No fleets yet"
-                info="Add a fleet to add hosts and assign users."
-                primaryButton={primaryButton}
-              />
-            );
-          }}
-          showMarkAllPages={false}
-          isAllPagesSelected={false}
-          isClientSidePagination
-          renderCount={renderFleetCount}
+          // Client-side pagination, uncontrolled. All columns unsortable today
+          // (sort bundle omitted). Name cell has its own <Link>; no row-wide nav.
+          pagination={{ defaultValue: { pageIndex: 0, pageSize: 20 } }}
+          countContent={<TableCount name="fleets" count={fleets?.length} />}
+          actionButton={
+            <AddFleetButton
+              disabledTooltip={disabledPrimaryActionTooltip}
+              onClick={toggleCreateFleetModal}
+            />
+          }
+          emptyContent={
+            <EmptyState
+              header="No fleets yet"
+              info="Add a fleet to add hosts and assign users."
+              primaryButton={
+                <AddFleetButton
+                  disabledTooltip={disabledPrimaryActionTooltip}
+                  onClick={toggleCreateFleetModal}
+                  className={`${noFleetsClass}__add-button`}
+                />
+              }
+            />
+          }
         />
       )}
       {showCreateFleetModal && (

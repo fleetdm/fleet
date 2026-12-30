@@ -448,6 +448,12 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 			kept:   []string{"cert-uuid-value"},
 		},
 		{
+			name:   "windows zero-touch install key",
+			value:  fleet.EnrollOrbitRequest{HardwareUUID: "hardware-uuid-value", WindowsZeroTouchInstallKey: "install-key-value"},
+			masked: []string{"install-key-value"},
+			kept:   []string{"hardware-uuid-value"},
+		},
+		{
 			name:   "manual enrollment URL",
 			value:  getDeviceMDMManualEnrollProfileResponse{EnrollURL: "https://fleet.example.com/api/mdm/apple/enroll?enroll_secret=enroll-secret-value"},
 			masked: []string{"enroll-secret-value"},

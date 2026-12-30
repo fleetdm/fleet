@@ -134,6 +134,15 @@ Fleet uses "Non-Disclosure Agreements" (NDAs) to protect the company and the com
 4. If the customer agrees to our standard NDA with no changes, notify the CFO in the [#help-finance Slack channel](https://fleetdm.slack.com/archives/C047N5L6EGH) that the customer is using our standard NDA "as-is".
 
 
+### Give an account access to the trust center
+
+Accounts with an active NDA on file can access Fleet's [trust center](https://trust.fleetdm.com/). To give an account access, follow these steps:
+1. Confirm that there's an active, signed NDA between Fleet and the account's organization [saved in Google Drive](https://drive.google.com/drive/folders/1ee6E2wwhUL8F5qTRGUleJ9HeWjSRj5xm?usp=drive_link). If not, [send an NDA](https://fleetdm.com/handbook/sales#send-an-nda) first.
+2. In Salesforce, navigate to the account and select the **Invoicing & Legal** tab.
+3. In the **Legal** section, check **Has signed NDA?** and save. Anyone with the account's email domain can now access the trust center.
+4. Let your contact know they can now access the trust center using their work email address.
+
+
 ### Close a new customer deal
 
 Once an order form has been signed by both Fleet and the new customer, create and complete a ["🤝 Sale" issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%23g-sales&projects=&template=3-sale.md&title=New+customer%3A+_____________).
