@@ -1653,6 +1653,7 @@ module.exports.routes = {
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
   'GET /learn-more-about/os-settings': '/os-settings',
   'GET /learn-more-about/autopilot-account-type': '/guides/windows-mdm-setup#force-a-standard-user-account',
+  'GET /learn-more-about/android-app-updates': '/guides/install-app-store-apps#google-play-android2',
 
 
   // Sitemap
