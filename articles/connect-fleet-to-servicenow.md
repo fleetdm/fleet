@@ -94,7 +94,7 @@ ServiceNow identifies an installation by its name and version on a computer. If 
 Fleet sends the publisher and install date when it knows them:
 
 - **Publisher:** Fleet sends the software's publisher (`vendor`). When Fleet doesn't know it (for example, Homebrew formulae and Go binaries), `publisher` is left blank. For DEB packages, it's the package maintainer, which is often the distribution's team.
-- **Install date:** Fleet sends when it first saw this version of the software on the host (`installed_at`), which isn't necessarily when it was installed. When Fleet doesn't know, `install_date` is left blank instead of guessed.
+- **Install date:** Fleet sends when it first saw this version of the software on the host (`last_installed_at`), which isn't necessarily when it was installed. When Fleet doesn't know, `install_date` is left blank instead of guessed.
 
 Learn which software Fleet collects on each platform in the [software inventory reference](https://fleetdm.com/guides/software-inventory-reference).
 
@@ -105,7 +105,7 @@ Learn which software Fleet collects on each platform in the [software inventory 
 - **Deleted hosts:** When a host is deleted from Fleet, Fleet stops updating its CI but doesn't delete it, so your audit history stays intact. Use your normal CMDB process to retire it.
 - **Removed software:** When software is no longer installed, Fleet deletes its installation record. Fleet only deletes records whose discovery source is `Fleet`, so records from other sources are left alone. This requires the `sam_developer` role.
 - **Changes only:** The first sync sends all hosts and software. After that, each hourly sync sends only the computers and software installation records that changed since the last successful sync. Every write goes through IRE, so this keeps the load on your ServiceNow instance low. If a sync fails, the next sync catches up on everything that changed since the last success. **Last used** is compared by day, so an app opened many times in one day is updated at most once. Fleet also re-sends each online host's computer record once a day, so **Most recent discovery** stays current.
-- **Failed syncs:** If a sync fails, Fleet records a `failed_servicenow_sync` activity in the activity feed with ServiceNow's error response. A sync fails when Fleet can't connect or ServiceNow rejects every record. If ServiceNow rejects only some records, Fleet logs them and retries them on the next sync. To avoid noise, Fleet records the activity once when syncs start failing, not on every hourly run. Fleet records it again only if a sync succeeds and then fails again. Fleet keeps retrying every hour, and the Fleet server logs include details for debugging. To get alerts, [stream activities](https://fleetdm.com/docs/configuration/fleet-server-configuration#activity-enable-audit-log) to your log destination or SIEM.
+- **Failed syncs:** If a sync fails, Fleet records a `failed_servicenow_sync` activity in the activity feed with ServiceNow's error response. A sync fails when Fleet can't connect or ServiceNow rejects every record. If your instance has SAM, a sync also fails when the integration user is missing the `sam_developer` role: Fleet can't read the software installation table, or can't delete the records of uninstalled software. The activity names the role, and Fleet still syncs everything else. If ServiceNow rejects only some records, Fleet logs them and retries them on the next sync. To avoid noise, Fleet records the activity once when syncs start failing, not on every hourly run. Fleet records it again only if a sync succeeds and then fails again. Fleet keeps retrying every hour, and the Fleet server logs include details for debugging. To get alerts, [stream activities](https://fleetdm.com/docs/configuration/fleet-server-configuration#activity-enable-audit-log) to your log destination or SIEM.
 
 ## Field mapping reference
 
@@ -129,7 +129,7 @@ Learn which software Fleet collects on each platform in the [software inventory 
 | Software installations | `name`, `version`, and publisher | `discovery_model` | Reference lookup | Requires SAM Professional. Its normalization matches or creates the discovery model. |
 | Software installations | `vendor` | `publisher` | Attribute | Left blank when Fleet doesn't know the publisher. |
 | Software installations | `installed_versions[].installed_paths` | `install_location` | Attribute | The first path in alphanumeric order. ServiceNow keeps the first 100 characters. |
-| Software installations | `installed_versions[].installed_at` | `install_date` | Attribute | When Fleet first saw this version on the host. Left blank when Fleet doesn't know. |
+| Software installations | `installed_versions[].last_installed_at` | `install_date` | Attribute | When Fleet first saw this version on the host. Left blank when Fleet doesn't know. |
 | Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. Compared by day, so it's updated at most once a day. |
 | Software installations | Present in Fleet's latest inventory | `active` | Attribute | Always `true`. When the software is no longer installed, Fleet deletes the record. |
 | Software installations | `Fleet` | `discovery_source` | Attribute | |
