@@ -1584,7 +1584,7 @@ func orbitAction(c *cli.Context) error {
 	)
 
 	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
-		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
+		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"), orbitClient.TriggerOrbitRestart,
 	)
 	registerConfigReceiver(orbitClient, &gate, "scripts receiver", scriptConfigReceiver, hostManagement)
 
@@ -1784,8 +1784,7 @@ func orbitAction(c *cli.Context) error {
 
 	// These options must go after '--flagfile' to not allow users to change their values
 	// on their flagfiles.
-	hostIdentifier := c.String("host-identifier")
-	options = append(options, osquery.WithFlags([]string{"--host-identifier", hostIdentifier}))
+	options = append(options, osquery.WithFlags(osqueryFlagsAfterFlagfile(c.String("host-identifier"), osqueryLogPath, scriptsEnabledFn())))
 	options = append(options, optionsAfterFlagfile...)
 
 	// Route osquery's distributed queries through orbit's extension plugin.
@@ -2119,6 +2118,18 @@ func orbitAction(c *cli.Context) error {
 
 	close(appDoneCh) // Signal to indicate runners have just ended
 	return nil
+}
+
+// osqueryFlagsAfterFlagfile returns the osquery flags orbit passes after --flagfile, so that the flagfile, which holds the
+// command_line_flags from Fleet's agent options, can't override them.
+func osqueryFlagsAfterFlagfile(hostIdentifier, osqueryLogPath string, scriptsEnabled bool) []string {
+	flags := []string{"--host-identifier", hostIdentifier}
+	if !scriptsEnabled {
+		// Repeat WithLogPath's --logger_path, since the last value wins. Without scripts, the log directory is set on the host
+		// (--osquery-log-path), not by Fleet.
+		flags = append(flags, "--logger_path", osqueryLogPath)
+	}
+	return flags
 }
 
 // startZeroTouch starts Windows zero-touch before the calls that wait on Fleet's answers (the update checks give up offline): the

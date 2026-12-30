@@ -30,6 +30,16 @@
     gap: $pad-medium;
   }
 
+  &__entra-settings {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+  }
+
+  &__entra-additional-checks {
+    padding-left: $pad-large;
+  }
+
   &__success {
     .info-banner__info {
       display: flex;
