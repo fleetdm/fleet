@@ -1377,7 +1377,7 @@ func (c *Client) ApplyGroup(
 				categoriesByTeam[currentTeamName] = append(categoriesByTeam[currentTeamName], categories...)
 			}
 		}
-		if len(tmSoftwareAppsPayloads) > 0 {
+		if len(tmSoftwareAppsPayloads) > 0 && !opts.DeferAppStoreApps {
 			for tmName, apps := range tmSoftwareAppsPayloads {
 				// For non-dry run, currentTeamName and tmName are the same
 				currentTeamName := getTeamName(tmName)
@@ -1392,7 +1392,7 @@ func (c *Client) ApplyGroup(
 		}
 
 		// Delete categories no longer referenced by any of the fleet's software.
-		if viaGitOps && !opts.DryRun && !softwareExcepted {
+		if viaGitOps && !opts.DryRun && !softwareExcepted && !opts.DeferAppStoreApps {
 			for tmName, tmID := range teamIDsByName {
 				if err := c.deleteUnusedSelfServiceCategories(tmID, categoriesByTeam[tmName]); err != nil {
 					return nil, nil, nil, nil, fmt.Errorf("deleting unused self-service categories for fleet %q: %w", tmName, err)
@@ -2602,13 +2602,21 @@ func defaultUnsetToFalse(settings ...*optjson.Bool) {
 	}
 }
 
+// DoGitOpsOptions controls how DoGitOps applies a config.
+type DoGitOpsOptions struct {
+	DryRun bool
+	// DeferAppStoreApps leaves the fleet's App Store apps as they are and skips the cleanup of unused categories.
+	// Policies resolve their apps from teamsVPPApps. The caller must apply the config again without it.
+	DeferAppStoreApps bool
+}
+
 // DoGitOps applies the GitOps config to Fleet.
 func (c *Client) DoGitOps(
 	ctx context.Context,
 	incoming *spec.GitOps,
 	fullFilename string,
 	logf func(format string, args ...interface{}),
-	dryRun bool,
+	opts DoGitOpsOptions,
 	teamDryRunAssumptions *fleet.TeamSpecsDryRunAssumptions,
 	appConfig *fleet.EnrichedAppConfig, // pass-by-ref to build lists
 	teamsSoftwareInstallers map[string][]fleet.SoftwarePackageResponse,
@@ -2616,6 +2624,7 @@ func (c *Client) DoGitOps(
 	teamsScripts map[string][]fleet.ScriptResponse,
 	iconSettings *fleet.IconGitOpsSettings,
 ) (*fleet.TeamSpecsDryRunAssumptions, error) {
+	dryRun := opts.DryRun
 	baseDir := filepath.Dir(fullFilename)
 	filename := filepath.Base(fullFilename)
 	var teamAssumptions *fleet.TeamSpecsDryRunAssumptions
@@ -3406,6 +3415,7 @@ func (c *Client) DoGitOps(
 			Overwrite: true,
 		},
 		ExpandEnvConfigProfiles: true,
+		DeferAppStoreApps:       opts.DeferAppStoreApps,
 	}, teamsSoftwareInstallers, teamsVPPApps, teamsScripts, &filename, afterTeamApply)
 	if err != nil {
 		return nil, err
@@ -3457,7 +3467,7 @@ func (c *Client) DoGitOps(
 			teamVPPApps = teamsVPPApps[*incoming.TeamName]
 			teamScripts = teamsScripts[*incoming.TeamName]
 		} else {
-			noTeamSoftwareInstallers, noTeamVPPApps, err := c.doGitOpsNoTeamSetupAndSoftware(incoming, baseDir, appConfig, exceptions.Software, logFn, dryRun)
+			noTeamSoftwareInstallers, noTeamVPPApps, err := c.doGitOpsNoTeamSetupAndSoftware(incoming, baseDir, appConfig, exceptions.Software, teamsVPPApps[*incoming.TeamName], logFn, opts)
 			if err != nil {
 				return nil, err
 			}
@@ -3603,9 +3613,11 @@ func (c *Client) doGitOpsNoTeamSetupAndSoftware(
 	baseDir string,
 	appconfig *fleet.EnrichedAppConfig,
 	softwareExcepted bool,
+	currentVPPApps []fleet.VPPAppResponse,
 	logFn func(format string, args ...interface{}),
-	dryRun bool,
+	opts DoGitOpsOptions,
 ) ([]fleet.SoftwarePackageResponse, []fleet.VPPAppResponse, error) {
+	dryRun := opts.DryRun
 	if !config.IsNoTeam() || appconfig == nil || !appconfig.License.IsPremium() {
 		return nil, nil, nil
 	}
@@ -3755,6 +3767,10 @@ func (c *Client) doGitOpsNoTeamSetupAndSoftware(
 		logFn(appliedTeamFormat, softwareCount, "'Unassigned'")
 	}
 	logSoftwareDeletions(logFn, deletedInstallers, dryRun)
+
+	if opts.DeferAppStoreApps {
+		return softwareInstallers, currentVPPApps, nil
+	}
 
 	logFn(format, numberWithPluralization(len(appsPayload), "app store app", "app store apps"), "'Unassigned'")
 	vppApps, appCategories, err := c.ApplyNoTeamAppStoreAppsAssociation(appsPayload, fleet.ApplySpecOptions{DryRun: dryRun})

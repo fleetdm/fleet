@@ -145,7 +145,6 @@ func gitopsCommand() *cli.Command {
 			var windowsEnrollmentFleetMissing bool
 			type missingVPPTeamWithApps struct {
 				config   *spec.GitOps
-				vppApps  []*fleet.TeamSpecAppStoreApp
 				filename string
 			}
 			var missingVPPTeamsWithApps []missingVPPTeamWithApps
@@ -610,10 +609,11 @@ func gitopsCommand() *cli.Command {
 				// teams don't exist yet, the interim config applied above filters them
 				// out, so their token assignment only lands with the end-of-run re-apply.
 				// To avoid "No available VPP Token" errors in the meantime, defer
-				// app_store_apps for every team in the VPP config and re-apply them
-				// after tokens are reassigned.
+				// app_store_apps for every team in the VPP config and apply them after
+				// tokens are reassigned. Until then a team keeps its current apps.
+				var deferApps bool
 				if !isGlobalConfig && len(missingVPPTeams) > 0 && len(config.Software.AppStoreApps) > 0 {
-					deferApps := slices.Contains(vppTeams, *config.TeamName)
+					deferApps = slices.Contains(vppTeams, *config.TeamName)
 					if !deferApps && vppFleetsCover(heldVPPFleets, *config.TeamName) && config.SoftwarePresent && hasAppleAppStoreApp(config.Software.AppStoreApps) {
 						// The end-of-run re-apply takes the held token off this fleet and deletes the apps added with
 						// it, so add them after that, with the token the fleet ends up on.
@@ -625,10 +625,20 @@ func gitopsCommand() *cli.Command {
 					if deferApps {
 						missingVPPTeamsWithApps = append(missingVPPTeamsWithApps, missingVPPTeamWithApps{
 							config:   config,
-							vppApps:  config.Software.AppStoreApps,
 							filename: flFilename,
 						})
-						config.Software.AppStoreApps = nil
+						// Policies are still applied now and must stay linked to the fleet's current apps.
+						teamID := teamIDLookup[*config.TeamName]
+						if config.IsNoTeam() {
+							teamID = new(uint(0))
+						}
+						if teamID != nil {
+							_, _, currentVPPApps, err := generateSoftwareForValidation(fleetClient, appConfig, *teamID)
+							if err != nil {
+								return fmt.Errorf("getting app store apps for fleet %q: %w", *config.TeamName, err)
+							}
+							teamsVPPApps[*config.TeamName] = currentVPPApps
+						}
 					}
 				}
 
@@ -661,7 +671,7 @@ func gitopsCommand() *cli.Command {
 					config,
 					flFilename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun, DeferAppStoreApps: deferApps},
 					teamDryRunAssumptions,
 					appConfig,
 					teamsSoftwareInstallers,
@@ -725,17 +735,16 @@ func gitopsCommand() *cli.Command {
 					return err
 				}
 			}
-			// Now that VPP tokens have been assigned, we can apply VPP apps to the new team.
-			// For simplicity, we simply re-apply the entire config. This only happens once when the team is created.
+			// Now that VPP tokens have been assigned, we can apply the deferred VPP apps.
+			// For simplicity, we simply re-apply the entire config of each team.
 			for _, teamWithApps := range missingVPPTeamsWithApps {
 				_, _ = fmt.Fprintf(c.App.Writer, ReapplyingTeamForVPPAppsMsg, *teamWithApps.config.TeamName)
-				teamWithApps.config.Software.AppStoreApps = teamWithApps.vppApps
 				_, err := fleetClient.DoGitOps(
 					c.Context,
 					teamWithApps.config,
 					teamWithApps.filename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun},
 					teamDryRunAssumptions,
 					appConfig,
 					teamsSoftwareInstallers,
@@ -793,7 +802,7 @@ func gitopsCommand() *cli.Command {
 					defaultNoTeamConfig,
 					noTeamFilename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun},
 					nil,
 					appConfig,
 					map[string][]fleet.SoftwarePackageResponse{},

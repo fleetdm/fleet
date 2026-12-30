@@ -2159,6 +2159,10 @@ type ApplyClientSpecOptions struct {
 	// ExpandEnvConfigProfiles enables expansion of environment variables in
 	// configuration profiles.
 	ExpandEnvConfigProfiles bool
+
+	// DeferAppStoreApps leaves the App Store apps of the fleets as they are and
+	// skips the cleanup of unused self-service categories.
+	DeferAppStoreApps bool
 }
 
 // RawQuery returns the ApplySpecOptions url-encoded for use in an URL's
