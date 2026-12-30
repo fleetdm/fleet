@@ -24,9 +24,7 @@ Fleet 5.1.0 includes breaking changes. Fleet follows semantic versioning, but [m
 
 IT admins can now ship a new Windows computer straight to an end user, without Windows Autopilot or Microsoft Entra ID. The end user turns it on, connects to Wi-Fi, and signs in with your identity provider (IdP), such as Okta or Google Workspace. Fleet installs their software before they reach the desktop.
 
-To get computers ready, add a provisioning package and an `Unattend.xml` file, or have your OEM or partner do it. To set up a computer again for a new end user, select **Actions > Reset** on its **Host details** page. This is a Fleet Premium feature.
-
-Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
+This is a Fleet Premium feature. Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
 GitHub issue: [#57796](https://github.com/fleetdm/fleet/issues/57796)
 
