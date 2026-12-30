@@ -1,0 +1,1 @@
+- Database migrations (`fleet prepare db`) now wait for row locks that a statement from another Fleet server still holds, and run again after losing a deadlock, instead of failing after 50 seconds.

@@ -153,15 +153,49 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 // applies none of the validator's rules, so stored profiles that predate a rule are still classified. Malformed XML is
 // classified by the LocURIs read before the error.
 func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
+	return len(syncMLBitLockerTargets(syncML)) > 0
+}
+
+// bitLockerAllowedSettings are the BitLocker CSP settings a profile may set while Fleet enforces BitLocker: they cover
+// removable and fixed data drives, never the OS drive Fleet encrypts.
+var bitLockerAllowedSettings = map[string]struct{}{
+	"RemovableDrivesRequireEncryption":      {},
+	"RemovableDrivesConfigureBDE":           {},
+	"RemovableDrivesEncryptionType":         {},
+	"RemovableDrivesExcludedFromEncryption": {},
+	"FixedDrivesRequireEncryption":          {},
+	"FixedDrivesRecoveryOptions":            {},
+	"FixedDrivesEncryptionType":             {},
+}
+
+// SyncMLConflictsWithDiskEncryption reports whether a (secret-expanded) profile can't be added alongside the Windows
+// disk encryption settings in cfg: with enforcement on, any BitLocker target other than an allowed setting, matched
+// exactly (no sub-nodes, CSP root or ./User scope) so settings Microsoft adds later stay blocked.
+func SyncMLConflictsWithDiskEncryption(syncML []byte, cfg DiskEncryptionConfig) bool {
+	if !cfg.WindowsEnabled {
+		return false
+	}
+	for _, locURI := range syncMLBitLockerTargets(syncML) {
+		setting, ok := strings.CutPrefix(CanonicalLocURI(locURI), strings.TrimPrefix(syncml.FleetBitLockerTargetLocURI, "/")+"/")
+		if _, allowed := bitLockerAllowedSettings[setting]; !ok || !allowed {
+			return true
+		}
+	}
+	return false
+}
+
+// syncMLBitLockerTargets returns the BitLocker CSP LocURIs read as described on SyncMLTargetsBitLockerCSP.
+func syncMLBitLockerTargets(syncML []byte) []string {
 	dec := xml.NewDecoder(bytes.NewReader(syncML))
 	dec.Strict = true
+	var targets []string
 	var path []string // open elements
 	var inLocURI bool
 	var locURI strings.Builder
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return false
+			return targets
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -183,7 +217,7 @@ func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 			if t.Name.Local == "LocURI" && inLocURI {
 				inLocURI = false
 				if LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
-					return true
+					targets = append(targets, locURI.String())
 				}
 			}
 		}

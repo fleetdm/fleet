@@ -2026,7 +2026,7 @@ func (man Manager) addConfigs() {
 	man.addConfigBool("logging.disable_banner", false,
 		"Disable startup banner")
 	man.addConfigDuration("logging.error_retention_period", 24*time.Hour,
-		"Amount of time to keep errors, 0 means no expiration, < 0 means disable storage of errors")
+		"Amount of time to keep errors, 0 means no expiration (except errors reported by fleetd, which are removed after 24h), < 0 means disable storage of errors")
 	man.addConfigBool("logging.tracing_enabled", false,
 		"Enable Tracing, further configured via standard env variables")
 	man.addConfigString("logging.tracing_type", "",

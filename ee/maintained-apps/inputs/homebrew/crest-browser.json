@@ -1,0 +1,11 @@
+{
+  "name": "Crest",
+  "unique_identifier": "com.pauldavis.crest",
+  "token": "crest-browser",
+  "installer_format": "dmg",
+  "slug": "crest-browser/darwin",
+  "default_categories": [
+    "Browsers"
+  ],
+  "uninstall_script_path": "ee/maintained-apps/inputs/homebrew/scripts/crest-browser_uninstall.sh"
+}

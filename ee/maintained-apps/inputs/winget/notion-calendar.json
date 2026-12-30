@@ -1,8 +1,9 @@
 {
   "name": "Notion Calendar",
   "slug": "notion-calendar/windows",
-  "package_identifier": "Notion.NotionCalendar",
+  "latest_installer_url": "https://www.notion.com/calendar/desktop/windows/download",
   "unique_identifier": "Notion Calendar",
+  "program_publisher": "Notion Labs, Inc.",
   "open_process_names": ["cron.exe", "notion calendar.exe"],
   "fuzzy_match_name": true,
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/notion_calendar_install.ps1",

@@ -467,7 +467,7 @@ func (u *Updater) get(target string) (*LocalTarget, error) {
 			if strings.HasSuffix(localTarget.Path, ".tar.gz") {
 				// Remove cached hash files since we have a real tar.gz now
 				removeCachedHashes(localTarget.Path)
-				if err := os.RemoveAll(localTarget.DirPath); err != nil {
+				if err := removeExtractedDir(localTarget.DirPath); err != nil {
 					return nil, fmt.Errorf("failed to remove old extracted dir: %q: %w", localTarget.DirPath, err)
 				}
 			}
@@ -496,7 +496,7 @@ func (u *Updater) get(target string) (*LocalTarget, error) {
 						return nil, fmt.Errorf("download %q: %w", repoPath, err)
 					}
 					removeCachedHashes(localTarget.Path)
-					if err := os.RemoveAll(localTarget.DirPath); err != nil {
+					if err := removeExtractedDir(localTarget.DirPath); err != nil {
 						return nil, fmt.Errorf("failed to remove old extracted dir: %q: %w", localTarget.DirPath, err)
 					}
 				} else {
@@ -724,6 +724,32 @@ func (u *Updater) checkExec(target, tmpPath string, customCheckExec func(execPat
 	}
 
 	return nil
+}
+
+// removeExtractedDir removes the directory a tar.gz target was extracted to, ahead of extracting its update.
+//
+// Windows doesn't delete a running executable, and a failed os.RemoveAll has already deleted the files next to it. So on
+// Windows the directory is first renamed, which works while its executable runs, and what can't be deleted yet is left
+// under the ".old" name for the next update to remove.
+func removeExtractedDir(dir string) error {
+	if runtime.GOOS != "windows" {
+		return os.RemoveAll(dir)
+	}
+	oldDir := dir + ".old"
+	if err := os.RemoveAll(oldDir); err != nil {
+		log.Debug().Err(err).Str("path", oldDir).Msg("remove earlier extracted dir")
+	}
+	switch err := os.Rename(dir, oldDir); {
+	case err == nil:
+		if err := os.RemoveAll(oldDir); err != nil {
+			log.Debug().Err(err).Str("path", oldDir).Msg("extracted dir is in use, leaving it for the next update")
+		}
+		return nil
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	default:
+		return os.RemoveAll(dir)
+	}
 }
 
 // extractTagGz extracts the contents of the provided tar.gz file.

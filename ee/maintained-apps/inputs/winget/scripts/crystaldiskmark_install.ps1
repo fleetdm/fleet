@@ -14,18 +14,37 @@ $machineKey32on64 = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion
 
 $publisher = "Crystal Dew World"
 
-function Get-CrystalDiskMarkEntry {
+function Get-CrystalDiskMarkEntries {
     Get-ChildItem -Path @($machineKey, $machineKey32on64) -ErrorAction SilentlyContinue |
         ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-        Where-Object { $_.DisplayName -like "CrystalDiskMark *" -and $_.Publisher -like "$publisher*" } |
-        Select-Object -First 1
+        Where-Object { $_.DisplayName -like "CrystalDiskMark *" -and $_.Publisher -like "$publisher*" }
 }
+
+function Get-CrystalDiskMarkEntry { Get-CrystalDiskMarkEntries | Select-Object -First 1 }
 
 try {
     if (-not (Test-Path $exeFilePath)) {
         Write-Host "Error: Installer file not found at: $exeFilePath"
         Exit 1
     }
+
+    # Setup exits 5 when the app's files are in use, and SYSTEM can't ask a
+    # window in the user's session to close, so stop everything running from
+    # the existing install (the app and its DiskSpd benchmark workers) first.
+    # Unfinished benchmarks are lost.
+    $installDirs = @(Get-CrystalDiskMarkEntries |
+        ForEach-Object { $_.InstallLocation } |
+        Where-Object { $_ } |
+        ForEach-Object { $_.TrimEnd('\') + '\' })
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $path = $_.Path
+        $path -and @($installDirs | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count
+    })
+    foreach ($proc in $running) {
+        Write-Host "Stopping $($proc.Name) (PID $($proc.Id)) before installing."
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    }
+    $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 
     # -Wait also waits on descendants, so wait on the installer process alone.
     $processOptions = @{
@@ -34,23 +53,36 @@ try {
         PassThru = $true
         NoNewWindow = $true
     }
-    $process = Start-Process @processOptions
-    # Keeps .ExitCode readable after the process ends.
-    $null = $process.Handle
 
-    $killed = $false
-    if (-not $process.WaitForExit($installTimeoutSeconds * 1000)) {
-        Write-Host "Installer process did not exit within ${installTimeoutSeconds}s, stopping it."
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-        $null = $process.WaitForExit(30 * 1000)
-        $killed = $true
-    }
+    $attempt = 0
+    do {
+        $attempt++
+        $process = Start-Process @processOptions
+        # Keeps .ExitCode readable after the process ends.
+        $null = $process.Handle
 
-    $exitCode = $null
-    if ($process.HasExited) {
-        $exitCode = $process.ExitCode
-        Write-Host "Install exit code: $exitCode"
-    }
+        $killed = $false
+        if (-not $process.WaitForExit($installTimeoutSeconds * 1000)) {
+            Write-Host "Installer process did not exit within ${installTimeoutSeconds}s, stopping it."
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            $null = $process.WaitForExit(30 * 1000)
+            $killed = $true
+        }
+
+        $exitCode = $null
+        if ($process.HasExited) {
+            $exitCode = $process.ExitCode
+            Write-Host "Install exit code: $exitCode"
+        }
+
+        # A stopped app's files can stay locked for a moment. Setup rolls back
+        # cleanly on exit code 5, so retry once.
+        $retry = ($exitCode -eq 5 -and $running.Count -gt 0 -and $attempt -lt 2)
+        if ($retry) {
+            Write-Host "Retrying in 10 seconds."
+            Start-Sleep -Seconds 10
+        }
+    } while ($retry)
 
     # The installer can return before the ARP entry is written.
     $elapsed = 0

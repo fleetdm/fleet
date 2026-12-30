@@ -38,7 +38,7 @@ func (svc *Service) NewMDMWindowsConfigProfile(ctx context.Context, teamID uint,
 	if err != nil {
 		return nil, err
 	}
-	cp, usesFleetVars, teamName, err := svc.parseAndValidateWindowsConfigProfile(ctx, teamID, profileName, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't add. ", validation)
+	cp, usesFleetVars, teamName, err := svc.parseAndValidateWindowsConfigProfile(ctx, teamID, profileName, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't add. ", validation, true)
 	if err != nil {
 		return nil, profileValidationUserError(err, false)
 	}
@@ -79,7 +79,8 @@ func (svc *Service) NewMDMWindowsConfigProfile(ctx context.Context, teamID uint,
 // create and update paths. It returns the constructed profile (with labels
 // set), the Fleet variable names it uses, and the team's name (empty string
 // for no team).
-func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, teamID uint, profileName string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, errPrefix string, validation *profilevalidation.Mode) (*fleet.MDMWindowsConfigProfile, []fleet.FleetVarName, string, error) {
+// contentChanged is false when an edit resends the stored file, which skips the disk encryption conflict check.
+func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, teamID uint, profileName string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, errPrefix string, validation *profilevalidation.Mode, contentChanged bool) (*fleet.MDMWindowsConfigProfile, []fleet.FleetVarName, string, error) {
 	// check that Windows MDM is enabled - the middleware of that endpoint checks
 	// only that any MDM is enabled, maybe it's just macOS
 	if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
@@ -193,6 +194,12 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "handling windows profile software update")
 	}
 
+	if contentChanged {
+		if err := svc.checkWindowsProfileDiskEncryption(ctx, &cp, []byte(expanded), teamID); err != nil {
+			return nil, nil, "", err
+		}
+	}
+
 	return &cp, usesFleetVars, teamName, nil
 }
 
@@ -255,12 +262,13 @@ func (svc *Service) updateMDMWindowsConfigProfile(ctx context.Context, profileUU
 	var usesFleetVars []fleet.FleetVarName
 	if len(profile) > 0 {
 		var validation *profilevalidation.Mode
-		if !bytes.Equal(profile, existing.SyncML) {
+		changed := !bytes.Equal(profile, existing.SyncML)
+		if changed {
 			if validation, err = svc.lenientProfileValidationMode(ctx); err != nil {
 				return err
 			}
 		}
-		cp, usesFleetVars, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't edit. ", validation)
+		cp, usesFleetVars, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't edit. ", validation, changed)
 		if err != nil {
 			return profileValidationUserError(err, true)
 		}
@@ -350,6 +358,22 @@ func (svc *Service) handleWindowsProfileSoftwareUpdate(
 		}
 	}
 
+	return nil
+}
+
+// checkWindowsProfileDiskEncryption rejects a profile whose secret-expanded content conflicts with its fleet's saved
+// Windows disk encryption settings. Free is left to the license check in ValidateUserProvided.
+func (svc *Service) checkWindowsProfileDiskEncryption(ctx context.Context, cp *fleet.MDMWindowsConfigProfile, expanded []byte, teamID uint) error {
+	if !cp.TargetsBitLockerCSP || !license.IsPremium(ctx) {
+		return nil
+	}
+	cfg, err := svc.ds.GetConfigEnableDiskEncryption(ctx, &teamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting disk encryption settings")
+	}
+	if fleet.SyncMLConflictsWithDiskEncryption(expanded, cfg) {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: fleet.DiskEncryptionAlreadyEnforcedErrorMessage})
+	}
 	return nil
 }
 

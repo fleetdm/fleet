@@ -86,11 +86,11 @@ Every screenshot in this series comes from Fleet's own computers, mostly the Mac
 
 That's the point. A dashboard that only shows good news isn't telling you much.
 
-## The next 11 days
+## All 12 days
 
-Each weekday, a new article opens one dashboard. We'll add links here as they go live.
+Each article opens one dashboard.
 
-<!-- TODO: add each link as the article publishes. -->
+- **Day 1, Dec 7:** One page that shows how every computer is doing (this article)
 - **Day 2, Dec 8:** [Find the software seats nobody opens before your next renewal](/articles/find-software-seats-nobody-opens)
 - **Day 3, Dec 9:** [Replace, repair, or leave it alone: refresh laptops by evidence, not age](/articles/replace-repair-or-leave-it-alone)
 - **Day 4, Dec 10:** [How many days does an update take to reach every computer?](/articles/how-long-patches-take-to-land)
@@ -100,8 +100,8 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 - **Day 8, Dec 16:** [How much energy your computers use, and why they won't sleep](/articles/computer-energy-use-and-sleep-settings)
 - **Day 9, Dec 17:** [Your policy pass rate on any past day, not just today](/articles/policy-pass-rate-on-any-day)
 - **Day 10, Dec 18:** [Before you trust a dashboard, check the data behind it](/articles/check-the-data-behind-your-dashboards)
-- **Day 11, Dec 21:** From a number on a dashboard to a fix in Fleet
-- **Day 12, Dec 22:** How we built nine DEX dashboards without a server, a database, or a BI tool
+- **Day 11, Dec 21:** [From a number on a dashboard to a fix in Fleet](/articles/from-dashboard-to-fix-in-fleet)
+- **Day 12, Dec 22:** [How we built nine DEX dashboards without a server, a database, or a BI tool](/articles/how-we-built-dex-dashboards)
 
 ## See it live
 

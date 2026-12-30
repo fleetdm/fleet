@@ -62,16 +62,18 @@ func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
 	}
 	nodeKey, err := svc.EnrollOrbit(ctx, fleet.OrbitHostInfo{
-		HardwareUUID:      req.HardwareUUID,
-		HardwareSerial:    req.HardwareSerial,
-		Hostname:          req.Hostname,
-		Platform:          req.Platform,
-		PlatformLike:      req.PlatformLike,
-		OsqueryIdentifier: req.OsqueryIdentifier,
-		ComputerName:      req.ComputerName,
-		HardwareModel:     req.HardwareModel,
-		AutopilotDeviceID: req.AutopilotDeviceID,
-		WindowsZeroTouch:  req.WindowsZeroTouch,
+		HardwareUUID:               req.HardwareUUID,
+		HardwareSerial:             req.HardwareSerial,
+		Hostname:                   req.Hostname,
+		Platform:                   req.Platform,
+		PlatformLike:               req.PlatformLike,
+		OsqueryIdentifier:          req.OsqueryIdentifier,
+		ComputerName:               req.ComputerName,
+		HardwareModel:              req.HardwareModel,
+		AutopilotDeviceID:          req.AutopilotDeviceID,
+		WindowsZeroTouch:           req.WindowsZeroTouch,
+		WindowsZeroTouchInstallKey: req.WindowsZeroTouchInstallKey,
+		EntraIDToken:               req.EntraIDToken,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
@@ -331,6 +333,10 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		euaToken = ""
 	}
 
+	// hostInfo goes to the datastore, which has no use for the token.
+	entraIDToken := hostInfo.EntraIDToken
+	hostInfo.EntraIDToken = ""
+
 	var endUserAuthChecked bool
 	defer func() { svc.recordPendingEndUserAuth(ctx, hostInfo.HardwareUUID, err, endUserAuthChecked) }()
 
@@ -577,6 +583,12 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 				}
 				euaIdpAcctUUID = idpAcctUUID
 				// Continue enrollment — do not return END_USER_AUTH_REQUIRED.
+			case platform == "linux" && entraIDToken != "":
+				idpAcctUUID, err := svc.processLinuxEntraIDToken(ctx, hostInfo.HardwareUUID, entraIDToken)
+				if err != nil {
+					return "", err
+				}
+				euaIdpAcctUUID = idpAcctUUID
 			case svc.config.MDM.AllowOrbitEndUserAuthBypass && !clientSupportsEUA:
 				svc.logger.WarnContext(ctx, "allowing enrollment without end-user authentication: end-user auth bypass is enabled and the client does not support end-user auth",
 					"host_uuid", hostInfo.HardwareUUID,
@@ -605,7 +617,9 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 						"platform", platform,
 						"fleet_id", teamID,
 					)
-					return "", fleet.NewOrbitIDPAuthRequiredError()
+					authErr := fleet.NewOrbitIDPAuthRequiredError()
+					authErr.EntraTokenRequest = svc.entraEUATokenRequest(ctx, platform, hostInfo.HardwareUUID)
+					return "", authErr
 				}
 				svc.logger.InfoContext(ctx, "allowing re-enrollment without end-user authentication: host previously orbit-enrolled",
 					"host_uuid", hostInfo.HardwareUUID)
@@ -1579,16 +1593,20 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 	if script.ExitCode == nil {
 		var expanded string
 		var failureMessage string
+		var notificationUUID string
+		var nothingToShow bool
 		// a notification's script is Fleet's own, and carries only its URL variable
 		if isNotificationScript(script) {
-			var notificationUUID string
+			// Primary for the rest of the fetch: a replica can miss an app that just joined the notification, and
+			// still list the apps pruning deletes, which the stand-in result's outcome reads back moments later.
+			ctx = ctxdb.RequirePrimary(ctx, true)
 			notificationUUID, err = svc.notificationsSvc.NotificationUUIDForExecution(ctx, script.ExecutionID)
 			if err != nil {
 				svc.logger.ErrorContext(ctx, "failed to find the end user notification a script belongs to", "execution_id", script.ExecutionID, "err", err)
 				failureMessage = "Fleet couldn't find the notification this script belongs to."
 			}
 			if failureMessage == "" {
-				failureMessage = svc.setPatchNotificationPayloadForDisplay(ctx, host.ID, notificationUUID)
+				failureMessage, nothingToShow = svc.setPatchNotificationPayloadForDisplay(ctx, host.ID, notificationUUID)
 			}
 			if failureMessage == "" {
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
@@ -1623,12 +1641,22 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 			// queue: returning an error would make fleetd stop processing its
 			// whole script queue, while returning the script with an exit code
 			// already set makes fleetd skip just this execution.
-			if err := svc.SaveHostScriptResult(ctx, &fleet.HostScriptResultPayload{
+			saveErr := svc.SaveHostScriptResult(ctx, &fleet.HostScriptResultPayload{
 				ExecutionID: script.ExecutionID,
 				Output:      failureMessage,
 				ExitCode:    fleet.ExitCodeFleetVarResolutionFailed,
-			}); err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "record fleet variable resolution failure")
+			})
+			// Closed even when the save failed partway: a stored result keeps fleetd from fetching the
+			// script again, which would leave the notification dispatched until the stuck sweep. Logged
+			// rather than returned, for the same reason as above. Left open, the notification is retried
+			// and comes back here.
+			if nothingToShow {
+				if err := svc.failPatchNotificationWithNothingToShow(ctx, notificationUUID); err != nil {
+					svc.logger.ErrorContext(ctx, "failed to fail a patch notification with no apps left", "notification_uuid", notificationUUID, "err", err)
+				}
+			}
+			if saveErr != nil {
+				return nil, ctxerr.Wrap(ctx, saveErr, "record fleet variable resolution failure")
 			}
 			script.ExitCode = new(int64(fleet.ExitCodeFleetVarResolutionFailed))
 			script.Output = failureMessage

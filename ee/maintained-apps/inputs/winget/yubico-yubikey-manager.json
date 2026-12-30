@@ -3,6 +3,7 @@
   "slug": "yubico-yubikey-manager/windows",
   "package_identifier": "Yubico.YubikeyManager",
   "unique_identifier": "YubiKey Manager",
+  "open_process_names": ["ykman-gui.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

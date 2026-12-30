@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.58",
+      "version": "1.61",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.googlecode.mactlmgr.tlu';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.googlecode.mactlmgr.tlu' AND version_compare(bundle_short_version, '1.58') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.googlecode.mactlmgr.tlu' AND version_compare(bundle_short_version, '1.61') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.googlecode.mactlmgr.tlu' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/amaxwell/tlutility/releases/download/1.58/TeX.Live.Utility.app-1.58.zip",
+      "installer_url": "https://github.com/amaxwell/tlutility/releases/download/1.61/TeX.Live.Utility.app-1.61.zip",
       "install_script_ref": "1c06f7fe",
       "uninstall_script_ref": "7fd5744e",
-      "sha256": "ddc70b940298ffcb919ce6f2c1467c5b17d2f54de62f143535441f93dd5a6e35",
+      "sha256": "e115514f5c2a6c152960c692f5cda8b68eb942a8373610e486f5fdff79248ad5",
       "default_categories": [
         "Utilities"
       ]

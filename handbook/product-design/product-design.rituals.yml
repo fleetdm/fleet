@@ -46,11 +46,8 @@
   task: "Release article post"
   startedOn: "2026-02-24" 
   frequency: "Monthly" 
-  description: "Every Fleet release, Head of Product Design (HPD) meets with Product Education Manager to run through the current release highlights, their user stories, and design decisions. Then, the HPD files an issue on the :help-product-marketing board to create a deep-dive article for each of the highlights and assigns the PEM." 
+  description: "Every Fleet release, the Head of Product Design (HPD) writes an article about the release highlights, their user stories, and design decisions." 
   dri: "noahtalerman"
-  autoIssue:   
-    labels: [ ":product" ]
-    repo: "fleet"
 -
   task: "🦢🗣 Product office hours"
   startedOn: "2023-07-11" 

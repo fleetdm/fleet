@@ -319,6 +319,19 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, fleet.WindowsZeroTouchFailed, deviceZeroTouchStatus(failingToken))
 	})
 
+	t.Run("the fleetd install that enrolled can enroll again", func(t *testing.T) {
+		req := newDevice("retry", euaSecret, true)
+		req.WindowsZeroTouchInstallKey = "install-1"
+		host, nodeKey := enrollHeld(req)
+		token := signInToken(nodeKey)
+
+		again, againKey := enrollHeld(req)
+		require.Equal(t, host.ID, again.ID)
+		require.Equal(t, token, signInToken(againKey), "it keeps the hold")
+		req.WindowsZeroTouchInstallKey = "install-2"
+		orbitEnroll(req, http.StatusUnauthorized)
+	})
+
 	t.Run("a managed host isn't held", func(t *testing.T) {
 		// Anyone with an enroll secret and a host's UUID could otherwise hold the host and sign in as its end user.
 		req := newDevice("managed", otherSecret, false)

@@ -824,7 +824,8 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 	`
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		if device.HostUUID != "" && device.LinkedHostID != nil {
-			if err := claimWindowsMDMUUIDOwnerDB(ctx, tx, device.HostUUID, *device.LinkedHostID, windowsMDMOwnerClaimedByEnrollment); err != nil {
+			if err := claimWindowsMDMUUIDOwnerDB(ctx, tx, device.HostUUID, *device.LinkedHostID, device.MDMHardwareID,
+				windowsMDMOwnerClaimedByEnrollment); err != nil {
 				return err
 			}
 		}
@@ -882,13 +883,18 @@ const windowsWipeAcknowledged = `EXISTS (
 	WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
 )`
 
-// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, before that
-// status goes, since the device lost its agent. The device can then claim the host again like one no agent has enrolled as, and
-// end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper of
-// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
+// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, and the install key
+// of its zero-touch fleetd install, before that status goes, since the device lost its agent. The device can then claim the host
+// again like one no agent has enrolled as, and end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper
+// of MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
 func forgetAgentAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
 	if hostUUID == "" {
 		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id SET wzt.install_key_hash = NULL
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear windows zero-touch install key after wipe")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts h SET h.orbit_node_key = NULL, h.node_key = NULL
@@ -2296,9 +2302,12 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 	var updated bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		updated = false
-		var linkedUUIDs []string
-		if err := sqlx.SelectContext(ctx, tx, &linkedUUIDs,
-			`SELECT host_uuid FROM mdm_windows_enrollments WHERE mdm_device_id = ? FOR UPDATE`, mdmDeviceID); err != nil {
+		var enrollments []struct {
+			HostUUID   string `db:"host_uuid"`
+			HardwareID string `db:"mdm_hardware_id"`
+		}
+		if err := sqlx.SelectContext(ctx, tx, &enrollments,
+			`SELECT host_uuid, mdm_hardware_id FROM mdm_windows_enrollments WHERE mdm_device_id = ? FOR UPDATE`, mdmDeviceID); err != nil {
 			return ctxerr.Wrap(ctx, err, "lock windows enrollment to link")
 		}
 		res, err := tx.ExecContext(ctx, stmt, hostUUID, mdmDeviceID, hostUUID, hostUUID)
@@ -2311,12 +2320,32 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 		}
 		updated = aff > 0
 		// Claim only when the enrollment ends up linked to this host, or an unlinked UUID would lock out the host that has one. Claimed
-		// even when the link is unchanged, so a linked UUID left without an owner gets one on the next osquery check-in. A refused claim
-		// rolls back the link. EqualFold matches the case-insensitive collation of host_uuid.
-		if updated || slices.ContainsFunc(linkedUUIDs, func(linked string) bool { return strings.EqualFold(linked, hostUUID) }) {
-			return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, windowsMDMOwnerClaimedByLink)
+		// even when the link is unchanged, so a linked UUID left without an owner, or an owner without a hardware ID, gets it on the next
+		// osquery check-in. A refused claim rolls back the link. EqualFold matches the case-insensitive collation of host_uuid.
+		var linkedHardwareIDs []string
+		for _, e := range enrollments {
+			if strings.EqualFold(e.HostUUID, hostUUID) && !slices.Contains(linkedHardwareIDs, e.HardwareID) {
+				linkedHardwareIDs = append(linkedHardwareIDs, e.HardwareID)
+			}
 		}
-		return nil
+		if len(linkedHardwareIDs) == 0 && !updated {
+			return nil
+		}
+		if updated {
+			linkedHardwareIDs = nil
+			if err := sqlx.SelectContext(ctx, tx, &linkedHardwareIDs,
+				`SELECT DISTINCT mdm_hardware_id FROM mdm_windows_enrollments WHERE mdm_device_id = ? AND host_uuid = ?`,
+				mdmDeviceID, hostUUID); err != nil {
+				return ctxerr.Wrap(ctx, err, "load hardware ids of linked windows enrollments")
+			}
+		}
+		// The owner records the linked enrollment's hardware ID. When the device ID's linked enrollments are from more than one, which
+		// is the host's device is unknown, so it records none and keeps what it had.
+		var hardwareID string
+		if len(linkedHardwareIDs) == 1 {
+			hardwareID = linkedHardwareIDs[0]
+		}
+		return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, hardwareID, windowsMDMOwnerClaimedByLink)
 	})
 	if err != nil {
 		return false, err

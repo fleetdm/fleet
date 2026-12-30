@@ -459,7 +459,7 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 	case "4k-slideshow-maker", "4k-stogram", "4k-video-downloader", "4k-video-to-mp3", "4k-youtube-to-mp3", "jasp",
 		"bitrix24", "chrome-remote-desktop-host", "crossover", "kdenlive", "malwarebytes", "plex-media-server", "sigmaos",
 		"axure-rp", "gotomeeting", "macvim-app", "syncmate", "google-earth-pro", "disk-drill", "redcine-x-pro",
-		"zoom-for-it-admins", "zoom@government", "zoom-rooms", "cycling74-max", "cursorsense", "steermouse":
+		"zoom-for-it-admins", "zoom@government", "zoom-rooms", "cycling74-max", "cursorsense", "steermouse", "royal-tsx":
 		// CFBundleVersion carries the full cask version, but CFBundleShortVersionString
 		// drops part of it ("26.3" for cask "26.3.5", "0.99" for JASP's "0.99.0.0",
 		// "5.28.4" for Malwarebytes' "5.28.4.4244", "6.3" for Disk Drill's "6.3.2326",
@@ -468,6 +468,7 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// Axure RP has no short version, and GoToMeeting's and MacVim's is a marketing
 		// version the cask doesn't track. Zoom, Zoom Rooms, Max, CursorSense, and
 		// SteerMouse add a build in parentheses ("7.2.5 (90525)", "5.8.2(095C)").
+		// Royal TSX reports "26.0.1" for "26.0.1001.0".
 		// Compare against caskVersion: a shortener in external_refs may have cut
 		// out.Version down to the short version inventory reports, which would let
 		// builds within the same short version pass.

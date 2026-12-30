@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.2",
+      "version": "2026.3.2.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotPeek%' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotPeek%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotPeek%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('dotpeek32.exe','dotpeek64.exe','dotpeek64a.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.2/JetBrains.dotPeek.2026.3.2.web.exe",
+      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.2.1/JetBrains.dotPeek.2026.3.2.1.web.exe",
       "install_script_ref": "7de224b2",
       "uninstall_script_ref": "6ed051fc",
-      "sha256": "f7a41f71fb8e79760e8ab4e4b8915e3fab105b2434a65e731588f1ba3d11986a",
+      "sha256": "e8b8ba0147f3ac52db49450a639a8256c22238b0ac4e29124c7ac761f1d5ae32",
       "default_categories": [
         "Developer tools"
       ]

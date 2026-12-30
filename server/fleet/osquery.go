@@ -77,8 +77,6 @@ type PermissivePackContent struct {
 // Packs is a helper which represents the format of a list of osquery query packs.
 type Packs map[string]PackContent
 
-type PermissivePacks map[string]PermissivePackContent
-
 // DatastoreEnrollOsqueryConfig holds the configuration for datastore Host enrollment
 type DatastoreEnrollOsqueryConfig struct {
 	IsMDMEnabled   bool

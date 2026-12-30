@@ -60,6 +60,12 @@ export interface IHostVitalsSources {
   vitalsData: { [key: string]: any; geolocation?: IGeoLocation };
   munki?: IMunkiData | null;
   mdm?: IHostMdmData;
+  /** Ownership for callers that withhold `mdm` (My device), so personal hosts
+   * show Enrollment ID instead of hardware identifiers. `mdm` wins when set. */
+  mdmEnrollment?: Pick<
+    IHostMdmData,
+    "enrollment_status" | "is_personal_enrollment"
+  >;
   /** The OS version the host is required to reach, resolved per host by the
    * server. "Pending" while Fleet is still working it out for a "latest"
    * requirement, and undefined when OS updates aren't configured. */
@@ -173,6 +179,7 @@ export const buildHostVitals = ({
   vitalsData,
   munki,
   mdm,
+  mdmEnrollment,
   osUpdateMinimumVersion,
   osUpdateDeadline,
   toggleMDMStatusModal,
@@ -369,9 +376,13 @@ export const buildHostVitals = ({
   }
 
   // Device identity
+  const enrollment = mdm ?? mdmEnrollment;
   if (
-    mdm &&
-    wasBYODEnrolled(mdm.enrollment_status, mdm.is_personal_enrollment)
+    enrollment &&
+    wasBYODEnrolled(
+      enrollment.enrollment_status,
+      enrollment.is_personal_enrollment
+    )
   ) {
     //  Personal (BYOD) devices do not report their serial numbers, so show the enrollment id
     //  instead. This holds after the host unenrolls too, hence wasBYODEnrolled rather than the
@@ -402,6 +413,19 @@ export const buildHostVitals = ({
         />
       ),
     });
+
+    if (!isAndroidHost && !isChromeHost) {
+      vitals.push({
+        sortKey: "UUID",
+        element: (
+          <DataSet
+            key="uuid"
+            title="UUID"
+            value={<TooltipTruncatedText value={vitalsData.uuid} />}
+          />
+        ),
+      });
+    }
   }
 
   if (
@@ -851,6 +875,7 @@ const Vitals = ({
   vitalsData,
   munki,
   mdm,
+  mdmEnrollment,
   osUpdateMinimumVersion,
   osUpdateDeadline,
   className,
@@ -885,6 +910,7 @@ const Vitals = ({
     vitalsData,
     munki,
     mdm,
+    mdmEnrollment,
     osUpdateMinimumVersion,
     osUpdateDeadline,
     toggleMDMStatusModal,

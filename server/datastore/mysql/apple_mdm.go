@@ -3233,6 +3233,29 @@ func (ds *Datastore) GetNanoMDMEnrollment(ctx context.Context, id string) (*flee
 	return &nanoEnroll, nil
 }
 
+func (ds *Datastore) GetAppleStoredAuthenticate(ctx context.Context, id string) (mdm.EnrollType, string, error) {
+	var raw string
+	// the authenticate is read on the primary as it may have been stored moments ago
+	err := sqlx.GetContext(ctx, ds.writer(ctx), &raw, `SELECT authenticate FROM nano_devices WHERE id = ?`, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, "", nil
+		}
+		return 0, "", ctxerr.Wrap(ctx, err, "getting nano device authenticate")
+	}
+	// Rows written outside nanomdm, such as by migration tools or tests, may not hold an Authenticate it can decode.
+	msg, err := mdm.DecodeCheckin([]byte(raw))
+	auth, ok := msg.(*mdm.Authenticate)
+	if err != nil || !ok {
+		return 0, "", nil
+	}
+	resolved := auth.Enrollment.Resolved()
+	if resolved == nil {
+		return 0, "", nil
+	}
+	return resolved.Type, auth.SerialNumber, nil
+}
+
 func (ds *Datastore) GetNanoMDMUserEnrollment(ctx context.Context, deviceId string) (*fleet.NanoEnrollment, error) {
 	var nanoEnroll fleet.NanoEnrollment
 	// use writer as it is used just after creation in some cases
@@ -9050,6 +9073,29 @@ func (ds *Datastore) HasAppleUpdateConfigProfileConfigured(ctx context.Context, 
 	}
 
 	return configured, nil
+}
+
+func (ds *Datastore) GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+	// Fleet's own FileVault profile shares the table but never has the flags set.
+	const appleStmt = `
+	SELECT
+		COALESCE(MAX(has_filevault_payload), 0) AS file_vault,
+		COALESCE(MAX(has_fde_recovery_key_escrow_payload), 0) AS escrow
+	FROM mdm_apple_configuration_profiles
+	WHERE team_id = ? AND (has_filevault_payload = 1 OR has_fde_recovery_key_escrow_payload = 1)`
+	var apple struct {
+		FileVault bool `db:"file_vault"`
+		Escrow    bool `db:"escrow"`
+	}
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &apple, appleStmt, fleetID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get apple disk encryption profiles")
+	}
+	var windows [][]byte
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &windows,
+		`SELECT syncml FROM mdm_windows_configuration_profiles WHERE team_id = ? AND targets_bitlocker_csp = 1`, fleetID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get windows disk encryption profiles")
+	}
+	return &fleet.CustomDiskEncryptionProfiles{AppleFileVault: apple.FileVault, AppleEscrow: apple.Escrow, WindowsBitLocker: windows}, nil
 }
 
 // trackAppleUpdateConfigProfileDB records declUUID as the team's OS-update
