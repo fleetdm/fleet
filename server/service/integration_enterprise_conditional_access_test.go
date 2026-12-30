@@ -315,8 +315,10 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 
 	s.DoRaw("PATCH", configURL, payload, http.StatusOK)
 	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusUnprocessableEntity)
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false,"require_additional_checks":false}}}`), http.StatusOK)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false}}}`), http.StatusOK)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{RequireAdditionalChecks: true}, getSettings())
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":true}}}`), http.StatusUnprocessableEntity)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusOK)
 	require.Zero(t, getSettings())
 	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
 }
