@@ -95,7 +95,38 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 ### Changes that may require action
 
 - **Breaking change:** Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you're a managed-cloud customer, you don't need to do anything. If you self-host Fleet and don't have a key, generate one with `openssl rand -base64 32` and add it before you upgrade. If you already have a key, keep using it. If you run `fleet prepare db` in a separate job, give that job the same key. This ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
-- **Breaking change:** Fleet now uses the `Command` key in an iOS, iPadOS, or tvOS app's configuration for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3). If an app has its own setting called `Command`, and it's the only top-level key in the configuration you saved, the app no longer gets that setting. The app still installs, usually with no error. We haven't found any apps that do this, but it's possible. To fix it, put the whole old configuration, including its `Command` key, under `Command` > `Configuration` and save it again.
+- **Breaking change:** If an iOS, iPadOS, or tvOS app has its own setting called `Command`, the app may no longer get its configuration. Fleet now uses `Command` for [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3), like per-app VPN. We haven't found any apps that do this, but it's possible.
+
+  This only affects you if `Command` is the only top-level key in the configuration, and it holds the app's own settings. For example:
+
+  ```xml
+  <dict>
+    <key>Command</key>
+    <dict>
+      <key>serverURL</key>
+      <string>https://example.com</string>
+    </dict>
+  </dict>
+  ```
+
+  Before, the app got this configuration. Now, Fleet installs the app without it, usually with no error. To fix it, put the whole old configuration under `Command` > `Configuration` and save it again:
+
+  ```xml
+  <dict>
+    <key>Command</key>
+    <dict>
+      <key>Configuration</key>
+      <dict>
+        <key>Command</key>
+        <dict>
+          <key>serverURL</key>
+          <string>https://example.com</string>
+        </dict>
+      </dict>
+    </dict>
+  </dict>
+  ```
+
 - **Breaking change:** This affects you if your Windows hosts [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) without Autopilot. If you erase a host without using Fleet (for example, with a USB drive or **Reset this PC**), Fleet now blocks it from automatically enrolling again. To fix this, [delete the host in Fleet](https://fleetdm.com/guides/delete-and-re-enroll-hosts), then enroll it again. Hosts you wipe or reset from Fleet aren't affected. If you use Autopilot, this only affects you if you haven't finished connecting Fleet to [Microsoft Entra](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id) and [Microsoft Graph](https://fleetdm.com/guides/windows-mdm-setup#connect-fleet-to-microsoft-graph). This also ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility).
 - **Breaking change:** If you use Microsoft Entra conditional access for Windows hosts, update fleetd to 1.66.0 or later on those hosts. Until you do, Fleet doesn't report their compliance to Entra.
 - **Breaking change:** If you have a label named "tvOS", Fleet renames it to "tvOS 2" during the upgrade, because "tvOS" is now a built-in label. If you use GitOps, update the name in your YAML, or your next run fails.
