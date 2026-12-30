@@ -57,6 +57,7 @@ import (
 	chart_api "github.com/fleetdm/fleet/v4/server/chart/api"
 	chart_bootstrap "github.com/fleetdm/fleet/v4/server/chart/bootstrap"
 	configpkg "github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	licensectx "github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/datastore/azure"
@@ -432,18 +433,22 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	mdmPushService := initAppleMDMPushService(mdmStorage, config.MDM.AppleAPNsPushExpiration, logger)
 	mds.WithPusher(mdmPushService)
 
-	// reconcile Apple MDM and Business Manager configuration with the database
-	reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), config, ds, logger, initFatal)
-	reconcileAppleMDMABMAssets(context.Background(), config, ds, logger, initFatal)
+	// For startup reads whose result is written back: a lagging replica would
+	// make us overwrite newer data on the primary.
+	primaryCtx := ctxdb.RequirePrimary(context.Background(), true)
 
-	appCfg, err := ds.AppConfig(context.Background())
+	// reconcile Apple MDM and Business Manager configuration with the database
+	reconcileAppleMDMAPNsAndSCEPAssets(primaryCtx, config, ds, logger, initFatal)
+	reconcileAppleMDMABMAssets(primaryCtx, config, ds, logger, initFatal)
+
+	appCfg, err := ds.AppConfig(primaryCtx) // nolint:nilaway // serve exits before this when initRedis returns a nil ds
 	if err != nil {
 		initFatal(err, "loading app config")
 	}
 
 	appCfg.MDM.EnabledAndConfigured = false
 	appCfg.MDM.AppleBMEnabledAndConfigured = false
-	appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
+	appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
 		fleet.MDMAssetCACert,
 		fleet.MDMAssetCAKey,
 		fleet.MDMAssetAPNSKey,
@@ -454,7 +459,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	}
 
 	var appleBMCerts bool
-	appleBMCerts, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
+	appleBMCerts, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
 		fleet.MDMAssetABMCert,
 		fleet.MDMAssetABMKey,
 	})
@@ -464,7 +469,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	if appleBMCerts {
 		// the ABM certs are there, check if a token exists and if so, apple
 		// BM is enabled and configured.
-		count, err := ds.GetABMTokenCount(context.Background())
+		count, err := ds.GetABMTokenCount(primaryCtx)
 		if err != nil {
 			initFatal(err, "loading MDM ABM token from database")
 		}
