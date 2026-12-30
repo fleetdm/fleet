@@ -96,7 +96,7 @@ A skipped install counts as a success. It shows as **Installed** on the end user
 
 ### Cancel setup if software fails (Windows)
 
-For Windows hosts enrolling through Autopilot or Entra OOBE, you can configure Fleet to stop setup and show a failure screen on the device when a setup-experience software install fails. Without this setting, Fleet lets the device continue past the Enrollment Status Page even if some installs fail, and the end user reaches the desktop with the failed install marked **Failed** in **My device**.
+For Windows hosts enrolling through Autopilot, Entra OOBE, or [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot), you can configure Fleet to stop setup and show a failure screen on the device when a setup-experience software install fails. Without this setting, Fleet lets the device continue past the Enrollment Status Page even if some installs fail, and the end user reaches the desktop with the failed install marked **Failed** in **My device**.
 
 To enable for a fleet:
 
@@ -110,11 +110,11 @@ To enable for a fleet:
 
 5. Press **Save**.
 
-The setting only applies to Autopilot and Entra-join-during-OOBE enrollments. On those paths, when a setup-experience software install fails, Fleet does the following:
+The setting only applies to Autopilot, Entra-join-during-OOBE, and zero-touch enrollments. On those paths, when a setup-experience software install fails, Fleet does the following:
 
 - Cancels remaining setup-experience steps for that host.
 - Posts a `canceled_setup_experience` activity to the activity feed, referencing the first failed install. The activity reads: "Fleet canceled setup experience on \<host\> because \<software\> failed to install. End user was asked to restart."
-- Sends the Enrollment Status Page failure screen described below.
+- Shows the failure screen described below.
 
 On BYOD enrollments (**Settings** > **Accounts** > **Access work or school** > **Connect**), the Enrollment Status Page is never shown, and the **Cancel setup if software fails** setting is ignored. A failing install just shows as **Failed** in **My device** and host details; other queued installs and scripts run independently. No `canceled_setup_experience` activity is emitted. Because the end user is not notified on the device, plan to surface the failure through host details or the activity feed.
 
@@ -123,6 +123,8 @@ Profile failures alone do not trigger cancellation, even when **Cancel setup if 
 #### What end users see when setup is cancelled
 
 On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a minute after the failing install reports back to Fleet, then transitions to a failure screen with the configured error text and a **Reset device** button. A **Collect logs** button may also appear, but Windows does not always render it. **Reset device** wipes the device and re-enters OOBE; if the failing software is still configured for the fleet, the device will hit the same failure again on the next enrollment. Use the recovery procedure below to log into the device without wiping it.
+
+On zero-touch, the Windows sign-in screen shows Fleet's **Device setup failed** page. It names the software that failed and asks the end user to contact their IT admin. Restarting doesn't start setup again. To try again, fix or remove the failing software, then select **Actions > Reset** on the host's page in Fleet.
 
 ### Add software
 

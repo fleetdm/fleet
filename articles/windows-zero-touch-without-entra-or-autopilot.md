@@ -136,6 +136,10 @@ If you reimage the computer instead, delete its host in Fleet first.
 
 Check that the computer is connected to the internet. If it is, the computer is probably already a host in Fleet, for example because it was reimaged without a reset. Delete the host in Fleet. The computer enrolls again and shows Fleet's **Authentication required** page within a few minutes.
 
+**The computer shows "Device setup failed"**
+
+A setup software install failed and **Cancel setup if software fails** is on for the fleet. Fix or remove the failing software, then select **Actions > Reset** on the host's page. Learn more about [canceling setup when software fails](https://fleetdm.com/guides/windows-linux-setup-experience#cancel-setup-if-software-fails-windows).
+
 ## Further reading
 
 - [Autopilot without Autopilot: zero-touch Windows deployment with Fleet](https://fleetdm.com/articles/autopilot-without-autopilot)
