@@ -1,0 +1,1 @@
+- Fixed non-admin users not being able to change their email address on the **My account** page when SMTP or SES is configured.
