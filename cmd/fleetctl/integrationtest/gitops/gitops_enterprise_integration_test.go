@@ -6257,6 +6257,112 @@ settings:
 	}
 }
 
+// default.yml moves the Jungle token from a fleet to one that the same run creates. Until then
+// Jungle stays on its current fleet, which must not change what happens to that fleet's apps.
+func (s *enterpriseIntegrationGitopsTestSuite) TestVPPTokenMovesToNewFleet() {
+	const (
+		appleApp   = "software:\n  app_store_apps:\n    - app_store_id: \"2\"\n      platform: ios\n"
+		windowsApp = "software:\n  app_store_apps:\n    - app_store_id: \"" + msChatGPTID + "\"\n      platform: windows\n"
+		noApps     = "software:\n"
+	)
+
+	for _, tc := range []struct {
+		name             string
+		fleetName        string
+		desertFleets     string // fleets of the other token after the move
+		before, after    string // software in the fleet's file
+		softwareExcepted bool
+		want             []string // app and the token it was added with
+	}{
+		{name: "another token covers All fleets", fleetName: "Fleet A", desertFleets: "All fleets", before: appleApp, after: appleApp, want: []string{"2 Desert"}},
+		{name: "another token covers unassigned", fleetName: "Unassigned", desertFleets: "unassigned", before: appleApp, after: appleApp, want: []string{"2 Desert"}},
+		{name: "software excepted from GitOps", fleetName: "Fleet A", before: appleApp, softwareExcepted: true},
+		{name: "Windows app needs no token", fleetName: "Fleet A", before: noApps, after: windowsApp, want: []string{msChatGPTID + " -"}},
+	} {
+		s.T().Run(tc.name, func(t *testing.T) {
+			defer s.TearDownTest()
+			ctx := t.Context()
+			startFakeMicrosoftStore(t)
+			testing_utils.StartAndServeVPPServer(t)
+			t.Setenv("FLEET_URL", s.Server.URL)
+			cfg := s.createFleetctlConfig(t, s.createGitOpsUser(t)).Name()
+
+			test.CreateInsertGlobalVPPToken(t, s.DS) // Jungle
+			desert, err := test.CreateVPPTokenData(time.Now().Add(24*time.Hour), "Diddy Kong", "Desert")
+			require.NoError(t, err)
+			_, err = s.DS.InsertVPPToken(ctx, desert)
+			require.NoError(t, err)
+
+			dir := t.TempDir()
+			write := func(name, body string) string {
+				path := filepath.Join(dir, name)
+				require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+				return path
+			}
+			global := func(jungleFleets, desertFleets string) string {
+				return write("default.yml", fmt.Sprintf(`agent_options:
+controls:
+org_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+  - secret: foobar
+  mdm:
+    volume_purchasing_program:
+      - location: Jungle
+        fleets: [%s]
+      - location: Desert
+        fleets: [%s]
+policies:
+reports:
+`, jungleFleets, desertFleets))
+			}
+			fleetFile := func(name, software string) string {
+				if name == "Unassigned" {
+					return write("unassigned.yml", "name: Unassigned\ncontrols:\npolicies:\n"+software)
+				}
+				return write(name+".yml", fmt.Sprintf("name: %s\ncontrols:\nreports:\npolicies:\nagent_options:\nsettings:\n  secrets: [{\"secret\":\"%s\"}]\n%s", name, name, software))
+			}
+			run := func(files ...string) {
+				args := []string{"gitops", "--config", cfg}
+				for _, f := range files {
+					args = append(args, "-f", f)
+				}
+				fleetctltest.RunAppForTest(t, args)
+			}
+
+			if tc.fleetName != "Unassigned" {
+				run(fleetFile(tc.fleetName, noApps))
+			}
+			run(global(tc.fleetName, ""), fleetFile(tc.fleetName, tc.before))
+
+			newFleetSoftware := noApps
+			if tc.softwareExcepted {
+				newFleetSoftware = ""
+				appConf, err := s.DS.AppConfig(ctx)
+				require.NoError(t, err)
+				appConf.GitOpsConfig.Exceptions.Software = true
+				require.NoError(t, s.DS.SaveAppConfig(ctx, appConf))
+				defer func() {
+					appConf.GitOpsConfig.Exceptions.Software = false
+					require.NoError(t, s.DS.SaveAppConfig(ctx, appConf))
+				}()
+			}
+			run(global("New Fleet", tc.desertFleets), fleetFile(tc.fleetName, tc.after), fleetFile("New Fleet", newFleetSoftware))
+
+			var got []string
+			mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+				return sqlx.SelectContext(ctx, q, &got, `
+					SELECT CONCAT(vat.adam_id, ' ', COALESCE(tok.location, '-'))
+					FROM vpp_apps_teams vat LEFT JOIN vpp_tokens tok ON tok.id = vat.vpp_token_id`)
+			})
+			require.ElementsMatch(t, tc.want, got)
+		})
+	}
+}
+
 func (s *enterpriseIntegrationGitopsTestSuite) TestDisallowSoftwareSetupExperience() {
 	t := s.T()
 	ctx := context.Background()

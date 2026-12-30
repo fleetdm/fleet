@@ -149,6 +149,7 @@ func gitopsCommand() *cli.Command {
 				filename string
 			}
 			var missingVPPTeamsWithApps []missingVPPTeamWithApps
+			var heldVPPFleets []string
 			// Fleets (name to ID, 0 for "No team") that configure a setup assistant in
 			// this run, for the post-run ABM coverage advisory.
 			setupAssistantFleets := make(map[string]uint)
@@ -579,7 +580,7 @@ func gitopsCommand() *cli.Command {
 										if err != nil {
 											return fmt.Errorf("listing VPP tokens: %w", err)
 										}
-										mdmMap["volume_purchasing_program"] = vppConfigWithoutMissingFleets(vppSettings, missingVPPTeams, vppTokens)
+										mdmMap["volume_purchasing_program"], heldVPPFleets = vppConfigWithoutMissingFleets(vppSettings, missingVPPTeams, vppTokens)
 									}
 								}
 							}
@@ -612,14 +613,16 @@ func gitopsCommand() *cli.Command {
 				// app_store_apps for every team in the VPP config and re-apply them
 				// after tokens are reassigned.
 				if !isGlobalConfig && len(missingVPPTeams) > 0 && len(config.Software.AppStoreApps) > 0 {
-					// The interim config can keep a token on a fleet that default.yml removes it from. Applying
-					// that fleet's apps would succeed now, and the end-of-run re-apply would then delete them.
-					if !slices.ContainsFunc(vppTeams, func(name string) bool {
-						return name == fleet.DisplayNameAllTeams || name == *config.TeamName || (config.IsNoTeam() && fleet.IsUnassignedFleetName(name))
-					}) {
-						return fmt.Errorf("%s: app_store_apps requires a VPP token, but volume_purchasing_program doesn't assign one to fleet %q", flFilename, *config.TeamName)
+					deferApps := slices.Contains(vppTeams, *config.TeamName)
+					if !deferApps && vppFleetsCover(heldVPPFleets, *config.TeamName) && config.SoftwarePresent && hasAppleAppStoreApp(config.Software.AppStoreApps) {
+						// The end-of-run re-apply takes the held token off this fleet and deletes the apps added with
+						// it, so add them after that, with the token the fleet ends up on.
+						if !vppFleetsCover(vppTeams, *config.TeamName) {
+							return fmt.Errorf("%s: app_store_apps requires a VPP token, but volume_purchasing_program doesn't assign one to fleet %q", flFilename, *config.TeamName)
+						}
+						deferApps = true
 					}
-					if slices.Contains(vppTeams, *config.TeamName) {
+					if deferApps {
 						missingVPPTeamsWithApps = append(missingVPPTeamsWithApps, missingVPPTeamWithApps{
 							config:   config,
 							vppApps:  config.Software.AppStoreApps,
@@ -1287,11 +1290,30 @@ func abmConfigWithoutMissingFleets(bmSettings []any, missingTeams []string, toke
 	return interim
 }
 
+// vppFleetsCover reports whether a token's fleet names include fleetName. It matches as
+// the server does: exact names, except Unassigned, which matches in any letter case.
+func vppFleetsCover(names []string, fleetName string) bool {
+	return slices.ContainsFunc(names, func(name string) bool {
+		return name == fleet.DisplayNameAllTeams ||
+			norm.NFC.String(name) == norm.NFC.String(fleetName) ||
+			(fleet.IsUnassignedFleetName(name) && fleet.IsUnassignedFleetName(fleetName))
+	})
+}
+
+// hasAppleAppStoreApp reports whether any app needs a VPP token. An app without a
+// platform is an Apple app.
+func hasAppleAppStoreApp(apps []*fleet.TeamSpecAppStoreApp) bool {
+	return slices.ContainsFunc(apps, func(app *fleet.TeamSpecAppStoreApp) bool {
+		return app != nil && (app.Platform == "" || fleet.InstallableDevicePlatform(app.Platform).IsApplePlatform())
+	})
+}
+
 // vppConfigWithoutMissingFleets returns a copy of the volume_purchasing_program
 // config with not-yet-created fleets filtered out of each token's fleet list. A token
 // that references one also keeps its current fleets, so the initial apply doesn't
-// unassign a fleet before its replacement exists.
-func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tokens []*fleet.VPPTokenDB) []any {
+// unassign a fleet before its replacement exists. held are the fleets kept only for
+// that reason, which the end-of-run re-apply unassigns.
+func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tokens []*fleet.VPPTokenDB) (interim []any, held []string) {
 	tokensByLocation := make(map[string]*fleet.VPPTokenDB, len(tokens))
 	for _, tok := range tokens {
 		tokensByLocation[norm.NFC.String(tok.Location)] = tok
@@ -1300,7 +1322,7 @@ func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tok
 	for _, name := range missingTeams {
 		missing[name] = struct{}{}
 	}
-	interim := make([]any, 0, len(vppSettings))
+	interim = make([]any, 0, len(vppSettings))
 	for _, item := range vppSettings {
 		cfg, ok := item.(map[string]any)
 		if !ok {
@@ -1311,11 +1333,13 @@ func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tok
 		maps.Copy(cp, cfg)
 		if fleets, ok := cp["fleets"].([]any); ok {
 			kept := make([]any, 0, len(fleets))
+			var keptNames []string
 			for _, f := range fleets {
 				if name, ok := f.(string); ok {
 					if _, isMissing := missing[norm.NFC.String(name)]; isMissing {
 						continue
 					}
+					keptNames = append(keptNames, name)
 				}
 				kept = append(kept, f)
 			}
@@ -1324,10 +1348,12 @@ func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tok
 				if tok.Teams != nil && len(tok.Teams) == 0 {
 					// Non-nil and empty means All fleets, which can't be combined with specific fleets.
 					kept = []any{fleet.DisplayNameAllTeams}
+					held = append(held, fleet.DisplayNameAllTeams)
 				}
 				for _, tm := range tok.Teams {
-					if !slices.Contains(kept, any(tm.Name)) {
+					if !vppFleetsCover(keptNames, tm.Name) {
 						kept = append(kept, tm.Name)
+						held = append(held, tm.Name)
 					}
 				}
 			}
@@ -1335,7 +1361,7 @@ func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tok
 		}
 		interim = append(interim, cp)
 	}
-	return interim
+	return interim, held
 }
 
 // setupAssistantABMChecker is the subset of the API client used by
