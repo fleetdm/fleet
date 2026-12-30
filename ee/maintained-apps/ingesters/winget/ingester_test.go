@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"testing"
 
@@ -975,6 +976,27 @@ func TestWindowsOpenQuery(t *testing.T) {
 	}
 }
 
+func TestWrapCloseAndReopen(t *testing.T) {
+	installScript := "$msg = @'\n__APP_PATHS__\n'@\nExit 0\n"
+
+	got, err := wrapCloseAndReopen(installScript, []string{`%ProgramFiles(x86)%\Notepad++\notepad++.exe`, `C:\Apps\App_*\o'reilly.exe`}, "--restore 'x\u2019")
+	require.NoError(t, err)
+	require.Contains(t, got, `$appPaths = @('%ProgramFiles(x86)%\Notepad++\notepad++.exe', 'C:\Apps\App_*\o''reilly.exe') | ForEach-Object`)
+	require.Contains(t, got, "$appReopenArguments = '--restore ''x\u2019\u2019'\n")
+	require.NotContains(t, got, "__REOPEN_ARGUMENTS__")
+	require.NotContains(t, got, "__INSTALL_SCRIPT__")
+	// The install script is embedded as is, between closing the app and reopening it.
+	require.Contains(t, got, "try {\n\n"+strings.TrimSpace(installScript)+"\n\n} finally {\n")
+
+	for _, appPath := range []string{
+		"", "slack.exe", `Slack\slack.exe`, `*\slack.exe`, `C:\Slack\*.exe`, `C:\Slack\sl?ck.exe`,
+		`C:\[S]lack\slack.exe`, `C:\Slack\a".exe`, `C:\Slack\slack`, `C:/Slack/slack.exe`,
+	} {
+		_, err := wrapCloseAndReopen(installScript, []string{appPath}, "")
+		require.ErrorContains(t, err, "must be the full path of an .exe file", appPath)
+	}
+}
+
 type serverConfig struct {
 	productCode       string
 	installerType     string
@@ -1458,6 +1480,25 @@ func TestIngestPortableZip(t *testing.T) {
 		require.Contains(t, out.Queries.Patched, "version_compare(version, '2.43.0') < 0")
 		require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'foo.exe');", out.Queries.Open)
 	}
+
+	// The script that closes and reopens the app wraps the pre-processed install script.
+	input.CloseAndReopenPaths = []string{`%ProgramFiles%\Foo\foo.exe`}
+	input.ReopenArguments = "--restore"
+	out, err := i.ingestOne(ctx, input)
+	require.NoError(t, err)
+	require.Contains(t, out.InstallScript, `$appPaths = @('%ProgramFiles%\Foo\foo.exe')`)
+	require.Contains(t, out.InstallScript, "$appReopenArguments = '--restore'\n")
+	require.Contains(t, out.InstallScript, "try {\n\n$version = '2.43.0'\n\n} finally {\n")
+	require.Equal(t, maintained_apps.GetScriptRef(out.InstallScript), out.InstallScriptRef)
+
+	input.CloseAndReopenPaths = []string{"foo.exe"}
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "must be the full path of an .exe file")
+
+	input.CloseAndReopenPaths = nil
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "reopen_arguments requires close_and_reopen_paths")
+	input.ReopenArguments = ""
 
 	// A zip that wraps an installer still defaults to user scope when the manifest has none.
 	mu.Lock()
