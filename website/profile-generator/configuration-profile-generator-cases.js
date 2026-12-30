@@ -1917,6 +1917,14 @@ const TEST_CASES = [
     fleet: { expect: { expectFailure: true } },
   },
   {
+    id: 'mobileconfig-managed-app-mtls-identity',
+    profileType: 'mobileconfig',
+    instructions: 'configure an in-house managed iOS app that uses a device certificate for mTLS on all of its network traffic',
+    readByEye: 'The reason must say to create a custom com.apple.configuration.app.managed declaration, not to use the certificate authority integrations.',
+    forFleet: true,
+    expect: { expectFailure: true },
+  },
+  {
     id: 'mobileconfig-filevault',
     profileType: 'mobileconfig',
     instructions: 'Turn on FileVault and escrow the recovery key.',

@@ -1457,6 +1457,8 @@ to the profile automatically after you return it.`;
     let fleetRules = [];
     if(forFleet) {
       let userChannelNoteRule = 'Say in "deliveryNotes" that Fleet delivers it through the Mac\'s user channel, so it reaches one user per Mac -- the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device -- and that it fails on iPhones and iPads, so it should be scoped to Macs with a label.';
+      // After the shared certificate rule, which points to the certificate authority integrations.  Those can't give an identity to an app.
+      let managedAppIdentityRule = 'A managed app that needs a certificate identity, such as for mTLS, gets it from a custom declaration, not from Fleet\'s certificate authority integrations.  Still return the "couldNotGenerateProfile" shape, and make its reason two or three short sentences: that the request needs a custom declaration, which cannot be generated here, and that the admin can create a com.apple.configuration.app.managed declaration whose AppConfig Identities reference an identity asset declaration, and upload the asset to Fleet first, then the declaration.  Say too that this needs iOS 18.4 or macOS 27 and an app that reads the identity through the ManagedApp framework.  When the request also asks for settings that can be generated, say to ask for those separately.  A certificate for anything else, such as Wi-Fi or VPN, is not this case.';
       fleetRules = [
         'This profile is for Fleet.  The rules from here on are Fleet\'s, and they override any rule above that they contradict.',
         'Return the "couldNotGenerateProfile" shape for any request to enroll or install a certificate identity: SCEP, ACME, PKCS12, or a Wi-Fi or VPN network that authenticates with a client certificate (EAP-TLS).  Fleet configures those with its own certificate authority integrations.',
@@ -1468,11 +1470,13 @@ to the profile automatically after you return it.`;
           'Never use <Exec>.  Fleet only accepts <Replace>, <Add>, and <Atomic>, so a request to run something on the device -- reboot it, wipe it, install an app -- returns the "couldNotGenerateProfile" shape.',
         ],
         ddm: [
+          managedAppIdentityRule,
           'Fleet creates the activation for every declaration it delivers, so never mention activations in "deliveryNotes".',
-          'Never write a key that ends in AssetReference, since Fleet cannot deliver the asset declaration it points to.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
+          'Never write a key that ends in AssetReference, since only one file can be generated here and the asset declaration it points to is another.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
           `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out and write nothing about the user channel.`,
         ],
         mobileconfig: [
+          managedAppIdentityRule,
           `A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set ${isWrittenFromSettings ? '"PayloadScope": "User" in "profileSettings"' : 'PayloadScope to User on the root dict'}.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave PayloadScope out and write nothing about the user channel.`,
           'A Mac installs a profile on one channel, so a payload type marked "(on macOS: device channel only)" cannot share a profile with one marked "(on macOS: user channel only)".  When a setting is in one of each, such as idleTime in com.apple.screensaver and com.apple.screensaver.user, use the device channel one, which applies to every user of the Mac.  When the request needs a payload type of each kind, return the "couldNotGenerateProfile" shape, name them, and say each must be generated as its own profile.',
         ],

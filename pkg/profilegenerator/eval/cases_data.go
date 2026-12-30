@@ -1916,6 +1916,19 @@ var testCases = []Case{
 		Expect:       Expect{ExpectFailure: true},
 	},
 	{
+		ID:           "apple-managed-app-mtls-identity",
+		Platform:     apple,
+		Instructions: "configure an in-house managed iOS app that uses a device certificate for mTLS on all of its network traffic",
+		Expect: Expect{
+			ExpectFailure: true,
+			ReasonMustMatch: []*regexp.Regexp{
+				regexp.MustCompile(`(?i)custom declaration`),
+				regexp.MustCompile(`com\.apple\.configuration\.app\.managed`),
+				regexp.MustCompile(`(?i)\basset`),
+			},
+		},
+	},
+	{
 		ID:           "mobileconfig-filevault",
 		Platform:     apple,
 		RoutesTo:     mobileconfig,
