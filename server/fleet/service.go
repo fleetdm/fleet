@@ -841,7 +841,7 @@ type Service interface {
 	GetPolicyByID(ctx context.Context, policyID uint) (*Policy, error)
 	// ResetPolicy clears a policy's pass/fail results for all hosts, or for a single host when hostID is set.
 	ResetPolicy(ctx context.Context, policyID uint, hostID *uint) error
-	ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts ListOptions, status string) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
+	ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts ListOptions, status string, hostID *uint) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
 	ApplyPolicySpecs(ctx context.Context, policies []*PolicySpec) error
 	AutofillPolicySql(ctx context.Context, sql string) (description string, resolution string, err error)
 
@@ -1233,6 +1233,8 @@ type Service interface {
 	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change or delete invalidated. It
 	// is for internal use after such a change, so it does no authorization, and only logs a failure.
 	TriggerPolicyMembershipCleanup(ctx context.Context)
+	// TriggerAppleMobileConditionalAccess requests a sync after a mobile setting is saved.
+	TriggerAppleMobileConditionalAccess(ctx context.Context)
 
 	// ResetAutomation sets the policies and all policies of the listed teams to fire again
 	// for all hosts that are already marked as failing.
@@ -1646,6 +1648,8 @@ type Service interface {
 	ConditionalAccessMicrosoftCreateIntegration(ctx context.Context, tenantID string) (adminConsentURL string, err error)
 	// ConditionalAccessMicrosoftGet returns the current (currently unique) integration.
 	ConditionalAccessMicrosoftGet(ctx context.Context) (*ConditionalAccessMicrosoftIntegration, error)
+	// SyncAppleMobileConditionalAccess reports verified iOS and iPadOS registrations to the Microsoft compliance partner.
+	SyncAppleMobileConditionalAccess(ctx context.Context) error
 	// ConditionalAccessMicrosoftConfirm finalizes the integration (marks integration as done).
 	ConditionalAccessMicrosoftConfirm(ctx context.Context) (configurationCompleted bool, setupError string, err error)
 	// ConditionalAccessMicrosoftDelete deletes the integration and deprovisions the tenant on Entra.

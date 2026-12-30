@@ -1577,6 +1577,12 @@ func newCleanupsAndAggregationSchedule(
 			},
 		),
 		schedule.WithJob(
+			"cleanup_windows_zero_touch_deleted_hosts",
+			func(ctx context.Context) error {
+				return ds.CleanupWindowsZeroTouchDeletedHosts(ctx)
+			},
+		),
+		schedule.WithJob(
 			"cleanup_orphaned_query_stats",
 			func(ctx context.Context) error {
 				return ds.DeleteOrphanedQueryStats(ctx)
@@ -3398,6 +3404,18 @@ func newAppStoreAppConfigurationReconcilerSchedule(
 	)
 
 	return s, nil
+}
+
+func newMicrosoftConditionalAccessSchedule(
+	ctx context.Context, instanceID string, ds fleet.Datastore, svc fleet.Service, lic *fleet.LicenseInfo, logger *slog.Logger,
+) *schedule.Schedule {
+	const name = string(fleet.CronMicrosoftConditionalAccess)
+	return schedule.New(ctx, name, instanceID, 5*time.Minute, ds, ds,
+		schedule.WithLogger(logger.With("cron", name)),
+		schedule.WithJob("sync_apple_mobile_conditional_access", func(ctx context.Context) error {
+			return svc.SyncAppleMobileConditionalAccess(license.NewContext(ctx, lic))
+		}),
+	)
 }
 
 func newGoogleConditionalAccessSchedule(

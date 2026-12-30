@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Webex' AND publisher = 'Cisco Systems, Inc';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Webex' AND publisher = 'Cisco Systems, Inc' AND version_compare(version, '46.12.0.36362') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'webex.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('ciscocollabhost.exe','webex.exe'));"
       },
       "installer_url": "https://binaries.webex.com/WebexDesktop-Win-64-Gold/20261208221730/Webex.msi",
       "install_script_ref": "80d34df0",

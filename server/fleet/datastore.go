@@ -1156,7 +1156,7 @@ type Datastore interface {
 	NewGlobalPolicy(ctx context.Context, authorID *uint, args PolicyPayload) (*Policy, error)
 	Policy(ctx context.Context, id uint) (*Policy, error)
 	PolicyLite(ctx context.Context, id uint) (*PolicyLite, error)
-	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
+	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string, hostID *uint) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
 
 	// SavePolicy updates some fields of the given policy on the datastore.
 	//
@@ -2788,6 +2788,9 @@ type Datastore interface {
 	SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (signedIn bool, previousAcctUUID string,
 		err error)
 
+	// CleanupWindowsZeroTouchDeletedHosts forgets hosts deleted during Windows zero-touch setup that fleetd didn't enroll again in time.
+	CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 
@@ -3483,7 +3486,8 @@ type Datastore interface {
 	// UpdateHostLockWipeStatusFromAppleMDMResult updates the host_mdm_actions
 	// table to reflect the result of the corresponding lock/wipe MDM command for
 	// Apple hosts. It is optimized to update using only the information
-	// available in the Apple MDM protocol.
+	// available in the Apple MDM protocol. It also records in the device vitals
+	// whether Lost Mode is on when a command that changes it succeeds.
 	UpdateHostLockWipeStatusFromAppleMDMResult(ctx context.Context, hostUUID, cmdUUID, requestType string, succeeded bool) error
 
 	///////////////////////////////////////////////////////////////////////////////
@@ -4490,6 +4494,16 @@ type Datastore interface {
 	// that found no DeviceUser. Recording a registration resets the count.
 	CountGoogleConditionalAccessResolutionAttempt(ctx context.Context, hostUUID, customerID string) error
 
+	// ListAppleMobileConditionalAccessHosts returns verified iPhones and iPads
+	// with MDM evidence and the last confirmed report, ordered by host ID. It includes
+	// hosts deleted while compliant or with no confirmed report until a report that they are no longer managed is confirmed.
+	ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]AppleMobileConditionalAccessHost, error)
+	// ClearAppleMobileConditionalAccessReport forgets the last confirmed report before another is sent, so
+	// that one that is never confirmed is sent again. It returns false if the registration has changed.
+	ClearAppleMobileConditionalAccessReport(ctx context.Context, status *HostConditionalAccessStatus) (bool, error)
+	// ConfirmAppleMobileConditionalAccess records a completed upload only for the registration that was sent.
+	// It removes the registration of a deleted host reported as neither managed nor compliant.
+	ConfirmAppleMobileConditionalAccess(ctx context.Context, status *HostConditionalAccessStatus, managed, compliant bool) error
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.
 	// The status holds Entra's "Device ID", "User Principal Name", and last reported "managed" and "compliant" status.
 	// Returns a NotFoundError error if there's no entry for the host, or its device ID isn't verified.
@@ -4499,6 +4513,7 @@ type Datastore interface {
 	// If the host already has a different deviceID/userPrincipalName it will override them.
 	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
+	// It returns a NotFoundError error if the host no longer exists.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
 	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last reported to Entra,
 	// including a report Entra rejected because the user wasn't found.
@@ -5170,6 +5185,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.Name, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "setup_experience_script" {
+		return fmt.Sprintf(
+			"%s is used by the %q setup experience script in the %q fleet. Please edit or delete the setup experience script and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5179,7 +5200,8 @@ func (c *SecretUsedError) Error() string {
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
 	// Type is the entity type, "script", "apple_profile", "apple_declaration",
-	// "windows_profile", "software_package", or "host_name_template".
+	// "windows_profile", "software_package", "setup_experience_script", or
+	// "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

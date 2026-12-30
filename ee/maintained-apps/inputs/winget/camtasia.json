@@ -3,6 +3,7 @@
   "slug": "camtasia/windows",
   "package_identifier": "TechSmith.Camtasia",
   "unique_identifier": "Camtasia",
+  "open_process_names": ["camtasiastudio.exe", "camtasiarecorder.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

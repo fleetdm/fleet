@@ -1,0 +1,4 @@
+- **Breaking change:** Fleet now ignores osquery's `logger_path` option in agent options `config` and `overrides`. Hosts that use it go back to the log directory set on the host, or the default. To keep a custom log directory, set it another way before you upgrade Fleet:
+  - fleetd with scripts enabled: set `logger_path` in agent options `command_line_flags`.
+  - fleetd with scripts disabled: set the `ORBIT_OSQUERY_LOG_PATH` environment variable for fleetd on the host.
+  - osquery without fleetd: set the `--logger_path` flag on the host, with the tool you use to manage osquery (for example, Chef).

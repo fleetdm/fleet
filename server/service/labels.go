@@ -211,12 +211,62 @@ func (svc *Service) authorizeWriteLabelOnHosts(ctx context.Context, hostIDs []ui
 		}
 	}
 
+	authorizeHost := svc.hostLabelWriteAuthorizer(ctx)
 	for _, host := range hosts {
-		if err := svc.authz.Authorize(ctx, host, fleet.ActionWriteHostLabel); err != nil {
+		if err := authorizeHost(host); err != nil {
 			return ctxerr.Wrap(ctx, err)
 		}
 	}
 	return nil
+}
+
+// hostLabelWriteAuthorizer returns a function that checks whether the caller
+// can write labels to a host. The permission only depends on the host's fleet,
+// so each fleet is only checked once: evaluating the policy for every host is
+// too slow for large labels.
+func (svc *Service) hostLabelWriteAuthorizer(ctx context.Context) func(*fleet.Host) error {
+	errByTeamID := make(map[uint]error)
+	return func(host *fleet.Host) error {
+		teamID := ptr.ValOrZero(host.TeamID) // 0 is "Unassigned"
+		err, ok := errByTeamID[teamID]
+		if !ok {
+			err = svc.authz.Authorize(ctx, host, fleet.ActionWriteHostLabel)
+			errByTeamID[teamID] = err
+		}
+		return err
+	}
+}
+
+// labelHostIDsToKeep returns the label's current hosts that are not in
+// newHostIDs and that the caller can't write labels to.
+func (svc *Service) labelHostIDsToKeep(ctx context.Context, labelID uint, newHostIDs []uint) ([]uint, error) {
+	ctx = ctxdb.RequirePrimary(ctx, true)
+	currentHostIDs, err := svc.ds.LabelMembershipHostIDs(ctx, labelID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get current label host IDs")
+	}
+
+	newIDs := make(map[uint]struct{}, len(newHostIDs))
+	for _, id := range newHostIDs {
+		newIDs[id] = struct{}{}
+	}
+	omittedHostIDs := slices.DeleteFunc(currentHostIDs, func(id uint) bool {
+		_, ok := newIDs[id]
+		return ok
+	})
+	omittedHosts, err := svc.ds.ListHostsLiteByIDs(ctx, omittedHostIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "load hosts omitted from label update")
+	}
+
+	authorizeHost := svc.hostLabelWriteAuthorizer(ctx)
+	var keep []uint
+	for _, host := range omittedHosts {
+		if err := authorizeHost(host); err != nil {
+			keep = append(keep, host.ID)
+		}
+	}
+	return keep, nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -302,6 +352,18 @@ func (svc *Service) ModifyLabel(ctx context.Context, id uint, payload fleet.Modi
 	// write to cannot be attached via their raw IDs.
 	if err := svc.authorizeWriteLabelOnHosts(ctx, hostIDs); err != nil {
 		return nil, nil, err
+	}
+
+	// The new list only replaces hosts the caller can write to. They may not be
+	// able to see the others, so omitting them doesn't mean removing them.
+	// Global roles that can edit labels can write to every host, and fleet
+	// labels only have hosts from a fleet the caller can write to.
+	if hostIDs != nil && vc.User.GlobalRole == nil && label.TeamID == nil {
+		keep, err := svc.labelHostIDsToKeep(ctx, label.ID, hostIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		hostIDs = append(hostIDs, keep...)
 	}
 
 	saved, savedHostIDs, err := svc.ds.SaveLabel(ctx, &label.Label, hostIDs, filter)
