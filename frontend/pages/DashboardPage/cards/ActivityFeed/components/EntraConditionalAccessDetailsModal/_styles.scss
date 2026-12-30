@@ -1,0 +1,6 @@
+.entra-conditional-access-details-modal {
+  // The actor's name can be a long unbroken string.
+  &__modal-content {
+    overflow-wrap: anywhere;
+  }
+}
