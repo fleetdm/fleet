@@ -3,6 +3,7 @@
   "slug": "agent-ransack/windows",
   "package_identifier": "Mythicsoft.AgentRansack",
   "unique_identifier": "Agent Ransack",
+  "open_process_names": ["agentransack.exe"],
   "installer_arch": "x64",
   "installer_type": "zip",
   "installer_scope": "machine",

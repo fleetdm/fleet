@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -15,8 +16,42 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/fleetdm/fleet/v4/server/sso"
 )
+
+// windowsZeroTouchEnrollmentMoveTimeLimit is how long after an enrollment Fleet waits for fleetd to move it to SYSTEM. Host details
+// don't call an enrollment unfinished before that.
+const windowsZeroTouchEnrollmentMoveTimeLimit = osquery_utils.WindowsEnrollmentInProgressTimeLimit
+
+// windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet starts reading the MDM status of a host whose enrollment stays
+// unmoved, and windowsZeroTouchUnmovedEnrollmentRefetchWindow for how long it keeps reading it. fleetd removes an enrollment that
+// Windows left dead 5 minutes after the device starts again, so one read could come too early to show it.
+const (
+	windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
+	windowsZeroTouchUnmovedEnrollmentRefetchWindow   = 10 * time.Minute
+)
+
+// refetchWindowsZeroTouchHostWithUnmovedEnrollment asks for the MDM status of a host whose enrollment fleetd didn't move to SYSTEM in
+// time. A device that lost power while Windows made the enrollment has none to move, and only that status shows it.
+func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context.Context, host *fleet.Host,
+	state *fleet.MDMWindowsHostConfigState,
+) {
+	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.EnrolledAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
+		return
+	}
+	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
+	// Reserved before the refetch, so a failure waits for the next interval instead of retrying on every config.
+	reserved, err := reserveKey(ctx, svc.keyValueStore, key, windowsZeroTouchUnmovedEnrollmentRefetchInterval)
+	if err == nil && reserved {
+		until := svc.clock.Now().Add(windowsZeroTouchUnmovedEnrollmentRefetchWindow)
+		err = svc.ds.UpdateHostRefetchCriticalQueriesUntil(ctx, host.ID, &until)
+	}
+	if err != nil {
+		svc.logger.WarnContext(ctx, "windows zero-touch: asking for the mdm status of a host with an unmoved mdm enrollment failed", "err", err,
+			"host_id", host.ID)
+	}
+}
 
 // windowsZeroTouchOrbitConfig returns the zero-touch part of a Windows host's orbit config, or nil for a host that isn't set up with
 // zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host.

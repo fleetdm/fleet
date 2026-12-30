@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.0.0.24582",
+      "version": "8.0.1.24641",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Elgato Stream Deck' AND publisher = 'Corsair Memory, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Elgato Stream Deck' AND publisher = 'Corsair Memory, Inc.' AND version_compare(version, '8.0.0.24582') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'elgato stream deck.exe');"
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Elgato Stream Deck' AND publisher = 'Corsair Memory, Inc.' AND version_compare(version, '8.0.1.24641') < 0);",
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'streamdeck.exe');"
       },
-      "installer_url": "https://edge.elgato.com/egc/windows/sd/Stream_Deck_8.0.0.24582.msi",
+      "installer_url": "https://edge.elgato.com/egc/windows/sd/Stream_Deck_8.0.1.24641.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "0f797688",
-      "sha256": "ede4b856299933251208270f1184df3264175748a60c408f767505f0b6683574",
+      "sha256": "c1909b2cd35cb8fd0d310bace9e0f836a25b8bc00dec6c344339c1f3c3f97e78",
       "default_categories": [
         "Productivity"
       ],

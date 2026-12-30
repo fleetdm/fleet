@@ -129,4 +129,39 @@ describe("LabelsTable", () => {
     expect(screen.getByText("View all hosts")).toBeInTheDocument();
     expect(screen.queryByText("Actions")).not.toBeInTheDocument();
   });
+  it("Sorts labels by name regardless of letter case, with numbers in order", () => {
+    const labels = [
+      "Zebra",
+      "apple",
+      "Label 10",
+      "iPad",
+      "label 2",
+      "Mango",
+    ].map((name, i) =>
+      createMockLabel({
+        id: i + 1,
+        name,
+        label_type: "regular",
+        description: "",
+      })
+    );
+
+    const render = createCustomRenderer();
+    render(
+      <LabelsTable
+        labels={labels}
+        onClickAction={noop}
+        currentUser={createMockUser()}
+      />
+    );
+
+    const expected = ["apple", "iPad", "label 2", "Label 10", "Mango", "Zebra"];
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(expected.length);
+    rows.forEach((row, i) => {
+      expect(row.querySelector("td")?.textContent).toMatch(
+        new RegExp(`^${expected[i]}`)
+      );
+    });
+  });
 });
