@@ -906,13 +906,14 @@ func (ds *Datastore) LabelMembershipHostIDs(ctx context.Context, labelID uint) (
 }
 
 func (ds *Datastore) labelDB(ctx context.Context, lid uint, teamFilter fleet.TeamFilter, q sqlx.QueryerContext) (*fleet.LabelWithTeamName, []uint, error) {
+	hostFilter := ds.whereFilterHostsByTeams(teamFilter, "h")
 	stmt := fmt.Sprintf(`
 		SELECT
 		       l.*, teams.name team_name,
 		       (SELECT COUNT(1) FROM label_membership lm JOIN hosts h ON (lm.host_id = h.id) WHERE lm.label_id = l.id AND %s) AS host_count
 		FROM labels l LEFT JOIN teams ON teams.id = l.team_id
 		WHERE l.id = ?
-	`, ds.whereFilterHostsByTeams(teamFilter, "h"))
+	`, hostFilter)
 
 	stmt, params, err := applyLabelTeamFilter(stmt, teamFilter, lid)
 	if err != nil {
@@ -929,7 +930,13 @@ func (ds *Datastore) labelDB(ctx context.Context, lid uint, teamFilter fleet.Tea
 
 	var hostIDs []uint
 	if label.LabelMembershipType == fleet.LabelMembershipTypeManual && label.HostCount > 0 {
-		if err := sqlx.SelectContext(ctx, q, &hostIDs, `SELECT host_id FROM label_membership WHERE label_id = ?`, lid); err != nil {
+		from := "label_membership lm JOIN hosts h ON lm.host_id = h.id"
+		// Skip the join when the filter allows all hosts.
+		if hostFilter == "TRUE" {
+			from = "label_membership lm"
+		}
+		hostIDsStmt := fmt.Sprintf(`SELECT lm.host_id FROM %s WHERE lm.label_id = ? AND %s`, from, hostFilter)
+		if err := sqlx.SelectContext(ctx, q, &hostIDs, hostIDsStmt, lid); err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "selecting label host IDs")
 		}
 	}
