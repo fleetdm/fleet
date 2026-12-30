@@ -1,1 +1,0 @@
-- Fixed the **Add user** button on an empty fleet **Users** tab being disabled when GitOps mode is on.

@@ -1,1 +1,0 @@
-- Updated `fleetctl` to refuse a `macos_bootstrap_package` URL that points or redirects to a link-local address.

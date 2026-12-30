@@ -1,1 +1,0 @@
-- Fixed GitOps script changes deleting pending script runs instead of canceling them.

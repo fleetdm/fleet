@@ -1,1 +1,0 @@
-- Reduced the JavaScript every Fleet UI page downloads on first load by loading the osquery table schema only on pages that use it.

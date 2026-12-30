@@ -1,1 +1,0 @@
-- Fixed the Hosts page and API showing some hosts on more than one page, and never showing others, when paging through hosts sorted by a column with repeated values such as operating system or fleet.

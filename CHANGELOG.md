@@ -1,3 +1,282 @@
+## Fleet 5.1.0 (Dec 14, 2026)
+
+### Bug fixes
+
+- Fixed Android certificate templates so that a comma in a host variable's value can no longer add entries to the certificate's subject alternative name (SAN). Values substituted into a SAN are also no longer backslash-escaped, so characters such as `+` reach the certificate unchanged.
+- Fixed GitOps leaving a policy without its automation after switching a fleet between two Fleet-maintained apps that share a software title, such as Druva inSync and Druva inSync (GovCloud).
+- `fleetctl gitops` now fails instead of logging a warning when a policy's Fleet-maintained app can't be resolved to a software title.
+* Reduced the memory the vulnerabilities job uses when matching Ubuntu and RHEL software against OSV data.
+- Fixed macOS hosts with fleetd tables reporting Firefox as "Firefox.app" and Firefox ESR as "Firefox ESR.app", which split the same Firefox version into two software versions. Existing "Firefox.app" and "Firefox ESR.app" software versions and titles are renamed or merged into the matching versions when Fleet is upgraded.
+- Fixed the Live Server VS Code extension (ritwickdey.liveserver) not matching its NVD CPE, so its vulnerabilities weren't reported.
+- Fixed missed vulnerabilities for Claude Code (the `@anthropic-ai/claude-code` npm package and the `claude-code` Homebrew cask) and the `cline` npm package.
+- Updated the disabled "Cancel setup if software fails" checkbox in **Controls > Setup experience > Install software > Windows** to show a tooltip that links to Windows MDM settings when Windows MDM is off, matching other disabled settings.
+- Fixed long host names overflowing the host column in the policy automation runs, script batch, report results, and live report results tables. They now end in an ellipsis and show the full name in a tooltip.
+- Fixed fleet admins and maintainers with access to multiple fleets landing on the alphabetically first fleet instead of the lowest-ID fleet (or the "Workstations" fleet) by default.
+- Fixed the "Resolved in" version reported for NVD vulnerabilities when a host runs an older affected version branch, and filled it in when NVD lists the host's version range in a separate configuration or under an edition such as LTS or ESR.
+- Fixed a typo in the error returned when turning on Fleet MFA for an SSO user ("Fleet MFA is is not applicable to SSO users").
+- Reduced the JavaScript every Fleet UI page downloads on first load by including only the input validators the UI uses.
+- Fixed scripts and software install scripts that use a custom host vital with no value for the host staying pending forever and blocking the host's queue; they now fail with a message naming the vital.
+- Fixed the host details Live report modal showing a "create a report" link to Technicians, which led to a 403 page. The link is now hidden for Technicians.
+- Changed the automatic software package install limit to count successful installs too.
+- Fixed continuous policy automations reinstalling software repeatedly with no cooldown after the software was removed from a host.
+- Fixed `fleetctl generate-gitops` on Fleet Free leaving scripts out of `default.yml`, which made applying the export with `fleetctl gitops` delete every script.
+- `fleetctl gitops` now fails, including with `--dry-run`, when the directory part of a `paths:` glob (for example `../platforms/*/reprots/` in `../platforms/*/reprots/*.yml`) matches no existing directory, instead of treating it as an empty list and deleting every existing report, policy, script, label, configuration profile, or app that was defined through it. A glob that matches no files in an existing directory still only logs a warning.
+- Fixed custom host vital values containing `$`, quotes, or backticks changing or breaking scripts; scripts now receive the value exactly as set.
+- Custom host vitals in shell scripts are no longer substituted inside single quotes or a quoted heredoc.
+- In Python scripts, custom host vitals work inside string literals. They aren't supported inside raw (`r"..."`) or bytes (`b"..."`) literals.
+- Removed the extra empty space around the "Hosts online" chart on the dashboard.
+* Fixed Ubuntu OSV vulnerability scanning missing packages whose binary name differs from their source package name.
+* Fixed Ubuntu OSV vulnerability matching to order package versions the way dpkg does, which had reported some patched packages as vulnerable.
+- Fixed a bug where a custom variable could be deleted while a software package's install, uninstall, or post-install script still referenced it. Deleting the variable now fails with an in-use error, the same as for scripts and configuration profiles.
+- Fixed a bug where a patch notification 5 minute reminder could reset back to 1 hour if another notification was displayed.
+- Changed resending a Windows configuration profile, manually or after an IdP user or custom host vital change, to give it a fresh set of retries.
+- Made the dashboard's vulnerability exposure chart load faster and use less database space on large instances. Fleet now keeps one host set per CVE per day instead of one for every hour in which it changed, stores each distinct host set once, and resolves the chart's filters from the CVEs it already tracks, so most requests no longer read the software inventory.
+- The `cve` chart API now returns one value per UTC day for past days: requests with a `resolution` under 24 hours (including the default of 3 hours) repeat that value across the buckets of the day, and daily points are taken at the UTC midnight nearest to the end of the requester's day.
+- Apple hosts assigned to Fleet in Apple Business, or already enrolled as company-owned, can no longer enroll as personal.
+- Made macOS recovery lock password viewable when the current password is known and confirmed on the device.
+- Fixed Windows MDM enrollment being refused for a deleted host that came back with its UUID in a different letter case, such as a Linux host re-imaged to Windows.
+- Fixed a bug where the new policy Save modal kept the previous query's platforms checked after Cancel instead of the current query's compatible platforms.
+- Disabled the "Allow only Apple Business enrollments" setting in **Settings > Organization settings > Advanced** until Apple MDM is turned on and Apple Business is connected, with a tooltip that links to both pages.
+- Fixed self-service table's More menu: scrollbar no longer covers it in Safari and Fleet Desktop, and the menu now closes when you horizontally scroll the table instead of stranding over empty space.
+- Policies "Fail" status now shows a red outline error icon (matching the outline "Pass" icon) instead of a grey one.
+* Fixed the Workstation and Server radio buttons on the Add hosts modal's Windows and Linux tabs so the arrow keys move between them.
+- API-only users limited to specific endpoints can now open the live report results stream only if running live reports is among their allowed endpoints.
+- `fleetctl` now redacts `FLEET_SECRET_*` values from its output.
+- Fixed inaccurate summary counts for software installers and App store apps.
+- Updated `fleetctl` to refuse a `macos_bootstrap_package` URL that points or redirects to a link-local address.
+- Fixed Google Workspace IdP sync failing for groups whose names differ only by case (or accents). These groups now sync with the group ID appended to the name, and a group that's already synced keeps its name.
+Fixed a delay of several seconds before the 404 page showed when opening a report that doesn't exist.
+- Fixed Apple DDM declaration asset references being dropped when updating labels or activation without re-uploading declaration profile bytes.
+- Fixed an issue where `fleetctl package --type=msi` ignored `--disable-keystore`, so fleetd still stored the enroll secret in Windows Credential Manager.
+- Improved ACME endpoints handling
+- Added search by name to the **Policies** tab on the host details page.
+- Fixed the **Controls** tab on the host details page showing "No controls" when a search or filter matched nothing; it now says no items match the current search criteria.
+- Reduced Redis load and full config rebuilds from osquery config ETags: live queries, unchanged label results, and unchanged app config saves no longer invalidate stored config ETags, and a cached config check-in now makes one Redis call instead of two.
+- Made the hosts CSV export faster, especially when only some columns are exported.
+- Updated report and policy result CSV exports in the UI to prefix values that start with `=`, `+`, `-`, or `@` with `'` so spreadsheets display them as text, matching the hosts CSV export.
+- Optimized performance of profile summaries across various endpoints, for large Apple profile deployments.
+- Blocked non macOS devices from calling the `/mdm/apple/manual_enrollment_profile` device authenticated endpoint.
+- Fixed a bug where a Fleet-maintained app could be added without its installer file getting stored.
+- Fixed API error responses (such as 401 and 400) being sent with `Content-Type: text/plain` even though the body is JSON; they now send `application/json`.
+- Fixed the create and update custom host vital API responses returning empty `created_at` and `updated_at`.
+- Fixed `fleetctl gitops` rejecting `org_settings.yara_rules[].path` as an unknown key.
+- Fixed `GET /hosts`, `GET /hosts/count`, and `GET /hosts/report` so the `software_installer_id`, `app_store_app_version_id`, and `software_status` filters no longer reveal through 400-vs-200 responses which packages or App Store apps exist in a fleet the user can't access.
+- Added `id` / `package_id` / `software_package_id` aliases alongside `installer_id` / `software_installer_id` in software API responses and query parameters. The old names continue to work and log a deprecation warning. Sending both the old and new name in the same request returns 400.
+- Fixed the macOS Applications view on the host Software tab hiding apps installed in a subfolder of `/Applications` (for example, `/Applications/Cisco/Cisco Secure Client.app`). Apps under `/Applications/Utilities` and apps nested inside another app stay hidden unless "Show helpers" is on.
+- Fixed form fields validating whitespace-only or padded values differently on blur than on save (e.g. the Fleet web address and SMTP settings): blur now validates the same trimmed values that save sends.
+- Fixed software install and script statuses from before a wipe still showing after the host re-enrolls via Apple Business (AB).
+- Fixed the "Vulnerable" and "Severity" filters on the software inventory page taking tens of seconds, or failing, on instances with large software inventories.
+- Fixed Zorin OS hosts reporting their OS version as `<major>.0.0` (e.g. "Zorin OS 18.0.0") instead of the actual point release (e.g. "Zorin OS 18.1").
+- Fixed the "Filtered" pill appearing on the dashboard's Vulnerability exposure chart after applying its settings without changing anything.
+- Fixed GitOps runs timing out when a fleet has many Fleet-maintained apps.
+- Masked the Microsoft Entra conditional access proxy secret in error messages and logs when a request to the proxy fails.
+- Fixed the Windows profile reconciler sending a new MDM command every 30 seconds when more than one host shares a hardware UUID. Fleet now manages the device through one of those hosts: the MDM-enrolled Windows host whose host identifier is the hardware UUID (fleetd's default), else the most recently created one. The Windows setup experience (Autopilot ESP) uses that same host's fleet for its setup software and "require all software" setting.
+- New script and Apple declaration (DDM) asset names can no longer contain `/` or `\`, and `fleetctl generate-gitops` now replaces those characters with `-` in exported file names instead of creating nested folders.
+- Improved performance of the hosts list when sorted (e.g. by display name, the default), so each page only loads its own hosts.
+- Fixed policy automations running twice on hosts that still failed the policy. This happened when someone renamed a policy or changed its labels or platforms during the cleanup that follows a query or automation change.
+- Fixed the Apple Business card on Settings > Integrations > MDM showing a literal `&apos;` instead of an apostrophe in "when they're first unboxed".
+- Updated URL validation error messages in the UI to follow the "Enter a valid …" pattern.
+- Fixed false positive vulnerabilities (CVE-2026-45720, CVE-2026-45723, CVE-2026-45726) reported for the Omni Analytics CLI installed with Homebrew (`omni`), which was incorrectly matched to the CPE of Sidero Omni.
+- The SCEP proxy access log now masks the fourth field of the request identifier (after the host, profile, and certificate authority) in the logged path.
+- Fixed SCIM user provisioning failing with "Invalid parameter provided in request: value" when an IdP (e.g. Okta) clears a mapped email attribute by sending it with an empty value.
+- Fleet now checks the enroll secret before decoding the rest of an osquery enroll request (`/api/osquery/enroll`), and rejects requests that don't send `enroll_secret` as the first JSON field (osquery and fleetd always do). The request body limit for this endpoint is now 64 KiB; use `server.endpoint_request_size_overrides` to raise it.
+- Fixed the report page losing the "Back to host details" link after canceling or closing a live report that was started from a host.
+- Fixed editing an in-house iOS/iPadOS app (installer file, target labels, or managed app configuration) leaving installs still queued on hosts uncanceled, so they were later sent with the new settings.
+- Fixed adding Android Play Store and web apps (including with GitOps), and sending Android policies, apps, and the Fleet agent configuration from background jobs, failing with `googleapi: Error 401` until the Fleet server was restarted after Android MDM was turned on. When the fleetdm.com Android proxy rejects the server's secret, the error now says so.
+- Fixed hosts being resent their full detail and policy queries on every check-in after a failed or canceled distributed/write.
+- Fixed Fleet retrying the Microsoft Entra conditional access compliance update on every policy evaluation when the host's user no longer exists in Entra; it now retries only when the host's compliance or MDM status changes, or when the host reports a different user.
+- Made Fleet's CIS Benchmark policies free: moved them out of `ee/` into `docs/solutions/cis/` in GitOps format and removed the "Premium" badge from the policy library on fleetdm.com.
+- Updated the CIS policies in `docs/solutions/cis/` to the latest benchmarks and added macOS 26. Some policy names changed to match the new CIS wording. If your GitOps files use `path:` to reference copies of these files, nothing changes until you copy in the new files. When you do, GitOps matches policies by name: policies with the same name are updated and keep their results, and renamed policies are deleted and recreated with no results until hosts next check in. Run `fleetctl gitops --dry-run` first to see which policies would be deleted. To keep a policy's results, change its name in your copy back to the old name.
+- Removed the macOS 13 and macOS 14 CIS benchmarks, because Fleet no longer supports those macOS versions. Existing copies of those files keep working but are no longer updated.
+- Clicking a policy on the host details page now opens the policy's automation runs, filtered to that host when the policy has an automation. Removed the failing policies banner from host details for admins; end users still see it on **My device**.
+- Updated the error messages for `kioskCustomLauncherEnabled`, `kioskCustomization`, and `persistentPreferredActivities` in Android configuration profiles, which said only personal hosts were supported.
+- **Breaking change:** Windows hosts enrolled through fleetd, or through Microsoft Entra before Fleet 4.94.0 or without the `deviceid` claim, now need to be deleted in Fleet before they re-enroll through Entra, for example after Windows is reinstalled. Hosts that were wiped from Fleet are exempt, and so are hosts registered in Autopilot and synced to Fleet through Microsoft Graph, when Entra sends the `deviceid` claim.
+- Added Chainguard OS (`chainguard`) to the recognized Linux platforms, so its hosts report host vitals, run Linux detail queries and support scripts.
+- Fixed the UI signing you out when the server answers with an error (for example, while the database is briefly unreachable). It now shows the error page and keeps your session.
+- Added Roaming, Carriers, Private IP address and Public IP address to the Vitals card on Host details and My device for Android hosts with the Fleet Android agent.
+- Changed the Location vital to link to a Google Maps search for the host's approximate city, instead of opening a modal. ADE-enrolled iPhones and iPads keep the Location modal.
+- Fixed SQL editor syntax highlighting for osquery tables whose names are also column names (for example, `os_version`, `processes`, and `time`), so they now highlight as tables after `FROM` or `JOIN` and can be clicked to open the table schema.
+- Fixed GitOps not generating or applying a second or additional package of a software title by hash in a policy's software automation.
+- Fixed a bug where fleet-level admins could open the MDM settings pages that only global admins can use by going directly to their URLs.
+- Fixed batch script runs not finishing because hosts that had their run canceled counted as pending.
+- Limited the number of Chrome profile emails Fleet stores per host to 100, so listing hosts with device mapping no longer fails or returns a partial list when a host reports more.
+- Fixed a Chrome profile email longer than 255 characters preventing all of the host's other Chrome profile emails from being saved.
+Fixed RPM snapshot version ordering in vulnerability processing so caret snapshots sort between the base version and its next point release.
+- Fixed the "Critical" tooltip on the policy edit page and the new policy save window so its text is the same size as other tooltips.
+- Fixed queued MDM commands, such as a Recovery Lock password rotation, being dropped when a Mac renewed its MDM identity certificate.
+- Fixed Windows automatic MDM enrollment never installing fleetd when the global enroll secret contains `&` or `<`: the fleetd install command now escapes the secret, so it reaches the device.
+- Dashboard activity feed now shows the admin-set display name instead of the raw title or installer filename on `added_software`, `edited_software`, `deleted_software` (custom packages, Fleet-maintained apps, in-house apps, script-only packages) and `added_app_store_app` (VPP) activities, matching install/uninstall and VPP edit/delete rows.
+- Policy detail page's automation activities table now shows the display name on software install success, failure, and patch-skipped rows.
+- `added_software`, `deleted_software`, and `added_app_store_app` activity payloads now include `software_display_name` (empty string when no override is set).
+- Hid "Last MDM check-in" in the host's MDM status modal for Windows and Android hosts, where it always showed "Never".
+- With `mdm.windows_one_time_enroll_secrets` on, Fleet no longer adds an end user authentication token to the fleetd install command for Windows hosts. When the host's MDM enrollment has an end user, the host's one-time enroll secret now confirms that this user signed in during MDM enrollment.
+- Added search by name and label filters to the configuration profiles list (Controls > OS settings > Configuration profiles). Label filters are set from the settings (gear) button, and all filters are kept in the URL so links can open a filtered list.
+- Added `query`, `label_ids`, and `exclude_label_ids` parameters to `GET /api/v1/fleet/configuration_profiles`.
+- Updated the Hosts page to say a policy doesn't exist when it's filtered by a deleted policy, instead of showing an error.
+- Fixed scripts with an upper-case file extension (e.g. `HELLO.PY`): batch runs no longer mark every host as incompatible, policy automations skip them on incompatible platforms, the setup experience and `fleetctl run-script` accept them, and the UI shows the right icon, platform, upload hint and editor highlighting for them.
+- Fixed deleting a label with many hosts, or a fleet that has such labels, holding up hosts' check-ins on large deployments.
+- `GET /api/v1/fleet/commands/results` now returns a command's `payload` only to users who can run MDM commands on the host's fleet (admins and maintainers). Other roles get `payload: null`, and for Android hosts, `result` leaves out the parameters the command was sent with.
+- Fixed a bug where canceling a batch script run didn't cancel the activity for a host if it wasn't at the front of its upcoming activities.
+- Added support for Apple TV (tvOS) hosts: automatic enrollment through Apple Business with a tvOS default fleet, configuration profiles and declarations (DDM), OS updates, App Store (VPP) apps including during setup experience, host name templates, wipe, and turning off MDM.
+- Apple TVs enroll without end user authentication, including in fleets that require it, because tvOS can't complete it during Setup Assistant.
+- "tvOS" is now a reserved label name. During the upgrade, an existing label named "tvOS" is renamed to "tvOS 2".
+- App Store apps listed in GitOps or a batch API request without a `platform` are now also added for tvOS when the app supports it, unless `self_service` is on.
+- Fixed assigning default fleets to an Apple Business token when the token's organization name contains accented characters in a different Unicode form than the request.
+- **Breaking change:** `fleet serve` and `fleet prepare db` now fail to start unless a server private key is configured with `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`) or `server.private_key_arn`. The key must be at least 32 bytes long. `fleet prepare db` must use the same key as `fleet serve`, so if you run migrations in a separate job or task, give it the server's key. See https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key
+- The Helm chart's migration job now gets the `environments` and `envsFrom` values, so it uses the same server private key as the Fleet deployment.
+- Updated Go dependencies to fix vulnerabilities reported by govulncheck: `github.com/crewjam/saml` (GO-2026-6909), `github.com/gorilla/websocket` (GO-2026-6278), and `golang.org/x/crypto` (GO-2026-5932). Replaced the unmaintained `github.com/blakesmith/ar` (GO-2026-6905) and `github.com/cavaliergopher/rpm` libraries used to read .deb and .rpm software installers.
+- Improved validation of nested PKCS#7 data received from devices during Windows MDM enrollment, Apple MDM check-in and enrollment, and SCEP requests, so malformed data is rejected before parsing.
+- Added the `added_label_to_host` and `removed_label_from_host` activities, generated when a host is added to or removed from a manual label with `POST /hosts/:id/labels` or `DELETE /hosts/:id/labels`.
+- Simplified the copy for the "Allow only Apple Business enrollments" setting, the host details banner for manually enrolled Apple hosts, and the /enroll page message shown when only Apple Business enrollments are allowed.
+- Added support for custom host vitals (`$FLEET_HOST_VITAL_*`) in iOS and iPadOS App Store and in-house app configurations.
+* Fixed the Windows 10 and Windows 11 CIS policies for 'Windows Firewall: Private: Settings: Display a notification' and 'Windows Firewall: Public: Settings: Display a notification', which failed when notifications were turned off as recommended and passed when they were turned on.
+- Limited `/commands/run` to 2k Apple hosts at once.
+- Fixed deleting a host from **Host details** taking you to **Hosts** with **All fleets** selected. You now return to the host list you came from, with its fleet and filters, the same as **Back to all hosts**.
+- Fixed GitOps and `fleetctl apply` adding every host with an empty serial number to a manual label when a host identifier was blank, for example from an unset environment variable. Blank identifiers now match no hosts.
+- Added the `only_allow_android_zero_touch_enrollment` setting (Fleet Premium). When it is on, Android hosts can only enroll with zero-touch enrollment: the fully managed QR code and work profile enrollment are blocked.
+- Fixed the List operating systems and Get operating system version API endpoints returning only one fleet's host counts when a user with access to multiple fleets, and no global role, didn't specify `fleet_id`.
+- Fixed the selected autocomplete suggestion in the SQL editor being unreadable in dark mode.
+- Fixed false positive vulnerabilities (CVE-2022-40023, CVE-2026-41205, CVE-2026-44307, CVE-2026-102991) reported for the makojs web bundler installed with Homebrew (`mako`), which was incorrectly matched to the CPE of the Mako Python template library.
+- Fixed upload of `.exe` or `.tar.gz` packages without scripts being allowed when the file extension was renamed to `.ipa`.
+- Fixed Windows Defender reporting the in-box version from `C:\Program Files\Windows Defender` instead of the platform version the Defender service runs, which caused false positive CVEs such as CVE-2023-36422.
+- Fixed the Global variables and Custom host vitals tables in **Controls > Variables**: the actions column no longer leaves empty space next to its buttons, the Created and Updated dates stay on one line instead of wrapping, and in a narrow window long names are truncated before the table has to scroll sideways.
+- Added a "Learn more" link about Windows status codes to the details of a failed Windows configuration profile.
+- Fixed Windows MDM commands, including wipe, being delivered to a different enrollment than the targeted host's.
+- Reduced database lock contention when Fleet cleans up stored report results while hosts are writing new results.
+- Disabled the SMTP domain, "Verify SSL certs", and "Enable STARTTLS" fields and the Save button on the Advanced organization settings page when GitOps mode is enabled.
+- Fixed GitOps and `fleetctl apply` not logging a `created_label` activity for new labels, and missing `edited_label` activities for host-membership-only changes, on instances with a MySQL read replica.
+- Fixed an issue where a Windows host's MDM response was not recorded when a custom variable used by one of its commands had since been deleted.
+- Fixed Windows configuration profile failure details to show each setting's LocURI as written in the profile.
+- Fixed Host details starting a new refetch and showing the "taking longer than expected" message again after leaving and returning to the page, or reloading it, once a refetch had timed out.
+- Added support for in-house (`.ipa`) apps on Apple TV (tvOS). A tvOS `.ipa` is added as one tvOS software title and can be installed on Apple TVs, including during setup experience. Self-service is not available for it.
+- Fixed SSO sign-in failing in Chrome when the user took more than about 2 minutes at the identity provider. When an SSO sign-in does time out, the login page now asks the user to try again instead of showing a generic error.
+- Fixed renaming a label leaving the old label name on Apple DDM declarations that target it.
+- Fixed host search results in "Select hosts" (manual labels) and "Target specific hosts" (live reports and policies) covering hosts that were already selected. Selected hosts and search results now share one table: while searching it lists the matching hosts that can be added, then the matching selected hosts with a remove button, and otherwise it lists the selected hosts. Long host values in the table truncate with a tooltip showing the full value.
+- Fixed host search (`POST /api/v1/fleet/hosts/search` and `POST /api/v1/fleet/targets`) returning fewer matching hosts than exist, or none, when the excluded hosts also matched the search.
+- Fixed an issue where `fleetctl mdm unlock` for iOS/iPadOS devices would show the wrong text.
+- Fixed the placement of the GitOps mode tooltip on the macOS options of the setup experience **Users** page when Apple MDM is on.
+- Fixed Windows hosts listing executables of already installed programs, Windows component executables (Internet Explorer, Windows Media Player, Defender tools other than `MsMpEng.exe`) and uninstallers from the Program Files scan as software.
+- On composefs (bootc) hosts, such as Chainguard OS, disk space and disk encryption are now read from the root filesystem at `/sysroot` instead of the read-only overlay at `/`.
+- Updated `github.com/klauspost/compress` to v1.20.2 to fix CVE-2026-116591, which let a crafted zstd input crash the Fleet server.
+- Fixed Hosts table columns shifting when paging through hosts: the Host, Hostname, and Computer name columns now keep a fixed width, and long names are truncated with the full name in a tooltip.
+- Fixed Apple hosts unlinking and relinking unchanged software on every software report when the app is shown under its Fleet-maintained app name (for example, Zoom reported as "zoom.us"), which added database writes on each check-in.
+- Fixed a bug where Fleet could match a Windows host that reported an empty hardware UUID to another device's Windows MDM enrollment.
+- Fixed the selected option in dropdown menus switching shades when the pointer moved into the menu.
+- Added `PATCH` and `DELETE` on `/api/v1/fleet/software/titles/:software_title_id/packages/:package_id` and `/api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id` to update or delete one package or App Store app version by its ID. `PATCH .../package`, `PATCH .../app_store_app`, and `DELETE .../available_for_install` are deprecated and log a deprecation warning when the `deprecated-field-names` log topic is on.
+- Fixed macOS hosts enrolling through automatic enrollment (ADE) waiting at Setup Assistant for 15 minutes when a configuration profile was removed from the host before its install command was delivered.
+- Integration URLs pointing at the AWS and Google Cloud IPv6 instance metadata addresses are now blocked even when private network integrations are allowed.
+- Updated the add buttons on the Controls > OS settings, Scripts, and Variables pages to the regular button size, vertically centered with the page description.
+- Fixed running a script on an Android host through the API, which was accepted and stayed queued forever. It now returns a 422 error, as it does for iOS and iPadOS hosts.
+- Fixed the GitOps error for an unavailable Fleet-maintained app version so it points to Actions > Versions instead of Actions > Edit software.
+- Fixed false positive vulnerabilities (CVE-2024-12496, CVE-2024-13709) reported for the Linear desktop app on Windows, which was incorrectly matched to the "Linear" WordPress plugin CPE.
+* Fixed the `changed_user_fleet_role` activity logged when creating a user with fleet roles so it includes the fleet name.
+* The `POST /api/v1/fleet/users/admin` response now includes the names of the user's fleets.
+- Added the experimental `websocket.desktop_enabled` server setting: hosts connected over the agent WebSocket transport are notified when a policy result changes their failing policies count. Fleet Desktop then stops pinging Fleet and fetches its summary every 10 minutes (`websocket.desktop_poll_interval`, minimum 5 minutes) as a fallback instead of every 5 minutes.
+- Hardened Microsoft Entra conditional access for Windows hosts. Windows hosts now prove their Entra device ID with an Entra-signed token and Fleet no longer reads it from their certificate store. fleetd gets the token while an end user is logged in with their Entra account. Until a host's fleetd is updated to a version that reports the token, Fleet doesn't report the host's compliance to Entra. After upgrading, Windows hosts report their Entra device ID again on their next check-in.
+- Added public IP and geolocation for iOS, iPadOS, and tvOS hosts. Fleet records the public IP each time the host's device information is refetched, and the host details page and host API endpoints show it with its geolocation.
+- Added `geolocation.source` (`"public_ip"` or `"device"`) and `geolocation.region_iso` to host API responses for all platforms.
+- Fixed deleting policies on instances with many hosts stalling policy result reporting for every host, which could make Fleet unresponsive and fail `fleetctl gitops` runs. Deleted policies now disappear right away, and Fleet removes their host results and updates hosts' issue counts in small batches in the background.
+- Fleet no longer lists the contents of the `/assets/` directory. Requests for a directory or a missing asset now show the Fleet 404 page, while asset files are still served.
+- Fleet now rejects an uploaded Apple Push Notification service (APNs) certificate whose push topic differs from the current one, so a certificate created with "Create a Certificate" instead of "Renew" in Apple Push Certificate Portal no longer silently stops MDM commands from reaching enrolled hosts.
+- Fixed creating or editing a manual label with more than 32,767 hosts via the API failing, and label creation leaving an empty label behind when adding its hosts failed.
+- Fixed long custom host vital values being cut off in the host details Vitals card. They now truncate with an ellipsis and show the full value in a tooltip on hover.
+- Fixed an Android host's configuration profiles being marked failed after Google's Android Management API returned 3 quota errors (429). Quota errors no longer count toward the failure limit: Fleet stops sending for that run and sends the profiles on a later run. Hosts that were already marked failed this way need the profile re-added.
+- Added a `force_patch` option and deprecated `install_software` for patch policies.
+- Fixed a bug where removing a patch policy's automation did not clear out its patch option, which caused an error when turning the automation back on with a different option.
+- Fixed GitOps runs and script and configuration profile uploads failing when text, such as a comment, mentions `$FLEET_SECRET_` followed by a space or the end of a line, for example `# Set $FLEET_SECRET_ in CI`.
+- Updated Go to 1.27.5.
+- Fixed the dashboard's Vulnerable software card downloading full CVE details for every row, which made pages with heavily vulnerable software (e.g. old Linux kernels or Chrome versions) take many seconds to load or fail.
+- Fleet server now offers the hybrid post-quantum key exchanges X25519MLKEM768 and SecP384r1MLKEM1024 (CNSA 2.0) in both `server_tls_compatibility` TLS profiles; classical curves remain supported.
+- Fixed Windows MDM queuing a new fleetd install command on every MDM session while fleetd looked absent. Fleet now waits for a pending install, then retries with increasing delays, from 5 minutes up to 24 hours.
+* Fixed the macOS ChatGPT app (which now reports the bundle identifier of the discontinued Codex app) being listed as "Codex" in software inventory and not shown as installed in self-service. Existing ChatGPT Fleet-maintained app installers are moved to the software title ChatGPT is reported under. A fleet can have one installer per software title, so in a fleet that also has the Codex Fleet-maintained app (or other software on that title), ChatGPT stays on its previous title and self-service doesn't change for it. To fix that fleet, remove Codex: with GitOps, ChatGPT moves on the run after the one that removes Codex; in the UI, delete ChatGPT and add it again.
+- Fixed `fleetctl run-script` printing script output and error messages HTML-escaped (for example `&#43;` instead of `+`).
+- Fixed `POST /api/latest/fleet/login` answering `401 Authentication failed` when the database could not be reached. Login now answers with a `500`, so users and API clients no longer mistake a database outage for wrong credentials.
+- Fixed false-positive Ghost CMS vulnerabilities being reported for the Ghost theme-development extension in VS Code and its forks.
+- Fixed Windows automatic MDM enrollment failing to enroll fleetd when the global enroll secret contains a double quote, ends with a backslash, or has non-ASCII characters.
+- Fixed long certificate authority names running past the edge of the card in **Settings > Integrations > Certificate authorities**. They now truncate with an ellipsis and show the full name in a tooltip on hover.
+- Fixed the error shown when deleting a custom host vital that a host vitals label uses. It now says to edit the label using GitOps or delete it, and no longer says a global label is in the "Unassigned" fleet.
+- Added support for setting ManagementFlags and Attributes in VPP/in-house app configurations.
+- Fixed a bug where installing VPP/in-house apps with invalid XML in their configuration would get a host's MDM command queue stuck.
+- Server logs and errors for failed vulnerability and host status webhook deliveries now mask query parameters in the destination URL.
+- Updated the "Delete activities" tooltip in **Settings > Organization settings > Advanced** to say that activities linked to a host are not deleted.
+- Fixed clicking the tooltip on a truncated link in a table (e.g. a policy name on the Policies page) opening that item instead of the row the tooltip covers. These tooltips now show after a short delay, stay open while hovered, ignore clicks, and close on Escape, meeting the hover requirements of WCAG 2.2 Success Criterion 1.4.13 (Content on Hover or Focus).
+* Fixed ChatGPT Desktop installs requiring administrator authentication for self-updates by restoring user ownership of the app bundle.
+- Improved file permissions set by the Windows fleetd installer that `fleetctl package` builds.
+- Fleet now waits as long as Apple Business asks before retrying a throttled profile assignment, instead of always waiting 24 hours.
+- Updated Windows MDM so that an enrollment is linked to a host by the hardware serial or Autopilot device ID the device reports only when fleetd or osquery hasn't enrolled as that host yet. Otherwise, Fleet asks the host to refetch so its osquery reports and links the enrollment.
+- Updated fleetd enrollment so that, with `mdm.windows_one_time_enroll_secrets` enabled, the one-time enroll secret sent with Fleet's fleetd install can't enroll as a Windows host that fleetd or osquery already enrolled as, unless that host is linked to the same MDM enrollment. Delete a re-imaged Windows host in Fleet before enrolling it in MDM again.
+- Updated Windows MDM so that a host coming back from a wipe it acknowledged is treated like one coming back from a reset: fleetd's next enrollment counts as a first enrollment.
+- Email change confirmation links now expire after 24 hours and stop working when the user's password changes or a newer email change is requested.
+- Fixed `fleetctl generate-gitops` writing `labels`, `secrets`, and `software` keys when they're excepted from GitOps management, which made `fleetctl gitops` reject the generated files. The excepted keys are now left out, with a note for each.
+- Fleet now logs an activity when it sets a new Recovery Lock password after a Mac re-enrolls in MDM.
+- Fixed `fleetctl generate-gitops --insecure` exporting masked Jira, Zendesk, Google Calendar, and Google Workspace secrets as `********`; it now writes a TODO placeholder and a secret warning, as it does without `--insecure`.
+- Updated displayed activity text for failed enrollment profile renewals and edited account provisioning settings.
+- Fixed false positive vulnerability CVE-2021-4336 reported for the ninja build tool installed with Homebrew, pip, pacman or Chocolatey (`ninja`), which was incorrectly matched to the CPE of ITRS Group's monitor-ninja.
+- The SCEP proxy now checks that requests for Windows NDES certificate profiles belong to the profile delivery the host is installing. Deliveries in progress when Fleet is upgraded are refused once and redelivered with the new URL. The refused attempt counts toward the profile's retries.
+* Fixed the background worker processing only 100 jobs per run when a MySQL read replica is configured, by reading the job queue from the primary.
+- Fixed Macs that were migrated into Fleet and later re-enrolled getting the previous MDM's migration profile at certificate renewal, which they rejected.
+- Improved the `fleetctl package --type=msi` error when Docker isn't running or is still starting. Previously, the error only said "heat failed".
+- Fixed software showing up twice in software inventory, with its hosts split between the two entries, when it was first reported to a Fleet version older than 4.75.0. After the upgrade, installed paths for the merged software are filled in again on each host's next software report.
+- Improved logging of malformed/invalid SCEP requests
+- Fixed an issue where a certain query could lock up during an MDM enrollment swarm.
+- Added optional `email` parameter to the create API-only user endpoint (`POST /api/v1/fleet/users/api_only`), so `fleetctl user create --api-only --email` now creates the user with the supplied email instead of a generated one.
+- `fleetctl user create --api-only` now fails if `--password` is provided, instead of silently ignoring it (API-only users always get a generated password).
+- Added a link to the `fleetctl trigger` guide in the `--name` flag help text.
+Required `FLEET_SERVER_PRIVATE_KEY` for Entra conditional access integration. Existing integrations are automatically migrated on server startup.
+- Reduced the JavaScript every Fleet UI page downloads on first load by loading the osquery table schema only on pages that use it.
+- Fixed the UI requesting the global enroll secret for users with the global Technician role, which failed with a 403 and logged an error.
+- Added a "No matching fleets" message when a fleet search returns no results while adding or editing a VPP token.
+- Fixed the list hosts and count hosts API endpoints, and `fleetctl get hosts --mdm --fleet`, failing with a 422 error when `connected_to_fleet` was combined with another filter, such as `fleet_id` or `policy_id`.
+- Fixed the count hosts API endpoint returning an error when sorted by `issues` and, with `label_id`, when sorted by an issue count or `software_updated_at`, or when `page` was greater than 0.
+- Fixed the list hosts and count hosts API endpoints returning no hosts when `connected_to_fleet`, `os_settings`, `apple_settings`, or a disk encryption filter was combined with a software, Munki issue, or low disk space filter.
+- `/api/osquery/log` and `/api/osquery/distributed/write` now enforce their request body size limits (`osquery_max_log_write_body_size` and `osquery_max_distributed_write_body_size`) when `osquery_allow_body_auth_fallback` is `false`, including on gzip-decompressed bodies. Previously these routes had no body size limit in header-auth mode.
+- Fixed API requests that exceed their body size limit partway through the JSON body returning a 400 error instead of 413.
+- Changed Windows lock to block sign-ins by denying local and Remote Desktop log on for the Users and Guests groups, instead of turning off cached logins. Unlock restores the previous settings. After a lock, the host now restarts instead of shutting down.
+- Fixed Windows hosts showing Settings > Accounts > Sign-in options as managed by your organization after an unlock.
+- Fixed the **My account** page and **Settings > Users** page showing the role "Various" for a user who is admin or GitOps on every one of their fleets. They now show "Admin" or "GitOps".
+- Allowed granting the List sessions and Delete sessions endpoints (`GET` and `DELETE /api/v1/fleet/users/:id/sessions`) to API-only users restricted to specific API endpoints.
+- Updated the wording for excluded labels on a policy's **Labels** modal and the policy form's label tooltips to say "don't have any" and "don't have all", matching the rest of the UI.
+- Fixed the "Manage automations" modal offering "Send webhook" or "Create ticket" to fleet admins for inherited "All fleets" policies. Only global admins can change these automations, so the option is now disabled for fleet admins.
+- Improved the performance of listing labels with host counts while hosts are checking in.
+- Fixed the activity type filter on the dashboard: the search field is now focused when the dropdown opens, clicking outside closes the dropdown even after the search field was focused, and the search text clears whenever the dropdown closes.
+- Updated the help text under **Configuration** for Android apps to explain what a configuration can do.
+- Fixed `fleetctl gitops` reporting a 502 error at large host counts when it changed the query, platforms, labels, or automation of policies, even though the changes were applied. Fleet now removes the policies' out-of-date results in the background, right after the change, instead of before it responds.
+- Added `--fleet` to `fleetctl get label <name>` and `--label-fleet` to `fleetctl hosts transfer`, to pick one fleet's label when more than one fleet has a label with the same name.
+Fixed an issue where `fleetctl gitops` silently ignored `labels_include_any` and `labels_exclude_any` on policy file references. Both dry runs and applies now report where to set these filters.
+- Updated request body read timeout errors to return a generic timeout message.
+- Fixed deleting your own user returning an error and not recording a "deleted user" activity, even though the user was deleted.
+- Fixed the Hosts page and API showing some hosts on more than one page, and never showing others, when paging through hosts sorted by a column with repeated values such as operating system or fleet.
+- Fixed fleet spec batches so that a spec is applied only if the user can edit the fleet it resolves to when it is applied.
+- Fixed GitOps accepting the same Fleet-maintained app twice under `software.fleet_maintained_apps` and silently applying the last entry's settings; it now fails with an error naming the duplicate slug.
+- Added the `is_roaming` and `carrier` Android host vitals and `agent_vitals_reported_at`, reported by the Fleet Android agent through the new `PUT /api/fleetd/vitals` endpoint and returned by the host details and My device endpoints, including for personally owned hosts.
+- Android hosts with the Fleet Android agent now report their public IP (taken from the agent's requests) and private IP, which the host API returns as `public_ip` and `primary_ip`, along with the GeoIP-based `geolocation`.
+- Fixed the "Vulnerable" filter and CVE search on the software inventory page listing titles whose only vulnerable version is installed in a different fleet.
+- Improved the performance of activity streaming on instances with many host activities.
+- Fixed the `created_custom_variable` activity logging `custom_variable_id` 0 for custom variables created through `PUT /api/latest/fleet/spec/secret_variables` (used by `fleetctl gitops`); the activity now carries the new variable's ID, as `POST /api/latest/fleet/custom_variables` already did.
+- Linux unlock now restores each local account to its state before the lock: accounts that never had a password, or that were locked before the host was locked, stay locked, and accounts with an empty password get it back.
+- Fixed the "Hosts" link in the top navigation doing nothing on the 404 page for an invalid host ID.
+- Fixed the **Add user** button on an empty fleet **Users** tab being disabled when GitOps mode is on.
+- Added 31 documented REST API endpoints to the list of endpoints that can be granted to API-only users.
+- Added accessible names to the Labels and Platforms dropdowns and the host checkboxes in the dashboard chart settings modal so screen readers announce them.
+- Fixed Pritunl for Windows added as a custom package showing 0 hosts. The package now gets the "Pritunl Client" software title, which is the name Windows reports for the installed app.
+- Fixed GitOps script changes deleting pending script runs instead of canceling them.
+- When several hosts share a hardware UUID, Fleet now treats exactly one of them as the device's Windows MDM host: the host that linked the device's MDM enrollment. Only that host gets the device's profiles, disk encryption status and MDM commands, Fleet doesn't enroll the other hosts in Windows MDM, and deleting one of them no longer removes the device's MDM state. On upgrade, Fleet picks one host per device, preferring the one recorded as enrolled in Fleet's MDM, and logs the other hosts sharing its hardware UUID, which are safe to delete.
+- Added accessible names to the Hosts page row checkboxes, the select-all checkbox, and the "Filter by platform or label" dropdown so screen readers announce them.
+- Fixed Homebrew `openvpn` being matched to the CPE of the Aviatrix VPN Client, which reported a false positive vulnerability (CVE-2020-27569) and missed vulnerabilities in OpenVPN itself.
+- Fixed Windows hosts that report a placeholder serial number getting the Windows enrollment default fleet too late to run its setup experience when Fleet installs fleetd after MDM enrollment. Fleet now links the MDM enrollment through the token in its fleetd install command instead of by serial number. Without a valid token, for example when fleetd is installed some other way, the host is linked once it reports its MDM device ID, which is too late for the default fleet's setup experience.
+- The Microsoft Entra join user that an agent-only Windows host reports now fills in only the host's IdP host vitals and labels. Fleet no longer uses it to resolve IdP Fleet variables in configuration profiles, scripts, and certificate templates, or as the host's end user identity when it requests a certificate with an HTTP message signature. To use IdP variables on these hosts, set the host's IdP username or turn on end user authentication.
+- Fixed the policy automation runs table not showing a loading spinner while the next page, sort, filter, or search results load.
+* Fixed fleetd macOS packages built with `fleetctl package` so that they create `/usr/local/bin` before symlinking `orbit` there, allowing installation on macOS hosts that do not have that directory.
+- Fixed moving hosts between fleets reading and locking every stored report result of every fleet report, which slowed transfers and blocked other hosts' report result writes.
+- Added Microsoft Store apps for Windows hosts. Add an app by its Store ID in the UI, API, or GitOps, then install and uninstall it through fleetd, including from self-service, setup experience, and policy automations.
+- Microsoft Store app versions support custom install and uninstall scripts, a pre-install query, and a post-install script.
+- Fleet matches installed Microsoft Store apps to their software titles by package family name.
+- `fleetctl generate-gitops` now exports Microsoft Store apps.
+- Fixed `GET /hosts`, `GET /hosts/count`, `GET /hosts/report`, and `GET /labels/{id}/hosts` so that adding `label_id` with `software_title_id` and `software_status` no longer reveals through 200-vs-404 responses which titles have a package or App Store app in a fleet the user can't access.
+- Fixed the software list repeating some items and skipping others across pages when several items share the value being sorted on.
+- Updated the SAML library used for SSO login.
+- Updated the email change confirmation page to open My account with an error message when the link has expired or is no longer valid, instead of redirecting to the dashboard without explanation.
+
 ## Fleet 5.0.0 (Dec 08, 2026)
 
 > Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
