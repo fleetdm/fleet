@@ -183,16 +183,17 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	_, _, _, currentByHost, _, _, err := ds.GetAppleProfileReconcileSnapshot(ctx, "", 100)
 	require.NoError(t, err)
 
-	byProfile := make(map[string]*fleet.MDMAppleProfilePayload)
+	byProfile := make(map[string]fleet.MDMAppleProfilePayload)
 	for _, p := range currentByHost[h.UUID] {
-		byProfile[p.ProfileUUID] = p
+		byProfile[p.ProfileUUID] = *p
 	}
 	require.Len(t, byProfile, 3)
 	require.Nil(t, byProfile["a-orphan"].Status)
-	require.NotNil(t, byProfile["a-queued"].Status)
-	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-queued"].Status)
-	require.NotNil(t, byProfile["a-recent"].Status)
-	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-recent"].Status)
+	queuedStatus, recentStatus := byProfile["a-queued"].Status, byProfile["a-recent"].Status
+	require.NotNil(t, queuedStatus)
+	require.Equal(t, fleet.MDMDeliveryPending, *queuedStatus)
+	require.NotNil(t, recentStatus)
+	require.Equal(t, fleet.MDMDeliveryPending, *recentStatus)
 
 	// The first snapshot claimed the orphaned row, so a concurrent reconciler leaves it pending.
 	_, _, _, currentByHost, _, _, err = ds.GetAppleProfileReconcileSnapshot(ctx, "", 100)
@@ -207,13 +208,14 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	insertRow("uuid-orphan-other", "a-orphan", "cmd-old", time.Hour)
 
 	// A stale read still shows an old command that the primary row no longer tracks, so it is left as is.
-	stale := map[string][]*fleet.MDMAppleProfilePayload{h.UUID: {{
+	staleRow := &fleet.MDMAppleProfilePayload{
 		ProfileUUID: "a-orphan", HostUUID: h.UUID, CommandUUID: "cmd-old",
 		Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall,
-	}}}
+	}
+	stale := map[string][]*fleet.MDMAppleProfilePayload{h.UUID: {staleRow}}
 	require.NoError(t, ds.resetOrphanedPendingAppleProfileInstalls(ctx, stale))
-	require.NotNil(t, stale[h.UUID][0].Status)
-	require.Equal(t, fleet.MDMDeliveryPending, *stale[h.UUID][0].Status)
+	require.NotNil(t, staleRow.Status)
+	require.Equal(t, fleet.MDMDeliveryPending, *staleRow.Status)
 
 	// A worker that found the row before another one claimed it cannot claim it again.
 	claimed, err := ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{
