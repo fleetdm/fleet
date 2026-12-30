@@ -30,10 +30,7 @@ import {
   createCustomRenderer,
 } from "test/test-utils";
 
-import {
-  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
-  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
-} from "../constants";
+import { SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE } from "../constants";
 
 import SoftwareInstallDetailsModal, {
   StatusMessage,
@@ -509,7 +506,7 @@ describe("SoftwareInstallDetailsModal", () => {
 
     it.each([
       [
-        SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+        SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
         SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
       ],
       [

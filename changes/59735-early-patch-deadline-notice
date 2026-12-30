@@ -1,0 +1,4 @@
+- Added an early patch deadline notice for macOS (Fleet Premium). When an app with a Force patch deadline is open during its patch and the deadline is at least 2 hours away, Fleet Desktop notifies the end user right away with the deadline and the apps waiting on it. The end user can update now or be reminded later.
+- The `notified_end_user_before_patching` activity for an early notice has `time_before: null` and `install_at` set to the deadline. The activity feed, host details, and a policy's Automation runs show "about the patch deadline" for these activities.
+- Install details for a Deadline install skipped because the app was open now read "The app was open. Fleet will notify the end user about the patch deadline."
+- Fixed an issue where a policy's Automation runs table showed end user notification activities that belonged to another policy, and hid them once the policy's apps were updated or the host changed fleets.

@@ -620,7 +620,7 @@ const (
 	SoftwareInstallerQueryFailCopy          = "Query didn't return result or failed\nInstall stopped"
 	SoftwareInstallerAppOpenCopy            = "The app was open\nInstall stopped"
 	SoftwareInstallerAppOpenNotifyCopy      = "The app was open\nInstall stopped\nFleet notifies the end user 1 hour before the patch is forced."
-	SoftwareInstallerAppOpenDeadlineCopy    = "The app was open\nInstall stopped\nFleet notifies the end user 1 hour before the patch deadline."
+	SoftwareInstallerAppOpenDeadlineCopy    = "Query didn't return result or failed\nThe app was open. Fleet will notify the end user about the patch deadline."
 	SoftwareInstallerQuerySuccessCopy       = "Query returned result\nProceeding to install..."
 	SoftwareInstallerScriptsDisabledCopy    = "Installing software...\nError: Scripts are disabled for this host. To run scripts, deploy the fleetd agent with --enable-scripts."
 	SoftwareInstallerInstallFailCopy        = "Installing software...\nFailed\n%s"

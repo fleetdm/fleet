@@ -3855,9 +3855,7 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 	t.Run("an app pruned after the early notice keeps it", func(t *testing.T) {
 		named := newPatchPolicy(t, "early-named-2")
 		notificationUUID, namedTitleID := newEarlyNotice(t, named.ID)
-		// the policy's app on another notification keeps the policy in the feed's patch notification check
-		require.NoError(t, ds.AddPatchNotificationApp(ctx, newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0),
-			fleet.PatchNotificationApp{PolicyID: new(named.ID), SoftwareTitleID: newTestSoftwareTitle(t, ds, uuid.NewString())}))
+		// pruning the policy's only app leaves it no patch_notification_apps rows
 		require.NoError(t, ds.DeletePatchNotificationApps(ctx, notificationUUID, []uint{namedTitleID}))
 		activities, _, err := ds.ListPolicyAutomationActivities(ctx, named.ID, adminFilter, listOpts, "")
 		require.NoError(t, err)

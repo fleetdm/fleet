@@ -47,7 +47,6 @@ import {
 } from "../../NotifyBeforePatchingDetailsModal/helpers";
 import {
   INSTALL_DETAILS_STATUS_ICONS,
-  formatPreInstallQueryOutput,
   SKIPPED_INSTALL_DETAILS,
   SKIPPED_INSTALL_DETAILS_LINK_TEXT,
   SKIPPED_INSTALL_DETAILS_LINK_URL,
@@ -399,9 +398,7 @@ export const SoftwareInstallDetailsModal = ({
       {
         label: "Pre-install query output:",
         value:
-          formatPreInstallQueryOutput(
-            swInstallResult?.pre_install_query_output ?? ""
-          ) ||
+          swInstallResult?.pre_install_query_output ||
           (detailsFromProps.skipped_install
             ? SKIPPED_PRE_INSTALL_OUTPUT
             : undefined),

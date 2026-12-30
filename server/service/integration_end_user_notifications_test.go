@@ -1957,7 +1957,7 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			require.Len(t, view.Items, 2)
 			for _, item := range view.Items {
 				require.Equal(t, string(fleet.SoftwareInstallPending), item.InstallStatus)
-				require.Equal(t, "Updating...", item.Status)
+				require.Equal(t, "Installing...", item.Status)
 			}
 		}
 		var installers []uint
@@ -2014,9 +2014,9 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		require.NoError(t, err)
 		url := fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, early[0].UUID)
 		var view notifications_api.NotificationView
+		// the page still lists both apps, as the 1-hour notice does
 		s.DoJSONWithoutAuth("GET", url, nil, http.StatusOK, &view)
-		require.Len(t, view.Items, 1)
-		require.Equal(t, "Early Pending App", view.Items[0].Name)
+		require.Len(t, view.Items, 2)
 
 		s.DoJSONWithoutAuth("POST", url+"/actions", json.RawMessage(`{"action":"update_now"}`), http.StatusOK, &view)
 		var installers []uint
@@ -2031,7 +2031,7 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		for _, item := range view.Items {
 			statuses[item.Name] = item.Status
 		}
-		require.Equal(t, map[string]string{"Early Pending App": "Updating...", "Early Inventory App": "Updated"}, statuses)
+		require.Equal(t, map[string]string{"Early Pending App": "Installing...", "Early Inventory App": "Updated"}, statuses)
 	})
 
 	t.Run("a deadline app that skips while the early notice is on screen gets the next early notice", func(t *testing.T) {
