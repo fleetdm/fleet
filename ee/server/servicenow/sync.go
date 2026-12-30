@@ -62,7 +62,10 @@ const (
 	softwareInstallsLastUsedMargin = time.Hour
 )
 
-var errConnectionChanged = errors.New("servicenow connection changed during the sync")
+var (
+	errConnectionChanged             = errors.New("servicenow connection changed during the sync")
+	errSoftwareInstallDeletesRefused = errors.New("servicenow refused to delete a software record")
+)
 
 type Syncer struct {
 	ds          fleet.Datastore
@@ -181,6 +184,9 @@ type run struct {
 	// failure is the first batch failure. The run goes on past it, but it
 	// wasn't a full pass, so it isn't a successful sync.
 	failure error
+	// softwareDeletes is false once ServiceNow refuses one. The integration
+	// user's role is missing, so every other delete in the run would be refused too.
+	softwareDeletes bool
 }
 
 func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore bool) error {
@@ -190,7 +196,7 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 	}
 	r := &run{
 		ds: s.ds, client: client, logger: s.logger, clock: s.clock, start: s.clock.Now(), url: url,
-		names: map[string]uint{}, acceptedBefore: acceptedBefore,
+		names: map[string]uint{}, acceptedBefore: acceptedBefore, softwareDeletes: true,
 	}
 	r.softwareInstalls, err = client.TableExists(ctx, softwareInstallsTable)
 	switch {

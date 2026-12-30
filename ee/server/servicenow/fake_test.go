@@ -60,6 +60,7 @@ type fakeServiceNow struct {
 	// unreadable holds the tables the integration user has no role for.
 	unreadable map[string]bool
 	denyDelete bool
+	refused    int
 	// rejectSoftwareInstall is the name of an installation ServiceNow refuses to write.
 	rejectSoftwareInstall string
 	onWrite               func()
@@ -246,6 +247,7 @@ func (f *fakeServiceNow) serve(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeServiceNow) deleteRecord(w http.ResponseWriter, table, sysID string) {
 	if f.denyDelete {
+		f.refused++
 		f.fail(w, http.StatusForbidden, "Operation Failed")
 		return
 	}

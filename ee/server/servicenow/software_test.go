@@ -33,6 +33,7 @@ func testSoftwareInstalls(t *testing.T, ds *mysql.Datastore) {
 	t.Run("Rejections", func(t *testing.T) {
 		runCase(t, ds, "UnreadableTableFailsSyncNamingRole", testSoftwareInstallsUnreadableTable)
 		runCase(t, ds, "RefusedDeleteFailsSyncAndIsRetried", testSoftwareInstallsRefusedDelete)
+		runCase(t, ds, "RefusedDeleteDoesNotSkipOtherHosts", testSoftwareInstallsRefusedDeleteOtherHosts)
 		runCase(t, ds, "RejectedInstallRetriedWithoutFailingSync", testSoftwareInstallsRejected)
 		runCase(t, ds, "IgnoredFilterFailsSyncDeletesNothing", testSoftwareInstallsIgnoredFilter)
 	})
@@ -496,6 +497,39 @@ func testSoftwareInstallsIgnoredFilter(t *testing.T, e *env) {
 	assert.Contains(t, e.failure(0), "ignored a filter")
 	assert.Empty(t, e.sn.deleted())
 	assert.Len(t, e.sn.softwareInstalls(e.linked()[b.ID]), 1)
+}
+
+func testSoftwareInstallsRefusedDeleteOtherHosts(t *testing.T, e *env) {
+	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps"}
+	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
+	// More hosts than are read from Fleet at once, so the last one's software
+	// is written after the first one's delete is refused.
+	hosts := make([]*fleet.Host, softwareInstallsHostsPerRead+1)
+	for i := range hosts {
+		hosts[i] = e.host(fmt.Sprintf("host-%d", i), fmt.Sprintf("SERIAL-%d", i), fmt.Sprintf("uuid-%d", i), "darwin")
+		e.software(hosts[i], zoom, jq)
+	}
+	e.sync()
+	first, last := hosts[0], hosts[len(hosts)-1]
+
+	e.sn.set(func() { e.sn.denyDelete = true })
+	for _, h := range hosts[:len(hosts)-1] {
+		e.software(h, zoom)
+	}
+	slack := fleet.Software{Name: "Slack", Version: "4.41", Source: "apps"}
+	e.software(last, zoom, jq, slack)
+	e.sync()
+
+	require.Len(t, e.activities, 1)
+	assert.Contains(t, e.failure(0), "sam_developer")
+	assert.Contains(t, e.sn.softwareInstalls(e.linked()[last.ID]), "Slack 4.41", "a refused delete doesn't skip the hosts after it")
+	assert.Len(t, e.sn.softwareInstalls(e.linked()[first.ID]), 2)
+	e.sn.set(func() { assert.Equal(t, 1, e.sn.refused, "the run stops deleting at the first refusal") })
+
+	e.sn.set(func() { e.sn.denyDelete = false })
+	e.sync()
+	assert.Len(t, e.sn.deleted(), len(hosts)-1, "every delete is retried once the role is granted")
+	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
 }
 
 func testSoftwareInstallsHostGroups(t *testing.T, e *env) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -264,10 +265,12 @@ func (r *run) writeSoftwareInstallsGroup(ctx context.Context, linked []*computer
 			continue
 		}
 		// After the writes, so an upgrade never leaves a host with no version of the software.
-		for _, sysID := range hs.remove {
-			if err := r.deleteSoftwareInstall(ctx, sysID); err != nil {
-				return err
-			}
+		switch err := r.deleteSoftwareInstalls(ctx, hs.remove); {
+		case errors.Is(err, errSoftwareInstallDeletesRefused):
+			// Not saved, so the host's records are read again once the user can delete.
+			continue
+		case err != nil:
+			return err
 		}
 		// The time of the inventory that was read, not now: one stored during
 		// these writes is newer and has to stay due.
@@ -410,12 +413,35 @@ func (hs *hostSoftwareInstalls) softwareInstallsItem(installs []*softwareInstall
 	return item
 }
 
-func (r *run) deleteSoftwareInstall(ctx context.Context, sysID string) error {
-	err := r.client.Delete(ctx, softwareInstallsTable, sysID)
-	// The client returns a 404 only for a record that's still there, which is
-	// how ServiceNow refuses a delete under some access rules.
-	if status := serviceNowStatus(err); status == http.StatusForbidden || status == http.StatusNotFound {
-		return fmt.Errorf("couldn't delete an uninstalled software record (%s). The integration user needs the sam_developer role: %w", softwareInstallsTable, err)
+// deleteSoftwareInstalls records the run as failed at the first delete
+// ServiceNow refuses, and deletes nothing more in it.
+func (r *run) deleteSoftwareInstalls(ctx context.Context, sysIDs []string) error {
+	for _, sysID := range sysIDs {
+		r.mu.Lock()
+		allowed := r.softwareDeletes
+		r.mu.Unlock()
+		if !allowed {
+			return errSoftwareInstallDeletesRefused
+		}
+		err := r.client.Delete(ctx, softwareInstallsTable, sysID)
+		// The client returns a 404 only for a record that's still there, which is
+		// how ServiceNow refuses a delete under some access rules.
+		if status := serviceNowStatus(err); status == http.StatusForbidden || status == http.StatusNotFound {
+			r.logger.WarnContext(ctx, "servicenow refused to delete a software record, the rest of the sync deletes none", "err", err)
+			r.mu.Lock()
+			r.softwareDeletes = false
+			if r.failure == nil {
+				r.failure = fmt.Errorf("couldn't delete an uninstalled software record (%s). The integration user needs the sam_developer role: %w", softwareInstallsTable, err)
+			}
+			r.mu.Unlock()
+			// Its own error because this is the integration user's role and not an
+			// outage, so the caller doesn't fail the batch: a few failed batches in
+			// a row stop the run, and the hosts after them would never sync.
+			return errSoftwareInstallDeletesRefused
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
 }
