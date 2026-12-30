@@ -213,7 +213,8 @@ func (ds *Datastore) ListSecretVariables(ctx context.Context, opt fleet.ListOpti
 func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretName string, err error) {
 	type entity struct {
 		// Type is the entity type, "script", "apple_profile", "apple_declaration",
-		// "windows_profile", "software_package", or "host_name_template".
+		// "windows_profile", "software_package", "setup_experience_script", or
+		// "host_name_template".
 		Type string `db:"entity"`
 		// Name is the name of the entity.
 		Name string `db:"name"`
@@ -362,7 +363,32 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 			}
 		}
 
-		// 6. Check if the secret variable is used in a host name template, on a
+		// 6. Check if the secret variable is used in a setup experience script.
+		var setupExperienceScriptContents []entity
+		if err := sqlx.SelectContext(ctx, tx,
+			&setupExperienceScriptContents,
+			`SELECT 'setup_experience_script' AS entity, ses.name,
+			COALESCE(t.name, 'Unassigned') AS team_name, sc.contents
+			FROM setup_experience_scripts ses
+			JOIN script_contents sc ON sc.id = ses.script_content_id
+			LEFT JOIN teams t ON t.id = ses.team_id;`,
+		); err != nil {
+			return ctxerr.Wrap(ctx, err, "get setup experience script contents")
+		}
+		for _, c := range setupExperienceScriptContents {
+			if fleet.ContainsVar(c.Contents, fleet.ServerSecretPrefix+secretName) {
+				return ctxerr.Wrap(ctx, &fleet.SecretUsedError{
+					SecretName: secretName,
+					Entity: fleet.EntityUsingSecret{
+						Type:     c.Type,
+						Name:     c.Name,
+						TeamName: c.TeamName,
+					},
+				}, "found secret in use")
+			}
+		}
+
+		// 7. Check if the secret variable is used in a host name template, on a
 		// team or on "No team" (the global app config). The template is stored as
 		// the unexpanded $FLEET_SECRET_* placeholder in the config JSON.
 		var nameTemplateContents []entity

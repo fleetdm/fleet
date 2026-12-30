@@ -1156,7 +1156,7 @@ type Datastore interface {
 	NewGlobalPolicy(ctx context.Context, authorID *uint, args PolicyPayload) (*Policy, error)
 	Policy(ctx context.Context, id uint) (*Policy, error)
 	PolicyLite(ctx context.Context, id uint) (*PolicyLite, error)
-	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
+	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string, hostID *uint) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
 
 	// SavePolicy updates some fields of the given policy on the datastore.
 	//
@@ -5170,6 +5170,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.Name, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "setup_experience_script" {
+		return fmt.Sprintf(
+			"%s is used by the %q setup experience script in the %q fleet. Please edit or delete the setup experience script and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5179,7 +5185,8 @@ func (c *SecretUsedError) Error() string {
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
 	// Type is the entity type, "script", "apple_profile", "apple_declaration",
-	// "windows_profile", "software_package", or "host_name_template".
+	// "windows_profile", "software_package", "setup_experience_script", or
+	// "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

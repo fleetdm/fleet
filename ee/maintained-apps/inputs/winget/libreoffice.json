@@ -3,6 +3,7 @@
   "slug": "libreoffice/windows",
   "package_identifier": "TheDocumentFoundation.LibreOffice",
   "unique_identifier": "LibreOffice",
+  "open_process_names": ["soffice.exe", "soffice.bin"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

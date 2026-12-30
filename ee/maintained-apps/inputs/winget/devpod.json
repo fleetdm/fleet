@@ -3,6 +3,7 @@
   "slug": "devpod/windows",
   "package_identifier": "LoftLabs.DevPod",
   "unique_identifier": "DevPod",
+  "open_process_names": ["devpod desktop.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
