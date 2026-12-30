@@ -107,8 +107,9 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			assert.Contains(t, script, `"%SOURCE%`+windowsZeroTouchPackageFile+`"`)
 			assert.Contains(t, script, `"%SOURCE%`+windowsZeroTouchAnswerFile+`"`)
 
-			// WinPE without optional components doesn't have these.
-			for _, tool := range []string{"powershell", "choice", "timeout", "findstr"} {
+			// WinPE without optional components doesn't have the first four. ping needs networking, which is off in
+			// Windows Setup's Shift+F10 prompt.
+			for _, tool := range []string{"powershell", "choice", "timeout", "findstr", "ping "} {
 				assert.NotContains(t, strings.ToLower(script), tool)
 			}
 
@@ -188,7 +189,10 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			assert.Less(t, index(`reg unload HKLM\FleetZeroTouch >nul 2>&1`), slices.IndexFunc(lines, func(l string) bool {
 				return strings.HasPrefix(l, `reg load HKLM\FleetZeroTouch`)
 			}))
-			assert.Contains(t, lines, `set "CANCEL=X:\fleet-zt-cancel-%RANDOM%%RANDOM%.flag"`)
+			cancel := `set "CANCEL=X:\fleet-zt-cancel-%RANDOM%%RANDOM%.flag"`
+			timer := `start "" /b cmd /q /v:on /c "set N=0&set L=x&for /l %%I in (0,0,1) do (set S=!TIME:~6,2!&if not !S!==!L! ` +
+				`(set L=!S!&set /a N=N+1 >nul&if !N! gtr 15 ((if not exist %CANCEL% wpeutil shutdown)&exit)))"`
+			assert.Equal(t, []string{cancel, timer, "pause >nul", "echo.> %CANCEL%"}, lines[index(cancel):][:4])
 		})
 	}
 
