@@ -64,6 +64,7 @@ The device token in `C:\Program Files\Orbit\identifier` rotates every hour. Flee
 - A background timer checks the identifier file every 60 seconds
 - On HTTP 401/403 errors or error-page detection, the app immediately checks for a new token and retries (up to 3 attempts with 5-second delays)
 - A refresh reloads the page the user is on with the new token. During a sign-in it waits until the sign-in finishes or times out
+- After a sign-in, the app returns to the page the sign-in started from, so `fleet://` links also work when a sign-in is required. Fleet itself always returns to the device page's default tab
 
 ### Notifications
 

@@ -96,6 +96,42 @@ public class NavigationPolicyTests
     }
 
     [Theory]
+    [InlineData("default tab", "/device/abc123/self-service?category_id=3", "/device/abc123", true, NavigationAction.ReturnToSignInPage)]
+    [InlineData("started on the default tab", "/device/abc123", "/device/abc123", true, NavigationAction.Allow)]
+    [InlineData("sign-in failed", "/device/abc123/policies", "/device/abc123?sso_error=error", true, NavigationAction.Allow)]
+    [InlineData("callback", "/device/abc123/policies", "/api/v1/fleet/mdm/sso/callback", false, NavigationAction.Allow)]
+    [InlineData("another token", "/device/abc123/policies", "/device/def456", true, NavigationAction.Allow)]
+    [InlineData("fleet:// link during the sign-in", "/device/abc123/policies", "/device/abc123/software", false, NavigationAction.Allow)]
+    public void ReturnFromSignIn(string name, string startedFrom, string returnsTo, bool isRedirected, object want)
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        policy.OnSignInStarted(new Uri(Home, startedFrom));
+        var got = policy.OnNavigationStarting(new Uri(Home, returnsTo), isRedirected, isUserInitiated: false, IdpHost);
+        Assert.True(want.Equals(got), $"{name}: want {want}, got {got}");
+        Assert.Equal(new Uri(Home, startedFrom), policy.SignInPage);
+    }
+
+    [Fact]
+    public void SigningInAgainAfterAFailureKeepsThePage()
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        policy.OnSignInStarted(new Uri(Home, "/device/abc123/policies"));
+        policy.OnSignInStarted(new Uri(Home, "/device/abc123?sso_error=error"));
+        policy.OnSignInStarted(null);
+        Assert.Equal(new Uri(Home, "/device/abc123/policies"), policy.SignInPage);
+    }
+
+    [Fact]
+    public void ARedirectBetweenFleetPagesOutsideASignInIsAllowed()
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        policy.OnSignInStarted(new Uri(Home, "/device/abc123/policies"));
+        policy.ResetSsoFlow();
+        Assert.Equal(NavigationAction.Allow,
+            policy.OnNavigationStarting(new Uri(Home, "/device/abc123"), isRedirected: true, isUserInitiated: false, FleetHost));
+    }
+
+    [Theory]
     [InlineData("Fleet origin", "https://fleet.example.com/device/abc123/policies", Flow.None, NavigationAction.LoadInView)]
     [InlineData("Fleet host over http", "http://fleet.example.com/device/abc123/policies", Flow.None, NavigationAction.Block)]
     [InlineData("transparency endpoint", "https://fleet.example.com/api/v1/fleet/device/abc123/transparency", Flow.None,

@@ -29,6 +29,9 @@ internal enum NavigationAction
 
     /// <summary>Cancel it and show the error page.</summary>
     ShowError,
+
+    /// <summary>Cancel it and load <see cref="NavigationPolicy.SignInPage"/>.</summary>
+    ReturnToSignInPage,
 }
 
 /// <summary>How a finished main-window navigation is handled.</summary>
@@ -88,6 +91,10 @@ internal sealed class NavigationPolicy
     /// </summary>
     public string? SsoHost { get; private set; }
 
+    /// <summary>The page the last sign-in started from. Fleet always returns to the device page's default tab, so without this a link to
+    /// Policies, or to a button on Self-service, would lose its page.</summary>
+    public Uri? SignInPage { get; private set; }
+
     /// <summary>Stays true after the flow expires, until the next navigation ends it. See <see cref="SsoFlowFresh"/>.</summary>
     public bool SsoFlowActive => SsoHost != null;
 
@@ -104,6 +111,18 @@ internal sealed class NavigationPolicy
         SsoHost = null;
         _ssoFlowStartedAt = null;
     }
+
+    /// <summary>Remembers <paramref name="page"/>, the one on screen when an SSO flow starts. Signing in again from Fleet's sign-in error
+    /// page keeps the page of the first try.</summary>
+    public void OnSignInStarted(Uri? page)
+    {
+        if (page != null && !FleetUrls.HasSignInError(page)) SignInPage = page;
+    }
+
+    /// <summary>Whether this is Fleet's redirect after a successful sign-in, and to another page than the one it started from.</summary>
+    private bool IsReturnToAnotherPage(Uri uri) =>
+        SsoFlowActive && SignInPage is { } page && FleetUrls.IsDevicePage(page, uri) && !FleetUrls.HasSignInError(uri) &&
+        uri.PathAndQuery != page.PathAndQuery;
 
     /// <summary>Case-insensitive check against the Fleet server host. Every policy decision goes through this one comparison.</summary>
     public bool IsFleetHost(string? host) =>
@@ -143,7 +162,11 @@ internal sealed class NavigationPolicy
 
         // The device token is in the URL, so cleartext or another port on the Fleet host is refused rather than opened externally.
         // Not navigating home avoids a loop if the server itself redirects to HTTP.
-        if (IsFleetHost(uri.Host)) return IsFleetOrigin(uri) ? NavigationAction.Allow : NavigationAction.Block;
+        if (IsFleetHost(uri.Host))
+        {
+            if (!IsFleetOrigin(uri)) return NavigationAction.Block;
+            return isRedirected && IsReturnToAnotherPage(uri) ? NavigationAction.ReturnToSignInPage : NavigationAction.Allow;
+        }
         if (scheme == "about") return NavigationAction.Allow;
 
         // During an SSO flow, the WebView may go to any host, but only over HTTPS and only while the flow is fresh. Sign-ins move between

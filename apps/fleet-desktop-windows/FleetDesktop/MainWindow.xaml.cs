@@ -236,7 +236,11 @@ public partial class MainWindow : Window
         }
         var wasSigningIn = _policy.SsoFlowActive;
         var action = _policy.OnNavigationStarting(uri, e.IsRedirected, e.IsUserInitiated, GetCurrentHost());
-        if (!wasSigningIn && _policy.SsoFlowActive) _postLoadScript.OnSignInStarted();
+        if (!wasSigningIn && _policy.SsoFlowActive)
+        {
+            _policy.OnSignInStarted(GetCurrentUri());
+            _postLoadScript.OnSignInStarted();
+        }
         if (action != NavigationAction.Allow) e.Cancel = true;
         Perform(action, uri);
     }
@@ -261,6 +265,9 @@ public partial class MainWindow : Window
                 break;
             case NavigationAction.ShowError:
                 ShowErrorOverlay();
+                break;
+            case NavigationAction.ReturnToSignInPage:
+                WebView.CoreWebView2.Navigate(_policy.SignInPage!.AbsoluteUri);
                 break;
         }
     }

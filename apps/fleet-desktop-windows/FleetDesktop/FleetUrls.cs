@@ -102,6 +102,10 @@ internal static class FleetUrls
     internal static bool IsSamlRequest(Uri uri) =>
         !string.IsNullOrEmpty(HttpUtility.ParseQueryString(uri.Query).Get("SAMLRequest"));
 
+    /// <summary>Whether Fleet sent the user back here because the sign-in failed. The page explains it and offers another try.</summary>
+    internal static bool HasSignInError(Uri uri) =>
+        !string.IsNullOrEmpty(HttpUtility.ParseQueryString(uri.Query).Get("sso_error"));
+
     /// <summary>Whether the path ends in Fleet's <c>/api/&lt;version&gt;/fleet/device/&lt;token&gt;/transparency</c>
     /// endpoint. Origin is checked separately.</summary>
     internal static bool IsTransparencyPath(Uri uri)
