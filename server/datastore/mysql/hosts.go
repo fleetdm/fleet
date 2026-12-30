@@ -416,7 +416,6 @@ var hostRefs = []string{
 	"host_scim_user",
 	"batch_activity_host_results",
 	"host_mdm_commands",
-	"microsoft_compliance_partner_host_statuses",
 	"host_identity_scep_certificates",
 	"conditional_access_scep_certificates",
 	"host_conditional_access",
@@ -462,6 +461,9 @@ var hostRefs = []string{
 // MDM-enrolled with Platform SSO active, and its registered keys must keep
 // authenticating token requests. ADE re-enrollment clears them via
 // MDMAppleResetOnReenrollment.
+
+// - microsoft_compliance_partner_host_statuses: cleanupConditionalAccessOnHostDeletion keeps the
+// rows of iPhones and iPads that Entra may consider compliant until the sync has told it that they are gone.
 
 // - host_ai_sessions (and host_ai_session_events, by its foreign key): a host can have too many events
 // to delete with it, so the cleanups cron deletes the sessions of deleted hosts in batches
@@ -643,6 +645,9 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		}
 	}
 
+	if err := cleanupConditionalAccessOnHostDeletion(ctx, tx, hostIDs); err != nil {
+		return err
+	}
 	if err := recordDeletedWindowsZeroTouchHostsDB(ctx, tx, hostIDs); err != nil {
 		return err
 	}
@@ -1867,12 +1872,14 @@ func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interfa
 	return sql, params
 }
 
-// hostMDMSeenTimeJoin joins on nano enrollment (for the type filter; consistent reads take no
-// locks) and its seen time so that the effective last-seen time can fall back to the Apple MDM
-// protocol's seen time for hosts that never check in via osquery (ios/ipados).
-// It uses a dedicated alias (nes) to avoid colliding with the connected-to-Fleet join (ne)
-const hostMDMSeenTimeJoin = `
-	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')
+// hostMDMEnrollmentJoin uses a dedicated alias (nes) to avoid colliding with
+// the connected-to-Fleet join (ne).
+const hostMDMEnrollmentJoin = `
+	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')`
+
+// hostMDMSeenTimeJoin provides the Apple MDM last-seen time for hosts that
+// never check in via osquery (iOS and iPadOS).
+const hostMDMSeenTimeJoin = hostMDMEnrollmentJoin + `
 	LEFT JOIN nano_seen_times nst ON nst.id = nes.id`
 
 // hostMobileMDMSeenTimeJoin is the mobile online/offline join. Filters to
@@ -4377,7 +4384,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupLabelMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete label membership")
 				}
-				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
+				if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
 				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {

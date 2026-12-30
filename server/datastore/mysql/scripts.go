@@ -2534,6 +2534,14 @@ func (ds *Datastore) UpdateHostLockWipeStatusFromAppleMDMResult(ctx context.Cont
 				return err
 			}
 		}
+		if succeeded && (requestType == fleet.EnableLostModeCmdName || requestType == fleet.DisableLostModeCmdName) {
+			// Conditional access relies on this value, which is otherwise only as recent as the last refetch.
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE host_mdm_apple_device_vitals SET is_mdm_lost_mode_enabled = ? WHERE host_uuid = ?`,
+				requestType == fleet.EnableLostModeCmdName, hostUUID); err != nil {
+				return ctxerr.Wrap(ctx, err, "update Lost Mode in device vitals")
+			}
+		}
 		_, err := updateHostLockWipeStatusFromResultAndHostUUID(ctx, tx, hostUUID, refCol, cmdUUID, succeeded, setUnlockRef)
 		return err
 	})
