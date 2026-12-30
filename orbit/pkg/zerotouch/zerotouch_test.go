@@ -21,10 +21,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fakeProcess struct{ exited bool }
+type fakeProcess struct {
+	exited  bool
+	stopErr error
+}
 
 func (p *fakeProcess) Exited() bool { return p.exited }
-func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
+func (p *fakeProcess) Stop() error {
+	if p.stopErr != nil {
+		return p.stopErr
+	}
+	p.exited = true
+	return nil
+}
 
 type fakeSystem struct {
 	// components is the sign-in screen components' directory, which StartBroker needs if set.
@@ -1301,6 +1310,22 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.True(t, h.sys.removed)
 		require.True(t, h.sys.webViewStarted.exited, "nothing needs the runtime once zero-touch ends")
 		require.NoDirExists(t, bootstrapperDir)
+	})
+
+	t.Run("a WebView2 install that doesn't stop doesn't hold up the end", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		require.NotNil(t, h.sys.webViewStarted)
+		h.sys.webViewStarted.stopErr = errors.New("the WebView2 install didn't stop")
+		h.breakOut()
+		h.sys.brokers[len(h.sys.brokers)-1].exited = true
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+		h.config(nil)
+		require.True(t, h.step(), "finished")
 	})
 
 	t.Run("a bootstrapper folder that stays locked doesn't hold up the end", func(t *testing.T) {

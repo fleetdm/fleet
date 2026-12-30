@@ -1652,10 +1652,11 @@ func (r *Runner) removeComponents() error {
 			}
 		}
 	}
-	// Nothing needs the runtime now. Edge Update finishes an install it already started.
+	// Nothing needs the runtime now. Edge Update finishes an install it already started. One that doesn't stop holds up nothing
+	// here: a later fleetd start removes its folder.
 	if r.webViewInstall != nil && !r.webViewInstall.Exited() {
 		if err := r.webViewInstall.Stop(); err != nil {
-			errs = append(errs, fmt.Errorf("stop WebView2 install: %w", err))
+			log.Error().Err(err).Msg("windows zero-touch: stop the WebView2 install")
 		}
 	}
 	if err := r.sys.RemoveCredentialProvider(); err != nil {
