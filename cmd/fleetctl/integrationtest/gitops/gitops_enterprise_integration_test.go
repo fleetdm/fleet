@@ -4568,7 +4568,7 @@ reports:
 
 	team, err := s.DS.TeamByName(ctx, teamName)
 	require.NoError(t, err)
-	pols, err := s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err := s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 1)
 	require.Equal(t, "patch-policy", pols[0].Name)
@@ -4578,7 +4578,7 @@ reports:
 
 	// Re-applying the same config is a no-op: the policy keeps its ID and flags.
 	apply(pwcOmittedCA)
-	pols, err = s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err = s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 1)
 	require.Equal(t, firstID, pols[0].ID, "re-apply should be a no-op")
@@ -4591,7 +4591,7 @@ reports:
     type: patch
     fleet_maintained_app_slug: %s
     notify_before_patching: true`, slug))
-	pols, err = s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err = s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 1)
 	require.Equal(t, firstID, pols[0].ID)
@@ -4880,7 +4880,7 @@ reports:
 
 	team, err := s.DS.TeamByName(ctx, teamName)
 	require.NoError(t, err)
-	pols, err := s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err := s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 1)
 	require.True(t, pols[0].PatchDeadline)
@@ -5098,7 +5098,7 @@ software:
 	require.Zero(t, takeEdited())
 	assertStored()
 
-	pols, err := s.DS.ListMergedTeamPolicies(ctx, softwareTeamRow.ID, fleet.ListOptions{}, "", "")
+	pols, err := s.DS.ListPoliciesInScope(ctx, &softwareTeamRow.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 1)
 	require.True(t, pols[0].PatchDeadline)
@@ -5298,7 +5298,7 @@ software:
 		fleet.TeamFilter{User: test.UserAdmin})
 	require.NoError(t, err)
 	require.Len(t, titles, 2)
-	pols, err := s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err := s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 4)
 	for _, p := range pols {
@@ -5419,7 +5419,7 @@ reports:
 
 	team, err := s.DS.TeamByName(ctx, teamName)
 	require.NoError(t, err)
-	pols, err := s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err := s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, pols, 3)
 	policyIDsByName := map[string]uint{}
@@ -5436,7 +5436,7 @@ reports:
 		"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
 	}))
 
-	pols, err = s.DS.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	pols, err = s.DS.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Empty(t, pols, "all policies should be removed after FMA installer is removed")
 
@@ -6721,7 +6721,7 @@ settings:
 	installer, err := s.DS.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titles[0].ID, false)
 	require.NoError(t, err)
 
-	tmPols, err := s.DS.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{}, "", "")
+	tmPols, err := s.DS.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, tmPols, 1)
 	require.Equal(t, "Install ruby", tmPols[0].Name)
@@ -6741,7 +6741,7 @@ settings:
 	installer, err = s.DS.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, &tm.ID, titles[0].ID, false)
 	require.NoError(t, err)
 
-	tmPols, err = s.DS.ListMergedTeamPolicies(ctx, tm.ID, fleet.ListOptions{}, "", "")
+	tmPols, err = s.DS.ListPoliciesInScope(ctx, &tm.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, tmPols, 1)
 	require.Equal(t, "Install team ruby", tmPols[0].Name)
@@ -7061,7 +7061,7 @@ labels:
 	fl, err := s.DS.TeamByName(ctx, fleetName)
 	require.NoError(t, err)
 
-	flPols, err := s.DS.ListMergedTeamPolicies(ctx, fl.ID, fleet.ListOptions{}, "", "")
+	flPols, err := s.DS.ListPoliciesInScope(ctx, &fl.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, flPols, 1)
 	require.Equal(t, "Test Fleet Policy", flPols[0].Name)
@@ -7102,7 +7102,7 @@ name: %s
 	}))
 
 	// Verify policies were cleared.
-	flPols, err = s.DS.ListMergedTeamPolicies(ctx, fl.ID, fleet.ListOptions{}, "", "")
+	flPols, err = s.DS.ListPoliciesInScope(ctx, &fl.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, flPols, 0)
 

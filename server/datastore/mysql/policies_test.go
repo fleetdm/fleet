@@ -44,7 +44,7 @@ func TestPolicies(t *testing.T) {
 		{"TeamPolicyLegacy", testTeamPolicyLegacy},
 		{"TeamPolicyProprietary", testTeamPolicyProprietary},
 		{"TeamPolicyPendingScriptsAndInstalls", testTeamPolicyPendingScriptsAndInstalls},
-		{"ListMergedTeamPolicies", testListMergedTeamPolicies},
+		{"ListMergedPoliciesInScope", testListMergedPoliciesInScope},
 		{"PolicyQueriesForHost", testPolicyQueriesForHost},
 		{"PolicyQueriesForHostPlatforms", testPolicyQueriesForHostPlatforms},
 		{"PoliciesByID", testPoliciesByID},
@@ -530,9 +530,9 @@ func testPoliciesPlatformFilter(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	// ListMergedTeamPolicies with darwin: team-darwin, team-all, and the 2
+	// Merged list with darwin: team-darwin, team-all, and the 2
 	// matching global policies (cross-platform, macos-only)
-	merged, err := ds.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{OrderKey: "name"}, "", "darwin")
+	merged, err := ds.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{OrderKey: "name"}, fleet.PolicyListFilter{Platform: "darwin"})
 	require.NoError(t, err)
 	require.Len(t, merged, 4)
 
@@ -1272,7 +1272,7 @@ func testTeamPolicyPendingScriptsAndInstalls(t *testing.T, ds *Datastore) {
 	require.Equal(t, 0, len(pendingInstalls))
 }
 
-func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
+func testListMergedPoliciesInScope(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	gpol, err := ds.NewGlobalPolicy(ctx, nil, fleet.PolicyPayload{
 		Name:        "query1 global",
@@ -1305,10 +1305,10 @@ func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Test list options affect both global and team policies
-	merged, err := ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{
+	merged, err := ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderDescending,
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 
 	require.Len(t, merged, 2)
@@ -1316,16 +1316,16 @@ func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
 	assert.Equal(t, gpol.ID, merged[1].ID)
 
 	// Test filter
-	merged, err = ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{
 		MatchQuery: "query1",
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, gpol.ID, merged[0].ID)
 
-	merged, err = ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{
 		MatchQuery: "query2",
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, team1policy.ID, merged[0].ID)
@@ -1344,9 +1344,9 @@ func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// team 1 shows no host counts
-	merged, err = ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{
 		OrderKey: "name",
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, merged, 2)
 	assert.Equal(t, gpol.ID, merged[0].ID)
@@ -1367,9 +1367,9 @@ func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// team 1 shows host counts
-	merged, err = ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{
 		OrderKey: "name",
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, merged, 2)
 	assert.Equal(t, gpol.ID, merged[0].ID)
@@ -1380,9 +1380,9 @@ func testListMergedTeamPolicies(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(0), merged[1].FailingHostCount)
 
 	// team2 shows no host counts
-	merged, err = ds.ListMergedTeamPolicies(ctx, team2.ID, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, &team2.ID, true, fleet.ListOptions{
 		OrderKey: "name",
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, merged, 2)
 	assert.Equal(t, gpol.ID, merged[0].ID)
@@ -6835,7 +6835,7 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, policy0NoTeam.TeamID)
 	require.Equal(t, fleet.PolicyNoTeamID, *policy0NoTeam.TeamID)
-	tp, err := ds.TeamPolicy(ctx, fleet.PolicyNoTeamID, policy0NoTeam.ID)
+	tp, err := ds.Policy(ctx, policy0NoTeam.ID)
 	require.NoError(t, err)
 	require.Equal(t, tp, policy0NoTeam)
 
@@ -6973,7 +6973,7 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	c, err = ds.CountPoliciesInScope(ctx, &team1.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, c)
-	mergedTeamPolicies, err := ds.ListMergedTeamPolicies(ctx, team1.ID, fleet.ListOptions{}, "", "")
+	mergedTeamPolicies, err := ds.ListPoliciesInScope(ctx, &team1.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, mergedTeamPolicies, 3)
 	require.Equal(t, policy1Team1.ID, mergedTeamPolicies[0].ID)
@@ -7021,7 +7021,7 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	c, err = ds.CountPoliciesInScope(ctx, &team2.ID, false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, c)
-	mergedTeamPolicies, err = ds.ListMergedTeamPolicies(ctx, team2.ID, fleet.ListOptions{}, "", "")
+	mergedTeamPolicies, err = ds.ListPoliciesInScope(ctx, &team2.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, mergedTeamPolicies, 4)
 	require.Equal(t, policy2Team2.ID, mergedTeamPolicies[0].ID)
@@ -7072,7 +7072,7 @@ func testTeamPoliciesNoTeam(t *testing.T, ds *Datastore) {
 	c, err = ds.CountPoliciesInScope(ctx, new(fleet.PolicyNoTeamID), false, "", fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, c)
-	mergedTeamPolicies, err = ds.ListMergedTeamPolicies(ctx, fleet.PolicyNoTeamID, fleet.ListOptions{}, "", "")
+	mergedTeamPolicies, err = ds.ListPoliciesInScope(ctx, new(fleet.PolicyNoTeamID), true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Len(t, mergedTeamPolicies, 4)
 	require.Equal(t, policy0NoTeam.ID, mergedTeamPolicies[0].ID)
@@ -8802,8 +8802,6 @@ func testDeletePoliciesDefersCleanup(t *testing.T, ds *Datastore) {
 		_, err = ds.PoliciesByID(ctx, []uint{id})
 		require.True(t, fleet.IsNotFound(err), id)
 	}
-	_, err = ds.TeamPolicy(ctx, team.ID, deleted.ID)
-	require.True(t, fleet.IsNotFound(err))
 
 	policyIDs := func(policies []*fleet.Policy) []uint {
 		ids := make([]uint, 0, len(policies))
@@ -8820,9 +8818,6 @@ func testDeletePoliciesDefersCleanup(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, []uint{kept.ID}, policyIDs(teamPolicies))
 	require.Equal(t, []uint{keptGlobal.ID}, policyIDs(inherited))
-	merged, err := ds.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
-	require.NoError(t, err)
-	require.Equal(t, keptIDs, policyIDs(merged))
 	inScope, err := ds.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 	require.Equal(t, keptIDs, policyIDs(inScope))
@@ -10652,10 +10647,10 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	setWebhooksAndTickets(t, ds, gpol.ID)
 
 	// All policies are listed
-	merged, err := ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err := ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "", "")
+	}, fleet.PolicyListFilter{})
 	require.NoError(t, err)
 
 	require.Len(t, merged, 8)
@@ -10673,10 +10668,10 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 8, mergedCount)
 
 	// Test software
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "software", "")
+	}, fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationSoftware})
 	require.NoError(t, err)
 	require.Len(t, merged, 2)
 	assert.Equal(t, teamInstallerPolicy.ID, merged[0].ID)
@@ -10687,19 +10682,19 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 2, mergedCount)
 
 	// Test patch
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "patch", "")
+	}, fleet.PolicyListFilter{Type: fleet.PolicyTypePatch})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamPatchPolicy.ID, merged[0].ID)
 
 	// Test scripts
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "scripts", "")
+	}, fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationScript})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamScriptPolicy.ID, merged[0].ID)
@@ -10709,10 +10704,10 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 1, mergedCount)
 
 	// Test calendar
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "calendar", "")
+	}, fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationCalendar})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamCalendarPolicy.ID, merged[0].ID)
@@ -10722,10 +10717,10 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 1, mergedCount)
 
 	// Test conditional_access
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, err = ds.ListPoliciesInScope(ctx, new(uint(0)), true, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "conditional_access", "")
+	}, fleet.PolicyListFilter{AutomationType: fleet.PolicyAutomationConditionalAccess})
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamConditionalPolicy.ID, merged[0].ID)
@@ -10735,10 +10730,10 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 1, mergedCount)
 
 	// Test other
-	merged, err = ds.ListMergedTeamPolicies(ctx, 0, fleet.ListOptions{
+	merged, _, err = ds.ListTeamPolicies(ctx, 0, fleet.ListOptions{
 		OrderKey:       "name",
 		OrderDirection: fleet.OrderAscending,
-	}, "other", "")
+	}, fleet.ListOptions{}, "other", "")
 	require.NoError(t, err)
 	require.Len(t, merged, 1)
 	assert.Equal(t, teamWebhookPolicy.ID, merged[0].ID)

@@ -846,15 +846,11 @@ type NewTeamPolicyFunc func(ctx context.Context, teamID uint, authorID *uint, ar
 
 type ListTeamPoliciesFunc func(ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) (teamPolicies []*fleet.Policy, inheritedPolicies []*fleet.Policy, err error)
 
-type ListMergedTeamPoliciesFunc func(ctx context.Context, teamID uint, opts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) ([]*fleet.Policy, error)
-
 type ListPoliciesInScopeFunc func(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error)
 
 type CountPoliciesInScopeFunc func(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter fleet.PolicyListFilter) (int, error)
 
 type DeleteTeamPoliciesFunc func(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
-
-type TeamPolicyFunc func(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error)
 
 type CleanupPolicyMembershipFunc func(ctx context.Context, now time.Time) error
 
@@ -3946,9 +3942,6 @@ type DataStore struct {
 	ListTeamPoliciesFunc        ListTeamPoliciesFunc
 	ListTeamPoliciesFuncInvoked bool
 
-	ListMergedTeamPoliciesFunc        ListMergedTeamPoliciesFunc
-	ListMergedTeamPoliciesFuncInvoked bool
-
 	ListPoliciesInScopeFunc        ListPoliciesInScopeFunc
 	ListPoliciesInScopeFuncInvoked bool
 
@@ -3957,9 +3950,6 @@ type DataStore struct {
 
 	DeleteTeamPoliciesFunc        DeleteTeamPoliciesFunc
 	DeleteTeamPoliciesFuncInvoked bool
-
-	TeamPolicyFunc        TeamPolicyFunc
-	TeamPolicyFuncInvoked bool
 
 	CleanupPolicyMembershipFunc        CleanupPolicyMembershipFunc
 	CleanupPolicyMembershipFuncInvoked bool
@@ -9625,13 +9615,6 @@ func (s *DataStore) ListTeamPolicies(ctx context.Context, teamID uint, opts flee
 	return s.ListTeamPoliciesFunc(ctx, teamID, opts, iopts, automationType, platform)
 }
 
-func (s *DataStore) ListMergedTeamPolicies(ctx context.Context, teamID uint, opts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) ([]*fleet.Policy, error) {
-	s.mu.Lock()
-	s.ListMergedTeamPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListMergedTeamPoliciesFunc(ctx, teamID, opts, automationType, platform)
-}
-
 func (s *DataStore) ListPoliciesInScope(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
 	s.mu.Lock()
 	s.ListPoliciesInScopeFuncInvoked = true
@@ -9651,13 +9634,6 @@ func (s *DataStore) DeleteTeamPolicies(ctx context.Context, teamID uint, ids []u
 	s.DeleteTeamPoliciesFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeleteTeamPoliciesFunc(ctx, teamID, ids)
-}
-
-func (s *DataStore) TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error) {
-	s.mu.Lock()
-	s.TeamPolicyFuncInvoked = true
-	s.mu.Unlock()
-	return s.TeamPolicyFunc(ctx, teamID, policyID)
 }
 
 func (s *DataStore) CleanupPolicyMembership(ctx context.Context, now time.Time) error {

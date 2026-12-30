@@ -44,7 +44,7 @@ func TestGlobalPoliciesAuth(t *testing.T) {
 	ds.NewGlobalPolicyFunc = func(ctx context.Context, authorID *uint, args fleet.PolicyPayload) (*fleet.Policy, error) {
 		return &fleet.Policy{}, nil
 	}
-	ds.ListGlobalPoliciesFunc = func(ctx context.Context, opts fleet.ListOptions, platform string) ([]*fleet.Policy, error) {
+	ds.ListPoliciesInScopeFunc = func(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
 		return nil, nil
 	}
 	ds.PoliciesByIDFunc = func(ctx context.Context, ids []uint) (map[uint]*fleet.Policy, error) {
@@ -132,13 +132,13 @@ func TestGlobalPoliciesAuth(t *testing.T) {
 			})
 			checkAuthErr(t, tt.shouldFailWrite, err)
 
-			_, err = svc.ListGlobalPolicies(ctx, fleet.ListOptions{}, "")
+			_, err = svc.ListPolicies(ctx, nil, false, fleet.ListOptions{}, fleet.PolicyListFilter{})
 			checkAuthErr(t, tt.shouldFailRead, err)
 
 			_, err = svc.GetPolicyByID(ctx, 1)
 			checkAuthErr(t, tt.shouldFailRead, err)
 
-			_, err = svc.ModifyGlobalPolicy(ctx, 1, fleet.ModifyPolicyPayload{})
+			_, err = svc.ModifyPolicy(ctx, 1, fleet.ModifyPolicyPayload{})
 			checkAuthErr(t, tt.shouldFailWrite, err)
 
 			_, err = svc.DeleteGlobalPolicies(ctx, []uint{1})
