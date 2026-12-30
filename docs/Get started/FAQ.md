@@ -547,9 +547,11 @@ To keep a 2017 pack's queries, run `fleetctl upgrade-packs` on Fleet 4 before up
 
 In the Fleet UI, you can turn off MDM for a host by selecting **Actions > Turn off MDM** on the **Host details** page.
 
-When you turn off MDM for a host, Fleet removes the enforcement of all macOS settings for that host. Turning MDM off doesn't remove the fleetd agent from the host. To remove the fleetd agent, share [these guided instructions](#how-can-i-uninstall-fleetd) with the end user.
+When you turn off MDM for a host, Fleet removes the enforcement of all macOS and Windows settings for that host. Turning MDM off doesn't remove the fleetd agent from the host. To remove the fleetd agent, share [these guided instructions](#how-can-i-uninstall-fleetd) with the end user.
 
 To enforce macOS settings, the host has to turn MDM back on. Turning MDM back on for a host requires end user action.
+
+Windows hosts turn MDM back on by themselves if the fleetd agent is still installed and **Turn on MDM programmatically** is on.
 
 ### What does "package root files: heat failed" mean?
 
