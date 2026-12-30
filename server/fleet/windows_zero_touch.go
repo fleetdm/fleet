@@ -82,10 +82,10 @@ func (h *WindowsZeroTouchHost) SignInTokenMatches(token string) bool {
 // setup if the fleet requires all software, and otherwise lets the end user in while the steps still running go on.
 const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour
 
-// WindowsZeroTouchSetupWindow is how long after the sign-in a zero-touch host's setup experience can start and lists its device
-// profiles. It's well past WindowsZeroTouchSetupTimeLimit, which fleetd measures on its own clock: profiles that stopped
-// being listed would look done to fleetd. For a device that enrolled in Windows MDM after the sign-in, the window runs from the
-// enrollment: fleetd doesn't start setup before it.
+// WindowsZeroTouchSetupWindow is how long after the sign-in, or after the device's Windows MDM enrollment if that's later, a zero-touch
+// host's setup experience can start. fleetd starts it once, right after both. The limit is for a host that stays in setting up because
+// fleetd never reported how setup ended, as after Ctrl+Shift+X: a fleetd reinstall on it months later must not run setup again. The
+// profiles that setup waits for have no such limit, because only a setup that's running asks for them.
 const WindowsZeroTouchSetupWindow = 24 * time.Hour
 
 // WindowsZeroTouchNoIdPMessage is shown on the sign-in screen of a held host when no IdP is connected for end user authentication.

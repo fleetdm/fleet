@@ -331,7 +331,6 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 		name         string
 		status       fleet.WindowsZeroTouchStatus
 		signedInAgo  time.Duration
-		enrolledAgo  time.Duration
 		notInMDM     bool
 		mdmOff       bool
 		otherOwner   bool
@@ -340,21 +339,8 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, mdmOff: true},
 		{name: "another host owns the enrollment", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, otherOwner: true},
 		{name: "signed in moments ago", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, wantProfiles: true},
-		// fleetd fails setup at the time limit, on its own clock, so the profiles must still be listed then.
-		{
-			name: "past the profiles time limit", status: fleet.WindowsZeroTouchSettingUp,
-			signedInAgo: fleet.WindowsZeroTouchSetupTimeLimit + time.Minute, wantProfiles: true,
-		},
-		{name: "past the setup window", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: fleet.WindowsZeroTouchSetupWindow},
-		// fleetd starts setup once the device is enrolled, however long after the sign-in that is.
-		{
-			name: "past the setup window, enrolled in Windows MDM within it", status: fleet.WindowsZeroTouchSettingUp,
-			signedInAgo: 3 * fleet.WindowsZeroTouchSetupWindow, enrolledAgo: fleet.WindowsZeroTouchSetupTimeLimit + time.Minute, wantProfiles: true,
-		},
-		{
-			name: "past the setup window since the sign-in and the Windows MDM enrollment", status: fleet.WindowsZeroTouchSettingUp,
-			signedInAgo: 3 * fleet.WindowsZeroTouchSetupWindow, enrolledAgo: fleet.WindowsZeroTouchSetupWindow,
-		},
+		// No time limit: fleetd times setup on its own clock, which stops while the device is off.
+		{name: "signed in days ago", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: 72 * time.Hour, wantProfiles: true},
 		{name: "not enrolled in Windows MDM", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, notInMDM: true},
 		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
 		{name: "completed", status: fleet.WindowsZeroTouchCompleted, signedInAgo: time.Minute},
@@ -376,13 +362,7 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 					return nil, newNotFoundError()
 				}
 				// Zero-touch moves the enrollment to SYSTEM, which holds user-scoped profiles.
-				device := &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, AccountSID: fleet.WindowsSystemAccountSID}
-				// Enrolled during Windows setup, long before the sign-in, unless the case says when.
-				device.CreatedAt = impl.clock.Now().Add(-30 * 24 * time.Hour)
-				if tc.enrolledAgo > 0 {
-					device.CreatedAt = impl.clock.Now().Add(-tc.enrolledAgo)
-				}
-				return device, nil
+				return &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, AccountSID: fleet.WindowsSystemAccountSID}, nil
 			}
 			// The reconcile's own work is covered by the integration test. Here it finds nothing to queue.
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
