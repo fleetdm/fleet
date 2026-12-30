@@ -84,7 +84,7 @@ func (svc *Service) setPatchNotificationPayloadForDisplay(ctx context.Context, h
 	if shouldNotificationBeReminder(patchNotification, time.Now().UTC()) {
 		payload = patchNotificationReminderPayload
 	} else {
-		remaining, err := svc.prunePatchNotificationApps(ctx, hostID, notificationUUID)
+		remaining, _, err := svc.prunePatchNotificationApps(ctx, hostID, notificationUUID, nil)
 		if err != nil {
 			svc.logger.ErrorContext(ctx, "failed to prune the apps a patch notification no longer needs to update", "notification_uuid", notificationUUID, "err", err)
 			return "Fleet couldn't remove the apps that are already updated from the notification.", false
@@ -111,14 +111,16 @@ func (svc *Service) failPatchNotificationWithNothingToShow(ctx context.Context, 
 
 // A notification can wait days for its 1 hour notice, so remove apps the host updated in the
 // meantime before the notice names them. Returns how many apps are left.
-func (svc *Service) prunePatchNotificationApps(ctx context.Context, hostID uint, notificationUUID string) (int, error) {
+// keepTitleIDs stay even when updated, because an open early notice renders its apps from this notification. The
+// updated ones it keeps are returned.
+func (svc *Service) prunePatchNotificationApps(ctx context.Context, hostID uint, notificationUUID string, keepTitleIDs []uint) (int, []uint, error) {
 	appsByNotification, err := svc.ds.ListPatchNotificationAppsForNotifications(ctx, []string{notificationUUID})
 	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "list patch notification apps")
+		return 0, nil, ctxerr.Wrap(ctx, err, "list patch notification apps")
 	}
 	apps := appsByNotification[notificationUUID]
 	if len(apps) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 
 	softwareTitleIDs := make([]uint, 0, len(apps))
@@ -127,20 +129,28 @@ func (svc *Service) prunePatchNotificationApps(ctx context.Context, hostID uint,
 	}
 	versions, err := svc.ds.ListSoftwareTitleVersionsForHosts(ctx, []uint{hostID}, softwareTitleIDs)
 	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "list host software versions")
+		return 0, nil, ctxerr.Wrap(ctx, err, "list host software versions")
 	}
 	installsByTitle, err := svc.ds.ListLastTitleInstallDataForHosts(ctx, []uint{hostID}, softwareTitleIDs)
 	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "list host last title install data")
+		return 0, nil, ctxerr.Wrap(ctx, err, "list host last title install data")
 	}
 
 	remaining, updatedTitleIDs, _ := splitUpdatedPatchNotificationApps(hostID, apps, installedVersionsByTitle(versions), installsByTitle)
-	if len(updatedTitleIDs) > 0 {
-		if err := svc.ds.DeletePatchNotificationApps(ctx, notificationUUID, updatedTitleIDs); err != nil {
-			return 0, ctxerr.Wrap(ctx, err, "delete patch notification apps that no longer need updating")
+	var kept, deleted []uint
+	for _, id := range updatedTitleIDs {
+		if slices.Contains(keepTitleIDs, id) {
+			kept = append(kept, id)
+		} else {
+			deleted = append(deleted, id)
 		}
 	}
-	return len(remaining), nil
+	if len(deleted) > 0 {
+		if err := svc.ds.DeletePatchNotificationApps(ctx, notificationUUID, deleted); err != nil {
+			return 0, nil, ctxerr.Wrap(ctx, err, "delete patch notification apps that no longer need updating")
+		}
+	}
+	return len(remaining), kept, nil
 }
 
 func patchNotificationIsReminder(payload json.RawMessage) (bool, error) {

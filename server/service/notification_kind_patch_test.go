@@ -2784,3 +2784,37 @@ func TestEarlyPatchNotificationDisplayedAppsStayFrozen(t *testing.T) {
 	require.Len(t, view.Items, 2)
 	require.Equal(t, before, f.row.Payload)
 }
+
+func TestEarlyPatchNoticeKeepsAppsAnOpenNoticeLists(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	// The first notice is still open and lists App, which the host then updated. Other app joined after it.
+	first := &notifications_api.EndUserNotification{UUID: "first", HostID: 1, Kind: fleet.PatchDeadlineEarlyNotificationKind,
+		Status: notifications_api.EndUserNotificationDispatched, DisplayedAt: new(time.Now()), ExpiresAt: new(time.Now().Add(time.Hour))}
+	var err error
+	first.Payload, err = json.Marshal(patchDeadlineEarlyPayload{TargetUUID: f.target.UUID, Deadline: time.Now().Add(8 * time.Hour), TitleIDs: []uint{10}})
+	require.NoError(t, err)
+	f.ns.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) {
+		return []*notifications_api.EndUserNotification{first}, nil
+	}
+	f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) {
+		return []fleet.HostSoftwareTitleVersion{{HostID: 1, SoftwareTitleID: 10, Version: "2"}}, nil
+	}
+
+	message, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.Empty(t, message)
+	require.False(t, dropped)
+	var payload patchDeadlineEarlyPayload
+	require.NoError(t, json.Unmarshal(f.row.Payload, &payload))
+	require.Equal(t, []uint{11}, payload.TitleIDs)
+
+	// Update now on the first notice shows App as updated and installs nothing.
+	f.actions.actNotification = func() (bool, error) { return true, nil }
+	f.ds.InsertSoftwareInstallRequestFunc = func(context.Context, uint, uint, fleet.HostSoftwareInstallOptions) (string, error) {
+		return "", errors.New("an updated app was queued")
+	}
+	view, err := f.k.OnAction(t.Context(), first, "update_now")
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	require.Len(t, view.Items, 1)
+	require.Equal(t, "Updated", view.Items[0].Status)
+}

@@ -153,9 +153,24 @@ func (svc *Service) setEarlyPatchNotificationPayloadForDisplay(ctx context.Conte
 		return "Fleet couldn't load the patch deadline.", false
 	}
 	suppress := target == nil || fleet.IsNotFound(err)
+	var rows []*notifications_api.EndUserNotification
+	if target != nil && !suppress {
+		if rows, err = reader.ListHostNotifications(ctx, notification.HostID, fleet.PatchDeadlineEarlyNotificationKind); err != nil {
+			return "Fleet couldn't load earlier patch notices.", false
+		}
+	}
+	var keptUpdated []uint
 	if target != nil && !suppress && notification.DisplayedAt == nil {
 		payload.TitleIDs = nil
-		if _, err := svc.prunePatchNotificationApps(ctx, notification.HostID, target.UUID); err != nil {
+		var openTitleIDs []uint
+		for _, row := range rows {
+			var open patchDeadlineEarlyPayload
+			if row.UUID != notification.UUID && row.ExpiresAt != nil && row.ExpiresAt.After(time.Now()) &&
+				json.Unmarshal(row.Payload, &open) == nil && open.TargetUUID == target.UUID {
+				openTitleIDs = append(openTitleIDs, open.TitleIDs...)
+			}
+		}
+		if _, keptUpdated, err = svc.prunePatchNotificationApps(ctx, notification.HostID, target.UUID, openTitleIDs); err != nil {
 			return "Fleet couldn't remove the apps that are already updated from the notification.", false
 		}
 		if target.NextAttemptAt == nil {
@@ -172,16 +187,15 @@ func (svc *Service) setEarlyPatchNotificationPayloadForDisplay(ctx context.Conte
 		if err != nil {
 			return "Fleet couldn't load the apps for the patch deadline.", false
 		}
-		rows, err := reader.ListHostNotifications(ctx, notification.HostID, fleet.PatchDeadlineEarlyNotificationKind)
-		if err != nil {
-			return "Fleet couldn't load earlier patch notices.", false
-		}
 		suppress = len(unshownEarlyPatchApps(apps, rows, target.UUID)) == 0
 		if !suppress && len(payload.TitleIDs) == 0 {
-			// A joining app triggers a fresh notice listing every app on this deadline.
+			// A joining app triggers a fresh notice listing every app on this deadline that still needs updating.
 			for _, app := range apps {
-				payload.TitleIDs = append(payload.TitleIDs, app.SoftwareTitleID)
+				if !slices.Contains(keptUpdated, app.SoftwareTitleID) {
+					payload.TitleIDs = append(payload.TitleIDs, app.SoftwareTitleID)
+				}
 			}
+			suppress = len(payload.TitleIDs) == 0
 		}
 	}
 	payload.Suppressed = suppress
