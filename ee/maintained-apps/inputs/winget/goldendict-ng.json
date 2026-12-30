@@ -6,6 +6,7 @@
   "open_process_names": [
     "goldendict.exe"
   ],
+  "close_and_reopen_paths": ["%ProgramFiles%\\GoldenDict-ng\\goldendict.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

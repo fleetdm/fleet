@@ -5,6 +5,7 @@
   "unique_identifier": "WizTree",
   "fuzzy_match_name": true,
   "open_process_names": ["wiztree64.exe", "wiztree.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\WizTree\\WizTree64.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

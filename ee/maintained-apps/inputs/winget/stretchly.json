@@ -4,6 +4,7 @@
   "package_identifier": "Stretchly.Stretchly",
   "unique_identifier": "Stretchly",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\Stretchly\\Stretchly.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

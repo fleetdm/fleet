@@ -3,6 +3,7 @@
   "slug": "naps2/windows",
   "package_identifier": "Cyanfish.NAPS2",
   "unique_identifier": "NAPS2",
+  "close_and_reopen_paths": ["%ProgramFiles%\\NAPS2\\NAPS2.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

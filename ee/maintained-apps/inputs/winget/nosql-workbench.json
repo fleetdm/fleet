@@ -4,6 +4,7 @@
   "package_identifier": "Amazon.NoSQLWorkbench",
   "unique_identifier": "NoSQL Workbench",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\NoSQL Workbench\\NoSQL Workbench.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

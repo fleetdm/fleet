@@ -3,6 +3,7 @@
   "slug": "arduino-ide/windows",
   "package_identifier": "ArduinoSA.IDE.stable",
   "unique_identifier": "Arduino IDE",
+  "close_and_reopen_paths": ["%ProgramFiles%\\arduino-ide\\Arduino IDE.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

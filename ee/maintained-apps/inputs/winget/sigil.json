@@ -4,6 +4,7 @@
   "package_identifier": "Sigil-Ebook.Sigil",
   "unique_identifier": "Sigil",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\Sigil\\Sigil.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

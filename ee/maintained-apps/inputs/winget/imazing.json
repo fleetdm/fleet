@@ -3,6 +3,7 @@
   "slug": "imazing/windows",
   "package_identifier": "DigiDNA.iMazing",
   "unique_identifier": "iMazing",
+  "close_and_reopen_paths": ["%ProgramFiles%\\DigiDNA\\iMazing\\iMazing.exe"],
   "installer_arch": "x86",
   "installer_type": "exe",
   "installer_scope": "machine",
