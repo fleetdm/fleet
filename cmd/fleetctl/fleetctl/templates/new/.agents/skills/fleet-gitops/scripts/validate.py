@@ -94,6 +94,8 @@ ANDROID_FORBIDDEN = {"statusReportingSettings", "applications", "appFunctions", 
                      "kioskCustomLauncherEnabled", "kioskCustomization", "persistentPreferredActivities",
                      "setupActions", "encryptionPolicy"}
 ANDROID_PREMIUM = {"systemUpdate", "unifiedUpdatePolicy"}
+# Fleet rejects this on upload even when an older cached schema still lists it.
+ANDROID_REMOVED = "systemUpdate.allowedDaysWithoutUpdate"
 SQL_ALIAS_STOPWORDS = {"where", "on", "join", "left", "right", "inner", "cross", "natural", "outer", "group", "order",
                        "limit", "union", "using", "having", "and", "or", "not", "as", "set", "when", "then", "else",
                        "end", "select", "from", "values", "intersect", "except", "with"}
@@ -701,6 +703,8 @@ def check_android_profile(ctx, f, entry_name, fleet):
             ctx.fail(f, f"'{k}' is rejected by Fleet (managed elsewhere or unsupported)")
         elif k in ANDROID_PREMIUM:
             ctx.warn(f, f"'{k}' needs Fleet Premium")
+    if isinstance(d.get("systemUpdate"), dict) and "allowedDaysWithoutUpdate" in d["systemUpdate"]:
+        ctx.fail(f, f"'{ANDROID_REMOVED}' is no longer supported by Android; Fleet rejects it")
     schemas = ctx.android_schemas()
     if schemas and "Policy" in schemas:
         check_android_values(ctx, f, d, "Policy", schemas, top=True, path="")
@@ -711,6 +715,8 @@ def check_android_values(ctx, f, obj, schema_name, schemas, top, path):
     props = schemas.get(schema_name, {}).get("properties", {})
     for k, v in obj.items():
         here = f"{path}.{k}" if path else k
+        if here == ANDROID_REMOVED:
+            continue
         p = props.get(k)
         if p is None:
             if top and (k in ANDROID_FORBIDDEN or k in ANDROID_PREMIUM):
