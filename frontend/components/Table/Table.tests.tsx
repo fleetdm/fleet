@@ -522,9 +522,11 @@ describe("Table", () => {
       // first effect run; React 18 StrictMode's setup-cleanup-setup replay
       // then sees the flag as false and proceeds to clear a valid initial
       // selection. Prev-key ref pattern survives replay (prev === current on
-      // replay, early return) and also no-ops on unrelated re-renders.
+      // replay, early return). Wrapping in StrictMode here is load-bearing:
+      // without it the test passes even with the original buggy flag because
+      // the effect's deps never change on re-renders.
       const onSelectionChange = jest.fn();
-      const Wrapper = () => {
+      const Inner = () => {
         const [, forceRender] = React.useState(0);
         return (
           <>
@@ -547,7 +549,11 @@ describe("Table", () => {
           </>
         );
       };
-      const { user } = renderWithSetup(<Wrapper />);
+      const { user } = renderWithSetup(
+        <React.StrictMode>
+          <Inner />
+        </React.StrictMode>
+      );
       await user.click(screen.getByText("re-render"));
       await user.click(screen.getByText("re-render"));
       expect(onSelectionChange).not.toHaveBeenCalled();
