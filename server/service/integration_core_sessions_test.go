@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -254,23 +255,27 @@ func (s *integrationTestSuite) TestPasswordReset() {
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/forgot_password", jsonMustMarshal(t, forgotPasswordRequest{Email: u.Email}), http.StatusAccepted)
 	res.Body.Close()
 
-	// only the hash of the emailed token is stored, so replace it with a known one
+	// only the hash of the emailed token is stored, so replace it with a known one. The request is created in the
+	// background, so it may not exist yet when the response arrives.
 	const token = "test-password-reset-token"
-	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		res, err := db.ExecContext(t.Context(), "UPDATE password_reset_requests SET token_hash = ? WHERE user_id = ?",
-			fleetcrypto.HashToken(token), u.ID)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return fmt.Errorf("expected one password reset request, updated %d", n)
-		}
-		return nil
-	})
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		err := mysqltest.ExecAdhocSQLWithError(s.ds, func(db sqlx.ExtContext) error {
+			res, err := db.ExecContext(t.Context(), "UPDATE password_reset_requests SET token_hash = ? WHERE user_id = ?",
+				fleetcrypto.HashToken(token), u.ID)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return fmt.Errorf("expected one password reset request, updated %d", n)
+			}
+			return nil
+		})
+		assert.NoError(c, err)
+	}, 10*time.Second, 100*time.Millisecond)
 
 	// proceed with reset password
 	userNewPwd := test.GoodPassword2
