@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "react-query";
 import { createMockActivity } from "__mocks__/activityMock";
 import { ActivityType } from "interfaces/activity";
 import {
+  activityHandlerEntraSettingsEdited,
   activityHandlerHasMoreActivities,
   activityHandlerHasPreviousActivities,
   defaultActivityHandler,
@@ -180,5 +181,35 @@ describe("Activity Feed", () => {
     await waitFor(() =>
       expect(setShowActivityFeedTitle).toHaveBeenCalledWith(true)
     );
+  });
+
+  it("shows the saved settings when opening a Microsoft Entra settings activity", async () => {
+    mockServer.use(activityHandlerEntraSettingsEdited);
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(
+      <ActivityFeed
+        setShowActivityFeedTitle={noop}
+        setRefetchActivities={noop}
+        isPremiumTier
+        router={createMockRouter()}
+      />
+    );
+
+    await user.click(
+      await screen.findByText(/edited Microsoft Entra conditional access/)
+    );
+
+    expect(
+      await screen.findByText(
+        /for iOS\/iPadOS hosts, without additional checks/
+      )
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(
+      screen.queryByText(/without additional checks/)
+    ).not.toBeInTheDocument();
   });
 });

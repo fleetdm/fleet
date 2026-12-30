@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.68",
+      "version": "1.69",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CPUID HWMonitor%' AND publisher = 'CPUID, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CPUID HWMonitor%' AND publisher = 'CPUID, Inc.' AND version_compare(version, '1.68') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CPUID HWMonitor%' AND publisher = 'CPUID, Inc.' AND version_compare(version, '1.69') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'hwmonitor.exe');"
       },
-      "installer_url": "https://download.cpuid.com/hwmonitor/hwmonitor_1.68.exe",
+      "installer_url": "https://download.cpuid.com/hwmonitor/hwmonitor_1.69.exe",
       "install_script_ref": "dc7bcf2d",
       "uninstall_script_ref": "2c66f754",
-      "sha256": "fae15460133a648caca1a63fd809ef0b042cf82daf73c239fa5ac7b062cb2b16",
+      "sha256": "8b0223e66f90f2150a6a44c2524cb9338e41026240c2ea4a163eae5e77f6f176",
       "default_categories": [
         "Productivity"
       ]

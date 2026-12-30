@@ -64,6 +64,7 @@ import { getPerformanceImpactDescription } from "utilities/helpers";
 import ActivityAutomationDetailsModal from "./components/ActivityAutomationDetailsModal";
 import ActivityFeedFilters from "./components/ActivityFeedFilters";
 import AppStoreDetailsModal from "./components/AppStoreDetailsModal/AppStoreDetailsModal";
+import EntraConditionalAccessDetailsModal from "./components/EntraConditionalAccessDetailsModal";
 import SoftwareDetailsModal from "./components/LibrarySoftwareDetailsModal";
 import RunScriptDetailsModal from "./components/RunScriptDetailsModal/RunScriptDetailsModal";
 import ServiceNowSyncFailedDetailsModal from "./components/ServiceNowSyncFailedDetailsModal";
@@ -213,6 +214,11 @@ const ActivityFeed = ({
     serviceNowSyncFailedDetails,
     setServiceNowSyncFailedDetails,
   ] = useState<{ error: string; createdAt?: string } | null>(null);
+
+  const [
+    entraConditionalAccessDetails,
+    setEntraConditionalAccessDetails,
+  ] = useState<IActivityDetailsWithActor | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [createdAtDirection, setCreatedAtDirection] = useState("desc");
@@ -488,6 +494,13 @@ const ActivityFeed = ({
           createdAt: created_at,
         });
         break;
+      case ActivityType.EditedMSEntraConditionalAccess:
+        setEntraConditionalAccessDetails({
+          ...details,
+          actor_full_name,
+          fleet_initiated,
+        });
+        break;
       case ActivityType.HostEnrollmentRejected:
         setEnrollmentRejectedDetails({
           hostDisplayName: details?.host_display_name,
@@ -703,6 +716,12 @@ const ActivityFeed = ({
           error={serviceNowSyncFailedDetails.error}
           createdAt={serviceNowSyncFailedDetails.createdAt}
           onCancel={() => setServiceNowSyncFailedDetails(null)}
+        />
+      )}
+      {entraConditionalAccessDetails && (
+        <EntraConditionalAccessDetailsModal
+          details={entraConditionalAccessDetails}
+          onCancel={() => setEntraConditionalAccessDetails(null)}
         />
       )}
       {enrollmentRejectedDetails && (

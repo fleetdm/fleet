@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.18.0",
+      "version": "1.19.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'doxygen %' AND publisher = 'Dimitri van Heesch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'doxygen %' AND publisher = 'Dimitri van Heesch' AND version_compare(version, '1.18.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'doxygen %' AND publisher = 'Dimitri van Heesch' AND version_compare(version, '1.19.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'doxywizard.exe');"
       },
-      "installer_url": "https://www.doxygen.nl/files/doxygen-1.18.0-setup.exe",
+      "installer_url": "https://www.doxygen.nl/files/doxygen-1.19.0-setup.exe",
       "install_script_ref": "0324db14",
       "uninstall_script_ref": "9e8b4d1c",
-      "sha256": "d322c96ec74547bf6e77e9c538537540ccfd4ada06f1b05df06e713f668cf3c7",
+      "sha256": "2f85d0295d30400e7d347c1f6f1ba3f3b9730c79195a8c42a890456f332c5933",
       "default_categories": [
         "Developer tools"
       ]
