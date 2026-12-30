@@ -76,7 +76,7 @@ type extraHandlerOpts struct {
 	ssoRateLimit    *throttled.Rate
 	httpSigVerifier func(http.Handler) http.Handler
 	agentWSHub      *agentws.Hub
-	mcpConn         *MCPConn
+	internalConn    *InternalConn
 	mcpHandler      http.Handler
 }
 
@@ -121,11 +121,11 @@ func WithAgentWSHub(hub *agentws.Hub) ExtraHandlerOption {
 	}
 }
 
-// WithMCPConn provides the in-memory connection the embedded MCP uses to reach
-// this server's API; the caller starts it once the root handler exists.
-func WithMCPConn(conn *MCPConn) ExtraHandlerOption {
+// WithInternalConn provides the connection the embedded MCP calls this server's
+// API through; the caller starts it once the root handler exists.
+func WithInternalConn(conn *InternalConn) ExtraHandlerOption {
 	return func(o *extraHandlerOpts) {
-		o.mcpConn = conn
+		o.internalConn = conn
 	}
 }
 
@@ -186,10 +186,10 @@ func MakeHandler(
 	r := endpointer.NewRouter()
 	useRouteMiddleware(r, config, ipStrategy, eopts.httpSigVerifier)
 
-	if eopts.mcpConn == nil {
-		eopts.mcpConn = NewMCPConn()
+	if eopts.internalConn == nil {
+		eopts.internalConn = NewInternalConn()
 	}
-	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.mcpConn, config.Server.URLPrefix)
+	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.internalConn, config.Server.URLPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("initializing the embedded MCP: %w", err)
 	}
@@ -1166,7 +1166,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 // WithSetup is an http middleware that checks if setup procedures have been completed.
 // If setup hasn't been completed it serves the API with a setup middleware.
 // If the server is already configured, the default API handler is exposed.
-func WithSetup(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, serverURL, token string) error, next http.Handler) http.HandlerFunc {
+func WithSetup(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error, next http.Handler) http.HandlerFunc {
 	rxOsquery := regexp.MustCompile(`^/api/[^/]+/osquery`)
 	// Once setup has completed, never re-open it for the life of the process,
 	// even if the users table later reads as empty.

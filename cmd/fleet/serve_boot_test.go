@@ -1,18 +1,25 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
 	testing_utils "github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
+	"github.com/fleetdm/fleet/v4/server/service"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -148,6 +155,8 @@ func TestRunServeCmd(t *testing.T) {
 		rec := installFatalRecorder(t)
 		serverAddr := configureBootEnv(t, dbName, 12)
 		t.Setenv("FLEET_SERVER_PRIVATE_KEY", strings.Repeat("a", 32))
+		// Without this, a request to the loopback listener below would be blocked before reaching it.
+		t.Setenv("FLEET_SERVER_BYPASS_NETWORK_BLOCKING", "true")
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := runServe(ctx)
@@ -160,6 +169,42 @@ func TestRunServeCmd(t *testing.T) {
 		healthy := waitHealthy(t, serverAddr)
 		require.Emptyf(t, rec.calls, "initFatal was called during boot: %v", rec.calls)
 		require.True(t, healthy, "server did not become healthy")
+
+		var serverURLRequests atomic.Int32
+		serverURLListener := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serverURLRequests.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		defer serverURLListener.Close()
+
+		// In test binaries fleetctl takes its address from this variable, which the server has already read by now.
+		t.Setenv("FLEET_SERVER_ADDRESS", service.InternalBaseURL)
+
+		body, err := json.Marshal(map[string]any{
+			"admin":      map[string]any{"name": "Admin", "email": "admin@example.com", "password": "p4ssw0rd.123456"},
+			"org_info":   map[string]any{"org_name": "Boot Org"},
+			"server_url": serverURLListener.URL,
+		})
+		require.NoError(t, err)
+		resp, err := http.Post("http://"+serverAddr+"/api/v1/setup", "application/json", bytes.NewReader(body)) //nolint:gosec
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		assert.Zero(t, serverURLRequests.Load(), "setup must not call server_url")
+
+		db, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testing_utils.TestUsername, testing_utils.TestPassword, testing_utils.TestAddress, dbName))
+		require.NoError(t, err)
+		defer db.Close()
+		var fleets, labels int
+		require.NoError(t, db.Get(&fleets, `SELECT COUNT(*) FROM teams WHERE name = '💻 Workstations'`))
+		require.NoError(t, db.Get(&labels, `SELECT COUNT(*) FROM labels WHERE name = 'Apple Silicon macOS hosts'`))
+		assert.Equal(t, 1, fleets)
+		assert.Equal(t, 1, labels)
+		var serverURL, orgName string
+		require.NoError(t, db.QueryRow(`SELECT json_value->>'$.server_settings.server_url', json_value->>'$.org_info.org_name' FROM app_config_json`).Scan(&serverURL, &orgName))
+		assert.Equal(t, serverURLListener.URL, serverURL)
+		assert.Equal(t, "Boot Org", orgName)
 	})
 
 	// An invalid Redis host-cache configuration (enabled with a non-positive

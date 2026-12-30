@@ -27,13 +27,16 @@ import (
 var ErrGeneric = errors.New(`Something's gone wrong. Please try again. If this keeps happening please file an issue:
 https://github.com/fleetdm/fleet/issues/new/choose`)
 
+const clientOptionsKey = "clientOptions"
+
 func unauthenticatedClientFromCLI(c *cli.Context) (*service.Client, error) {
 	cc, err := clientConfigFromCLI(c)
 	if err != nil {
 		return nil, err
 	}
 
-	return unauthenticatedClientFromConfig(cc, getDebug(c), c.App.Writer, c.App.ErrWriter)
+	clientOpts, _ := c.App.Metadata[clientOptionsKey].([]service.ClientOption)
+	return unauthenticatedClientFromConfig(cc, getDebug(c), c.App.Writer, c.App.ErrWriter, clientOpts...)
 }
 
 const ssoAuthInstructions = "SSO is enabled for this Fleet instance. Email/password login is not supported on SSO-enabled accounts.\n" +
@@ -125,11 +128,11 @@ func clientFromCLI(c *cli.Context) (*service.Client, error) {
 	return fleetClient, nil
 }
 
-func unauthenticatedClientFromConfig(cc Context, debug bool, outputWriter io.Writer, errWriter io.Writer) (*service.Client, error) {
-	options := []service.ClientOption{
+func unauthenticatedClientFromConfig(cc Context, debug bool, outputWriter io.Writer, errWriter io.Writer, extraOptions ...service.ClientOption) (*service.Client, error) {
+	options := append([]service.ClientOption{
 		service.SetClientOutputWriter(outputWriter),
 		service.SetClientErrorWriter(errWriter),
-	}
+	}, extraOptions...)
 
 	if len(cc.CustomHeaders) > 0 {
 		options = append(options, service.WithCustomHeaders(cc.CustomHeaders))
