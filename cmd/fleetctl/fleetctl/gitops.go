@@ -1170,7 +1170,7 @@ func setGitOpsRootDir(opts *spec.GitOpsOptions, filenames []string) error {
 	if err != nil {
 		return err
 	}
-	opts.RootDir, opts.NoRootDir = rootDir, rootDir == ""
+	opts.RootDir = rootDir
 	return nil
 }
 

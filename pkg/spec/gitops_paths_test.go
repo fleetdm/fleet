@@ -871,13 +871,12 @@ func TestGitOpsNoRootDir(t *testing.T) {
 	repo, _ := newEscapeRepo(t)
 	writeTestFile(t, filepath.Join(repo, "fleets", "a.sh"), "echo hi")
 	main := filepath.Join(repo, "fleets", "a.yml")
-	options := GitOpsOptions{NoRootDir: true}
 
 	writeTestFile(t, main, getGlobalConfig(nil))
-	_, err := GitOpsFromFile(main, filepath.Dir(main), nil, nopLogf, options)
+	_, err := GitOpsFromFile(main, filepath.Dir(main), nil, nopLogf)
 	require.NoError(t, err, "a config without file paths doesn't need a root")
 
 	writeTestFile(t, main, getGlobalConfig([]string{"controls"})+"controls:\n  scripts:\n    - path: a.sh\n")
-	_, err = GitOpsFromFile(main, filepath.Dir(main), nil, nopLogf, options)
+	_, err = GitOpsFromFile(main, filepath.Dir(main), nil, nopLogf)
 	require.ErrorContains(t, err, "root directory couldn't be determined")
 }

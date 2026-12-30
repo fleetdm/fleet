@@ -543,10 +543,9 @@ type GitOpsOptions struct {
 	// patch policy references). SoftwarePresent remains false so that
 	// downstream exception enforcement still works correctly.
 	SyntheticSoftwareByTeam map[string]json.RawMessage
-	// RootDir is the directory that file paths must stay inside. If empty, FindGitOpsRoot picks it for this file alone.
+	// RootDir is the directory that file paths must stay inside, so a run only uses files from the repository. If empty,
+	// file paths are refused.
 	RootDir string
-	// NoRootDir means that FindGitOpsRoot found no root for the whole run, so every file path is refused.
-	NoRootDir bool
 }
 
 // GitOpsFromFile parses a GitOps yaml file.
@@ -601,13 +600,7 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	result := &GitOps{}
 	result.FleetSecrets = make(map[string]string)
 
-	rootDir := options.RootDir
-	if rootDir == "" && !options.NoRootDir {
-		if rootDir, err = FindGitOpsRoot([]string{baseDir}); err != nil {
-			return nil, err
-		}
-	}
-	if result.resolver, err = newPathResolver(rootDir, filePath); err != nil {
+	if result.resolver, err = newPathResolver(options.RootDir, filePath); err != nil {
 		return nil, err
 	}
 

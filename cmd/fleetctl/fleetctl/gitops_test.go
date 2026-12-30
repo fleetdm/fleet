@@ -10788,7 +10788,7 @@ software:
 `)
 		appConfig := &fleet.EnrichedAppConfig{}
 		appConfig.License = license
-		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {})
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {}, spec.GitOpsOptions{RootDir: dir})
 		require.NoError(t, err)
 		require.Len(t, parsed.Software.AppStoreApps, 1)
 		app := parsed.Software.AppStoreApps[0]

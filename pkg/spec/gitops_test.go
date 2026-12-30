@@ -97,11 +97,16 @@ func gitOpsFromString(t *testing.T, s string) (*GitOps, error) {
 	return gitOpsFromStringInDir(t, t.TempDir(), s)
 }
 
+// parseGitOpsFile parses a GitOps file that can reference the files in baseDir.
+func parseGitOpsFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig, logFn Logf) (*GitOps, error) {
+	return GitOpsFromFile(filePath, baseDir, appConfig, logFn, GitOpsOptions{RootDir: baseDir})
+}
+
 // gitOpsFromStringInDir parses s from a file in dir, for configs that reference other files there.
 func gitOpsFromStringInDir(t *testing.T, dir, s string) (*GitOps, error) {
 	path := filepath.Join(dir, "gitops.yml")
 	require.NoError(t, os.WriteFile(path, []byte(s), 0o644))
-	return GitOpsFromFile(path, dir, nil, nopLogf)
+	return parseGitOpsFile(path, dir, nil, nopLogf)
 }
 
 // testPathResolver returns a resolver that confines paths to root.
@@ -245,7 +250,7 @@ func TestValidGitOpsYaml(t *testing.T) {
 					}
 				}
 
-				gitops, err := GitOpsFromFile(test.filePath, "./testdata", appConfig, nopLogf)
+				gitops, err := parseGitOpsFile(test.filePath, "./testdata", appConfig, nopLogf)
 				require.NoError(t, err)
 
 				if test.isTeam {
@@ -893,7 +898,7 @@ func TestMissingNameErrorMessages(t *testing.T) {
 
 	// Empty default.yml should report the generic missing-name guidance.
 	defaultPath, defaultBase := createNamedFileOnTempDir(t, "default.yml", "")
-	_, err := GitOpsFromFile(defaultPath, defaultBase, nil, nopLogf)
+	_, err := parseGitOpsFile(defaultPath, defaultBase, nil, nopLogf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "No `name` was provided")
 	assert.Contains(t, err.Error(), "add `org_settings:` as a top-level key.")
@@ -901,19 +906,19 @@ func TestMissingNameErrorMessages(t *testing.T) {
 
 	// Empty no-team.yml should report the removed file name.
 	noTeamPath, noTeamBase := createNamedFileOnTempDir(t, "no-team.yml", "")
-	_, err = GitOpsFromFile(noTeamPath, noTeamBase, nil, nopLogf)
+	_, err = parseGitOpsFile(noTeamPath, noTeamBase, nil, nopLogf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), removedNoTeamFileMessage(t))
 
 	// Empty unassigned.yml should report the Unassigned name requirement.
 	unassignedPath, unassignedBase := createNamedFileOnTempDir(t, "unassigned.yml", "")
-	_, err = GitOpsFromFile(unassignedPath, unassignedBase, nil, nopLogf)
+	_, err = parseGitOpsFile(unassignedPath, unassignedBase, nil, nopLogf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "`name` must be `Unassigned` for `unassigned.yml`")
 
 	// Any other team file missing `name` should report the generic requirement.
 	teamPath, teamBase := createNamedFileOnTempDir(t, "workstations.yml", "")
-	_, err = GitOpsFromFile(teamPath, teamBase, nil, nopLogf)
+	_, err = parseGitOpsFile(teamPath, teamBase, nil, nopLogf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "No `name` was provided")
 	assert.Contains(t, err.Error(), "add `org_settings:` as a top-level key.")
@@ -1072,7 +1077,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"}) // Exclude settings with secrets
 					config += "name: Unassigned\n"
 					noTeamPath1, noTeamBasePath1 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err := GitOpsFromFile(noTeamPath1, noTeamBasePath1, nil, nopLogf)
+					gitops, err := parseGitOpsFile(noTeamPath1, noTeamBasePath1, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
 
@@ -1080,7 +1085,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    failing_policies_webhook:\n      enable_failing_policies_webhook: true\n"
 					noTeamPath2, noTeamBasePath2 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err = GitOpsFromFile(noTeamPath2, noTeamBasePath2, nil, nopLogf)
+					gitops, err = parseGitOpsFile(noTeamPath2, noTeamBasePath2, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
 
@@ -1088,35 +1093,35 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  features:\n    enable_host_users: false\n"
 					noTeamPath3, noTeamBasePath3 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath3, noTeamBasePath3, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath3, noTeamBasePath3, nil, nopLogf)
 					require.ErrorContains(t, err, "unsupported settings option 'features' in unassigned.yml - only 'webhook_settings' is allowed")
 
 					// No team with multiple settings options (one valid, one invalid) should fail
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    failing_policies_webhook:\n      enable_failing_policies_webhook: true\n  secrets:\n    - secret: test\n"
 					noTeamPath4, noTeamBasePath4 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath4, noTeamBasePath4, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath4, noTeamBasePath4, nil, nopLogf)
 					require.ErrorContains(t, err, "unsupported settings option 'secrets' in unassigned.yml - only 'webhook_settings' is allowed")
 
 					// No team with host_status_webhook in webhook_settings should fail
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_status_webhook:\n      enable_host_status_webhook: true\n    failing_policies_webhook:\n      enable_failing_policies_webhook: true\n"
 					noTeamPath5a, noTeamBasePath5a := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5a, noTeamBasePath5a, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5a, noTeamBasePath5a, nil, nopLogf)
 					require.ErrorContains(t, err, "unsupported webhook_settings option 'host_status_webhook' in unassigned.yml - only 'failing_policies_webhook' and 'host_activities_webhook' are allowed")
 
 					// No team with vulnerabilities_webhook in webhook_settings should fail
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    vulnerabilities_webhook:\n      enable_vulnerabilities_webhook: true\n"
 					noTeamPath5b, noTeamBasePath5b := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5b, noTeamBasePath5b, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5b, noTeamBasePath5b, nil, nopLogf)
 					require.ErrorContains(t, err, "unsupported webhook_settings option 'vulnerabilities_webhook' in unassigned.yml - only 'failing_policies_webhook' and 'host_activities_webhook' are allowed")
 
 					// No team with valid host_activities_webhook should work
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_activities_webhook:\n      enable_host_activities_webhook: true\n      destination_url: https://example.com/webhook\n"
 					noTeamPath5c, noTeamBasePath5c := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err = GitOpsFromFile(noTeamPath5c, noTeamBasePath5c, nil, nopLogf)
+					gitops, err = parseGitOpsFile(noTeamPath5c, noTeamBasePath5c, nil, nopLogf)
 					require.NoError(t, err)
 					assert.NotNil(t, gitops)
 
@@ -1124,61 +1129,61 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_activities_webhook: bad\n"
 					noTeamPath5d, noTeamBasePath5d := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5d, noTeamBasePath5d, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5d, noTeamBasePath5d, nil, nopLogf)
 					require.ErrorContains(t, err, "'settings.webhook_settings.host_activities_webhook' must be an object or null")
 
 					// No team with a string-valued enable flag should fail instead of silently disabling
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_activities_webhook:\n      enable_host_activities_webhook: \"true\"\n      destination_url: https://example.com/webhook\n"
 					noTeamPath5e, noTeamBasePath5e := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5e, noTeamBasePath5e, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5e, noTeamBasePath5e, nil, nopLogf)
 					require.ErrorContains(t, err, "'settings.webhook_settings.host_activities_webhook.enable_host_activities_webhook' must be a boolean")
 
 					// No team with a misspelled key should fail instead of silently disabling
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_activities_webhook:\n      enable_host_activity_webhook: true\n      destination_url: https://example.com/webhook\n"
 					noTeamPath5f, noTeamBasePath5f := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5f, noTeamBasePath5f, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5f, noTeamBasePath5f, nil, nopLogf)
 					require.ErrorContains(t, err, "unsupported option 'enable_host_activity_webhook' in settings.webhook_settings.host_activities_webhook")
 
 					// No team with a non-string destination_url should fail
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    host_activities_webhook:\n      enable_host_activities_webhook: true\n      destination_url: 123\n"
 					noTeamPath5g, noTeamBasePath5g := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(noTeamPath5g, noTeamBasePath5g, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath5g, noTeamBasePath5g, nil, nopLogf)
 					require.ErrorContains(t, err, "'settings.webhook_settings.host_activities_webhook.destination_url' must be a string")
 
 					// The removed name "No team" fails in any file.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: No team\n"
 					noTeamPath6, noTeamBasePath6 := createNamedFileOnTempDir(t, "foobar.yml", config)
-					_, err = GitOpsFromFile(noTeamPath6, noTeamBasePath6, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath6, noTeamBasePath6, nil, nopLogf)
 					require.ErrorContains(t, err, removedNoTeamNameMessage(t))
 
 					// The removed file name fails whatever the fleet name is.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: SomeOtherTeam\nsettings:\n  secrets:\n"
 					noTeamPath7, noTeamBasePath7 := createNamedFileOnTempDir(t, "no-team.yml", config)
-					_, err = GitOpsFromFile(noTeamPath7, noTeamBasePath7, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath7, noTeamBasePath7, nil, nopLogf)
 					require.ErrorContains(t, err, removedNoTeamFileMessage(t))
 
 					// ... and whether the file defines org settings instead of a fleet.
 					noTeamPath7Org, noTeamBasePath7Org := createNamedFileOnTempDir(t, "no-team.yml", "org_settings: {}\n")
-					_, err = GitOpsFromFile(noTeamPath7Org, noTeamBasePath7Org, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath7Org, noTeamBasePath7Org, nil, nopLogf)
 					require.ErrorContains(t, err, removedNoTeamFileMessage(t))
 
 					// unassigned.yml with a non-"Unassigned" name should fail.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: SomeOtherTeam\nsettings:\n  secrets:\n"
 					unassignedPathBadName, unassignedBasePathBadName := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(unassignedPathBadName, unassignedBasePathBadName, nil, nopLogf)
+					_, err = parseGitOpsFile(unassignedPathBadName, unassignedBasePathBadName, nil, nopLogf)
 					require.ErrorContains(t, err, "`name` must be `Unassigned` for `unassigned.yml`")
 
 					// Both removed names in one file are reported together.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: No team\n"
 					noTeamPath8, noTeamBasePath8 := createNamedFileOnTempDir(t, "no-team.yml", config)
-					_, err = GitOpsFromFile(noTeamPath8, noTeamBasePath8, nil, nopLogf)
+					_, err = parseGitOpsFile(noTeamPath8, noTeamBasePath8, nil, nopLogf)
 					require.ErrorContains(t, err, removedNoTeamFileMessage(t))
 					require.ErrorContains(t, err, removedNoTeamNameMessage(t))
 
@@ -1186,7 +1191,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\n"
 					unassignedPath1, unassignedBasePath1 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err = GitOpsFromFile(unassignedPath1, unassignedBasePath1, nil, nopLogf)
+					gitops, err = parseGitOpsFile(unassignedPath1, unassignedBasePath1, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
 					assert.True(t, gitops.IsNoTeam(), "unassigned.yml should be treated as no-team")
@@ -1196,14 +1201,14 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\n"
 					unassignedPath2, unassignedBasePath2 := createNamedFileOnTempDir(t, "foobar.yml", config)
-					_, err = GitOpsFromFile(unassignedPath2, unassignedBasePath2, nil, nopLogf)
+					_, err = parseGitOpsFile(unassignedPath2, unassignedBasePath2, nil, nopLogf)
 					assert.ErrorContains(t, err, fmt.Sprintf("file `%s` for unassigned hosts must be named `unassigned.yml`", unassignedPath2))
 
 					// 'Unassigned' (case-insensitive) in unassigned.yml should work.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: unassigned\n"
 					unassignedPath3, unassignedBasePath3 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err = GitOpsFromFile(unassignedPath3, unassignedBasePath3, nil, nopLogf)
+					gitops, err = parseGitOpsFile(unassignedPath3, unassignedBasePath3, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
 					assert.True(t, gitops.IsNoTeam())
@@ -1212,7 +1217,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  webhook_settings:\n    failing_policies_webhook:\n      enable_failing_policies_webhook: true\n"
 					unassignedPath4, unassignedBasePath4 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					gitops, err = GitOpsFromFile(unassignedPath4, unassignedBasePath4, nil, nopLogf)
+					gitops, err = parseGitOpsFile(unassignedPath4, unassignedBasePath4, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
 
@@ -1220,7 +1225,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\nsettings:\n  features:\n    enable_host_users: false\n"
 					unassignedPath5, unassignedBasePath5 := createNamedFileOnTempDir(t, "unassigned.yml", config)
-					_, err = GitOpsFromFile(unassignedPath5, unassignedBasePath5, nil, nopLogf)
+					_, err = parseGitOpsFile(unassignedPath5, unassignedBasePath5, nil, nopLogf)
 					assert.ErrorContains(t, err, "unsupported settings option 'features' in unassigned.yml")
 
 					// Missing secrets -- should be a no-op (existing secrets preserved)
@@ -1239,7 +1244,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					appConfig.License = &fleet.LicenseInfo{
 						Tier: fleet.TierPremium,
 					}
-					_, err = GitOpsFromFile(path1, basePath1, &appConfig, nopLogf)
+					_, err = parseGitOpsFile(path1, basePath1, &appConfig, nopLogf)
 					assert.ErrorContains(t, err, "'software' cannot be set on global file")
 
 					// Invalid org_settings
@@ -1537,7 +1542,7 @@ func TestGitOpsOrgSettingsNestedPathResolution(t *testing.T) {
 		mainPath := filepath.Join(tmpDir, "default.yml")
 		require.NoError(t, os.WriteFile(mainPath, []byte(mainBody), 0o644))
 
-		gitops, err := GitOpsFromFile(mainPath, tmpDir, nil, nopLogf)
+		gitops, err := parseGitOpsFile(mainPath, tmpDir, nil, nopLogf)
 		require.NoError(t, err)
 		return gitops
 	}
@@ -1967,7 +1972,7 @@ func TestGitOpsPaths(t *testing.T) {
 				err = os.WriteFile(mainTmpFile.Name(), []byte(config), 0o644)
 				require.NoError(t, err)
 
-				_, err = GitOpsFromFile(mainTmpFile.Name(), dir, nil, nopLogf)
+				_, err = parseGitOpsFile(mainTmpFile.Name(), dir, nil, nopLogf)
 				assert.NoError(t, err)
 
 				// Test a bad path
@@ -1980,7 +1985,7 @@ func TestGitOpsPaths(t *testing.T) {
 				err = os.WriteFile(mainTmpFile.Name(), []byte(config), 0o644)
 				require.NoError(t, err)
 
-				_, err = GitOpsFromFile(mainTmpFile.Name(), dir, nil, nopLogf)
+				_, err = parseGitOpsFile(mainTmpFile.Name(), dir, nil, nopLogf)
 				assert.ErrorContains(t, err, "no such file or directory")
 
 				// Test a bad file -- cannot be unmarshalled
@@ -2015,7 +2020,7 @@ func TestGitOpsPaths(t *testing.T) {
 				}
 				err = os.WriteFile(mainTmpFile.Name(), []byte(config), 0o644)
 				require.NoError(t, err)
-				_, err = GitOpsFromFile(mainTmpFile.Name(), dir, nil, nopLogf)
+				_, err = parseGitOpsFile(mainTmpFile.Name(), dir, nil, nopLogf)
 				assert.ErrorContains(t, err, "nested paths are not supported")
 			},
 		)
@@ -2060,7 +2065,7 @@ func TestGitOpsPolicyAutomationKeys(t *testing.T) {
 			config = getTeamConfig([]string{"policies"})
 		}
 		path, basePath := createTempFile(t, "", config+"\npolicies:\n"+policies)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		return filepath.Base(path), err
 	}
 
@@ -2106,7 +2111,7 @@ func TestGitOpsPolicyAutomationKeys(t *testing.T) {
   calendar_events_enabled: true
   webhooks_and_tickets_enabled: true
 `), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.ErrorContains(t, err, `Couldn't apply policy "Two automations" in policies.yml: a policy can only have one automation`)
 	})
 
@@ -2170,7 +2175,7 @@ software:
 		Tier: fleet.TierPremium,
 	}
 	path, basePath := createTempFile(t, "", config)
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, fmt.Sprintf("software URL \"%s\" is too long, must be 4000 characters or less", tooBigURL))
 
 	// Software URL isn't a valid URL
@@ -2183,7 +2188,7 @@ software:
 `, invalidURL)
 
 	path, basePath = createTempFile(t, "", config)
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, fmt.Sprintf("%s is not a valid URL", invalidURL))
 
 	// Software URL refers to a .exe but doesn't have (un)install scripts specified
@@ -2196,7 +2201,7 @@ software:
 `, exeURL)
 
 	path, basePath = createTempFile(t, "", config)
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, fmt.Sprintf("software URL %s refers to an .exe package, which requires both install_script and uninstall_script", exeURL))
 
 	// Software URL refers to a .tar.gz but doesn't have (un)install scripts specified (URL doesn't exist as Firefox is all .tar.xz)
@@ -2209,7 +2214,7 @@ software:
 `, tgzURL)
 
 	path, basePath = createTempFile(t, "", config)
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, fmt.Sprintf("software URL %s refers to a .tar.gz archive, which requires both install_script and uninstall_script", tgzURL))
 
 	// Policy references a VPP app not present on the team
@@ -2248,7 +2253,7 @@ software:
 		0o755,
 	)
 	require.NoError(t, err)
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	require.ErrorContains(
 		t, err,
 		"install_software.package_path URL https://statics.teams.cdn.office.net/production-osx/enterprise/webview2/lkg/MicrosoftTeams.pkg not found on fleet",
@@ -2281,7 +2286,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, "file \"./microsoft-teams.pkg.software.yml\" does not contain a valid software package definition")
 
 	// Policy references a software installer file that has multiple pieces of software specified
@@ -2310,7 +2315,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, "contains multiple packages; use install_software.hash_sha256 to select one, or split the packages into single-package YAML files")
 }
 
@@ -2378,7 +2383,7 @@ controls:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(
 		t, err,
 		"was not defined in controls for TeamName",
@@ -2442,7 +2447,7 @@ func TestMultiPackageFieldPlacement(t *testing.T) {
 		path, basePath := createTempFile(t, "", config)
 		require.NoError(t, os.MkdirAll(filepath.Join(basePath, "software"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "software", "pkgs.yml"), []byte(packageFile), 0o644))
-		return GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		return parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 	}
 
 	t.Run("happy path keeps per-package fields and inherits fleet-level setup_experience", func(t *testing.T) {
@@ -2658,7 +2663,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err = parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	assert.ErrorContains(t, err, "the software package defined in software/single-package.yml must not have icons, scripts, queries, URL, or hash specified at the fleet level")
 }
 
@@ -2686,7 +2691,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	gitops, err := GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	gitops, err := parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	require.NoError(t, err)
 	require.Len(t, gitops.Software.Packages, 1)
 	assert.Equal(t, filepath.Join(basePath, "foo", "bar.png"), gitops.Software.Packages[0].Icon.Path)
@@ -2732,7 +2737,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	gitops, err := GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	gitops, err := parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	require.NoError(t, err)
 	require.Len(t, gitops.Software.Packages, 1)
 
@@ -2783,7 +2788,7 @@ software:
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	gitops, err := GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	gitops, err := parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	require.NoError(t, err)
 	require.Len(t, gitops.Software.Packages, 1)
 
@@ -2813,7 +2818,7 @@ software:
 
 	appConfig := fleet.EnrichedAppConfig{}
 	appConfig.License = &fleet.LicenseInfo{Tier: fleet.TierPremium}
-	_, err := GitOpsFromFile(path, basePath, &appConfig, nopLogf)
+	_, err := parseGitOpsFile(path, basePath, &appConfig, nopLogf)
 	// The message must not claim scripts/queries are forbidden — they're allowed
 	// for script-only packages.
 	require.ErrorContains(t, err, "must not have install_script, URL, or hash specified at the fleet level")
@@ -2840,7 +2845,7 @@ func TestInvalidSoftwareInstallerHash(t *testing.T) {
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
-	_, err := GitOpsFromFile("testdata/team_config_invalid_sha.yml", "./testdata", appConfig, nopLogf)
+	_, err := parseGitOpsFile("testdata/team_config_invalid_sha.yml", "./testdata", appConfig, nopLogf)
 	assert.ErrorContains(t, err, "must be a valid lower-case hex-encoded (64-character) SHA-256 hash value")
 }
 
@@ -2864,7 +2869,7 @@ software:
       display_name: "` + longDisplayName + `"
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
 	})
 
@@ -2877,7 +2882,7 @@ software:
       display_name: "` + longDisplayName + `"
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
 	})
 
@@ -2890,7 +2895,7 @@ software:
       display_name: "` + longDisplayName + `"
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
 	})
 
@@ -2905,7 +2910,7 @@ software:
       self_service: false
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, `duplicate fleet_maintained_apps slugs: [maccy/darwin]`)
 	})
 
@@ -2927,7 +2932,7 @@ software:
       display_name: "` + multibyteDisplayName + `"
 `
 		path, basePath := createTempFile(t, "", config)
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		assert.Equal(t, multibyteDisplayName, result.Software.Packages[0].DisplayName)
@@ -2953,7 +2958,7 @@ software:
       display_name: "Custom FMA Name"
 `
 		path, basePath := createTempFile(t, "", config)
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		assert.Equal(t, "Custom Package Name", result.Software.Packages[0].DisplayName)
@@ -3010,7 +3015,7 @@ software:
 policies: []
 `
 			noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-			_, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
+			_, err := parseGitOpsFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
 			assert.ErrorContains(t, err, fleetRemoved)
 		})
 	}
@@ -3042,7 +3047,7 @@ webhook_settings:
   failing_policies_webhook:
     policy_ids: [567]
 `), 0o644))
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "./settings.yml: "+fleetRemoved)
 	})
 
@@ -3063,7 +3068,7 @@ webhook_settings:
   failing_policies_webhook:
     policy_ids: [567]
 `), 0o644))
-		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "./org-settings.yml: "+orgRemoved)
 	})
 
@@ -3612,7 +3617,7 @@ func TestLabelsIgnoredInNoTeamFile(t *testing.T) {
 			logMessages = append(logMessages, fmt.Sprintf(format, a...))
 		}
 
-		gitops, err := GitOpsFromFile(unassignedPath, unassignedBasePath, nil, captureLogf)
+		gitops, err := parseGitOpsFile(unassignedPath, unassignedBasePath, nil, captureLogf)
 		require.NoError(t, err)
 
 		assert.True(t, gitops.LabelsPresent, "labels should be marked as present when explicitly set in unassigned file")
@@ -4007,7 +4012,7 @@ policies:
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "software", "zoom.yml"), []byte("- slug: zoom/darwin\n"), 0o644))
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "software", "bear.yml"), []byte("- app_store_id: \"1016366447\"\n"), 0o644))
 
-		result, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		result, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 
 		require.Len(t, result.Software.FleetMaintainedApps, 1)
@@ -4037,7 +4042,7 @@ policies:
 		require.NoError(t, os.MkdirAll(filepath.Join(basePath, "software"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "software", "zoom.yml"), []byte("- slug: zoom/darwin\n"), 0o644))
 
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, `fleet_maintained_app_slug "not-zoom/darwin" not found`)
 	})
@@ -4068,7 +4073,7 @@ func TestGitOpsGlobScripts(t *testing.T) {
 	yamlPath := filepath.Join(dir, "gitops.yml")
 	require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-	result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+	result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 	require.NoError(t, err)
 	require.Len(t, result.Controls.Scripts, 3)
 
@@ -4102,7 +4107,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 		macSettings, ok := result.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		require.True(t, ok)
@@ -4135,7 +4140,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 		winSettings, ok := result.Controls.WindowsSettings.(fleet.GitOpsWindowsSettings)
 		require.True(t, ok)
@@ -4164,7 +4169,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 		androidSettings, ok := result.Controls.AndroidSettings.(fleet.GitOpsAndroidSettings)
 		require.True(t, ok)
@@ -4193,7 +4198,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `controls.windows_settings.configuration_profiles[]: "name" can't be used with a "paths" glob that matches more than one file`)
 	})
@@ -4220,7 +4225,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 		macSettings, ok := result.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		require.True(t, ok)
@@ -4253,7 +4258,7 @@ func TestGitOpsGlobProfiles(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		result, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		result, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 		macSettings, ok := result.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		require.True(t, ok)
@@ -4287,7 +4292,7 @@ func TestGitOpsOSUpdatesProfileConflict(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), fleet.OSUpdatesAlreadyConfiguredErrorMessage)
 	})
@@ -4309,7 +4314,7 @@ func TestGitOpsOSUpdatesProfileConflict(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), fleet.OSUpdatesAlreadyConfiguredErrorMessage)
 	})
@@ -4328,7 +4333,7 @@ func TestGitOpsOSUpdatesProfileConflict(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 	})
 
@@ -4349,7 +4354,7 @@ func TestGitOpsOSUpdatesProfileConflict(t *testing.T) {
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 	})
 }
@@ -4369,7 +4374,7 @@ controls:
 		t.Parallel()
 		config := getGlobalConfig([]string{"controls"}) + aapControls
 		path, basePath := createTempFile(t, "", config)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		require.NotNil(t, gitops.Controls.AppleAccountProvisioning)
 		aap := gitops.Controls.AppleAccountProvisioning
@@ -4383,7 +4388,7 @@ controls:
 		t.Parallel()
 		config := getGlobalConfig(nil)
 		path, basePath := createTempFile(t, "", config)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Nil(t, gitops.Controls.AppleAccountProvisioning)
 	})
@@ -4392,7 +4397,7 @@ controls:
 		t.Parallel()
 		config := getTeamConfig([]string{"controls"}) + aapControls
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "apple_account_provisioning can only be configured in the global configuration")
 	})
@@ -4406,7 +4411,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	t.Run("parsed in global config", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+controls)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Equal(t, false, gitops.Controls.EnableProfileValidation)
 		assert.True(t, gitops.Controls.Set())
@@ -4415,7 +4420,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	t.Run("nil when omitted", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getGlobalConfig(nil))
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Nil(t, gitops.Controls.EnableProfileValidation)
 	})
@@ -4424,7 +4429,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 		t.Parallel()
 		config := getTeamConfig([]string{"name", "settings", "controls"}) + "name: Unassigned\n" + controls
 		path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Equal(t, false, gitops.Controls.EnableProfileValidation)
 	})
@@ -4432,7 +4437,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	t.Run("rejected in a specific team's file", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+controls)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "enable_profile_validation can only be configured in the global configuration")
 	})
@@ -4441,7 +4446,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte("enable_profile_validation: false\n"), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "enable_profile_validation can only be configured in the global configuration")
 	})
@@ -4450,7 +4455,7 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte("enable_profile_validation: false\n"), 0o644))
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Equal(t, false, gitops.Controls.EnableProfileValidation)
 	})
@@ -4465,7 +4470,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 	t.Run("parsed in global config", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+controls)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
 		assert.True(t, gitops.Controls.Set())
@@ -4474,7 +4479,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 	t.Run("nil when omitted", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getGlobalConfig(nil))
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Nil(t, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
 	})
@@ -4483,7 +4488,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 		t.Parallel()
 		config := getTeamConfig([]string{"name", "settings", "controls"}) + "name: Unassigned\n" + controls
 		path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
 		assert.True(t, gitops.Controls.Set())
@@ -4492,7 +4497,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 	t.Run("rejected in a specific fleet's file", func(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+controls)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), globalOnlyErr)
 	})
@@ -4501,7 +4506,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 		t.Parallel()
 		config := getTeamConfig([]string{"controls"}) + "controls:\n  only_allow_android_zero_touch_enrollment: false\n"
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), globalOnlyErr)
 	})
@@ -4510,7 +4515,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 		t.Parallel()
 		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte("only_allow_android_zero_touch_enrollment: true\n"), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), globalOnlyErr)
 	})
@@ -4536,7 +4541,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_control_field")
 	})
@@ -4557,7 +4562,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "deadlinee")
 		assert.Contains(t, err.Error(), `did you mean "deadline"?`)
@@ -4580,7 +4585,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_query_field")
 	})
@@ -4601,7 +4606,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_policy_field")
 	})
@@ -4624,7 +4629,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_label_field")
 	})
@@ -4643,7 +4648,7 @@ software:
   unknown_software_field: true
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_software_field")
 	})
@@ -4668,7 +4673,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "bad_control_key")
 		assert.Contains(t, err.Error(), "bad_query_key")
@@ -4693,7 +4698,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "deadlinee")
 		assert.Contains(t, err.Error(), "update_new_hostss")
@@ -4722,7 +4727,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 	})
 
@@ -4749,7 +4754,7 @@ software:
 			}
 			logMessages = append(logMessages, msg)
 		}
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn, GitOpsOptions{AllowUnknownKeys: true})
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn, GitOpsOptions{AllowUnknownKeys: true, RootDir: basePath})
 		require.NoError(t, err)
 		// Should have logged a warning about the unknown key
 		require.NotEmpty(t, logMessages)
@@ -4965,7 +4970,7 @@ software:
 					for name, contents := range tc.extra {
 						require.NoError(t, os.WriteFile(filepath.Join(basePath, name), []byte(contents), 0o644))
 					}
-					_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf, GitOpsOptions{AllowUnknownKeys: allowUnknown})
+					_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf, GitOpsOptions{AllowUnknownKeys: allowUnknown, RootDir: basePath})
 					require.Error(t, err)
 					for _, want := range tc.want {
 						if tc.extra == nil {
@@ -5010,7 +5015,7 @@ software:
 				logFn := func(format string, a ...any) { logMessages = append(logMessages, fmt.Sprintf(format, a...)) }
 
 				// parse the file, it should succeed and log the removal message as a warning
-				result, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn)
+				result, err := parseGitOpsFile(path, basePath, premiumAppConfig(), logFn)
 				require.NoError(t, err)
 				require.Contains(t, logMessages, `[!] in "`+warningFile+`": The "org_settings.server_settings.scripts_disabled" key is not available anymore. `+
 					"What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade\n")
@@ -5033,7 +5038,7 @@ controls:
 policies:
 `
 		path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_control_field")
 	})
@@ -5053,7 +5058,7 @@ software:
   unknown_array_field: bad
 `
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "pkgs.yml"), []byte(pkgYAML), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_array_field")
 	})
@@ -5075,7 +5080,7 @@ reports:
 policies:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_org_field")
 	})
@@ -5097,7 +5102,7 @@ reports:
 policies:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `unknown key "org_settings.server_settings.unknown_server_field"`)
 	})
@@ -5118,7 +5123,7 @@ reports:
 policies:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "org_settings.server_settigns")
 		assert.Contains(t, err.Error(), `did you mean "server_settings"?`)
@@ -5138,7 +5143,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_fleet_field")
 	})
@@ -5158,7 +5163,7 @@ policies:
 software:
 `
 		path, basePath := createTempFile(t, "", config)
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `unknown key "settings.webhook_settings.unknown_webhook_field"`)
 	})
@@ -5184,7 +5189,7 @@ unknown_org_path_field: true
 secrets:
 `
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "org_settings.yml"), []byte(orgSettingsYAML), 0o644))
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `unknown key "org_settings.unknown_org_path_field" in "org_settings.yml"`)
 	})
@@ -5207,7 +5212,7 @@ secrets:
 unknown_fleet_path_field: true
 `
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "fleet_settings.yml"), []byte(fleetSettingsYAML), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `unknown key "settings.unknown_fleet_path_field" in "fleet_settings.yml"`)
 	})
@@ -5233,7 +5238,7 @@ policies:
   unknown_policy_pkg_field: bad
 `
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "pkg.yml"), []byte(pkgYAML), 0o644))
-		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown_policy_pkg_field")
 	})
@@ -5272,7 +5277,7 @@ org_settings:
 	yamlPath := filepath.Join(dir, "gitops.yml")
 	require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-	gitops, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+	gitops, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 	require.NoError(t, err)
 
 	macSettings, ok := gitops.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
@@ -5337,7 +5342,7 @@ org_settings:
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		gitops, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		gitops, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 
 		// Verify controls parsed correctly with new key names
@@ -5412,7 +5417,7 @@ org_settings:
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-		gitops, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		gitops, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 
 		// Verify controls parsed correctly from external file with new key names
@@ -5467,7 +5472,7 @@ org_settings:
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(yaml), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 	})
 
@@ -5481,7 +5486,7 @@ org_settings:
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(yaml), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `The "org_settings.mdm.apple_business_manager" key is not available anymore`)
 	})
@@ -5551,7 +5556,7 @@ org_settings:
 			yamlPath := filepath.Join(dir, "gitops.yml")
 			require.NoError(t, os.WriteFile(yamlPath, []byte(tt.yaml), 0o644))
 
-			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 			if len(tt.want) == 0 {
 				require.NoError(t, err)
 				return
@@ -5585,7 +5590,7 @@ mdm:
 `
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "org.yml"), []byte(orgFile), 0o644))
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "org.yml: "+removed(abmPath+"macos_team"))
 		require.ErrorContains(t, err, "org.yml: "+removed("org_settings.mdm.volume_purchasing_program[].teams"))
@@ -5631,7 +5636,7 @@ controls:
 			logs.WriteString(fmt.Sprintf(format, a...))
 		}
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, logFn)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, logFn)
 		require.NoError(t, err)
 		assert.Contains(t, logs.String(), "'controls.setup_experience.software' is deprecated")
 		assert.Contains(t, logs.String(), "setup_experience: true")
@@ -5667,7 +5672,7 @@ controls:
 			logs.WriteString(fmt.Sprintf(format, a...))
 		}
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, logFn)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, logFn)
 		require.NoError(t, err)
 		assert.NotContains(t, logs.String(), "'controls.setup_experience.software' is deprecated")
 	})
@@ -5702,7 +5707,7 @@ controls:
 			logs.WriteString(fmt.Sprintf(format, a...))
 		}
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, logFn)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, logFn)
 		require.NoError(t, err)
 		assert.NotContains(t, logs.String(), "'controls.setup_experience.software' is deprecated")
 	})
@@ -5734,7 +5739,7 @@ software:
 		)
 		require.NoError(t, err)
 
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		assert.True(t, strings.HasSuffix(result.Software.Packages[0].InstallScript.Path, "install-app.sh"))
@@ -5762,7 +5767,7 @@ software:
 		require.NoError(t, os.WriteFile(filepath.Join(basePath, "software", "shell-vars.sh"), scriptContent, 0o755)) // nolint:gosec
 
 		// Shell variables must not be expanded by the gitops parser.
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		assert.True(t, strings.HasSuffix(result.Software.Packages[0].InstallScript.Path, "shell-vars.sh"))
@@ -5786,7 +5791,7 @@ software:
 		)
 		require.NoError(t, err)
 
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		assert.True(t, strings.HasSuffix(result.Software.Packages[0].InstallScript.Path, "install-app.ps1"))
@@ -5807,7 +5812,7 @@ software:
 		err = os.WriteFile(filepath.Join(basePath, "software", "install-app.txt"), []byte("test"), 0o644)
 		require.NoError(t, err)
 
-		_, err = GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		_, err = parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "unsupported extension")
 		assert.ErrorContains(t, err, "only .yml, .yaml, .sh, .ps1, or .py files are supported")
 	})
@@ -5835,7 +5840,7 @@ software:
 		)
 		require.NoError(t, err)
 
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 1)
 		pkg := result.Software.Packages[0]
@@ -5869,7 +5874,7 @@ software:
 		)
 		require.NoError(t, err)
 
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.Packages, 2)
 		assert.NotEmpty(t, result.Software.Packages[0].SHA256)
@@ -6288,7 +6293,7 @@ software:
   packages:
     - url: https://example.com/pkg.deb
 `)
-		gitops, err := GitOpsFromFile(path, basePath, premiumConfig, nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumConfig, nopLogf)
 		require.NoError(t, err)
 		assert.True(t, gitops.SoftwarePresent)
 	})
@@ -6300,7 +6305,7 @@ software:
 		path, basePath := createTempFile(t, "", `
 name: TestTeam
 `)
-		gitops, err := GitOpsFromFile(path, basePath, premiumConfig, nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumConfig, nopLogf)
 		require.NoError(t, err)
 		assert.False(t, gitops.SoftwarePresent)
 	})
@@ -6356,7 +6361,7 @@ name: TestTeam
 custom_host_vitals:
   - name: Asset tag
 `)
-		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
+		_, err := parseGitOpsFile(path, basePath, nil, nopLogf)
 		require.ErrorContains(t, err, "'custom_host_vitals' cannot be set on a fleet file")
 	})
 
@@ -6395,7 +6400,7 @@ func TestGitOpsFMACategoriesPresence(t *testing.T) {
 		config := getTeamConfig(nil)
 		config += "software:\n  fleet_maintained_apps:\n    - slug: 1password/darwin\n" + categoriesYAML
 		path, basePath := createTempFile(t, "", config)
-		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		gitops, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 		require.NoError(t, err)
 		require.Len(t, gitops.Software.FleetMaintainedApps, 1)
 		return gitops.Software.FleetMaintainedApps[0].Categories
@@ -6593,7 +6598,7 @@ policies:
 			t.Parallel()
 			config := getTeamConfig([]string{"policies"}) + fmaSoftware + tc.policies
 			path, basePath := createTempFile(t, "", config)
-			_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+			_, err := parseGitOpsFile(path, basePath, premiumAppConfig(), nopLogf)
 			if len(tc.wantErrs) == 0 {
 				require.NoError(t, err)
 				return
@@ -7090,7 +7095,7 @@ policies:
 			logFn := func(format string, a ...any) {
 				logs.WriteString(fmt.Sprintf(format, a...))
 			}
-			g, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn)
+			g, err := parseGitOpsFile(path, basePath, premiumAppConfig(), logFn)
 			if tc.wantLog != "" {
 				assert.Contains(t, logs.String(), tc.wantLog)
 			}
@@ -7181,7 +7186,7 @@ controls:
 	t.Run("activation path is resolved to an absolute path", func(t *testing.T) {
 		dir, yamlPath := writeConfig(t, "      - path: ./lib/ddm.json\n        activation: ./lib/activation.json\n")
 
-		gitops, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		gitops, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.NoError(t, err)
 
 		macOSSettings, ok := gitops.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
@@ -7197,7 +7202,7 @@ controls:
 	t.Run("activation with a glob is rejected", func(t *testing.T) {
 		dir, yamlPath := writeConfig(t, "      - paths: ./lib/*.json\n        activation: ./lib/activation.json\n")
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `cannot use "activation" with "paths"`)
 	})
@@ -7205,7 +7210,7 @@ controls:
 	t.Run("missing activation file errors", func(t *testing.T) {
 		dir, yamlPath := writeConfig(t, "      - path: ./lib/ddm.json\n        activation: ./lib/nope.json\n")
 
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to read activation file")
 	})
@@ -7297,7 +7302,7 @@ controls:
 
 		yamlPath := filepath.Join(dir, "gitops.yml")
 		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-		return GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+		return parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 	}
 
 	t.Run("resolves macOS and Windows profile names defined in controls", func(t *testing.T) {
@@ -7401,7 +7406,7 @@ software:
             path: ./test.xml
 `
 		path, basePath := createTempFile(t, "", config)
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.AppStoreApps, 1)
 		app := result.Software.AppStoreApps[0]
@@ -7439,7 +7444,7 @@ software:
         path: ./config.xml
 `
 		path, basePath := createTempFile(t, "", config)
-		result, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.AppStoreApps, 1)
 
@@ -7512,7 +7517,7 @@ software:
       platform: ios
 ` + c.versionsYAML
 			path, basePath := createTempFile(t, "", config)
-			_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+			_, err := parseGitOpsFile(path, basePath, appConfig, nopLogf)
 			require.ErrorContains(t, err, c.expectedError)
 		})
 	}
@@ -7565,7 +7570,7 @@ policies:
 
 	// the YAML name is what the server stores, so it is what the policy
 	// must reference; the PayloadDisplayName and file name no longer resolve
-	got, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+	got, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 	require.NoError(t, err)
 	require.Len(t, got.Policies, 2)
 	require.Equal(t, "YAML name", got.Policies[0].ResendConfigurationProfile)
@@ -7573,7 +7578,7 @@ policies:
 
 	config = strings.Replace(config, "resend_configuration_profile: YAML name", "resend_configuration_profile: Payload name", 1)
 	require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-	_, err = GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+	_, err = parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Payload name")
 }
@@ -7617,7 +7622,7 @@ func TestGitOpsPatchDeadlineSettings(t *testing.T) {
 		}
 		config := getTeamConfig(exclude) + name + software
 		path, base := createNamedFileOnTempDir(t, fileName, config)
-		return GitOpsFromFile(path, base, premiumAppConfig(), nopLogf)
+		return parseGitOpsFile(path, base, premiumAppConfig(), nopLogf)
 	}
 
 	tests := []struct {
@@ -7702,7 +7707,7 @@ func TestGitOpsPatchDeadlineSettings(t *testing.T) {
 		t.Parallel()
 		config := getGlobalConfig(nil) + "software:\n  patch_deadline_settings:\n    days: [monday]\n    time: \"17:00\"\n"
 		path, base := createNamedFileOnTempDir(t, "default.yml", config)
-		_, err := GitOpsFromFile(path, base, premiumAppConfig(), nopLogf)
+		_, err := parseGitOpsFile(path, base, premiumAppConfig(), nopLogf)
 		require.ErrorContains(t, err, "'software' cannot be set on global file")
 	})
 }
@@ -7744,7 +7749,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		path, dir := setup(t, `    - app_store_id: "9nblggh4nns1"
       platform: windows
 `+allScripts, nil)
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.AppStoreApps, 1)
 		app := result.Software.AppStoreApps[0]
@@ -7762,7 +7767,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		path, dir := setup(t, `    - app_store_id: "not_a_valid_app_lowercase"
       platform: windows
 `, nil)
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Software.AppStoreApps, 1)
 		assert.Equal(t, "not_a_valid_app_lowercase", result.Software.AppStoreApps[0].AppStoreID)
@@ -7780,7 +7785,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
           post_install_script:
             path: ./scripts/post.ps1
 `, nil)
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		versions := result.Software.AppStoreApps[0].ListVersions()
 		require.Len(t, versions, 2)
@@ -7804,7 +7809,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
         path: ../queries/pre.yml
 `,
 		})
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		app := result.Software.AppStoreApps[0]
 		assert.Equal(t, "9nblggh4nns1", app.AppStoreID)
@@ -7819,7 +7824,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
       install_script:
         path: ./scripts/install.ps1
 `, map[string]string{"scripts/install.ps1": "Write-Host $FLEET_SECRET_NOT_SET_FOR_STORE_TEST"})
-		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply (app_store_id "9NBLGGH4NNS1"). failed to lookup environment secrets for %s`, filepath.Join(dir, "scripts/install.ps1")))
 		require.ErrorContains(t, err, `environment variable "FLEET_SECRET_NOT_SET_FOR_STORE_TEST" not set`)
 	})
@@ -7828,7 +7833,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		path, dir := setup(t, `    - app_store_id: "1091189122"
       platform: macos
 `+allScripts, nil)
-		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		_, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 	})
 
@@ -7836,7 +7841,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		path, dir := setup(t, `    - app_store_id: "1091189122"
       self_service: true
 `, nil)
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		app := result.Software.AppStoreApps[0]
 		assert.Equal(t, "1091189122", app.AppStoreID)
@@ -7858,7 +7863,7 @@ policies:
 `
 		path := filepath.Join(dir, "fleet.yml")
 		require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
-		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		result, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Policies, 1)
 		assert.Equal(t, "9nblggh4nns1", result.Policies[0].InstallSoftware.Other.AppStoreID)
@@ -7995,7 +8000,7 @@ policies:
 	for _, c := range invalidCases {
 		t.Run(c.name, func(t *testing.T) {
 			path, dir := setup(t, c.software, c.files)
-			_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+			_, err := parseGitOpsFile(path, dir, appConfig, nopLogf)
 			require.Error(t, err)
 			var merr *multierror.Error
 			require.ErrorAs(t, err, &merr)
@@ -8195,7 +8200,7 @@ func TestGitOpsDiskEncryptionProfileConflict(t *testing.T) {
 			yamlPath := filepath.Join(dir, tc.file)
 			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				return
@@ -8233,7 +8238,7 @@ func TestGitOpsDiskEncryptionProfileConflictSecret(t *testing.T) {
 			yamlPath := filepath.Join(dir, "gitops.yml")
 			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
 
-			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			_, err := parseGitOpsFile(yamlPath, dir, nil, nopLogf)
 			require.ErrorContains(t, err, fmt.Sprintf("controls.%s_settings.configuration_profiles[]: %q: %s", tc.platform, tc.file, fleet.DiskEncryptionAlreadyEnforcedErrorMessage))
 		})
 	}
