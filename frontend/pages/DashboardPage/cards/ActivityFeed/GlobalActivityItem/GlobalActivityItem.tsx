@@ -64,6 +64,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.EditedMSEntraConditionalAccess,
 ]);
 
 const getProfilesPlatformDisplayName = (
@@ -2030,6 +2031,9 @@ const TAGGED_TEMPLATES = {
   configuredMSEntraConditionalAccess: () => (
     <> configured Microsoft Entra conditional access.</>
   ),
+  editedMSEntraConditionalAccess: () => (
+    <> edited Microsoft Entra conditional access settings.</>
+  ),
   deletedMSEntraConditionalAccess: () => (
     <> deleted Microsoft Entra conditional access configuration.</>
   ),
@@ -3264,6 +3268,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.ConfiguredMSEntraConditionalAccess: {
       return TAGGED_TEMPLATES.configuredMSEntraConditionalAccess();
+    }
+    case ActivityType.EditedMSEntraConditionalAccess: {
+      return TAGGED_TEMPLATES.editedMSEntraConditionalAccess();
     }
     case ActivityType.DeletedMSEntraConditionalAccess: {
       return TAGGED_TEMPLATES.deletedMSEntraConditionalAccess();

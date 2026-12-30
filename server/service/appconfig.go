@@ -386,6 +386,33 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 	return response, nil
 }
 
+// validateConditionalAccessIntegrations returns whether the Unassigned desktop
+// automation changed. The mobile settings apply to the whole organization.
+func (svc *Service) validateConditionalAccessIntegrations(
+	ctx context.Context, cfg *fleet.AppConfig, enabled optjson.Bool, oldEnabled bool, oldEntra fleet.EntraConditionalAccessSettings,
+) (bool, error) {
+	if oldEntra != cfg.Integrations.EntraConditionalAccess {
+		if !license.IsPremium(ctx) {
+			return false, fleet.ErrMissingLicense
+		}
+		integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+		if err != nil {
+			return false, err
+		}
+		if integration == nil {
+			return false, fleet.NewInvalidArgumentError("integrations.entra_conditional_access", "Connect Microsoft Entra before configuring conditional access.")
+		}
+	}
+
+	if !enabled.Set {
+		return false, nil
+	}
+	if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, cfg.ConditionalAccess, oldEnabled, enabled.Value); err != nil {
+		return false, err
+	}
+	return oldEnabled != enabled.Value, nil
+}
+
 // applyAndValidateConditionalAccessOktaFields merges incoming Okta conditional-access fields
 // into appConfig and validates the combination. Extracted from ModifyAppConfig so the parent
 // function's CFG block count stays under nilaway's limit.
@@ -755,8 +782,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		oldAgentOptions = string(*appConfig.AgentOptions)
 	}
 
-	oldConditionalAccessEnabled := appConfig.Integrations.ConditionalAccessEnabled
-
 	storedJiraByProjectKey, err := fleet.IndexJiraIntegrations(appConfig.Integrations.Jira)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "modify AppConfig")
@@ -874,6 +899,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 
 	// Copied before the merge below, which writes into the same struct. Read from
 	// appConfig rather than oldAppConfig, which nilaway can't prove non-nil.
+	oldConditionalAccessEnabled := appConfig.Integrations.ConditionalAccessEnabled.Value
+	oldEntra := appConfig.Integrations.EntraConditionalAccess
 	oldGoogleConditionalAccess := copyGoogleConditionalAccessSettings(appConfig.Integrations.GoogleConditionalAccess)
 	oldServerURL := appConfig.ServerSettings.ServerURL
 
@@ -1294,13 +1321,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	var conditionalAccessNoTeamUpdated bool
-	if newAppConfig.Integrations.ConditionalAccessEnabled.Set {
-		if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, appConfig.ConditionalAccess, oldConditionalAccessEnabled.Value, newAppConfig.Integrations.ConditionalAccessEnabled.Value); err != nil {
-			return nil, err
-		}
-		conditionalAccessNoTeamUpdated = oldConditionalAccessEnabled.Value != newAppConfig.Integrations.ConditionalAccessEnabled.Value
-		appConfig.Integrations.ConditionalAccessEnabled = newAppConfig.Integrations.ConditionalAccessEnabled
+	conditionalAccessNoTeamUpdated, err := svc.validateConditionalAccessIntegrations(
+		ctx, appConfig, newAppConfig.Integrations.ConditionalAccessEnabled, oldConditionalAccessEnabled, oldEntra,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := svc.validateMDM(ctx, lic, &oldAppConfig.MDM, &appConfig.MDM, requestOnly.MDM.MacOSSetup.BootstrapPackage, invalid, applyOpts.Overwrite); err != nil {
@@ -1554,6 +1579,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
+	}
+	mobileTargetChanged := oldAppConfig.MDM.IOSUpdates.MinimumVersion.Value != appConfig.MDM.IOSUpdates.MinimumVersion.Value ||
+		oldAppConfig.MDM.IPadOSUpdates.MinimumVersion.Value != appConfig.MDM.IPadOSUpdates.MinimumVersion.Value
+	entra := appConfig.Integrations.EntraConditionalAccess
+	if entra.EnableIOSIPadOS && (entra != oldEntra || (entra.RequireAdditionalChecks && mobileTargetChanged)) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
 	// Returned once the rest of the update is done: the config is already saved.
@@ -2150,6 +2181,12 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
 			return ctxerr.Wrapf(ctx, err, "create activity %s", act.ActivityName())
+		}
+	}
+
+	if settings := appConfig.Integrations.EntraConditionalAccess; settings != oldAppConfig.Integrations.EntraConditionalAccess {
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedConditionalAccessIntegrationMicrosoft(settings)); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for editing Microsoft Entra conditional access")
 		}
 	}
 
