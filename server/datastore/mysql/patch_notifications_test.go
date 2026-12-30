@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -1233,5 +1234,46 @@ func testPatchNotificationHostTransfer(t *testing.T, ds *Datastore) {
 
 		require.Empty(t, listedTitles(firstNotification))
 		require.Empty(t, listedTitles(secondNotification))
+	})
+
+	t.Run("a move waits for the host lock before it locks the host's notifications", func(t *testing.T) {
+		host := newHostInOldFleet()
+		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
+		addApp(notificationUUID, sharedTitleID, oldInstallerID)
+
+		moveDone := make(chan error, 1)
+		require.NoError(t, ds.WithHostLock(ctx, host.ID, func(lockCtx context.Context) error {
+			go func() {
+				moveDone <- ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&newFleet.ID, []uint{host.ID}))
+			}()
+			// No require in here: a FailNow inside the callback leaves the host lock transaction open.
+			deadline := time.Now().Add(10 * time.Second)
+			for waiting := 0; waiting == 0; {
+				if time.Now().After(deadline) {
+					return errors.New("the move never waited for the host row")
+				}
+				if err := sqlx.GetContext(lockCtx, ds.primary, &waiting, `SELECT COUNT(*) FROM performance_schema.data_locks
+					WHERE OBJECT_SCHEMA = DATABASE() AND OBJECT_NAME = 'hosts' AND LOCK_STATUS = 'WAITING'`); err != nil {
+					return err
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+
+			// A host lock callback writes notification rows on another connection, as a re-skip does.
+			conn, err := ds.primary.Connx(lockCtx)
+			if err != nil {
+				return err
+			}
+			defer conn.Close() //nolint:errcheck
+			if _, err := conn.ExecContext(lockCtx, `SET SESSION innodb_lock_wait_timeout = 2`); err != nil {
+				return err
+			}
+			defer conn.ExecContext(ctx, `SET SESSION innodb_lock_wait_timeout = DEFAULT`) //nolint:errcheck
+			_, err = conn.ExecContext(lockCtx,
+				`UPDATE notifications_end_user SET next_attempt_at = NOW(6) + INTERVAL 1 HOUR WHERE host_id = ?`, host.ID)
+			return err
+		}))
+		require.NoError(t, <-moveDone)
+		require.Empty(t, listedTitles(notificationUUID))
 	})
 }

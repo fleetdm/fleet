@@ -4380,10 +4380,6 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
-				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
-					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cleanup patch notifications")
-				}
-
 				query, args, err := sqlx.In(`UPDATE hosts SET team_id = ? WHERE id IN (?)`, teamID, hostIDsBatch)
 				if err != nil {
 					return ctxerr.Wrap(ctx, err, "sqlx.In AddHostsToTeam")
@@ -4391,6 +4387,12 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 
 				if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 					return ctxerr.Wrap(ctx, err, "exec AddHostsToTeam")
+				}
+
+				// After the hosts update, so a transfer waits for WithHostLock before it locks notification rows. A
+				// host lock callback writes those rows on another connection, which InnoDB can't see as a deadlock.
+				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cleanup patch notifications")
 				}
 
 				if err := cleanupDiskEncryptionKeysOnTeamChangeDB(ctx, tx, hostIDsBatch, destDiskEncryption); err != nil {
