@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
@@ -22,6 +23,7 @@ namespace FleetDesktop;
 ///
 /// Closing the window exits the app, like quitting it on macOS.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "WPF doesn't dispose windows; the WebView closes itself with its window.")]
 public partial class MainWindow : Window
 {
     /// <summary>Window title shown in the title bar.</summary>
@@ -46,6 +48,7 @@ public partial class MainWindow : Window
     /// <summary>Navigation policy and SSO flow state. Its <see cref="NavigationPolicy.Home"/> is the Fleet device page.</summary>
     private readonly NavigationPolicy _policy = new();
     private bool _coreReady;
+    private bool _browserExited;
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
     private string? _failedNavigationUri;
@@ -99,9 +102,21 @@ public partial class MainWindow : Window
         // else: InitializeWebViewAsync navigates to the latest Home once the core is up, so a Reload during initialization is not lost.
     }
 
+    /// <summary>Reloads the device page on screen with a new token, or Home when the window is on something else.</summary>
+    public void ReloadWithToken(string token)
+    {
+        if (_policy.Home is not { } home) return;
+        var page = FleetUrls.WithToken(home, GetCurrentUri() ?? home, token) ?? FleetUrls.WithToken(home, home, token);
+        if (page != null) Reload(page);
+    }
+
+    /// <summary>The user may be signing in to their IdP, so the page shouldn't be reloaded. False once the flow expires, or an abandoned
+    /// sign-in would block reloads for good.</summary>
+    public bool IsSigningIn => _policy.SsoFlowFresh;
+
     /// <summary>Token recovery ran out of retries. Shows the error page with Try again when the rejected load was the first one, which
     /// leaves the raw response as the window's only content, or a Try again, whose button would stay on a disabled "Connecting...". A
-    /// rejection after a page has loaded, such as an IdP's 403 during sign-in, stays on screen.</summary>
+    /// rejection after a page has loaded, such as a firewall's 403 page, stays on screen.</summary>
     public void OnTokenRecoveryGaveUp()
     {
         if (!_lastLoadRejected) return;
@@ -177,6 +192,7 @@ public partial class MainWindow : Window
             core.NavigationCompleted += OnNavigationCompleted;
             core.NewWindowRequested += OnNewWindowRequested;
             core.WebResourceResponseReceived += OnWebResourceResponseReceived;
+            core.ProcessFailed += OnProcessFailed;
 
             _coreReady = true;
             // Navigate to the *current* home URL — Reload() may have replaced it while the core was initializing (e.g. a fleet:// deep link
@@ -241,6 +257,9 @@ public partial class MainWindow : Window
             case NavigationAction.GoHome:
                 NavigateHome();
                 break;
+            case NavigationAction.ShowError:
+                ShowErrorOverlay();
+                break;
         }
     }
 
@@ -285,13 +304,14 @@ public partial class MainWindow : Window
             await FadeOutAsync(LoadingOverlay, TimeSpan.FromMilliseconds(250));
         }
 
-        var onFleetHost = _policy.IsFleetHost(currentHost);
+        // Never run scripts on IdP pages. WebView2 counts the next few seconds as a user gesture, so the page's own redirects would look
+        // like clicks, and queued JS would be spent on an intermediate page before the real target finishes loading. The page can change
+        // during the fade, so look again.
+        if (!_policy.IsFleetHost(GetCurrentHost())) return;
 
         await CheckPageForErrorsAsync();
 
-        // Only run queued JS on Fleet-host pages — avoids injecting into IdP pages during SSO redirects and avoids consuming the slot on an
-        // intermediate redirect before the real target finishes loading.
-        if (_pendingPostLoadJs is { } js && onFleetHost)
+        if (_pendingPostLoadJs is { } js)
         {
             _pendingPostLoadJs = null;
             try
@@ -319,11 +339,51 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Host of the document currently loaded in the WebView, or null.</summary>
-    private string? GetCurrentHost()
+    /// <summary>URL of the document currently loaded in the WebView, or null.</summary>
+    private Uri? GetCurrentUri()
     {
         var source = _coreReady ? WebView.CoreWebView2.Source : null;
-        return Uri.TryCreate(source, UriKind.Absolute, out var uri) ? uri.Host : null;
+        return Uri.TryCreate(source, UriKind.Absolute, out var uri) ? uri : null;
+    }
+
+    /// <summary>Host of the document currently loaded in the WebView. Empty before the first one, when the WebView is on
+    /// about:blank.</summary>
+    private string? GetCurrentHost() => GetCurrentUri()?.Host;
+
+    /// <summary>
+    /// Shows the error page when the browser or the page's renderer process ends. The browser process takes the WebView control with it:
+    /// any use of the control's core throws from then on, so clearing <see cref="_coreReady"/> keeps everything off it until Try again
+    /// replaces it. A renderer can be recovered by navigating.
+    /// </summary>
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        switch (e.ProcessFailedKind)
+        {
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                _coreReady = false;
+                _browserExited = true;
+                break;
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+                break;
+            default:
+                // WebView2 recovers from the others by itself.
+                return;
+        }
+        Debug.WriteLine($"Fleet Desktop: WebView2 process failed: {e.ProcessFailedKind} ({e.Reason}, exit code {e.ExitCode})");
+        _policy.ResetSsoFlow();
+        ShowErrorOverlay();
+    }
+
+    /// <summary>Replaces the WebView control after its browser process ended, and loads Home in the new one.</summary>
+    private void RecreateWebView()
+    {
+        _browserExited = false;
+        RootGrid.Children.Remove(WebView);
+        WebView.Dispose();
+        // Hidden until a page loads, like the control it replaces, and first in the grid so the overlays stay above it.
+        WebView = new Microsoft.Web.WebView2.Wpf.WebView2 { Visibility = Visibility.Hidden };
+        RootGrid.Children.Insert(0, WebView);
+        _ = InitializeWebViewAsync();
     }
 
     /// <summary>
@@ -478,12 +538,16 @@ public partial class MainWindow : Window
 
     private void OnErrorRetryClick(object sender, RoutedEventArgs e)
     {
-        if (!_coreReady) return;
-        var target = _failedNavigationUri ?? _policy.Home?.AbsoluteUri;
-        if (target == null) return;
+        if (!_coreReady && !_browserExited) return;
+        if (_policy.RetryTarget(_failedNavigationUri) is not { } target) return;
         ErrorRetryButton.IsEnabled = false;
         ErrorRetryButton.Content = "Connecting...";
-        WebView.CoreWebView2.Navigate(target);
+        if (_browserExited)
+        {
+            RecreateWebView();
+            return;
+        }
+        WebView.CoreWebView2.Navigate(target.AbsoluteUri);
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)

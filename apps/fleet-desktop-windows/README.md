@@ -63,7 +63,7 @@ The device token in `C:\Program Files\Orbit\identifier` rotates every hour. Flee
 
 - A background timer checks the identifier file every 60 seconds
 - On HTTP 401/403 errors or error-page detection, the app immediately checks for a new token and retries (up to 3 attempts with 5-second delays)
-- Token refreshes are invisible to the user — the page silently reloads with the new token
+- A refresh reloads the page the user is on with the new token. During a sign-in it waits until the sign-in finishes or times out
 
 ### Notifications
 
@@ -99,7 +99,7 @@ The toast logs to `%LOCALAPPDATA%\FleetDesktop\Logs\notify.log` (the SYSTEM prof
 
 - The Fleet server URL must use HTTPS — the app refuses to start with a cleartext `http://` URL rather than send the device token over the wire unencrypted
 - Device tokens are validated (alphanumerics plus `-`/`_` only) so path separators and URL metacharacters can never reach a constructed URL, and are URL-encoded on top of that
-- SSO flows are pinned to the current identity-provider host: hops to a new host are only allowed via server redirects or scripted navigations (multi-host IdP chains still work), user link clicks to unrelated hosts open in the default browser, and flows expire after 10 minutes
+- During an SSO flow the window may move between HTTPS hosts, because a sign-in can span several identity-provider hosts and WebView2 can't tell a link click from a form or script that continues the sign-in. Links that open a new window go to the default browser unless they're on the current identity-provider host, and flows expire after 10 minutes
 - During an SSO flow, navigations to a known authenticator app scheme (`com-okta-authenticator`, used by Okta Verify for FastPass) are handed to that app; any other custom scheme ends the flow
 - The transparency link's redirect is resolved by the app and only an absolute destination is opened in the default browser, so the device token never reaches the browser
 - Navigations to the Fleet host are only allowed over HTTPS on the configured port; a cleartext or other-port hop would carry the device token

@@ -56,6 +56,30 @@ internal static class FleetUrls
         return Uri.TryCreate(url, UriKind.Absolute, out var result) ? result : null;
     }
 
+    /// <summary>Whether <paramref name="page"/> is one of this device's pages. <paramref name="home"/> is the device page the app
+    /// built.</summary>
+    internal static bool IsDevicePage(Uri home, Uri page) =>
+        IsFleetOrigin(home, page) && DevicePathPrefix(home) is { } prefix && page.AbsolutePath.Length > prefix.Length &&
+        page.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal);
+
+    /// <summary>The same device page with another token, keeping the rest of the path and the query. Null when
+    /// <paramref name="page"/> isn't a device page.</summary>
+    internal static Uri? WithToken(Uri home, Uri page, string token)
+    {
+        if (!IsDevicePage(home, page) || DevicePathPrefix(home) is not { } prefix) return null;
+        var tokenEnd = page.AbsolutePath.IndexOf('/', prefix.Length);
+        var rest = tokenEnd < 0 ? "" : page.AbsolutePath[tokenEnd..];
+        return new Uri(home, prefix + Uri.EscapeDataString(token) + rest + page.Query);
+    }
+
+    /// <summary>The path up to the token, including the server's URL prefix if it has one.</summary>
+    private static string? DevicePathPrefix(Uri home)
+    {
+        const string marker = "/device/";
+        var start = home.AbsolutePath.IndexOf(marker, StringComparison.Ordinal);
+        return start < 0 ? null : home.AbsolutePath[..(start + marker.Length)];
+    }
+
     internal static Uri? BuildApiUrl(string? baseUrl, string? token, string suffix)
     {
         if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return null;
