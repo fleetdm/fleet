@@ -3762,8 +3762,8 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	//
 	// When the token changes, the current token is saved to previous_token so that
 	// both the old and new tokens can be used for authentication during the transition
-	// period (see #38351). If the current token is already expired (older than 1 hour
-	// plus deviceAuthPreviousTokenSlack), previous_token is set to NULL to avoid reviving it.
+	// period (see #38351). If the current token is older than 1 hour (matching deviceAuthTokenTTL)
+	// plus deviceAuthPreviousTokenSlack, previous_token is set to NULL to avoid reviving it.
 	//
 	// Tokens are compared by hash. The encrypted copy gets a new nonce on every write, so it is
 	// only replaced when the token changes; otherwise updated_at would move on every check-in.
