@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.13.8",
+      "version": "0.14.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.pauldavis.crest';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pauldavis.crest' AND version_compare(bundle_short_version, '0.13.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pauldavis.crest' AND version_compare(bundle_short_version, '0.14.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.pauldavis.crest' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/crest-browser/Crest/releases/download/v0.13.8/Installer-Crest-0.13.8.dmg",
+      "installer_url": "https://github.com/crest-browser/Crest/releases/download/v0.14.0/Installer-Crest-0.14.0.dmg",
       "install_script_ref": "61bb81c5",
       "uninstall_script_ref": "7ef76f10",
-      "sha256": "f7d0d3d2e24f1d1c2067f22b23e67494b5cba73d16ada17118b11caf7181d199",
+      "sha256": "a5472077162171743ec19796f4199df8e8a343ea4d8a60639cbdea927897c9af",
       "default_categories": [
         "Browsers"
       ]

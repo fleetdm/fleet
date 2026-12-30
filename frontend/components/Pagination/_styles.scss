@@ -52,7 +52,8 @@
     }
 
     &:active {
-      background-color: $ui-fleet-black-5-down;
+      background-color: $ui-fleet-black-10;
+      transition: none;
     }
 
     &:focus-visible {

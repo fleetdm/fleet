@@ -583,6 +583,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
 	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
+	// Rockstar Games Launcher also runs as Launcher.exe.
+	case "devolutions-launcher/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('launcher.exe','launcher_x64.exe','launcher_arm64.exe') AND LOWER(path) LIKE '%\devolutions\launcher\%');`
 	// Everything's indexing service runs the same exe with -svc, so it's always running.
 	case "everything/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'everything.exe' AND cmdline NOT LIKE '%-svc%');`

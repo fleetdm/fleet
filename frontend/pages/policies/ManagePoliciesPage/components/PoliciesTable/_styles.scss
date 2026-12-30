@@ -3,6 +3,11 @@
 
   thead {
     th {
+      // Platform column renders 2-5 OS icons. Cap the width so the "Targeted
+      // platforms" label doesn't push the column out of proportion.
+      &.platform__header {
+        width: 180px;
+      }
       &.passing_host_count__header,
       &.failing_host_count__header,
       &.webhook__header {

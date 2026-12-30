@@ -1121,15 +1121,13 @@ func TestModifyTeamMDMEnableDiskEncryption(t *testing.T) {
 		name           string
 		appleEnabled   bool
 		windowsEnabled bool
-		wantErr        string
 	}{
 		{
 			name:           "windows MDM only succeeds without invoking FileVault (issue #44194)",
 			windowsEnabled: true,
 		},
 		{
-			name:    "neither MDM platform configured rejects the change",
-			wantErr: "mdm.enable_disk_encryption",
+			name: "neither MDM platform configured saves without invoking FileVault",
 		},
 		{
 			name:         "apple MDM configured invokes FileVault profile creation",
@@ -1200,14 +1198,6 @@ func TestModifyTeamMDMEnableDiskEncryption(t *testing.T) {
 				EnableDiskEncryption: optjson.SetBool(true),
 			}}
 			team, err := svc.ModifyTeam(ctx, 1, payload)
-
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tc.wantErr)
-				require.Nil(t, team)
-				require.False(t, ds.SaveTeamFuncInvoked, "team should not have been saved")
-				return
-			}
 			require.NoError(t, err)
 			require.NotNil(t, team)
 			require.True(t, team.Config.MDM.EnableDiskEncryption)
