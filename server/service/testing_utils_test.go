@@ -763,8 +763,8 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 	}
 	var extra []ExtraHandlerOption
 	extra = append(extra, WithLoginRateLimit(throttled.PerMin(1000)))
-	mcpConn := NewMCPConn()
-	extra = append(extra, WithMCPConn(mcpConn))
+	internalConn := NewInternalConn()
+	extra = append(extra, WithInternalConn(internalConn))
 
 	if len(opts) > 0 && opts[0].HostIdentity != nil {
 		require.NoError(t, hostidentity.RegisterSCEP(rootMux, opts[0].HostIdentity.SCEPStorage, ds, logger, &cfg))
@@ -819,12 +819,12 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 		server.Config.Handler = rootMux
 	}
 	server.Start()
-	mcpConn.Start(ctx, rootMux)
-	testMCPConns.Store(server, mcpConn)
+	internalConn.Start(ctx, rootMux)
+	testMCPConns.Store(server, internalConn)
 	t.Cleanup(func() {
 		testMCPConns.Delete(server)
 		server.Close()
-		_ = mcpConn.Shutdown(context.Background())
+		_ = internalConn.Shutdown(context.Background())
 	})
 	return users, server
 }
