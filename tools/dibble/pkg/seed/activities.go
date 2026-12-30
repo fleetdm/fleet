@@ -316,6 +316,8 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityEditedSetupExperienceSoftware{},
 		fleet.ActivityTypeEnabledAppleBusinessOnlyEnrollment{},
 		fleet.ActivityTypeDisabledAppleBusinessOnlyEnrollment{},
+		fleet.ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment{},
+		fleet.ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment{},
 	},
 	CategoryProfiles: {
 		fleet.ActivityTypeCreatedMacosProfile{},
@@ -366,6 +368,8 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityInstalledAppStoreApp{},
 		fleet.ActivityEditedAppStoreApp{},
 		fleet.ActivityTypeCanceledInstallAppStoreApp{},
+		fleet.ActivityUninstalledAppStoreApp{},
+		fleet.ActivityCanceledUninstallAppStoreApp{},
 		fleet.ActivityTypeCanceledSetupExperience{},
 	},
 	CategoryHosts: {

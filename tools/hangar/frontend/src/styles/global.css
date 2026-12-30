@@ -141,6 +141,12 @@ textarea {
   line-height: 1.5;
   transition: border-color var(--motion-fast);
 }
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 input::placeholder,
 textarea::placeholder {
   /* Fleet sets opacity:1 + an explicit color so the placeholder reads

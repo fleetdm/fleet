@@ -1,0 +1,8 @@
+<dict>
+  <key>OktaVerify.OrgUrl</key>
+  <string>https://fleetdm.okta.com</string>
+  <key>OktaVerify.UDID</key>
+  <string>$FLEET_VAR_HOST_UUID</string>
+  <key>managementHint</key>
+  <string>$FLEET_SECRET_OKTA_IOS_MANAGEMENT_HINT</string>
+</dict>

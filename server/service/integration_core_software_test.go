@@ -132,8 +132,9 @@ func (s *integrationTestSuite) TestVulnerableSoftware() {
 		GenerateCPE:  "somecpe",
 		Vulnerabilities: fleet.Vulnerabilities{
 			{
+				// No cve_meta row: NVD hasn't published it, so there's no NVD link.
 				CVE:         "cve-123-123-132",
-				DetailsLink: "https://nvd.nist.gov/vuln/detail/cve-123-123-132",
+				DetailsLink: "",
 			},
 		},
 	}
@@ -998,7 +999,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithLongFields() {
 			"installed_path": "C:\\Program Files\\Wireshark",
 		},
 	}
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
@@ -1134,7 +1135,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler1 := logtestutils.NewTestHandler()
 	logger1 := slog.New(handler1)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger1,
@@ -1182,7 +1183,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 			"last_opened_at": "foobar",
 		},
 	}
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	handler2 := logtestutils.NewTestHandler()
 	logger2 := slog.New(handler2)
 	err = detailQueries["software_windows"].DirectIngestFunc(
@@ -1233,7 +1234,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler3 := logtestutils.NewTestHandler()
 	logger3 := slog.New(handler3)
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger3,
@@ -1349,4 +1350,79 @@ func (s *integrationTestSuite) TestAIToolFieldOmittedOnFree() {
 	require.NoError(t, res.Body.Close())
 	require.Len(t, hostsBody.Hosts, 1)
 	require.NotContains(t, string(hostsBody.Hosts[0]), `"ai_tool"`)
+}
+
+func (s *integrationTestSuite) TestHostSoftwareLastInstalledAt() {
+	t := s.T()
+	ctx := t.Context()
+
+	host := s.createHosts(t, "darwin")[0]
+	_, err := s.ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "LastInstalledAtSeen", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.lastinstalledatseen"},
+		{Name: "LastInstalledAtUnknown", Version: "1.0", Source: "homebrew_packages"},
+	})
+	require.NoError(t, err)
+	seen := time.Date(2026, 3, 10, 17, 41, 9, 0, time.UTC)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+			SET hs.last_installed_at = IF(s.name = 'LastInstalledAtSeen', ?, NULL) WHERE hs.host_id = ?`, seen, host.ID)
+		return err
+	})
+	require.NoError(t, s.ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, s.ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+	token := "last_installed_at_token"
+	createDeviceTokenForHost(t, s.ds, host.ID, token)
+
+	get := func(path string, params ...string) any {
+		var body any
+		res := s.Do("GET", path, nil, http.StatusOK, params...)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.NoError(t, res.Body.Close())
+		return body
+	}
+	getDevice := func(path string) any {
+		var body any
+		res := s.DoRawNoAuth("GET", path, nil, http.StatusOK)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.NoError(t, res.Body.Close())
+		return body
+	}
+	lastInstalledAtByName := func(items any) map[string]any {
+		got := make(map[string]any)
+		for _, item := range items.([]any) {
+			obj := item.(map[string]any)
+			if versions, ok := obj["installed_versions"].([]any); ok {
+				require.Len(t, versions, 1)
+				obj["last_installed_at"] = versions[0].(map[string]any)["last_installed_at"]
+			}
+			got[obj["name"].(string)] = obj["last_installed_at"]
+		}
+		return got
+	}
+
+	want := map[string]any{"LastInstalledAtSeen": "2026-03-10T17:41:09Z", "LastInstalledAtUnknown": ""}
+	hostSoftware := func(body any) any { return body.(map[string]any)["software"] }
+	hostDetail := func(body any) any { return body.(map[string]any)["host"].(map[string]any)["software"] }
+
+	require.Equal(t, want, lastInstalledAtByName(hostSoftware(get(fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID)))))
+	require.Equal(t, want, lastInstalledAtByName(hostSoftware(getDevice("/api/latest/fleet/device/"+token+"/software"))))
+	require.Equal(t, want, lastInstalledAtByName(hostDetail(get(fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID)))))
+	require.Equal(t, want, lastInstalledAtByName(hostDetail(getDevice("/api/latest/fleet/device/"+token))))
+
+	for _, populate := range []string{"true", "without_vulnerability_details"} {
+		hosts := get("/api/latest/fleet/hosts", "populate_software", populate).(map[string]any)["hosts"].([]any)
+		var found bool
+		for _, h := range hosts {
+			if uint(h.(map[string]any)["id"].(float64)) == host.ID {
+				found = true
+				require.Equal(t, want, lastInstalledAtByName(h.(map[string]any)["software"]), populate)
+			}
+		}
+		require.True(t, found, populate)
+	}
+
+	// Software endpoints aren't scoped to a host, so they have no install time.
+	versions := get("/api/latest/fleet/software/versions", "query", "lastinstalledat").(map[string]any)["software"]
+	require.Equal(t, map[string]any{"LastInstalledAtSeen": nil, "LastInstalledAtUnknown": nil}, lastInstalledAtByName(versions))
 }

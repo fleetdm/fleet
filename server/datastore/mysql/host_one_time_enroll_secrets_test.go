@@ -490,55 +490,103 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 	})
 
-	t.Run("a deleted Fleet MDM Windows host cannot be recreated with a shared secret", func(t *testing.T) {
-		// A session after the delete pushed the device a one-time secret, so it has its own way back. The presented platform is
-		// not trusted, so claiming another one does not help.
+	t.Run("a deleted Fleet MDM Windows host is recreated with a shared secret", func(t *testing.T) {
+		// Deleting the host releases its UUID, so a device that lost its MDM enrollment, as when reset outside Fleet, comes back.
 		h := newOneTimeSecretTestHost(t, ds, "windows", nil)
-		device := insertWindowsEnrollment(t, ds, "hw-"+h.UUID, h.UUID)
+		insertWindowsEnrollment(t, ds, "hw-"+h.UUID, h.UUID)
 		require.NoError(t, ds.DeleteHost(ctx, h.ID))
-		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 
-		_, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
+		// osquery waits for orbit, even when it re-enrolls first because fleetd was running.
+		_, err := ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
 		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, nil)
-		asMac := *h
-		asMac.Platform = "darwin"
-		_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(&asMac, nil, rejectWindows)...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, nil)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, nil)
-		_, err = ds.HostLiteByIdentifier(ctx, h.UUID)
-		require.True(t, fleet.IsNotFound(err), "no host may be created for the refused enrollments")
-
-		// The way back is the pushed secret.
-		row := liveWindowsSecret(t, ds, device.ID)
-		recreated, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows, fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID))...)
+		recreated, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
 		require.NoError(t, err)
 		require.Equal(t, h.UUID, recreated.UUID)
 		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+		require.NoError(t, err)
+
+		// The enrollment is linked to the recreated host, which is protected again.
+		_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
+		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &recreated.ID)
+		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
 		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &recreated.ID)
 
-		// Deleted again, as when re-imaged: the shared secret stays refused until the device enrolls in MDM again, which replaces
-		// the linked enrollment.
-		require.NoError(t, ds.DeleteHost(ctx, recreated.ID))
-		_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, nil)
-		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, device.MDMHardwareID)
-		require.NoError(t, err)
-		_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
-		require.NoError(t, err)
+		// A blank UUID is no UUID, so it doesn't match an unlinked enrollment.
+		insertWindowsEnrollment(t, ds, "hw-unlinked-"+h.UUID, "")
+		require.NoError(t, rejectSharedSecretForMDMLinkedWindowsUUID(ctx, ds.writer(ctx), "  ", fleet.EnrollmentPlaneOsquery))
+	})
+
+	t.Run("a Windows host back from an acknowledged wipe or reset enrolls with a shared secret", func(t *testing.T) {
+		resetLocURI := fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData)
+		for name, tc := range map[string]struct{ locURI, statusCode string }{
+			"acknowledged reset": {resetLocURI, "200"},
+			"acknowledged wipe":  {fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected), "200"},
+			"pending reset":      {resetLocURI, ""},
+			"failed reset":       {resetLocURI, "500"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// Before the wipe, orbit enrolled with a one-time secret, which the device loses along with osquery's node key.
+				h := newOneTimeSecretTestHost(t, ds, "windows", nil)
+				device := insertWindowsEnrollment(t, ds, "hw-"+h.UUID, h.UUID)
+				require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
+				_, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows,
+					fleet.WithEnrollOrbitOneTimeEnrollSecret(liveWindowsSecret(t, ds, device.ID).ID))...)
+				require.NoError(t, err)
+				cmdUUID := uuid.NewString()
+				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, h, &fleet.MDMWindowsCommand{
+					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: tc.locURI,
+				}))
+				if tc.statusCode != "" {
+					_, err = ds.MDMWindowsSaveResponse(ctx, device, buildWipeResponse(t, device, cmdUUID, tc.statusCode), []string{})
+					require.NoError(t, err)
+				}
+
+				// osquery waits for orbit, whose enrollment clears the wipe status.
+				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+
+				_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
+				if tc.statusCode != "200" {
+					requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+					return
+				}
+				require.NoError(t, err)
+				// osquery can enroll hours later, after the sign-in for zero-touch.
+				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+				require.NoError(t, err)
+
+				// Only the device's first enrollments after the wipe are let in.
+				_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+			})
+		}
 	})
 
 	t.Run("a new Windows host no enrollment claims enrolls with a shared secret", func(t *testing.T) {
-		fresh := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), HardwareSerial: "SERIAL-FRESH", Platform: "windows"}
-		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(fresh, nil, rejectWindows)...)
-		require.NoError(t, err)
+		// orbit can enroll again before it turns on MDM, for example when it never got Fleet's response.
+		for _, orbitEnrollments := range []int{1, 2} {
+			fresh := &fleet.Host{
+				UUID:           strings.ToUpper(uuid.NewString()),
+				HardwareSerial: fmt.Sprintf("SERIAL-FRESH-%d", orbitEnrollments),
+				Platform:       "windows",
+			}
+			var enrolled *fleet.Host
+			for range orbitEnrollments {
+				var err error
+				enrolled, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(fresh, nil, rejectWindows)...)
+				require.NoError(t, err)
+			}
 
-		// orbit enrolls the device in MDM within seconds, and osquery's first enrollment with the same shared secret still lands.
-		insertWindowsEnrollment(t, ds, "hw-"+fresh.UUID, fresh.UUID)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
-		require.NoError(t, err)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &enrolled.ID)
+			// orbit enrolls the device in MDM within seconds, and osquery's first enrollment with the same shared secret still
+			// lands.
+			insertWindowsEnrollment(t, ds, "hw-"+fresh.UUID, fresh.UUID)
+			_, err := ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
+			require.NoError(t, err, "orbit enrollments: %d", orbitEnrollments)
+			_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(fresh, nil, rejectWindowsOsquery)...)
+			requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &enrolled.ID)
+		}
 	})
 
 	t.Run("a Windows Autopilot host is only matched with a one-time secret", func(t *testing.T) {

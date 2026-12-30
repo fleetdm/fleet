@@ -25,11 +25,13 @@ const HostLifecycleSection = ({
     hostExpiryWindow,
     requireHardwareAttestation,
     onlyAllowAppleBusinessEnrollment,
+    onlyAllowAndroidZeroTouchEnrollment,
   } = formData;
 
   const isAppleBusinessSetUp =
     !!appConfig?.mdm.enabled_and_configured &&
     !!appConfig?.mdm.apple_business_enabled_and_configured;
+  const isAndroidMdmOn = !!appConfig?.mdm.android_enabled_and_configured;
 
   return (
     <SettingsSection title="Host lifecycle">
@@ -144,6 +146,41 @@ const HostLifecycleSection = ({
                   helpText="Require Apple hosts to enroll via Apple Business. Hosts not assigned in Apple Business lose MDM features when their enrollment certificate expires."
                 >
                   Allow only Apple Business enrollments
+                </Checkbox>
+              </TooltipWrapper>
+            )}
+          />
+          <GitOpsModeTooltipWrapper
+            position="left"
+            renderChildren={(disableChildren) => (
+              <TooltipWrapper
+                tipContent={
+                  <span>
+                    Turn on{" "}
+                    <CustomLink
+                      url={PATHS.ADMIN_INTEGRATIONS_MDM_ANDROID}
+                      text="Android MDM"
+                      variant="tooltip-link"
+                    />{" "}
+                    to use this feature.
+                  </span>
+                }
+                disableTooltip={disableChildren || isAndroidMdmOn}
+                position="left"
+                tipOffset={8}
+                showArrow
+                underline={false}
+                anchorChildSelector="[role='checkbox']"
+              >
+                <Checkbox
+                  disabled={disableChildren || !isAndroidMdmOn}
+                  onChange={onInputChange}
+                  name="onlyAllowAndroidZeroTouchEnrollment"
+                  value={onlyAllowAndroidZeroTouchEnrollment}
+                  parseTarget
+                  helpText="Only allow Android hosts to enroll via Android zero-touch."
+                >
+                  Allow only Android zero-touch enrollments
                 </Checkbox>
               </TooltipWrapper>
             )}

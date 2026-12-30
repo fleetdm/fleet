@@ -28,6 +28,18 @@ describe("FleetMarkdown", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("renders the text of a link whose label is inline code", () => {
+    render(
+      <FleetMarkdown markdown="See [`sshd_config`](https://fleetdm.com/tables/sshd_config) and more" />
+    );
+    const link = screen.getByRole("link", { name: /sshd_config/ });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://fleetdm.com/tables/sshd_config"
+    );
+    expect(link).not.toHaveTextContent("[object Object]");
+  });
+
   it("renders code blocks through SQLEditor", () => {
     const md = "```\nSELECT * FROM users\n```";
     render(<FleetMarkdown markdown={md} />);

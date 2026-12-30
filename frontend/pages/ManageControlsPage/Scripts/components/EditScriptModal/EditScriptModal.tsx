@@ -188,9 +188,9 @@ const EditScriptModal = ({
 
     // Set editing mode based on the file extension.
     let mode: EditorMode = "sh";
-    if (scriptName.match(/\.ps1$/)) {
+    if (scriptName.match(/\.ps1$/i)) {
       mode = "powershell";
-    } else if (scriptName.match(/\.py$/)) {
+    } else if (scriptName.match(/\.py$/i)) {
       mode = "python";
     }
 

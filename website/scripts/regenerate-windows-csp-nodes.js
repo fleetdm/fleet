@@ -77,6 +77,12 @@ policy surface, and read the diff before committing.`,
       './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages',
     ];
 
+    // What a range node's special value does, where Microsoft's page shows only the range.  Read as a number in
+    // range, 0 on MaxInactivityTimeDeviceLock looks like "lock immediately" when it turns the inactivity lock off.
+    let RANGE_VALUES_MICROSOFT_LEAVES_UNEXPLAINED = {
+      './Device/Vendor/MSFT/Policy/Config/DeviceLock/MaxInactivityTimeDeviceLock': {'0': 'no timeout, never locks'},
+    };
+
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
     // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus three retired
     // Policy nodes, plus ADMX-backed policies with and without <data> elements.  These are the assertions that
@@ -462,6 +468,9 @@ policy surface, and read the diff before committing.`,
     }
     for (let node of nodesNamingAnAdmxPolicy) {
       delete node.admxPolicy;
+    }
+    for (let node of allNodes) {
+      node.rangeValueMeanings = RANGE_VALUES_MICROSOFT_LEAVES_UNEXPLAINED[node.locUri];
     }
     for (let node of _.filter(allNodes, (node)=>{ return node.admxBacked && !_.contains(nodesNamingAnAdmxPolicy, node); })) {
       unmatchedAdmxPolicies.push(`${node.locUri} -- its page names no ADMX policy`);

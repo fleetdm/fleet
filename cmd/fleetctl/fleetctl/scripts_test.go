@@ -1,6 +1,7 @@
 package fleetctl
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v2"
 )
 
 func TestRunScriptCommand(t *testing.T) {
@@ -129,6 +131,15 @@ hello world
 			scriptPath: func() string { return writeTmpScriptContents(t, "#!/bin/sh", ".sh") },
 			scriptResult: &fleet.HostScriptResult{
 				ExitCode: ptr.Int64(0),
+				Output:   "hello world",
+			},
+			expectOutput: expectedOutputSuccess,
+		},
+		{
+			name:       "upper-case extension",
+			scriptPath: func() string { return writeTmpScriptContents(t, "#!/bin/sh", ".SH") },
+			scriptResult: &fleet.HostScriptResult{
+				ExitCode: new(int64(0)),
 				Output:   "hello world",
 			},
 			expectOutput: expectedOutputSuccess,
@@ -278,6 +289,25 @@ Output before timeout:
 -------------------------------------------------------------------------------------
 
 Oh no!
+
+-------------------------------------------------------------------------------------
+`,
+		},
+		{
+			name:       "output is printed unescaped",
+			scriptPath: generateValidPath,
+			scriptResult: &fleet.HostScriptResult{
+				ExitCode: new(int64(1)),
+				Output:   `a<b> && c+d "q" it's`,
+			},
+			expectOutput: `
+Exit code: 1 (Script failed.)
+
+Output:
+
+-------------------------------------------------------------------------------------
+
+a<b> && c+d "q" it's
 
 -------------------------------------------------------------------------------------
 `,
@@ -473,6 +503,15 @@ Fleet records the last 10,000 characters to prevent downtime.
 			}
 		})
 	}
+}
+
+func TestRenderScriptResultDoesNotEscapeMessage(t *testing.T) {
+	var buf bytes.Buffer
+	c := cli.NewContext(&cli.App{Writer: &buf}, nil, nil)
+
+	err := renderScriptResult(c, &fleet.HostScriptResult{Message: fleet.RunScriptHostTimeoutErrMsg})
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "Error: "+fleet.RunScriptHostTimeoutErrMsg)
 }
 
 func writeTmpScriptContents(t *testing.T, scriptContents string, extension string) string {

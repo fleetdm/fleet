@@ -16,13 +16,17 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 func ghNvdFileGetter() func(string) (io.ReadCloser, error) {
 	ghClient := fleethttp.NewGithubClient()
 	return func(file string) (io.ReadCloser, error) {
-		src, r, err := github.NewClient(ghClient).Repositories.DownloadContents(
+		gh, err := github.NewClient(github.WithHTTPClient(ghClient))
+		if err != nil {
+			return nil, err
+		}
+		src, r, err := gh.Repositories.DownloadContents(
 			context.Background(), "fleetdm", "nvd", file, nil)
 		if err != nil {
 			return nil, err

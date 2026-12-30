@@ -1,0 +1,13 @@
+{
+  "name": "Advanced Renamer",
+  "slug": "advanced-renamer/windows",
+  "package_identifier": "HulubuluSoftware.AdvancedRenamer",
+  "unique_identifier": "Advanced Renamer",
+  "open_process_names": ["aren.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/advanced-renamer_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/advanced-renamer_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

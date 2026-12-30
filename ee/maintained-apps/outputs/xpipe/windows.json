@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "24.14",
+      "version": "25.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'XPipe' AND publisher LIKE 'XPipe UG %';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'XPipe' AND publisher LIKE 'XPipe UG %' AND version_compare(version, '24.14') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'XPipe' AND publisher LIKE 'XPipe UG %' AND version_compare(version, '25.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'xpiped.exe');"
       },
-      "installer_url": "https://github.com/xpipe-io/xpipe/releases/download/24.14/xpipe-installer-windows-x86_64.msi",
+      "installer_url": "https://github.com/xpipe-io/xpipe/releases/download/25.4/xpipe-installer-windows-x86_64.msi",
       "install_script_ref": "768bba7d",
       "uninstall_script_ref": "ff8af20f",
-      "sha256": "2bb3d9246fc5431488a415c4487407f4cf1106260e5c5a1fbe83d2889e57d5e1",
+      "sha256": "066ee2e24959ff6fdd7aa617ab478aab526355f706e3d9a4dda4c6ac4eb9ebda",
       "default_categories": [
         "Developer tools"
       ]

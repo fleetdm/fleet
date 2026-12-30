@@ -1,0 +1,1 @@
+- Fixed OVAL vulnerability matching for simple-value states whose value contains `|` (such as `pattern match` regexes with alternation), which were cut off at the first `|`.

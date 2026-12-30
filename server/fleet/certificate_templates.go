@@ -44,8 +44,10 @@ type CertificateTemplateResponseForHost struct {
 	Status                 CertificateTemplateStatus `json:"status" db:"status"`
 	UUID                   string                    `json:"uuid" db:"uuid"`
 	SCEPChallenge          *string                   `json:"scep_challenge" db:"scep_challenge"`
-	FleetChallenge         *string                   `json:"fleet_challenge" db:"fleet_challenge"`
+	FleetChallenge         *string                   `json:"fleet_challenge" db:"-"`
 	SCEPChallengeEncrypted []byte                    `json:"-" db:"scep_challenge_encrypted"`
+	// FleetChallengeEncrypted is the stored form of FleetChallenge.
+	FleetChallengeEncrypted []byte `json:"-" db:"fleet_challenge_encrypted"`
 }
 
 type CertificateTemplateStatus string

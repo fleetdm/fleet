@@ -9,10 +9,12 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion } from "interfaces/software";
+import { isIPadOrIPhone } from "interfaces/platform";
+import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
+  routeConfigurationError,
   routeVersionNameError,
 } from "pages/SoftwarePage/helpers";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
@@ -20,6 +22,7 @@ import softwareAPI from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 
 import VersionFormFields, {
+  buildMsStoreVersionPayload,
   getEmptyConfigScaffold,
   IVersionFormData,
   validateVersionForm,
@@ -91,6 +94,7 @@ const EditVersionModal = ({
     getTextFieldProps,
     commitFields,
     getError,
+    setFieldError,
     handleSubmit,
     isSubmitting,
   } = useFormValidation<IVersionFormData>({
@@ -124,20 +128,29 @@ const EditVersionModal = ({
         // Web apps don't expose Name or Configuration; omit so they're unchanged.
         ...(!isWebApp && {
           name: data.name,
-          configuration: configurationPayload,
+          // Microsoft Store versions don't carry managed configuration, so
+          // omit the field entirely instead of sending a "clear" payload.
+          ...(!isMsStoreApp(version) && {
+            configuration: configurationPayload,
+          }),
         }),
         self_service: data.selfService,
         categories: data.categories,
         ...buildLabelsForPayload(data, "clear"),
-        auto_update_enabled: data.autoUpdateEnabled,
-        auto_update_window_start:
-          data.autoUpdateEnabled && data.autoUpdateWindowStart
-            ? data.autoUpdateWindowStart
-            : undefined,
-        auto_update_window_end:
-          data.autoUpdateEnabled && data.autoUpdateWindowEnd
-            ? data.autoUpdateWindowEnd
-            : undefined,
+        // Microsoft Store versions don't expose an Auto updates UI; omit the
+        // fields entirely for Windows rather than writing false/null defaults.
+        ...(!isMsStoreApp(version) && {
+          auto_update_enabled: data.autoUpdateEnabled,
+          auto_update_window_start:
+            data.autoUpdateEnabled && data.autoUpdateWindowStart
+              ? data.autoUpdateWindowStart
+              : undefined,
+          auto_update_window_end:
+            data.autoUpdateEnabled && data.autoUpdateWindowEnd
+              ? data.autoUpdateWindowEnd
+              : undefined,
+        }),
+        ...(isMsStoreApp(version) && buildMsStoreVersionPayload(data)),
       });
 
       notify.success(
@@ -154,11 +167,20 @@ const EditVersionModal = ({
       });
       onSuccess();
     } catch (e) {
-      routeVersionNameError(
-        e,
-        setServerErrors,
-        "Couldn't update. Please try again."
-      );
+      if (
+        !routeConfigurationError(
+          e,
+          "Couldn't update configuration.",
+          isIPadOrIPhone(version.platform),
+          (msg) => setFieldError("configuration", msg, { fromServer: true })
+        )
+      ) {
+        routeVersionNameError(
+          e,
+          setServerErrors,
+          "Couldn't update. Please try again."
+        );
+      }
     }
   };
 
@@ -225,8 +247,7 @@ const EditVersionModal = ({
         <CategoriesEndUserExperienceModal
           onCancel={() => setShowPreviewEndUserExperience(false)}
           teamId={teamId}
-          // Button that opens this is iOS/iPadOS-only (gated in VersionFormFields).
-          isIosOrIpadosApp
+          isIosOrIpadosApp={isIPadOrIPhone(version.platform)}
         />
       )}
     </>

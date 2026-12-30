@@ -259,25 +259,6 @@ const PROFILE_NAME_TAKEN_REASON =
 export const isProfileNameTakenError = (err: AxiosResponse<IApiError>) =>
   (err?.data?.errors?.[0]?.reason ?? "").includes(PROFILE_NAME_TAKEN_REASON);
 
-/** Fleet manages BitLocker and FileVault under Disk encryption, so a profile
- * that includes them gets pointed there. Returns null for any other reason. */
-export const getDiskEncryptionSettingsMessage = (apiReason: string) => {
-  const setting = ["BitLocker", "FileVault"].find((name) =>
-    apiReason.includes(
-      `The configuration profile can't include ${name} settings.`
-    )
-  );
-  if (!setting) {
-    return null;
-  }
-  return (
-    <>
-      The configuration profile can&apos;t include {setting} settings. To
-      control these settings, go to <b>Disk encryption</b>.
-    </>
-  );
-};
-
 const generateUnsupportedVariableErrMsg = (
   errMsg: string,
   couldnt: string,
@@ -369,15 +350,6 @@ export const getErrorMessage = (
           <b>Host details</b>.
         </span>
       </>
-    );
-  }
-
-  const diskEncryptionMessage = getDiskEncryptionSettingsMessage(apiReason);
-  if (diskEncryptionMessage) {
-    return (
-      <span>
-        {couldnt} {diskEncryptionMessage}
-      </span>
     );
   }
 
@@ -502,7 +474,7 @@ export const getErrorMessage = (
     return generateGenericLearnMoreErrMsg(apiReason);
   }
 
-  const advancedOptions = "Organization settings > Advanced options";
+  const advancedOptions = "Organization settings > Advanced";
   if (apiReason.includes(advancedOptions)) {
     const [before, ...rest] = apiReason.split(advancedOptions);
     return (

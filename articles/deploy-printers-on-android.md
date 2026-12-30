@@ -19,9 +19,10 @@ You can add print support to Android hosts by deploying a print service app. And
 
 1. In Fleet, go to **Software**, choose a fleet, and select **Add software > App store**.
 2. Choose the Android platform, then enter the app ID.
-3. Select **Actions > Edit software** after adding it and check **Self-service**, so it appears in the end user's managed Google Play Store for them to install.
 
-> **Note:** Fleet doesn't support automatic installation (pushing an app to every host without end user action) for Android yet. See [this tracking issue](https://github.com/fleetdm/fleet/issues/36424) for status. Until then, self-service is the way to get this app onto hosts without installing it one at a time.
+Android apps are always available in self-service, so the app appears in the end user's managed Google Play Store once it's added.
+
+> **Note:** Fleet doesn't support automatic installation (pushing an app to every host without end user action) on Android hosts that are already enrolled yet. See [this tracking issue](https://github.com/fleetdm/fleet/issues/36424) for status. Until then, self-service is the way to get this app onto hosts without installing it one at a time. To install it on new hosts automatically, add it in **Controls > Setup experience > Install software > Android**.
 
 In GitOps:
 

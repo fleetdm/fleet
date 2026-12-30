@@ -12,11 +12,11 @@ Follow these steps to assign default fleets to your devices:
 
 1. **Navigate to automatic enrollment settings**:
 
-   - Go to **Settings > Integrations > Mobile device management (MDM)**, and locate the **Automatic enrollment** section.
+   - Go to **Settings > Integrations > MDM**. In the **Apple Business (AB)** section, select **Edit** on the automatic enrollment card.
 
-2. **Edit the ABM token**:
+2. **Edit the AB token**:
 
-   - Click **Edit** next to the ABM token for which you want to configure default fleets.
+   - Find the AB token for which you want to configure default fleets, and select **Actions > Edit fleets**.
 
 3. **Assign default fleets**:
 

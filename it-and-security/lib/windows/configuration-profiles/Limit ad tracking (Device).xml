@@ -1,0 +1,37 @@
+<!-- Disables or limits telemetry used for personalized ads (device-scoped settings) -->
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <!-- Turns off the advertising ID -->
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/Privacy/DisableAdvertisingId</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <!-- Stops suggested Store apps in Ink Workspace -->
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/WindowsInkWorkspace/AllowSuggestedAppsInWindowsInkWorkspace</LocURI>
+    </Target>
+    <Data>0</Data>
+  </Item>
+</Replace>
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <!-- Sets diagnostic data to "Required" -->
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/System/AllowTelemetry</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>

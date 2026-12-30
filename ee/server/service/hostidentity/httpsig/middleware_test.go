@@ -2,6 +2,9 @@ package httpsig
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
+	"github.com/fleetdm/fleet/v4/pkg/fleethttpsig"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	"github.com/remitly-oss/httpsig-go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -83,4 +88,82 @@ func TestHandleInternalErrorStatusAndGenericBody(t *testing.T) {
 	handleError(ctx, rr, errors.New("request not verified: path=/api/fleet/orbit/config"))
 	require.Equal(t, http.StatusUnauthorized, rr.Code)
 	require.NotContains(t, rr.Body.String(), "path=")
+}
+
+type trackedBody struct {
+	io.Reader
+	read bool
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	b.read = true
+	return b.Reader.Read(p)
+}
+
+func (b *trackedBody) Close() error { return nil }
+
+// A request whose signature doesn't verify must be rejected before its body is read to check the Content-Digest:
+// reading it buffers the whole body in memory, whatever its size.
+func TestMiddlewareReadsBodyAfterSignature(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	pubKeyRaw, err := types.CreateECDSAPublicKeyRaw(&key.PublicKey)
+	require.NoError(t, err)
+
+	ds := new(mock.Store)
+	ds.GetHostIdentityCertBySerialNumberFunc = func(ctx context.Context, serialNumber uint64) (*types.HostIdentityCertificate, error) {
+		if serialNumber != 1 {
+			return nil, notFoundErr{}
+		}
+		return &types.HostIdentityCertificate{SerialNumber: 1, CommonName: "host", PublicKeyRaw: pubKeyRaw}, nil
+	}
+	mw, err := Middleware(ds, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	var gotBody string
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		gotBody = string(b)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	signer, err := fleethttpsig.Signer("1", key, httpsig.Algo_ECDSA_P256_SHA256)
+	require.NoError(t, err)
+	body := `{"orbit_node_key":"k","install_script_output":"` + strings.Repeat("A", 1<<20) + `"}`
+
+	// do signs a request for body, then sends sentBody with it.
+	do := func(sentBody string, tamper func(*http.Request)) (rr *httptest.ResponseRecorder, bodyRead bool) {
+		req := httptest.NewRequest("POST", "https://fleet.example.com/api/fleet/orbit/software_install/result", strings.NewReader(body))
+		require.NoError(t, signer.Sign(req))
+		tracked := &trackedBody{Reader: strings.NewReader(sentBody)}
+		req.Body = tracked
+		tamper(req)
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr, tracked.read
+	}
+
+	rr, _ := do(body, func(*http.Request) {})
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Equal(t, body, gotBody)
+
+	rr, bodyRead := do(body+" ", func(*http.Request) {})
+	require.Equal(t, http.StatusUnauthorized, rr.Code, "body that doesn't match the digest")
+	require.True(t, bodyRead)
+
+	for name, tamper := range map[string]func(*http.Request){
+		"bad signature": func(r *http.Request) {
+			r.Header.Set("Signature", "sig1=:MEQCIAa1sm9sBBVh/nBXPn3z2011K11GkTPB2gO9BgHfyLdSAiAM9uYJ+t/1n0acOZBW1AF9PdTFTva7n2323w4gVUXKrQ==:")
+		},
+		"unknown key id": func(r *http.Request) {
+			r.Header.Set("Signature-Input", strings.Replace(r.Header.Get("Signature-Input"), `keyid="1"`, `keyid="2"`, 1))
+		},
+	} {
+		rr, bodyRead := do(body, tamper)
+		require.Equal(t, http.StatusUnauthorized, rr.Code, name)
+		require.False(t, bodyRead, name)
+	}
 }

@@ -1,41 +1,50 @@
-# RealVNC Server ships as a zip containing both the 32-bit and 64-bit MSIs
-# (VNC-Server-<ver>-Windows-en-64bit.msi). Fleet downloads the zip to INSTALLER_PATH;
-# this script extracts it and installs the 64-bit MSI per-machine and silently.
-# The MSI sets ALLUSERS=1, so it always installs machine-wide.
+# Learn more about .exe install scripts:
+# http://fleetdm.com/learn-more-about/exe-install-scripts
+#
+# RealVNC Server's installer wraps an MSI that always installs machine-wide.
+# It passes its arguments to msiexec, and only the exact switch /qn skips its
+# language-selection dialog; /quiet or /S would leave the install waiting.
 
-$zipFilePath = "${env:INSTALLER_PATH}"
+$exeFilePath = "${env:INSTALLER_PATH}"
+
+# 3010 = success, reboot required; 1641 = success, reboot initiated
+$expectedExitCodes = @(0, 1641, 3010)
 
 try {
-    $extractPath = Join-Path $env:TEMP "RealVNCServerInstall"
-
-    if (Test-Path $extractPath) {
-        Remove-Item -Path $extractPath -Recurse -Force
-    }
-
-    Expand-Archive -Path $zipFilePath -DestinationPath $extractPath -Force
-
-    # Prefer the 64-bit MSI; fall back to any *64bit*.msi found.
-    $msi = Get-ChildItem -Path $extractPath -Filter "*64bit*.msi" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $msi) {
-        Write-Host "Error: 64-bit MSI not found under $extractPath"
+    if (-not (Test-Path $exeFilePath)) {
+        Write-Host "Error: Installer file not found at: $exeFilePath"
         Exit 1
     }
 
-    $logFile = Join-Path $env:TEMP "RealVNCServerInstall.log"
-    $process = Start-Process -FilePath "msiexec.exe" `
-        -ArgumentList "/i `"$($msi.FullName)`" /quiet /norestart /l*v `"$logFile`"" `
-        -PassThru -Wait
-    $exitCode = $process.ExitCode
-    Write-Host "Install exit code (msiexec): $exitCode"
-
-    Remove-Item -Path $extractPath -Recurse -Force -ErrorAction SilentlyContinue
-
-    # 3010 = success, reboot required; 1641 = success, reboot initiated.
-    if ($exitCode -eq 3010 -or $exitCode -eq 1641) {
-        Exit 0
+    $processOptions = @{
+        FilePath = "$exeFilePath"
+        ArgumentList = "/qn /norestart"
+        PassThru = $true
+        Wait = $true
+        NoNewWindow = $true
     }
 
-    Exit $exitCode
+    $process = Start-Process @processOptions
+    $exitCode = $process.ExitCode
+    Write-Host "Install exit code: $exitCode"
+
+    if (-not ($expectedExitCodes -contains $exitCode)) {
+        Exit $exitCode
+    }
+
+    $uninstallPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $registered = @(Get-ItemProperty $uninstallPaths -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -like "RealVNC Server *" -and $_.Publisher -eq "RealVNC" })
+    if ($registered.Count -eq 0) {
+        Write-Host "Error: installer exited $exitCode but RealVNC Server isn't registered in Programs and Features"
+        Exit 1
+    }
+    Write-Host "Installed: $($registered[0].DisplayName) $($registered[0].DisplayVersion)"
+
+    Exit 0
 
 } catch {
     Write-Host "Error: $_"

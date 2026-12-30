@@ -1,6 +1,5 @@
 import React from "react";
 
-import CustomLink from "components/CustomLink";
 import Checkbox from "components/forms/fields/Checkbox";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import SettingsSection from "pages/admin/components/SettingsSection";
@@ -10,14 +9,8 @@ import { IAdvancedSectionProps } from "../../Advanced";
 const FeaturesSection = ({
   formData,
   onInputChange,
-  isPremiumTier = false,
 }: IAdvancedSectionProps) => {
-  const {
-    disableLiveQuery,
-    disableAIFeatures,
-    enableProfileValidation,
-    disableMCP,
-  } = formData;
+  const { disableLiveQuery, enableProfileValidation } = formData;
   return (
     <SettingsSection title="Features">
       <GitOpsModeTooltipWrapper
@@ -58,42 +51,6 @@ const FeaturesSection = ({
             disabled={disableChildren}
             onChange={() =>
               onInputChange({
-                name: "disableAIFeatures",
-                value: !disableAIFeatures,
-              })
-            }
-            name="disableAIFeatures"
-            value={!disableAIFeatures}
-            labelTooltipContent={
-              !disableChildren && (
-                <>
-                  <>
-                    When disabled, removes AI features that generate policy
-                    descriptions, policy resolutions, and configuration
-                    profiles.
-                  </>{" "}
-                  <br />
-                  <i>
-                    (Default: <strong>On</strong>)
-                  </i>
-                </>
-              )
-            }
-            helpText={
-              "Only policy queries (SQL) and profile prompts are sent to the LLM. Fleet doesn't use this data to train models."
-            }
-          >
-            Generative AI
-          </Checkbox>
-        )}
-      />
-      <GitOpsModeTooltipWrapper
-        position="left"
-        renderChildren={(disableChildren) => (
-          <Checkbox
-            disabled={disableChildren}
-            onChange={() =>
-              onInputChange({
                 name: "enableProfileValidation",
                 value: !enableProfileValidation,
               })
@@ -118,47 +75,6 @@ const FeaturesSection = ({
           </Checkbox>
         )}
       />
-      {isPremiumTier && (
-        <GitOpsModeTooltipWrapper
-          position="left"
-          renderChildren={(disableChildren) => (
-            <Checkbox
-              disabled={disableChildren}
-              onChange={() =>
-                onInputChange({ name: "disableMCP", value: !disableMCP })
-              }
-              name="disableMCP"
-              value={!disableMCP}
-              labelTooltipContent={
-                !disableChildren && (
-                  <>
-                    When disabled, AI harnesses (e.g. Claude) can&apos;t connect
-                    to Fleet&apos;s MCP server.
-                    <br />
-                    <i>
-                      (Default: <strong>On</strong>)
-                    </i>
-                  </>
-                )
-              }
-              helpText={
-                <>
-                  Connect Fleet&apos;s MCP server to your AI harness (Claude,
-                  Codex, Copilot, etc.) so that you can ask questions about your
-                  fleet.{" "}
-                  <CustomLink
-                    url="https://fleetdm.com/guides/fleet-mcp"
-                    text="Learn more"
-                    newTab
-                  />
-                </>
-              }
-            >
-              MCP server
-            </Checkbox>
-          )}
-        />
-      )}
     </SettingsSection>
   );
 };

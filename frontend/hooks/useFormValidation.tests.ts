@@ -421,6 +421,24 @@ describe("useFormValidation", () => {
 
       expect(result.current.getError("metadataUrl")).toBeUndefined();
     });
+
+    it("keeps a fromServer setFieldError message when another field changes", () => {
+      const { result } = setupEitherOr();
+
+      act(() =>
+        result.current.setFieldError(
+          "metadataUrl",
+          "Enter a valid metadata URL",
+          { fromServer: true }
+        )
+      );
+      act(() => result.current.setField("metadata", "<xml/>"));
+      act(() => result.current.validateField("metadata"));
+
+      expect(result.current.getError("metadataUrl")).toBe(
+        "Enter a valid metadata URL"
+      );
+    });
   });
 
   describe("getTextFieldProps", () => {

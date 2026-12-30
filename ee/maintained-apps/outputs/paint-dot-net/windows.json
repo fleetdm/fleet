@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.2",
+      "version": "5.2.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Paint.NET' AND publisher = 'dotPDN LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Paint.NET' AND publisher = 'dotPDN LLC' AND version_compare(version, '5.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Paint.NET' AND publisher = 'dotPDN LLC' AND version_compare(version, '5.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'paintdotnet.exe');"
       },
-      "installer_url": "https://github.com/paintdotnet/release/releases/download/v5.2/paint.net.5.2.winmsi.x64.zip",
+      "installer_url": "https://github.com/paintdotnet/release/releases/download/v5.2.1/paint.net.5.2.1.winmsi.x64.zip",
       "install_script_ref": "512d3bd3",
       "uninstall_script_ref": "a23d064d",
-      "sha256": "0dfb8e8085406db2a397384ece7454c9d0acb034b0f82567759f2a3409f4927e",
+      "sha256": "7669a5579da47dc9dd3094affe9e92e3c923a92018a5d231a0bd1bc8a5ff1d53",
       "default_categories": [
         "Productivity"
       ]

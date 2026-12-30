@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
@@ -41,7 +43,6 @@ func TestUserAuth(t *testing.T) {
 	ds.InviteByTokenFunc = func(ctx context.Context, token string) (*fleet.Invite, error) {
 		return &fleet.Invite{
 			Email: "some@email.com",
-			Token: "ABCD",
 			UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
 				CreateTimestamp: fleet.CreateTimestamp{CreatedAt: time.Now()},
 				UpdateTimestamp: fleet.UpdateTimestamp{UpdatedAt: time.Now()},
@@ -952,6 +953,41 @@ func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {
 			assert.False(t, checkUser.AdminForcedPasswordReset)
 		})
 	}
+}
+
+func TestRequestPasswordResetStoresEmailedToken(t *testing.T) {
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"},
+			SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
+		}, nil
+	}
+	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+		return &fleet.User{ID: 1, Email: email}, nil
+	}
+	var storedToken string
+	ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
+		storedToken = req.Token
+		return req, nil
+	}
+	var emailedToken string
+	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+		emailedToken = e.Mailer.(*mail.PasswordResetMailer).Token
+		return nil
+	}}
+	svc := &Service{
+		ds:          ds,
+		config:      config.TestConfig(),
+		mailService: mailer,
+		clock:       clock.NewMockClock(),
+		authz:       authz.Must(),
+		logger:      discardLogger(),
+	}
+
+	require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
+	require.NotEmpty(t, emailedToken)
+	assert.Equal(t, emailedToken, storedToken)
 }
 
 func TestPerformRequiredPasswordReset(t *testing.T) {

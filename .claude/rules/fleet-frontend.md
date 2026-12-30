@@ -182,6 +182,9 @@ Editing inside already-gated code (adding a field to a premium-only form, fixing
 ## Command palette
 If you edit `frontend/router/paths.ts` or `frontend/router/index.tsx`, add a new MDM connector / singleton config, add a new global create / automation / settings action, or add a new picker action, load the `command-palette` skill before finishing — these changes almost always need a matching entry under `frontend/components/CommandPalette/groups/`. The palette is for navigation and global actions — not per-entity (row-level) operations, bulk-select actions, or per-view UI toggles.
 
+## Page titles
+A new route needs a `frontend/router/page_titles.ts` entry (specific subpaths before their parent; lookup is first prefix match), or must set `document.title` itself if dynamic. Unmatched routes keep the previous page's tab title.
+
 ## Test coverage
 
 Ship tests with new reusable components/hooks/utilities (co-located `*.tests.tsx`), bug fixes (one `it("...")` named for the regression, fails without the fix), and new user-visible logic in a widget or page (submit, validation, filter/sort, empty/loading/error, tier/permission). Skip copy-only, styling-only, and presentational refactors.

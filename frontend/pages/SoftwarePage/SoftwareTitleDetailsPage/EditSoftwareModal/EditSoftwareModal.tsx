@@ -42,10 +42,6 @@ export type IEditPackageFormData = Omit<IPackageFormData, "installType">;
 interface IEditSoftwareModalProps {
   softwareId: number;
   teamId: number;
-  /** Per-installer id on a multi-package title. When set, the PATCH targets
-   * this specific package; otherwise the request edits the legacy
-   * single-package row. */
-  installerId?: number;
   softwareInstaller: ISoftwarePackage | IAppStoreApp;
   refetchSoftwareTitle: () => void;
   onExit: () => void;
@@ -66,7 +62,6 @@ interface IEditSoftwareModalProps {
 const EditSoftwareModal = ({
   softwareId,
   teamId,
-  installerId,
   softwareInstaller,
   onExit,
   refetchSoftwareTitle,
@@ -110,9 +105,6 @@ const EditSoftwareModal = ({
     [`${baseClass}__package-form--disabled`]: isGitOpsCompatible,
   });
 
-  const [editSoftwareModalClasses, setEditSoftwareModalClasses] = useState(
-    baseClass
-  );
   const [isUpdatingSoftware, setIsUpdatingSoftware] = useState(false);
   const [
     showConfirmSaveChangesModal,
@@ -159,23 +151,18 @@ const EditSoftwareModal = ({
     }
   );
 
-  // Work around to not lose Edit Software modal data when Save changes modal opens
-  // by using CSS to hide Edit Software modal when Save changes modal is open
-  useEffect(() => {
-    setEditSoftwareModalClasses(
-      classnames(baseClass, {
-        [`${baseClass}--hidden`]:
-          showConfirmSaveChangesModal ||
-          showPreviewEndUserExperienceModal ||
-          (!!pendingPackageUpdates.software && isUpdatingSoftware),
-      })
-    );
-  }, [
-    showConfirmSaveChangesModal,
-    showPreviewEndUserExperienceModal,
-    pendingPackageUpdates.software,
-    isUpdatingSoftware,
-  ]);
+  // Keep this modal mounted (so unsaved form data survives) but hide it while
+  // Save changes / Preview / File progress is on top. The --hidden CSS class
+  // (display: none) drives the instant snap behavior; the isHidden prop lets
+  // Modal's initial-focus effect re-fire on the hidden→visible transition so
+  // focus comes back into this dialog when the stacked one closes.
+  const isHidden =
+    showConfirmSaveChangesModal ||
+    showPreviewEndUserExperienceModal ||
+    (!!pendingPackageUpdates.software && isUpdatingSoftware);
+  const editSoftwareModalClasses = classnames(baseClass, {
+    [`${baseClass}--hidden`]: isHidden,
+  });
 
   // Block tab close / hard navigation while the PATCH is in flight.
   useBlockNavigation(isUpdatingSoftware);
@@ -229,7 +216,7 @@ const EditSoftwareModal = ({
         data: formData,
         orignalPackage: softwareInstaller as ISoftwarePackage,
         softwareId,
-        installerId,
+        packageId: (softwareInstaller as ISoftwarePackage).id,
         teamId,
         directUpload: config?.staged_upload_available,
         onUploadProgress: (progressEvent) => {
@@ -309,11 +296,16 @@ const EditSoftwareModal = ({
     setIsUpdatingSoftware(true);
 
     try {
-      await softwareAPI.editAppStoreApp(softwareId, teamId, formData);
+      await softwareAPI.editAppStoreApp(
+        softwareId,
+        teamId,
+        (softwareInstaller as IAppStoreApp).id,
+        formData
+      );
 
       notify.success(
         <>
-          Successfully edited <b>{softwareInstaller.name}</b>.
+          Successfully edited <b>{displayName}</b>.
           {formData.selfService
             ? " The end user can install from Fleet Desktop."
             : ""}
@@ -412,6 +404,7 @@ const EditSoftwareModal = ({
         title={canActivateMultiplePackages ? "Edit version" : "Edit software"}
         onExit={onExit}
         width="large"
+        isHidden={isHidden}
       >
         {renderForm()}
       </Modal>

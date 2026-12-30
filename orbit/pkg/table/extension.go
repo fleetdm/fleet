@@ -23,9 +23,13 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/sentinelone"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/sntp_request"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/yaml_to_json"
+	macadminsutils "github.com/macadmins/osquery-extension/pkg/utils"
 	"github.com/macadmins/osquery-extension/tables/chromeuserprofiles"
 	"github.com/macadmins/osquery-extension/tables/fileline"
+	gomodules "github.com/macadmins/osquery-extension/tables/go_modules"
+	mcpservers "github.com/macadmins/osquery-extension/tables/mcp_servers"
 	"github.com/macadmins/osquery-extension/tables/puppet"
+	terraformproviders "github.com/macadmins/osquery-extension/tables/terraform_providers"
 	"github.com/osquery/osquery-go"
 	osquerygen "github.com/osquery/osquery-go/gen/osquery"
 	"github.com/osquery/osquery-go/plugin/table"
@@ -397,6 +401,25 @@ func OrbitDefaultTables(opts PluginOpts) []osquery.OsqueryPlugin {
 		// sentinelone: local SentinelOne agent state, from `sentinelctl status`.
 		// Registered on every platform: hosts without the agent report no rows.
 		table.NewPlugin("sentinelone", sentinelone.Columns(), sentinelone.Generate),
+
+		// From the Mac Admins extension, which relies on RecoverPanics at registration
+		// (as upstream's main.go does): osquery-go doesn't recover, so a panic in a
+		// generate func would otherwise crash orbit.
+		table.NewPlugin("mcp_servers", mcpservers.MCPServersColumns(),
+			macadminsutils.RecoverPanics("mcp_servers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return mcpservers.MCPServersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("go_modules", gomodules.GoModulesColumns(),
+			macadminsutils.RecoverPanics("go_modules", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return gomodules.GoModulesGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("terraform_providers", terraformproviders.TerraformProvidersColumns(),
+			macadminsutils.RecoverPanics("terraform_providers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return terraformproviders.TerraformProvidersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
 	}
 	return plugins
 }

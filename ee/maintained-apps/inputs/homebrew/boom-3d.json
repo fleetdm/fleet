@@ -6,5 +6,6 @@
   "slug": "boom-3d/darwin",
   "default_categories": [
     "Productivity"
-  ]
+  ],
+  "frozen": true
 }

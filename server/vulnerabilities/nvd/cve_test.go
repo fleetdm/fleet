@@ -22,9 +22,10 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed"
+	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,7 +52,7 @@ var firefox93WindowsVulnerabilities = []cve{
 	{ID: "CVE-2021-43538", resolvedInVersion: "95.0"},
 	{ID: "CVE-2021-43542", resolvedInVersion: "95.0"},
 	{ID: "CVE-2021-43543", resolvedInVersion: "95.0"},
-	{ID: "CVE-2021-30547"},
+	{ID: "CVE-2021-30547", resolvedInVersion: "97.0"},
 	{ID: "CVE-2021-43546", resolvedInVersion: "95.0"},
 	{ID: "CVE-2021-43537", resolvedInVersion: "95.0"},
 	{ID: "CVE-2021-43541", resolvedInVersion: "95.0"},
@@ -188,6 +189,42 @@ func TestTranslateCPEToCVE(t *testing.T) {
 				{ID: "CVE-2025-8869", resolvedInVersion: "25.3"},
 				{ID: "CVE-2023-5752", resolvedInVersion: "23.3"},
 				{ID: "CVE-2026-1703", resolvedInVersion: "26.0"},
+			},
+			continuesToUpdate: true,
+		},
+		"cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2025-58764", resolvedInVersion: "1.0.105"},
+				{ID: "CVE-2025-64755", resolvedInVersion: "2.0.31"},
+				{ID: "CVE-2026-54316", resolvedInVersion: "2.1.163"},
+			},
+			excludedCVEs: []string{
+				"CVE-2025-59828", // fixed in 1.0.39
+				"CVE-2026-46406", // affects 2.1.58 and later
+				"CVE-2026-35603", // Windows only
+				"CVE-2026-88066", // Claude Desktop, mis-mapped to claude_code
+			},
+			continuesToUpdate: true,
+		},
+		"cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2025-64755", resolvedInVersion: "2.0.31"},
+				{ID: "CVE-2026-21852", resolvedInVersion: "2.0.65"},
+				{ID: "CVE-2026-33068", resolvedInVersion: "2.1.53"},
+			},
+			excludedCVEs: []string{
+				"CVE-2025-66032", // fixed in 1.0.93
+				"CVE-2026-35603", // Windows only
+			},
+			continuesToUpdate: true,
+		},
+		"cpe:2.3:a:cline:cline:1.0.5:*:*:*:*:node.js:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2026-44211"},
+				{ID: "CVE-2026-59723", resolvedInVersion: "3.0.30"},
+			},
+			excludedCVEs: []string{
+				"CVE-2026-30313", // DSAI-Cline fork, mis-mapped to cline:cline
 			},
 			continuesToUpdate: true,
 		},
@@ -513,7 +550,7 @@ func TestTranslateCPEToCVE(t *testing.T) {
 		},
 		"cpe:2.3:a:microsoft:powershell:7.5.0:*:*:*:*:windows:*:*": {
 			excludedCVEs:      []string{"CVE-2025-21171"},
-			includedCVEs:      []cve{{ID: "CVE-2025-30399"}},
+			includedCVEs:      []cve{{ID: "CVE-2025-30399", resolvedInVersion: "7.5.2"}},
 			continuesToUpdate: true,
 		},
 		"cpe:2.3:a:microsoft:powershell:7.5.2:*:*:*:*:windows:*:*": {
@@ -1121,6 +1158,102 @@ func TestGetMatchingVersionEndExcluding(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "Lower branch range after higher branch range",
+			cve:  "CVE-2022-1552",
+			meta: &wfn.Attributes{
+				Vendor:  "postgresql",
+				Product: "postgresql",
+				Version: "13.6",
+			},
+			want:    "13.7",
+			wantErr: false,
+		},
+		{
+			name: "Range in a later configuration node",
+			cve:  "CVE-2022-21844",
+			meta: &wfn.Attributes{
+				Vendor:  "microsoft",
+				Product: "hevc_video_extensions",
+				Version: "1.0.42000.0",
+			},
+			want: "1.0.43421.0",
+		},
+		{
+			name: "Branch range only in a later configuration node",
+			cve:  "CVE-2022-34665",
+			meta: &wfn.Attributes{
+				Vendor:  "nvidia",
+				Product: "gpu_display_driver",
+				Version: "512.15",
+			},
+			want: "513.46",
+		},
+		{
+			name: "Ranges with an edition when the host has none",
+			cve:  "CVE-2022-2095",
+			meta: &wfn.Attributes{
+				Vendor:  "gitlab",
+				Product: "gitlab",
+				Version: "14.0.0",
+			},
+			want: "15.0.5",
+		},
+		{
+			name: "Host edition range in a later configuration node",
+			cve:  "CVE-2022-2095",
+			meta: &wfn.Attributes{
+				Vendor:    "gitlab",
+				Product:   "gitlab",
+				SWEdition: "community",
+				Version:   "15.1.1",
+			},
+			want: "15.1.4",
+		},
+		{
+			name: "Range for another platform listed first",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "macos",
+				Version:  "1.16.2",
+			},
+			want: "1.16.3",
+		},
+		{
+			name: "Range for another platform listed first, host in a later range",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "linux",
+				Version:  "1.17.1",
+			},
+			want: "1.17.2",
+		},
+		{
+			name: "Range for the host platform listed first",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "windows",
+				Version:  "7.4.0",
+			},
+			want: "7.5.5",
+		},
+		{
+			name: "Linux range listed before the Windows range",
+			cve:  "CVE-2022-21123",
+			meta: &wfn.Attributes{
+				Vendor:   "intel",
+				Product:  "sgx_psw",
+				TargetSW: "windows",
+				Version:  "2.15.0",
+			},
+			want: "2.16.100.3",
+		},
+		{
 			name: "Can compare 4th version part",
 			cve:  "CVE-2022-45889",
 			meta: &wfn.Attributes{
@@ -1143,6 +1276,121 @@ func TestGetMatchingVersionEndExcluding(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestGetMatchingVersionEndExcludingRangeSelection(t *testing.T) {
+	const cve = "CVE-0000-0001"
+	rule := func(cpe, startIncluding, endExcluding string) *schema.NVDCVEFeedJSON10DefCPEMatch {
+		return &schema.NVDCVEFeedJSON10DefCPEMatch{
+			Cpe23Uri:              cpe,
+			VersionStartIncluding: startIncluding,
+			VersionEndExcluding:   endExcluding,
+			Vulnerable:            true,
+		}
+	}
+	dictWith := func(nodes ...*schema.NVDCVEFeedJSON10DefNode) cvefeed.Dictionary {
+		return cvefeed.Dictionary{cve: feednvd.ToVuln(&schema.NVDCVEFeedJSON10DefCVEItem{
+			CVE:            &schema.CVEJSON40{CVEDataMeta: &schema.CVEJSON40CVEDataMeta{ID: cve}},
+			Configurations: &schema.NVDCVEFeedJSON10DefConfigurations{Nodes: nodes},
+		})}
+	}
+
+	// Shaped like CVE-2024-6286: the LTSR channel is listed before the current release channel.
+	citrix := dictWith(&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+		rule("cpe:2.3:a:citrix:workspace:*:*:*:*:ltsr:windows:*:*", "", "2402"),
+		rule("cpe:2.3:a:citrix:workspace:*:*:*:*:-:windows:*:*", "", "2403.1"),
+	}})
+	// Shaped like CVE-2024-22019: only the 18.x branch is tagged lts.
+	node := dictWith(&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+		rule("cpe:2.3:a:nodejs:node.js:*:*:*:*:lts:*:*:*", "18.0.0", "18.19.1"),
+		rule("cpe:2.3:a:nodejs:node.js:*:*:*:*:-:*:*:*", "20.0.0", "20.11.1"),
+	}})
+	hostCPE := func(cpe string) *wfn.Attributes {
+		attr, err := wfn.Parse(cpe)
+		require.NoError(t, err)
+		return attr
+	}
+	// Shaped like CVE-2020-2498: the same product is listed as an application and as an OS.
+	partMismatch := dictWith(
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+			rule("cpe:2.3:a:qnap:qts:*:*:*:*:*:*:*:*", "", "4.5.1.1456"),
+		}},
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+			rule("cpe:2.3:o:qnap:qts:*:*:*:*:*:*:*:*", "", "4.4.3.1354"),
+		}},
+	)
+	notVulnerable := rule("cpe:2.3:a:acme:widget:*:*:*:*:*:*:*:*", "", "2.0")
+	notVulnerable.Vulnerable = false
+	nonVulnerableEntry := dictWith(
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+			rule("cpe:2.3:a:acme:widget:*:*:*:*:*:*:*:*", "1.0", "1.5"),
+		}},
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{notVulnerable}},
+	)
+
+	tests := []struct {
+		name string
+		dict cvefeed.Dictionary
+		meta *wfn.Attributes
+		want string
+	}{
+		{
+			name: "host without edition keeps the current release channel",
+			dict: citrix,
+			meta: &wfn.Attributes{Vendor: "citrix", Product: "workspace", Version: "2311.1"},
+			want: "2403.1",
+		},
+		{
+			name: "host without edition prefers a range without edition over an earlier one with edition",
+			dict: citrix,
+			meta: &wfn.Attributes{Vendor: "citrix", Product: "workspace", Version: "2203.1"},
+			want: "2403.1",
+		},
+		{
+			name: "host with edition uses its own channel",
+			dict: citrix,
+			meta: &wfn.Attributes{Vendor: "citrix", Product: "workspace", SWEdition: "ltsr", Version: "2203.1"},
+			want: "2402",
+		},
+		{
+			name: "host without edition falls back to a range with edition",
+			dict: node,
+			meta: hostCPE("cpe:2.3:a:nodejs:node.js:18.17.0:*:*:*:*:macos:*:*"),
+			want: "18.19.1",
+		},
+		{
+			name: "host with a different edition does not use the range",
+			dict: node,
+			meta: hostCPE("cpe:2.3:a:nodejs:node.js:18.17.0:*:*:*:ltsr:macos:*:*"),
+			want: "",
+		},
+		{
+			name: "entry that is not vulnerable is ignored",
+			dict: nonVulnerableEntry,
+			meta: &wfn.Attributes{Vendor: "acme", Product: "widget", Version: "1.7"},
+			want: "",
+		},
+		{
+			name: "vulnerable entry still matches next to one that is not",
+			dict: nonVulnerableEntry,
+			meta: &wfn.Attributes{Vendor: "acme", Product: "widget", Version: "1.2"},
+			want: "1.5",
+		},
+		{
+			name: "range for another CPE part is ignored",
+			dict: partMismatch,
+			meta: hostCPE("cpe:2.3:o:qnap:qts:4.3.4:*:*:*:*:*:*:*"),
+			want: "4.4.3.1354",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := getMatchingVersionEndExcluding(t.Context(), cve, tt.meta, tt.dict, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -1176,6 +1424,42 @@ func TestCheckVersionTrailingZeros(t *testing.T) {
 			name:    "equal to end excluding in a range with fewer parts",
 			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartIncluding: "154.0.0", VersionEndExcluding: "157.0.0"},
 			version: "157.0",
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := checkVersion(tt.rule, tt.version)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCheckVersionRanges(t *testing.T) {
+	tests := []struct {
+		name    string
+		rule    *schema.NVDCVEFeedJSON10DefCPEMatch
+		version string
+		want    string
+	}{
+		{
+			name:    "below start including",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartIncluding: "14.0", VersionEndExcluding: "14.3"},
+			version: "13.6",
+			want:    "",
+		},
+		{
+			name:    "within start excluding range",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartExcluding: "13.0", VersionEndExcluding: "14.0"},
+			version: "13.1",
+			want:    "14.0",
+		},
+		{
+			name:    "equal to start excluding",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartExcluding: "13.0", VersionEndExcluding: "14.0"},
+			version: "13.0",
 			want:    "",
 		},
 	}
@@ -1365,11 +1649,33 @@ func TestExpandCPEAliases(t *testing.T) {
 	pgadminWindowsAliasPgadmin4.Product = "pgadmin4"
 	pgadminWindowsAliasPgadmin4.TargetSW = "postgresql"
 
+	claudeCodeMacOS := &wfn.Attributes{
+		Vendor:   "anthropic",
+		Product:  "claude_code",
+		Version:  "2.0.0",
+		TargetSW: "macos",
+	}
+	claudeCodeMacOSAlias := *claudeCodeMacOS
+	claudeCodeMacOSAlias.TargetSW = `node\.js`
+
+	claudeCodeNPM, err := wfn.UnbindFmtString("cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*")
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
 		name            string
 		cpeItem         *wfn.Attributes
 		expectedAliases []*wfn.Attributes
 	}{
+		{
+			name:            "claude code from homebrew",
+			cpeItem:         claudeCodeMacOS,
+			expectedAliases: []*wfn.Attributes{claudeCodeMacOS, &claudeCodeMacOSAlias},
+		},
+		{
+			name:            "claude code from npm",
+			cpeItem:         claudeCodeNPM,
+			expectedAliases: []*wfn.Attributes{claudeCodeNPM},
+		},
 		{
 			name:            "no expansion without target_sw",
 			cpeItem:         firefox,
@@ -1695,10 +2001,8 @@ func newTestGitHubClient(t *testing.T, handler http.HandlerFunc) *github.Client 
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	gh := github.NewClient(srv.Client())
-	baseURL, err := url.Parse(srv.URL + "/")
+	gh, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gh.BaseURL = baseURL
 	return gh
 }
 

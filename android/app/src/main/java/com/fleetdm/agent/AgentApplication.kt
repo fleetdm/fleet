@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -63,6 +64,18 @@ class AgentApplication : Application() {
 
         refreshEnrollmentCredentials()
         schedulePeriodicCertificateEnrollment()
+        schedulePeriodicDeviceVitals()
+        registerVitalsChangeCallback()
+    }
+
+    private fun registerVitalsChangeCallback() {
+        applicationScope.launch {
+            val lastReported = runCatching { VitalsReportStatus.flow(this@AgentApplication).first().lastSent }
+                .onFailure { FleetLog.e(TAG, "couldn't read the last vitals report", it) }
+                .getOrNull()
+            DeviceVitalsWorker.registerVitalsChangeCallback(this@AgentApplication, lastReported)
+            DeviceVitalsWorker.registerNetworkChangeCallback(this@AgentApplication, lastReported?.privateIp)
+        }
     }
 
     private fun refreshEnrollmentCredentials() {
@@ -125,5 +138,23 @@ class AgentApplication : Application() {
             )
 
         Log.i(TAG, "Scheduled periodic certificate enrollment every 15 minutes")
+    }
+
+    private fun schedulePeriodicDeviceVitals() {
+        val workRequest = PeriodicWorkRequestBuilder<DeviceVitalsWorker>(
+            15, // 15 minutes is the minimum
+            TimeUnit.MINUTES,
+        ).setConstraints(
+            Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build(),
+        ).build()
+
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork(
+                DeviceVitalsWorker.WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                workRequest,
+            )
     }
 }

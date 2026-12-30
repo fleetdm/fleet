@@ -2,8 +2,10 @@ package mysql
 
 import (
 	"context"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/jmoiron/sqlx"
 )
@@ -21,6 +23,8 @@ type agentEnrollment struct {
 	AndroidSecret bool
 	// IdentityCert is the host identity certificate that signed the enrollment request, if one did.
 	IdentityCert *types.HostIdentityCertificate
+	// WindowsZeroTouchInstallKey is the key a zero-touch install sent, if any.
+	WindowsZeroTouchInstallKey string
 
 	RejectSharedSecretForAppleMDMHosts   bool
 	RejectSharedSecretForWindowsMDMHosts bool
@@ -55,6 +59,7 @@ func orbitAgentEnrollment(enrollConfig *fleet.DatastoreEnrollOrbitConfig, androi
 		OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
 		AndroidSecret:                        androidSecret,
 		IdentityCert:                         enrollConfig.IdentityCert,
+		WindowsZeroTouchInstallKey:           windowsZeroTouchInstallKeyOf(enrollConfig.HostInfo),
 		RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
 		RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
 		RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
@@ -73,12 +78,19 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 		}
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane); err != nil {
+		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane,
+			e.WindowsZeroTouchInstallKey); err != nil {
 			return err
 		}
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForAndroidMDMHosts {
 		if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, matched.ID, matched.Platform); err != nil {
+			return err
+		}
+	}
+	// Only orbit's config carries a held host's zero-touch sign-in token.
+	if e.Plane == fleet.EnrollmentPlaneOrbit && e.sharedSecret() && matched.OrbitEnrolled {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID, e.WindowsZeroTouchInstallKey); err != nil {
 			return err
 		}
 	}
@@ -89,6 +101,13 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 	}
 	if !matched.HasUUID {
 		return rejectUUIDOfAnotherMDMHost(ctx, tx, e.HardwareUUID, matched.ID)
+	}
+	// Apple MDM enrollment proved the host's UUID, so an agent reporting another hardware UUID isn't that device, even
+	// when it matched the host by presenting the UUID as its osquery identifier. A one-time secret is checked against the
+	// device it was minted for instead.
+	if e.sharedSecret() && e.HardwareUUID != "" && matched.AppleMDMRecord && !strings.EqualFold(matched.UUID, e.HardwareUUID) {
+		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedUUIDOfAnotherMDMHost, HostID: &matched.ID},
+			"enrolling hardware uuid differs from the apple mdm host's uuid")
 	}
 	return nil
 }
@@ -102,7 +121,7 @@ func rejectAgentEnrollmentAsNewHostDB(ctx context.Context, tx sqlx.ExtContext, e
 		}
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, e.HardwareUUID); err != nil {
+		if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, e.HardwareUUID, e.Plane); err != nil {
 			return err
 		}
 	}

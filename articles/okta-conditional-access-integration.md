@@ -1,6 +1,6 @@
 # Conditional access: Okta
 
-With Fleet, you can integrate with Okta to enforce conditional access on macOS and Windows hosts.
+With Fleet, you can integrate with Okta to enforce conditional access on macOS and Windows hosts. For iOS, iPadOS, and Android, see [Configure Okta management attestation for mobile devices](https://fleetdm.com/guides/configure-okta-management-attestation-for-mobile-devices).
 
 When a host fails a policy in Fleet, IT and Security teams can block access to third-party apps until the issue is resolved.
 
@@ -208,6 +208,8 @@ Create an authentication policy rule that requires Fleet verification for macOS 
 7. Click **Save**.
 
 > To apply this policy to specific apps, go to **Applications** > select an app > **Sign On** tab > **Authentication policy** and assign the policy.
+
+> **Note:** By default, users must select **Verify** on a **Verify with Fleet** prompt every time this policy runs, even on compliant devices. To skip this extra step, turn on **Skip the verify screen and redirect to the IdP authenticator** in Okta **Settings** > **Features**.
 
 ## Step 7: Configure conditional access policies in Fleet
 

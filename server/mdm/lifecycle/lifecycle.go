@@ -55,6 +55,8 @@ type HostOptions struct {
 	// enrollment where the end user chose "Personal" on the /enroll page. For
 	// Account-Driven User Enrollments (UserEnrollmentID != "") it is set automatically.
 	PersonalEnrollmentType fleet.PersonalEnrollmentType
+	// SerialAttested is whether Apple vouched for the device's serial and UDID (see fleet.MDMAppleIngestConfig).
+	SerialAttested bool
 }
 
 // HostLifecycle manages MDM host lifecycle actions
@@ -177,7 +179,7 @@ func (t *HostLifecycle) resetApple(ctx context.Context, opts HostOptions) error 
 	// to centralize the flow control in the lifecycle methods.
 	if !opts.SCEPRenewalInProgress {
 		// upsert the host to ensure we have the latest information
-		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType); err != nil {
+		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType, fleet.WithMDMAppleSerialAttested(opts.SerialAttested)); err != nil {
 			return ctxerr.Wrap(ctx, err, "upserting mdm host")
 		}
 	}

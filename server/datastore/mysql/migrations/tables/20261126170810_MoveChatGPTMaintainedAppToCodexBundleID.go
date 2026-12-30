@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Move ChatGpt to codex bundle ID", Up_20261126170810, Down_20261126170810)
+	MigrationClient.AddMigration("Move ChatGpt to codex bundle ID", Up_20261126170810)
 }
 
 // Up_20261126170810 moves ChatGPT installers onto the com.openai.codex title. OpenAI rebuilt
@@ -182,9 +182,5 @@ func Up_20261126170810(tx *sql.Tx) error {
 	if moved > 0 || skipped > 0 {
 		logger.Info.Printf("Moved ChatGPT installers to the com.openai.codex software title in %d fleets, skipped %d.\n", moved, skipped)
 	}
-	return nil
-}
-
-func Down_20261126170810(tx *sql.Tx) error {
 	return nil
 }

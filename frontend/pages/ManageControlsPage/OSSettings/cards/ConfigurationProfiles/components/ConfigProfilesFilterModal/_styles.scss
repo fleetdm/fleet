@@ -1,0 +1,22 @@
+.config-profiles-filter-modal {
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-large;
+    margin-bottom: $pad-xlarge;
+  }
+
+  &__btn-wrap {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  // This row already sits at the bottom of the modal and holds Clear all
+  // opposite the actions.
+  .modal-cta-wrap {
+    margin-top: 0;
+    align-self: auto;
+    margin-left: auto;
+  }
+}

@@ -1,0 +1,2 @@
+* Changed the RSA key length for certificates deployed with certificate templates from 2048 to 4096 bits. Certificate authorities and Wi-Fi/VPN servers must support 4096-bit keys.
+* Added each certificate's key algorithm, key size, signature algorithms, subject, and issuer to the Android agent's debug screen.

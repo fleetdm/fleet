@@ -5,10 +5,11 @@ import (
 	"fmt"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/io"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/msrc/parsed"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // bulletinsDelta returns what bulletins should be downloaded from GH and what bulletins should be removed
@@ -74,7 +75,11 @@ func bulletinsDelta(
 // If 'os' is nil, then all security bulletins will be synched.
 func SyncFromGithub(ctx context.Context, dstDir string, os []fleet.OperatingSystem) error {
 	client := fleethttp.NewGithubClient()
-	rep := github.NewClient(client).Repositories
+	ghClient, err := github.NewClient(github.WithHTTPClient(client))
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "msrc: creating github client")
+	}
+	rep := ghClient.Repositories
 	gh := io.NewGitHubClient(client, rep, dstDir)
 	fs := io.NewFSClient(dstDir)
 

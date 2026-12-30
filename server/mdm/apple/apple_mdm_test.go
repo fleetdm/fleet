@@ -1189,23 +1189,71 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 			return nil
 		}
 
-		mockCommander := &mockRecoveryLockCommander{
-			setRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
-				callOrder = append(callOrder, "SetRecoveryLock")
-				// Return APNs delivery error - command was persisted but push failed
-				return &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}}
-			},
+		for name, pushErr := range pushFailures(ctx, hostUUID) {
+			callOrder = nil
+			mockCommander := &mockRecoveryLockCommander{
+				setRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					callOrder = append(callOrder, "SetRecoveryLock")
+					return pushErr
+				},
+			}
+
+			err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
+			// Should NOT return error - command was persisted, just push failed
+			require.NoError(t, err, name)
+
+			// Verify ClearRecoveryLockPendingStatus was NOT called (status should stay pending)
+			// Command is queued and will be delivered when device checks in
+			require.Equal(t, []string{"SetHostsRecoveryLockPasswords", "SetRecoveryLock"}, callOrder,
+				"ClearRecoveryLockPendingStatus should NOT be called when APNs push fails (command is already queued): "+name)
 		}
-
-		err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
-		// Should NOT return error - command was persisted, just push failed
-		require.NoError(t, err)
-
-		// Verify ClearRecoveryLockPendingStatus was NOT called (status should stay pending)
-		// Command is queued and will be delivered when device checks in
-		require.Equal(t, []string{"SetHostsRecoveryLockPasswords", "SetRecoveryLock"}, callOrder,
-			"ClearRecoveryLockPendingStatus should NOT be called when APNs push fails (command is already queued)")
 	})
+}
+
+// pushFailures returns, by kind, the errors the commander gives when a command is
+// enqueued but its push fails: rejected for the device, or failed as a whole.
+func pushFailures(ctx context.Context, hostUUID string) map[string]error {
+	return map[string]error{
+		"per device": ctxerr.Wrap(ctx, &NotificationFailedError{
+			err: &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}},
+		}, "sending notifications"),
+		"not per device": ctxerr.Wrap(ctx, &NotificationFailedError{err: errors.New("push certificate expired")}, "sending notifications"),
+	}
+}
+
+func TestSendAutoRotationCommandsPushFailure(t *testing.T) {
+	ctx := t.Context()
+	logger := slog.New(slog.DiscardHandler)
+	host := fleet.HostAutoRotationInfo{HostUUID: "host-uuid-1", HostID: 1, DisplayName: "host-1"}
+
+	for name, pushErr := range pushFailures(ctx, host.HostUUID) {
+		t.Run(name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostAutoRotationInfo, error) {
+				return []fleet.HostAutoRotationInfo{host}, nil
+			}
+			ds.InitiateRecoveryLockRotationFunc = func(ctx context.Context, hostUUID, setCommandUUID, newPassword string) error {
+				return nil
+			}
+			ds.ClearRecoveryLockRotationFunc = func(ctx context.Context, hostUUID string) error {
+				t.Fatal("ClearRecoveryLockRotation must not be called when only the push failed")
+				return nil
+			}
+			mockCommander := &mockRecoveryLockCommander{
+				rotateRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					return pushErr
+				},
+			}
+			var acts []fleet.ActivityDetails
+			newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+				acts = append(acts, activity)
+				return nil
+			}
+
+			require.NoError(t, sendAutoRotationCommands(ctx, ds, mockCommander, logger, newActivityFn))
+			require.Len(t, acts, 1)
+		})
+	}
 }
 
 // mockRecoveryLockCommander implements RecoveryLockCommander for testing.
@@ -1409,6 +1457,26 @@ func TestSendClearRecoveryLockCommands(t *testing.T) {
 		err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
 		require.NoError(t, err)
 	})
+
+	for name, pushErr := range pushFailures(ctx, "host-uuid-1") {
+		t.Run("push failure keeps the clear pending: "+name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.ClaimHostsForRecoveryLockClearFunc = func(ctx context.Context, clearCommandUUID string) ([]string, error) {
+				return []string{"host-uuid-1"}, nil
+			}
+			ds.ClearRecoveryLockPendingStatusFunc = func(ctx context.Context, hostUUIDs []string) error {
+				t.Fatal("ClearRecoveryLockPendingStatus must not be called when only the push failed")
+				return nil
+			}
+			mockCommander := &mockRecoveryLockCommander{
+				clearRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					return pushErr
+				},
+			}
+
+			require.NoError(t, sendClearRecoveryLockCommands(ctx, ds, mockCommander, logger))
+		})
+	}
 }
 
 // mockManagedLocalAccountCommander implements ManagedLocalAccountRotationCommander for testing.
@@ -1519,35 +1587,37 @@ func TestSendManagedLocalAccountRotationCommands(t *testing.T) {
 		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, nil))
 	})
 
-	t.Run("APNs error keeps pending state and still logs activity", func(t *testing.T) {
-		ds := new(mock.Store)
-		ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
-			return []fleet.HostManagedLocalAccountAutoRotationInfo{
-				{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
-			}, nil
-		}
-		ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
-			return nil
-		}
-		var clearCalled bool
-		ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
-			clearCalled = true
-			return nil
-		}
-		mockCommander := &mockManagedLocalAccountCommander{
-			setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
-				return &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}}
-			},
-		}
-		var loggedActivities []fleet.ActivityDetails
-		newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
-			loggedActivities = append(loggedActivities, activity)
-			return nil
-		}
-		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
-		require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
-		require.Len(t, loggedActivities, 1)
-	})
+	for name, pushErr := range pushFailures(ctx, "uuid-4") {
+		t.Run("APNs error keeps pending state and still logs activity: "+name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
+				return []fleet.HostManagedLocalAccountAutoRotationInfo{
+					{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
+				}, nil
+			}
+			ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
+				return nil
+			}
+			var clearCalled bool
+			ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
+				clearCalled = true
+				return nil
+			}
+			mockCommander := &mockManagedLocalAccountCommander{
+				setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
+					return pushErr
+				},
+			}
+			var loggedActivities []fleet.ActivityDetails
+			newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+				loggedActivities = append(loggedActivities, activity)
+				return nil
+			}
+			require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
+			require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
+			require.Len(t, loggedActivities, 1)
+		})
+	}
 
 	t.Run("persistence error rolls back pending rotation and skips activity", func(t *testing.T) {
 		ds := new(mock.Store)

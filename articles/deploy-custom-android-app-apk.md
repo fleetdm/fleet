@@ -79,7 +79,7 @@ After publishing your private app in the Google Play Console, you can add it to 
 
 1. Find the application ID in the Google Play Console on the **Home** page. The app ID will be in the app list under the app name. It looks like "com.yourcompany.appname".
 
-2. In Fleet, head to the **Software** page and select a team in the teams dropdown.
+2. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
 3. Select **Add software > App store**, choose the Android platform, then enter the application ID.
 

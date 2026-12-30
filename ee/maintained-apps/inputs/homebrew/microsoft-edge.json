@@ -7,5 +7,25 @@
   "default_categories": [
     "Browsers"
   ],
-  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/microsoft-edge-install.sh"
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/microsoft-edge-install.sh",
+  "post_uninstall_scripts": [
+    "# Remove Edge's copies from EdgeUpdater, system-wide and for every user. Copilot's",
+    "# apps/mscopilot-* folders there are left alone. Root works in each user's folder",
+    "# from a pinned working directory after checking its real path: the user owns this",
+    "# tree and could swap a symlink in.",
+    "rm -rf '/Library/Application Support/Microsoft/EdgeUpdater/apps/'msedge-*",
+    "for home in /Users/*; do",
+    "  apps_dir=\"$home/Library/Application Support/Microsoft/EdgeUpdater/apps\"",
+    "  [[ -d \"$apps_dir\" ]] || continue",
+    "  real_home=$(cd \"$home\" && /bin/pwd -P) || continue",
+    "  (",
+    "    cd \"$apps_dir\" || exit 1",
+    "    if [[ \"$(/bin/pwd -P)\" != \"$real_home/Library/Application Support/Microsoft/EdgeUpdater/apps\" ]]; then",
+    "      echo \"refusing to remove $apps_dir/msedge-*: $apps_dir resolves to $(/bin/pwd -P)\"",
+    "      exit 1",
+    "    fi",
+    "    rm -rf msedge-*",
+    "  ) || echo \"Failed to remove Microsoft Edge copies from '$apps_dir'.\"",
+    "done"
+  ]
 }

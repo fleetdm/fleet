@@ -726,12 +726,49 @@ func (s *integrationEnterpriseTestSuite) TestListVulnerabilities() {
 	gResp = getVulnerabilityResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/vulnerabilities/CVE-2021-1236", nil, http.StatusOK, &gResp)
 	require.NoError(t, gResp.Err)
-	require.Equal(t, fleet.CVE{
-		CVE:         "CVE-2021-1236",
-		DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2021-1236",
-	}, gResp.Vulnerability.CVE)
+	// No NVD published date, so no link to NVD's "CVE ID Not Found" page.
+	require.Equal(t, fleet.CVE{CVE: "CVE-2021-1236"}, gResp.Vulnerability.CVE)
 	require.Equal(t, uint(1), gResp.Vulnerability.HostsCount)
 	require.Len(t, gResp.OSVersions, 1)
+
+	s.DoJSON("GET", "/api/latest/fleet/vulnerabilities", nil, http.StatusOK, &resp)
+	links := make(map[string]string, len(resp.Vulnerabilities))
+	for _, vuln := range resp.Vulnerabilities {
+		links[vuln.CVE.CVE] = vuln.DetailsLink
+	}
+	require.Equal(t, map[string]string{
+		"CVE-2021-1234": "https://nvd.nist.gov/vuln/detail/CVE-2021-1234",
+		"CVE-2021-1235": "https://nvd.nist.gov/vuln/detail/CVE-2021-1235",
+		"CVE-2021-1236": "",
+	}, links)
+
+	var osVersionResp getOSVersionResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/os_versions/%d", gResp.OSVersions[0].OSVersionID), nil, http.StatusOK, &osVersionResp)
+	links = make(map[string]string, len(osVersionResp.OSVersion.Vulnerabilities))
+	for _, vuln := range osVersionResp.OSVersion.Vulnerabilities {
+		links[vuln.CVE] = vuln.DetailsLink
+	}
+	require.Equal(t, map[string]string{
+		"CVE-2021-1234": "https://nvd.nist.gov/vuln/detail/CVE-2021-1234",
+		"CVE-2021-1236": "",
+	}, links)
+
+	_, err = s.ds.InsertSoftwareVulnerability(t.Context(), fleet.SoftwareVulnerability{
+		SoftwareID: sw.ID,
+		CVE:        "CVE-2021-1237",
+	}, fleet.UbuntuOSVSource)
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SyncHostsSoftware(t.Context(), time.Now()))
+	var swResp getSoftwareResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/versions/%d", sw.ID), nil, http.StatusOK, &swResp)
+	links = make(map[string]string, len(swResp.Software.Vulnerabilities))
+	for _, vuln := range swResp.Software.Vulnerabilities {
+		links[vuln.CVE] = vuln.DetailsLink
+	}
+	require.Equal(t, map[string]string{
+		"CVE-2021-1235": "https://nvd.nist.gov/vuln/detail/CVE-2021-1235",
+		"CVE-2021-1237": "",
+	}, links)
 
 	// Known to Fleet via its match, but no hosts in "No team".
 	s.Do("GET", "/api/latest/fleet/vulnerabilities/CVE-2021-1236", nil, http.StatusNoContent, "fleet_id", "0")

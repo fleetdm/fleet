@@ -10,6 +10,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/crypto"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/jmoiron/sqlx"
@@ -110,7 +111,7 @@ func (ds *Datastore) GetCertificateTemplateByIdForHost(ctx context.Context, id u
 			certificate_authorities.challenge_encrypted AS scep_challenge_encrypted,
 			host_certificate_templates.status AS status,
 			COALESCE(BIN_TO_UUID(host_certificate_templates.uuid, true), '') AS uuid,
-			host_certificate_templates.fleet_challenge AS fleet_challenge
+			host_certificate_templates.fleet_challenge_encrypted AS fleet_challenge_encrypted
 		FROM certificate_templates
 		INNER JOIN certificate_authorities ON certificate_templates.certificate_authority_id = certificate_authorities.id
 		INNER JOIN host_certificate_templates
@@ -134,6 +135,13 @@ func (ds *Datastore) GetCertificateTemplateByIdForHost(ctx context.Context, id u
 				return nil, ctxerr.Wrap(ctx, err, "decrypting scep challenge")
 			}
 			template.SCEPChallenge = ptr.String(string(decryptedChallenge))
+		}
+		if template.FleetChallengeEncrypted != nil {
+			fleetChallenge, err := fleetcrypto.Decrypt(template.FleetChallengeEncrypted, ds.serverPrivateKey)
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "decrypting fleet challenge")
+			}
+			template.FleetChallenge = new(string(fleetChallenge))
 		}
 	} else {
 		// Ensure challenges are nil if not in delivered status
@@ -418,7 +426,7 @@ func (ds *Datastore) CreatePendingCertificateTemplatesForExistingHosts(
 		INSERT INTO host_certificate_templates (
 			host_uuid,
 			certificate_template_id,
-			fleet_challenge,
+			fleet_challenge_encrypted,
 			status,
 			operation_type,
 			name,
@@ -483,7 +491,7 @@ func (ds *Datastore) CreatePendingCertificateTemplatesForNewHost(
 			status = '%s',
 			operation_type = '%s',
 			retry_count = 0,
-			fleet_challenge = NULL,
+			fleet_challenge_encrypted = NULL,
 			not_valid_before = NULL,
 			not_valid_after = NULL,
 			serial = NULL,
@@ -508,7 +516,7 @@ func (ds *Datastore) ResendHostCertificateTemplate(ctx context.Context, hostID u
 			hosts h ON h.uuid = hct.host_uuid
 		SET
 			hct.uuid = UUID_TO_BIN(UUID(), true),
-			hct.fleet_challenge = NULL,
+			hct.fleet_challenge_encrypted = NULL,
 			hct.not_valid_before = NULL,
 			hct.not_valid_after = NULL,
 			hct.serial = NULL,
@@ -524,16 +532,14 @@ func (ds *Datastore) ResendHostCertificateTemplate(ctx context.Context, hostID u
 		DELETE c FROM
 			challenges c
 		INNER JOIN
-			host_certificate_templates hct ON hct.fleet_challenge = c.challenge
-		INNER JOIN
-			hosts h ON h.uuid = hct.host_uuid
+			hosts h ON h.uuid = c.host_uuid
 		WHERE
 			h.id = ? AND
-			hct.certificate_template_id = ?
+			c.profile_uuid = ?
 		`
 
 	if err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, deleteChallenge, hostID, templateID)
+		_, err := tx.ExecContext(ctx, deleteChallenge, hostID, certificateTemplateChallengeProfileUUID(templateID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting challenges associated with resent certificate template")
 		}

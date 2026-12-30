@@ -187,8 +187,8 @@ If using a self-signed certificate, your browser will warn you about the connect
 You'll see the Fleet setup screen. Follow the prompts to:
 
 1. Create your first admin account
-2. Configure your organization name
-3. Add your first device (optional)
+2. Enter your organization details
+3. Set the Fleet URL
 
 That's it! Fleet is running.
 
@@ -200,7 +200,7 @@ This deployment includes three services and one initialization container:
 
 **fleet-init** is a one-time setup container that fixes volume permissions before Fleet starts. Fleet runs as a non-root user (UID 100) for security, but Docker creates volumes owned by root. This container runs once, sets the correct ownership, and exits. You'll see it listed as "Exited (0)" when you run `docker compose ps -a`.
 
-**MySQL** stores all Fleet data (devices, policies, queries, users). The database persists in a Docker volume so your data survives restarts.
+**MySQL** stores all Fleet data (devices, policies, reports, users). The database persists in a Docker volume so your data survives restarts.
 
 **Redis** handles background jobs and caching. Fleet uses this for scheduling tasks and improving performance.
 

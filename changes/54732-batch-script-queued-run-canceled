@@ -1,0 +1,1 @@
+- Fixed batch script runs not finishing because hosts that had their run canceled counted as pending.

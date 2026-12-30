@@ -1,0 +1,13 @@
+{
+  "name": "Aegisub",
+  "slug": "aegisub/windows",
+  "package_identifier": "Aegisub.Aegisub",
+  "unique_identifier": "Aegisub",
+  "fuzzy_match_name": true,
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/aegisub_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/aegisub_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

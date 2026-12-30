@@ -1,0 +1,1 @@
+- Fixed the Add software page taking users to the software's page when a Fleet-maintained app or custom package finished adding after they had left the page. They now stay where they are and see the success message. Closing or reloading the tab while a Fleet-maintained app is being added now shows the browser's leave warning.

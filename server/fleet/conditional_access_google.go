@@ -77,7 +77,9 @@ type ConditionalAccessGoogleStatus struct {
 // and admin email live in the app config only: the registration is always for the
 // customer the config names.
 type ConditionalAccessGoogleIntegration struct {
-	// ProxyServerSecret authenticates this server with fleetdm.com and fleetdm.com with this server.
+	// ProxyServerSecret authenticates this server with fleetdm.com and fleetdm.com with this
+	// server. Until State says fleetdm.com confirmed the connection, it's only the secret
+	// of a connection this server started: see Registered and UnconfirmedSecret.
 	ProxyServerSecret string                       `db:"proxy_server_secret" json:"-"`
 	State             ConditionalAccessGoogleState `db:"state"`
 	// ErrorMessage is the reason the integration isn't connected, meant for the admin.
@@ -89,7 +91,9 @@ type ConditionalAccessGoogleIntegration struct {
 type ConditionalAccessGoogleState string
 
 const (
-	// ConditionalAccessGoogleStatePending is saved before registering with fleetdm.com.
+	// ConditionalAccessGoogleStatePending is saved while a connection to fleetdm.com is in
+	// progress. With a secret, the connection was started and fleetdm.com hasn't answered
+	// its finish: see UnconfirmedSecret.
 	ConditionalAccessGoogleStatePending            ConditionalAccessGoogleState = "pending"
 	ConditionalAccessGoogleStateDelegationFailed   ConditionalAccessGoogleState = "delegation_failed"
 	ConditionalAccessGoogleStateRegistrationFailed ConditionalAccessGoogleState = "registration_failed"
@@ -105,9 +109,21 @@ func (c *ConditionalAccessGoogleIntegration) AuthzType() string {
 	return "conditional_access_google"
 }
 
-// Registered reports whether this server is registered with fleetdm.com.
+// Registered reports whether this server is registered with fleetdm.com: it holds a
+// secret, and a state only a confirmed connection reaches.
 func (c *ConditionalAccessGoogleIntegration) Registered() bool {
-	return c != nil && c.ProxyServerSecret != ""
+	return c != nil && c.ProxyServerSecret != "" &&
+		(c.State == ConditionalAccessGoogleStateConnected || c.State == ConditionalAccessGoogleStateDelegationFailed)
+}
+
+// UnconfirmedSecret returns the secret of a connection started on fleetdm.com that this
+// server hasn't seen confirmed, or "". It's kept when the connection fails, so the next
+// attempt can ask fleetdm.com whether it completed after all.
+func (c *ConditionalAccessGoogleIntegration) UnconfirmedSecret() string {
+	if c == nil || (c.State != ConditionalAccessGoogleStatePending && c.State != ConditionalAccessGoogleStateRegistrationFailed) {
+		return ""
+	}
+	return c.ProxyServerSecret
 }
 
 var googleCustomerIDRegexp = regexp.MustCompile(`^C[0-9A-Za-z]{6,32}$`)

@@ -7,5 +7,6 @@
   "installer_type": "msi",
   "installer_scope": "machine",
   "default_categories": ["Security"],
-  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/mozilla-vpn_install.ps1"
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/mozilla-vpn_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/mozilla-vpn_uninstall.ps1"
 }

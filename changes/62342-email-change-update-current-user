@@ -1,0 +1,1 @@
+- Fixed My account still showing the old email address after an email change was confirmed, until the page was reloaded.

@@ -1,0 +1,10 @@
+{
+  "name": "Anomaly Hex",
+  "unique_identifier": "anomaly.hex",
+  "token": "anomaly-hex",
+  "installer_format": "dmg",
+  "slug": "anomaly-hex/darwin",
+  "default_categories": [
+    "Productivity"
+  ]
+}

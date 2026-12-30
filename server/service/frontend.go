@@ -18,6 +18,7 @@ import (
 	assetfs "github.com/elazarl/go-bindata-assetfs"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/server/bindata"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/klauspost/compress/gzhttp"
@@ -126,10 +127,12 @@ func ServeEndUserEnrollOTA(
 			return
 		}
 		appleManualEnrollmentBlocked := appCfg.MDM.OnlyAllowAppleBusinessEnrollment
+		// The setting is Premium-only; a value left on after a downgrade to Free is ignored.
+		androidManualEnrollmentBlocked := appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment && license.IsPremium(ctx)
 
 		errorMsg := r.URL.Query().Get("error")
 		if errorMsg != "" {
-			if err := renderEnrollPage(w, appCfg, urlPrefix, "", errorMsg, nonce, appleManualEnrollmentBlocked); err != nil {
+			if err := renderEnrollPage(w, appCfg, urlPrefix, "", errorMsg, nonce, appleManualEnrollmentBlocked, androidManualEnrollmentBlocked); err != nil {
 				herr(ctx, w, err.Error())
 			}
 			return
@@ -137,7 +140,7 @@ func ServeEndUserEnrollOTA(
 
 		enrollSecret := r.URL.Query().Get("enroll_secret")
 		if enrollSecret == "" {
-			if err := renderEnrollPage(w, appCfg, urlPrefix, "", "This URL is invalid. : Enroll secret is invalid. Please contact your IT admin.", nonce, appleManualEnrollmentBlocked); err != nil {
+			if err := renderEnrollPage(w, appCfg, urlPrefix, "", "This URL is invalid. : Enroll secret is invalid. Please contact your IT admin.", nonce, appleManualEnrollmentBlocked, androidManualEnrollmentBlocked); err != nil {
 				herr(ctx, w, err.Error())
 			}
 			return
@@ -182,7 +185,7 @@ func ServeEndUserEnrollOTA(
 		// been successfully completed (we have a cookie with the IdP account
 		// reference).
 
-		if err := renderEnrollPage(w, appCfg, urlPrefix, enrollSecret, "", nonce, appleManualEnrollmentBlocked); err != nil {
+		if err := renderEnrollPage(w, appCfg, urlPrefix, enrollSecret, "", nonce, appleManualEnrollmentBlocked, androidManualEnrollmentBlocked); err != nil {
 			herr(ctx, w, err.Error())
 			return
 		}
@@ -236,15 +239,16 @@ func generateEnrollOTAURL(fleetURL string, enrollSecret string) (string, error) 
 }
 
 type enrollPageData struct {
-	EnrollURL                    string
-	URLPrefix                    string
-	ErrorMessage                 string
-	AndroidMDMEnabled            bool
-	MacMDMEnabled                bool
-	AndroidFeatureEnabled        bool
-	CSPNonce                     string
-	AppleManualEnrollmentBlocked bool
-	NextSteps                    bool
+	EnrollURL                      string
+	URLPrefix                      string
+	ErrorMessage                   string
+	AndroidMDMEnabled              bool
+	MacMDMEnabled                  bool
+	AndroidFeatureEnabled          bool
+	CSPNonce                       string
+	AppleManualEnrollmentBlocked   bool
+	AndroidManualEnrollmentBlocked bool
+	NextSteps                      bool
 }
 
 func executeEnrollTemplate(w io.Writer, pageData enrollPageData) error {
@@ -270,20 +274,21 @@ func executeEnrollTemplate(w io.Writer, pageData enrollPageData) error {
 	return nil
 }
 
-func renderEnrollPage(w io.Writer, appCfg *fleet.AppConfig, urlPrefix, enrollSecret, errorMessage, nonce string, appleManualEnrollmentBlocked bool) error {
+func renderEnrollPage(w io.Writer, appCfg *fleet.AppConfig, urlPrefix, enrollSecret, errorMessage, nonce string, appleManualEnrollmentBlocked, androidManualEnrollmentBlocked bool) error {
 	enrollURL, err := generateEnrollOTAURL(urlPrefix, enrollSecret)
 	if err != nil {
 		return fmt.Errorf("generate enroll ota url: %w", err)
 	}
 	return executeEnrollTemplate(w, enrollPageData{
-		URLPrefix:                    urlPrefix,
-		EnrollURL:                    enrollURL,
-		ErrorMessage:                 errorMessage,
-		AndroidMDMEnabled:            appCfg.MDM.AndroidEnabledAndConfigured,
-		MacMDMEnabled:                appCfg.MDM.EnabledAndConfigured,
-		AndroidFeatureEnabled:        true,
-		CSPNonce:                     nonce,
-		AppleManualEnrollmentBlocked: appleManualEnrollmentBlocked,
+		URLPrefix:                      urlPrefix,
+		EnrollURL:                      enrollURL,
+		ErrorMessage:                   errorMessage,
+		AndroidMDMEnabled:              appCfg.MDM.AndroidEnabledAndConfigured,
+		MacMDMEnabled:                  appCfg.MDM.EnabledAndConfigured,
+		AndroidFeatureEnabled:          true,
+		CSPNonce:                       nonce,
+		AppleManualEnrollmentBlocked:   appleManualEnrollmentBlocked,
+		AndroidManualEnrollmentBlocked: androidManualEnrollmentBlocked,
 	})
 }
 
@@ -298,7 +303,7 @@ func initiateOTAEnrollSSO(svc fleet.Service, w http.ResponseWriter, r *http.Requ
 	if r.URL.Query().Get("byod") == "true" {
 		requestURL += "&byod=true"
 	}
-	ssnID, ssnDurationSecs, idpURL, err := svc.InitiateMDMSSO(r.Context(), fleet.SSOInitiatorOTAEnroll, requestURL, "", nil)
+	ssnID, ssnDurationSecs, idpURL, err := svc.InitiateMDMSSO(r.Context(), fleet.SSOInitiatorOTAEnroll, requestURL, "", "", nil)
 	if err != nil {
 		return err
 	}

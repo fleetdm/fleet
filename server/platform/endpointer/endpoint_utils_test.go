@@ -850,3 +850,36 @@ func TestMakeDecoderKeepsBodyRequirementForTaggedSkippedFields(t *testing.T) {
 	_, err = decode(t.Context(), r)
 	require.ErrorContains(t, err, `Expected Content-Type "application/json"`)
 }
+
+// TestMakeDecoderAlignsRequestContext proves MakeDecoder attaches the enriched
+// ctx to r before dispatching, so decoder helpers that only receive *http.Request
+// (e.g. hostListOptionsFromRequest in the service layer) read the right ctx via
+// r.Context(). Without this, logging.WithExtras attachments silently drop.
+func TestMakeDecoderAlignsRequestContext(t *testing.T) {
+	type ctxKey string
+	const key ctxKey = "sentinel"
+
+	type captureReq struct {
+		Captured string `url:"capture"`
+	}
+
+	var seen context.Context
+	captureParse := func(urlTagValue string, r *http.Request, field reflect.Value) (bool, error) {
+		if urlTagValue == "capture" {
+			seen = r.Context()
+			field.SetString("ok")
+			return true, nil
+		}
+		return false, nil
+	}
+
+	decoder := MakeDecoder(captureReq{}, defaultJSONUnmarshal, captureParse, nil, nil, nil, -1)
+
+	ctx := context.WithValue(t.Context(), key, "present")
+	r := httptest.NewRequest("GET", "/", nil)
+	_, err := decoder(ctx, r)
+	require.NoError(t, err)
+
+	require.NotNil(t, seen)
+	require.Equal(t, "present", seen.Value(key), "r.Context() inside decoder should carry the outer ctx value")
+}

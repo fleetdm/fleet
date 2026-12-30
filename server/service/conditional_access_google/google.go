@@ -69,11 +69,15 @@ func newCloudIdentity(ctx context.Context, creds Credentials, logger *slog.Logge
 	}
 
 	endpoint := dev_mode.Env(EndpointOverrideEnv)
+	scope := cloudidentity.CloudIdentityDevicesScope
+	if creds.ReadOnly {
+		scope = DevicesReadOnlyScope
+	}
 	conf := &jwt.Config{
 		Email:        key.ClientEmail,
 		PrivateKey:   []byte(key.PrivateKey),
 		PrivateKeyID: key.PrivateKeyID,
-		Scopes:       []string{cloudidentity.CloudIdentityDevicesScope},
+		Scopes:       []string{scope},
 		TokenURL:     tokenURL(endpoint),
 		Subject:      creds.AdminEmail,
 	}
@@ -283,6 +287,8 @@ type serviceAccountKey struct {
 	ClientEmail  string `json:"client_email"`
 	PrivateKeyID string `json:"private_key_id"`
 	PrivateKey   string `json:"private_key"`
+
+	rsaKey *rsa.PrivateKey
 }
 
 func parseServiceAccountKey(b []byte) (*serviceAccountKey, error) {
@@ -296,9 +302,11 @@ func parseServiceAccountKey(b []byte) (*serviceAccountKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the service account key: %w", err)
 	}
-	if _, ok := privateKey.(*rsa.PrivateKey); !ok {
+	rsaKey, ok := privateKey.(*rsa.PrivateKey)
+	if !ok {
 		return nil, errors.New("read the service account key: private_key is not an RSA key")
 	}
+	key.rsaKey = rsaKey
 	return &key, nil
 }
 

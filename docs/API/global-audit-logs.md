@@ -1034,6 +1034,7 @@ This activity contains the following field:
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [locked_host](#locked-host)
 - [unlocked_host](#unlocked-host)
+- [viewed_host_unlock_pin](#viewed-host-unlock-pin)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
 - [reset_host](#reset-host)
@@ -1287,7 +1288,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
+Generated when a user sends a request to unlock a host. For macOS hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1301,6 +1302,25 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "host_platform": "darwin"
+}
+```
+
+### viewed_host_unlock_pin
+
+Generated when a user views the unlock PIN for a locked Android host. Unlocking an Android host doesn't send a command to the host. Instead, Fleet returns the PIN set when the host was locked, and the end user enters it on the host to unlock.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's Pixel 9",
+  "host_platform": "android"
 }
 ```
 
@@ -3805,6 +3825,7 @@ This activity contains the following fields:
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software is available for installation by the end user.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3818,6 +3839,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_title_id": 2234,
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3883,6 +3905,7 @@ This activity contains the following fields:
 - "fleet_name": Name of the fleet to which this software was added. `null` if it was added to no fleet.
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software was available for installation by the end user.
+- "software_display_name": Custom name that's displayed in the UI as of the time of delete. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3896,6 +3919,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_icon_url": "",
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3916,6 +3940,7 @@ Generated when an App Store app is added to Fleet.
 This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
 - "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
@@ -3939,6 +3964,7 @@ This activity contains the following fields:
 {
   "software_title": "Slack",
   "software_title_id": 123,
+  "software_display_name": "Slack (work)",
   "app_store_id": "618783545",
   "platform": "ios",
   "vpp_token": {

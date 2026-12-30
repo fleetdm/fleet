@@ -2,7 +2,7 @@
   "name": "Grok Build",
   "slug": "cursor/windows",
   "package_identifier": "Anysphere.Cursor",
-  "unique_identifier": "Grok Build",
+  "unique_identifier": "Cursor",
   "exists_query": "SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere';",
   "open_process_names": ["cursor.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/cursor_install.ps1",

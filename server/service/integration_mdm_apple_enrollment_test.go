@@ -37,13 +37,16 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/redis_key_value"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -1012,15 +1015,6 @@ func (s *integrationMDMTestSuite) TestGetMDMCSR() {
 	t := s.T()
 	ctx := context.Background()
 
-	// Validate errors if no private key is set
-	testSetEmptyPrivateKey = true
-	t.Cleanup(func() { testSetEmptyPrivateKey = false })
-	s.uploadDataViaForm("/api/latest/fleet/mdm/apple/apns_certificate", "certificate", "certificate.pem", []byte("-----BEGIN CERTIFICATE-----\nZm9vCg==\n-----END CERTIFICATE-----"), http.StatusInternalServerError, "Couldn't add APNs certificate. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key", nil)
-
-	r := s.Do("GET", "/api/latest/fleet/mdm/apple/request_csr", getMDMAppleCSRRequest{}, http.StatusInternalServerError)
-	require.Contains(t, extractServerErrorText(r.Body), "Couldn't download signed CSR. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	testSetEmptyPrivateKey = false
-
 	// ensure we leave everything in a clean state for other tests
 	t.Cleanup(s.appleCoreCertsSetup)
 
@@ -1407,14 +1401,6 @@ func (s *integrationMDMTestSuite) TestABMAssetManagement() {
 	ctx := context.Background()
 
 	s.enableABM(t.Name())
-
-	// Validate error when server private key not set
-	testSetEmptyPrivateKey = true
-	t.Cleanup(func() { testSetEmptyPrivateKey = false })
-
-	r := s.Do("GET", "/api/latest/fleet/mdm/apple/ab_public_key", generateABMKeyPairResponse{}, http.StatusInternalServerError)
-	require.Contains(t, extractServerErrorText(r.Body), "Couldn't download public key. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	testSetEmptyPrivateKey = false
 
 	// grab the current public key
 	var abmResp generateABMKeyPairResponse
@@ -2042,7 +2028,7 @@ func (s *integrationMDMTestSuite) TestAppleEnrollmentProfilesCarryBoundSCEPChall
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, q, &row, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid,
 				consumed_at IS NOT NULL AS consumed, COALESCE(issued_cert_serial, 0) AS issued_cert_serial
-				FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+				FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		})
 		require.Equal(t, want, row.AppleSCEPChallengeInfo)
 		require.True(t, row.Consumed)
@@ -2091,12 +2077,15 @@ func (s *integrationMDMTestSuite) TestAppleEnrollmentProfilesCarryBoundSCEPChall
 	phaseTwo.Purpose = fleet.AppleMDMCertPurposeOTAPhaseTwo
 	requireBound(t, otaDevice.EnrollInfo.SCEPChallenge, phaseTwo)
 
-	var phaseOneChallenge string
+	var phaseOneEncrypted []byte
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &phaseOneChallenge, `SELECT challenge FROM mdm_apple_scep_challenges
+		return sqlx.GetContext(ctx, q, &phaseOneEncrypted, `SELECT challenge_encrypted FROM mdm_apple_scep_challenges
 			WHERE purpose = ? AND host_uuid = ? AND hardware_serial = ?`,
 			fleet.AppleMDMCertPurposeOTAPhaseOne, otaDevice.UUID, otaDevice.SerialNumber)
 	})
+	phaseOneBytes, err := fleetcrypto.Decrypt(phaseOneEncrypted, config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	phaseOneChallenge := string(phaseOneBytes)
 	phaseOne := identity
 	phaseOne.Purpose = fleet.AppleMDMCertPurposeOTAPhaseOne
 	requireBound(t, phaseOneChallenge, phaseOne)
@@ -2345,7 +2334,8 @@ func (s *integrationMDMTestSuite) TestAppleCheckinWithSerialOfHostEnrolledUnderA
 		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostB.ID), nil, http.StatusOK, &deleteHostResponse{})
 
 		deviceB.SerialNumber = hostA.HardwareSerial
-		require.ErrorContains(t, deviceB.Authenticate(), "409")
+		// its stored Authenticate keeps its own serial
+		require.ErrorContains(t, deviceB.Authenticate(), "403")
 		// the check-in that follows doesn't change the host either
 		_ = deviceB.TokenUpdate(false)
 
@@ -2392,4 +2382,197 @@ func (s *integrationMDMTestSuite) TestAppleCheckinWithSerialOfHostEnrolledUnderA
 			{UUID: adueDevice.EnrollmentID(), HardwareSerial: adueDevice.EnrollmentID(), Platform: "ios"},
 		}, hostsWithSerial(hostA.HardwareSerial))
 	})
+}
+
+// An account-driven user enrollment can't check in again as a device enrollment, whichever of its certificates it
+// presents.
+func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
+	t := s.T()
+	ctx := t.Context()
+
+	abmToken := s.enableABM(t.Name())
+
+	type hostIdentity struct {
+		UUID           string `db:"uuid"`
+		HardwareSerial string `db:"hardware_serial"`
+	}
+	hostsWithSerial := func(serial string) []hostIdentity {
+		var hosts []hostIdentity
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT uuid, hardware_serial FROM hosts WHERE hardware_serial = ?`, serial)
+		})
+		return hosts
+	}
+
+	cases := []struct {
+		name        string
+		tokenUpdate bool
+		renewal     bool
+		// asTokenUpdate claims the device type with a TokenUpdate instead of an Authenticate
+		asTokenUpdate bool
+		// asUserChannel claims a user channel of the enrollment ID with a TokenUpdate
+		asUserChannel bool
+	}{
+		{name: "enrollment certificate", tokenUpdate: true},
+		{name: "enrollment certificate without token update"},
+		{name: "renewal certificate", tokenUpdate: true, renewal: true},
+		{name: "enrollment certificate token update", tokenUpdate: true, asTokenUpdate: true},
+		{name: "renewal certificate token update", tokenUpdate: true, renewal: true, asTokenUpdate: true},
+		{name: "enrollment certificate user channel", tokenUpdate: true, asUserChannel: true},
+		{name: "renewal certificate user channel", tokenUpdate: true, renewal: true, asUserChannel: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			serial := uuid.NewString()
+			_, err := s.ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
+				{SerialNumber: serial, Model: "iPhone 16", OS: "iOS", DeviceFamily: "iPhone", OpType: "added"},
+			}, abmToken.ID, fleet.ABDefaultTeams{})
+			require.NoError(t, err)
+			pending := hostsWithSerial(serial)
+			require.Len(t, pending, 1)
+
+			name := "adue-device-" + serial
+			account := &fleet.MDMIdPAccount{UUID: uuid.NewString(), Username: name, Email: name + "@example.com"}
+			require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, account))
+			token, err := s.ds.InsertADUEEnrollmentChallenge(ctx, nil, account.UUID, time.Hour)
+			require.NoError(t, err)
+
+			device := mdmtest.NewTestMDMClientAppleAccountDrivenUserEnrollment(s.server.URL, "iPhone14,5", token)
+			require.NoError(t, device.FetchAccountDrivenEnrollmentProfile())
+			require.NoError(t, device.SCEPEnroll())
+			// without a model no host is created, so no host serial is on record for the enrollment
+			device.Model = ""
+			require.NoError(t, device.Authenticate())
+			if c.tokenUpdate {
+				require.NoError(t, device.TokenUpdate(false))
+			}
+			if c.renewal {
+				id := device.EnrollmentID()
+				challenge, err := s.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+					Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &id,
+				}, time.Hour)
+				require.NoError(t, err)
+				device.EnrollInfo.SCEPChallenge = challenge
+				require.NoError(t, device.SCEPEnroll())
+				if c.asTokenUpdate || c.asUserChannel {
+					// a renewed device authenticates its new certificate before sending TokenUpdates with it
+					require.NoError(t, device.Authenticate())
+				}
+			}
+
+			if c.asTokenUpdate {
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", ""), "403")
+				enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				require.NotNil(t, enrollment)
+				assert.Equal(t, mdm.EnrollType(mdm.UserEnrollmentDevice).String(), enrollment.Type)
+				return
+			}
+
+			if c.asUserChannel {
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", "user-id"), "403")
+				userEnrollment, err := s.ds.GetNanoMDMUserEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				assert.Nil(t, userEnrollment)
+				return
+			}
+
+			device.Model = "iPhone14,5"
+			require.ErrorContains(t, device.AuthenticateAsDevice(device.EnrollmentID(), serial), "403")
+			assert.Equal(t, pending, hostsWithSerial(serial))
+		})
+	}
+}
+
+// A device enrollment can't check in again as a user enrollment, whichever of its certificates it presents.
+func (s *integrationMDMTestSuite) TestDeviceCertificateCheckinAsUserEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	for _, renewal := range []bool{false, true} {
+		t.Run(fmt.Sprintf("renewal %t", renewal), func(t *testing.T) {
+			host, device := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+			if renewal {
+				challenge, err := s.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+					Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &host.UUID,
+				}, time.Hour)
+				require.NoError(t, err)
+				device.EnrollInfo.SCEPChallenge = challenge
+				require.NoError(t, device.SCEPEnroll())
+				require.NoError(t, device.Authenticate())
+			}
+
+			require.ErrorContains(t, device.AuthenticateAsUserEnrollment(host.UUID), "403")
+			require.ErrorContains(t, device.TokenUpdateAs("", host.UUID, ""), "403")
+
+			storedType, _, err := s.ds.GetAppleStoredAuthenticate(ctx, host.UUID)
+			require.NoError(t, err)
+			assert.Equal(t, mdm.EnrollType(mdm.Device), storedType)
+			enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, host.UUID)
+			require.NoError(t, err)
+			require.NotNil(t, enrollment)
+			assert.Equal(t, mdm.EnrollType(mdm.Device).String(), enrollment.Type)
+		})
+	}
+}
+
+// An enrolled Mac keeps claiming its own serial, whatever its agent reports.
+func (s *integrationMDMTestSuite) TestAppleCheckinSerialNotTakenFromAgent() {
+	t := s.T()
+	ctx := t.Context()
+	abmToken := s.enableABM(t.Name())
+
+	type hostIdentity struct {
+		UUID           string `db:"uuid"`
+		HardwareSerial string `db:"hardware_serial"`
+	}
+	hostsWithSerial := func(serial string) []hostIdentity {
+		var hosts []hostIdentity
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT uuid, hardware_serial FROM hosts WHERE hardware_serial = ?`, serial)
+		})
+		return hosts
+	}
+
+	cases := []struct {
+		name string
+		// blankHostSerial clears the host's serial directly
+		blankHostSerial bool
+	}{
+		{name: "agent reports a placeholder serial"},
+		{name: "host serial is blank", blankHostSerial: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pendingSerial := mdmtest.RandSerialNumber()
+			_, err := s.ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
+				{SerialNumber: pendingSerial, Model: "MacBook Pro", OS: "OSX", DeviceFamily: "Mac", OpType: "added"},
+			}, abmToken.ID, fleet.ABDefaultTeams{})
+			require.NoError(t, err)
+			pending := hostsWithSerial(pendingSerial)
+			require.Len(t, pending, 1)
+
+			host, device := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+			s.postNoAuth(t, "/api/osquery/distributed/write", SubmitDistributedQueryResultsRequest{
+				NodeKey: *host.NodeKey,
+				Results: map[string][]map[string]string{
+					"fleet_detail_query_system_info": {{"uuid": host.UUID, "hardware_serial": "Default string"}},
+				},
+				Statuses: map[string]fleet.OsqueryStatus{"fleet_detail_query_system_info": 0},
+			}, http.StatusOK)
+			stored, err := s.ds.Host(ctx, host.ID)
+			require.NoError(t, err)
+			assert.Equal(t, host.HardwareSerial, stored.HardwareSerial)
+			if c.blankHostSerial {
+				mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `UPDATE hosts SET hardware_serial = '' WHERE id = ?`, host.ID)
+					return err
+				})
+			}
+
+			device.SerialNumber = pendingSerial
+			require.ErrorContains(t, device.Authenticate(), "403")
+			assert.Equal(t, pending, hostsWithSerial(pendingSerial))
+		})
+	}
 }

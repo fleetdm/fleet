@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	osuser "os/user"
-	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/user"
 )
@@ -52,17 +51,5 @@ func GetIDTokenAsLoggedInUser(ctx context.Context, r Request) (string, error) {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("run entra-device-token: %w: %s", err, lastLine(stderr.String()))
 	}
-	token := lastLine(stdout.String())
-	if strings.Count(token, ".") != 2 || strings.ContainsAny(token, " \t{") {
-		return "", fmt.Errorf("run entra-device-token: unexpected output: %s", lastLine(stderr.String()))
-	}
-	return token, nil
-}
-
-func lastLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
-		return s[i+1:]
-	}
-	return s
+	return tokenFromOutput(stdout.String(), stderr.String())
 }

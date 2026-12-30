@@ -205,6 +205,38 @@ describe("getButtonActionState helper function", () => {
     expect(result.installTooltip).toBeUndefined();
     expect(result.uninstallTooltip).toBeUndefined();
   });
+
+  // Microsoft Store apps install via fleetd scripts, not MDM. Script gating
+  // applies and the MDM gate does not.
+  const msStoreAppStoreApp = createMockHostAppStoreApp({ platform: "windows" });
+
+  it("gates a Microsoft Store app on host scripts, not MDM", () => {
+    const scriptsOff = getActionButtonState({
+      hostScriptsEnabled: false,
+      status: null,
+      appStoreApp: msStoreAppStoreApp,
+      softwareId: 1,
+      softwarePackage: null,
+      hostMDMEnrolled: false,
+      installedVersionsDetected: false,
+    });
+    expect(scriptsOff.installDisabled).toBe(true);
+    expect(scriptsOff.installTooltip).toBe("To install, turn on host scripts.");
+
+    const scriptsOnMdmOff = getActionButtonState({
+      hostScriptsEnabled: true,
+      status: null,
+      appStoreApp: msStoreAppStoreApp,
+      softwareId: 1,
+      softwarePackage: null,
+      hostMDMEnrolled: false,
+      installedVersionsDetected: false,
+    });
+    expect(scriptsOnMdmOff.installDisabled).toBe(false);
+    expect(scriptsOnMdmOff.uninstallDisabled).toBe(false);
+    expect(scriptsOnMdmOff.installTooltip).toBeUndefined();
+  });
+
   it.each(["ios", "ipados", "tvos"] as const)(
     "doesn't need host scripts to install an in-house app on %s",
     (platform) => {
@@ -1177,6 +1209,35 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
 
     expect(screen.queryByText("Uninstall")).not.toBeInTheDocument();
     expect(screen.queryByText("How to open")).toBeInTheDocument();
+  });
+
+  it("renders Reinstall and Uninstall for an installed Microsoft Store app", () => {
+    render(
+      <HostInstallerActionCell
+        software={{
+          ...createMockHostSoftware({
+            package: null,
+            app_store_app: createMockHostAppStoreApp({ platform: "windows" }),
+            source: "programs",
+          }),
+          status: "installed",
+          ui_status: "installed",
+        }}
+        onClickInstallAction={noop}
+        onClickUninstallAction={noop}
+        baseClass={baseClass}
+        hostScriptsEnabled
+      />
+    );
+
+    const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
+    expect(installBtn).toHaveTextContent("Reinstall");
+    const uninstallBtn = screen.getByTestId(
+      `${baseClass}__uninstall-button--test`
+    );
+    expect(uninstallBtn).toHaveTextContent("Uninstall");
+    expect(installBtn.closest("button")).not.toBeDisabled();
+    expect(uninstallBtn.closest("button")).not.toBeDisabled();
   });
 
   it.each([["installed" as const], ["recently_installed" as const]])(

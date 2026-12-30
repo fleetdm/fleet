@@ -1,0 +1,11 @@
+{
+  "name": "Zoom VDI Workplace",
+  "slug": "zoom-vdi-workplace/windows",
+  "package_identifier": "Zoom.Zoom.VDI",
+  "unique_identifier": "Zoom VDI Workplace (64-bit)",
+  "program_publisher": "Zoom Communications, Inc.",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Communication"]
+}

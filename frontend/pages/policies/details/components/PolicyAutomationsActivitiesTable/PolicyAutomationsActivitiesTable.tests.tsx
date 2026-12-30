@@ -82,6 +82,33 @@ describe("getAutomationRunDisplayName", () => {
     );
   });
 
+  it("prefers the display-name override over the raw title on software success and failure", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "success",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+          },
+        })
+      )
+    ).toBe("Software installed (1Password (renamed by admin))");
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "error",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+          },
+        })
+      )
+    ).toBe("Software failed (1Password (renamed by admin))");
+  });
+
   it("labels a patch-when-closed skip as skipped, not failed", () => {
     expect(
       getAutomationRunDisplayName(
@@ -95,6 +122,22 @@ describe("getAutomationRunDisplayName", () => {
         })
       )
     ).toBe("Patch skipped (1Password)");
+  });
+
+  it("prefers the display-name override on a patch-skipped row", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "error",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+            skipped_install: true,
+          },
+        })
+      )
+    ).toBe("Patch skipped (1Password (renamed by admin))");
   });
 
   it("labels a successful notify as 'Notified end user' and a failure as 'Failed to notify'", () => {
@@ -147,6 +190,85 @@ describe("getAutomationRunDisplayName", () => {
         123
       )
     ).toBe("Notified end user (Slack)");
+  });
+
+  it("prefers details.software[i].display_name over the paired software_titles[i]", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+            ],
+            software_titles: ["1Password"],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (1Password (renamed by admin))");
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "error",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+            ],
+            software_titles: ["1Password"],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Failed to notify (1Password (renamed by admin))");
+  });
+
+  it("picks the display_name paired with currentPolicyId on a multi-title notify", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+              { title: "Slack", display_name: "Slack (renamed by admin)" },
+            ],
+            policy_ids: [222, 123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (Slack (renamed by admin))");
+  });
+
+  it("falls back to the raw title when software[i].display_name is empty", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [{ title: "1Password" }],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (1Password)");
   });
 
   it("falls back to the first title when policy_ids and software_titles are desynced", () => {
@@ -604,6 +726,49 @@ describe("PolicyAutomationsActivitiesTable", () => {
     expect(policiesAPI.getAutomationActivities).toHaveBeenCalledWith(
       expect.objectContaining({ query: "Anna's MacBook Pro" })
     );
+  });
+
+  it("fetches the given host's runs by id only, showing its name in the search", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity()], 1)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        initialSearchQuery="Anna's MacBook Pro"
+        hostId={42}
+      />
+    );
+
+    await waitFor(() =>
+      expect(policiesAPI.getAutomationActivities).toHaveBeenCalledWith(
+        expect.objectContaining({ query: undefined, hostId: 42 })
+      )
+    );
+    expect(screen.getByPlaceholderText("Search hosts")).toHaveValue(
+      "Anna's MacBook Pro"
+    );
+  });
+
+  it("keeps the search and filtered empty state for a host with no runs", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([], 0)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        hostId={42}
+      />
+    );
+
+    expect(
+      await screen.findByText("No automation runs match your filters")
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search hosts")).toBeInTheDocument();
   });
 
   it("reports search changes", async () => {

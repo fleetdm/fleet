@@ -214,23 +214,26 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-quit_and_track_application 'com.electron.wispr-flow' || exit 1
 rm -rf "$APPDIR/.Wispr Flow.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR/.Wispr Flow.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Wispr Flow.app.fleet-new" || ! cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR/.Wispr Flow.app.fleet-new/Wispr Flow.app"; then
 	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.electron.wispr-flow' || { rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Wispr Flow.app" ] && ! mv "$APPDIR/Wispr Flow.app" "$TMPDIR/Wispr Flow.app.bkp"; then
 	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Wispr Flow.app.fleet-new" "$APPDIR/Wispr Flow.app"; then
+if ! mv "$APPDIR/.Wispr Flow.app.fleet-new/Wispr Flow.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
-	if [ -d "$TMPDIR/Wispr Flow.app.bkp" ]; then
+	if [ -e "$APPDIR/Wispr Flow.app" ]; then
+		echo "Wispr Flow.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Wispr Flow.app.bkp" ]; then
 		mv "$TMPDIR/Wispr Flow.app.bkp" "$APPDIR/Wispr Flow.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Wispr Flow.app.fleet-new"
 
 target_user=$(stat -f "%Su" /dev/console)
 if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginwindow" || "$target_user" == "_mbsetupuser" ]]; then

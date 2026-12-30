@@ -135,7 +135,7 @@ func TestReconcileHostNameEnforcementOnEnrollment(t *testing.T) {
 
 	t.Run("reset reconciles with the upserted host id", func(t *testing.T) {
 		ds := new(mock.Store)
-		ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+		ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 			mdmHost.ID = hostID
 			return nil
 		}
@@ -183,7 +183,7 @@ func TestReconcileHostNameEnforcementOnEnrollment(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				ds := new(mock.Store)
 				var got fleet.PersonalEnrollmentType
-				ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+				ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 					got = personalType
 					mdmHost.ID = hostID
 					return nil

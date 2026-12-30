@@ -57,7 +57,7 @@ To reinstall fleetd on one Mac, send the same command with `fleetctl`.
     fleetctl mdm run-command --hosts=HOST_IDENTIFIER --payload=install-fleetd.xml
     ```
 
-3. If one-time enroll secrets are on, go to the host's **Host details > OS settings** and select **Resend** next to the "Fleetd configuration" profile.
+3. If one-time enroll secrets are on, go to the host's **Host details > Controls** and select **Resend** next to the "Fleetd configuration" profile.
 
 > There's also a community-built macOS app, [Fleet Agent Installer](https://github.com/spalmesano0/FleetAgentInstaller), that sends this command for you.
 
@@ -66,7 +66,7 @@ To reinstall fleetd on one Mac, send the same command with `fleetctl`.
 The Fleet API doesn't return a Windows host's last MDM check-in, so the automatic check above is macOS only. To reinstall fleetd on a Windows host, send it two MDM commands.
 
 1. Get the current fleetd installer URL and hash from [`meta.json`](https://download.fleetdm.com/stable/meta.json). Use `fleetd_base_msi_url` and `fleetd_base_msi_sha256`. The hash changes with each fleetd release, so don't reuse an old one.
-2. Get your fleet's enroll secret. Go to **Hosts**, select the fleet, and select **Manage enroll secret**.
+2. Get your fleet's enroll secret. Go to **Hosts**, select the fleet, then select the settings (gear) icon > **Enroll secrets**.
 3. Save this command as `add-fleetd.xml`:
 
     ```xml

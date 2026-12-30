@@ -1,0 +1,1 @@
+- Added reporting an Entra-signed device token on Windows when Microsoft Entra conditional access is enabled, using the Entra SSO cookie of the user logged in to Windows.

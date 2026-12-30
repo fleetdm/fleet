@@ -1,8 +1,9 @@
 {
   "name": "KNIME Analytics Platform",
   "slug": "knime/windows",
-  "package_identifier": "Knime.AnalyticsPlatform.LTS",
+  "latest_installer_url": "https://download.knime.org/analytics-platform/win/knime-latest-installer-win32.win32.x86_64.exe",
   "unique_identifier": "KNIME Analytics Platform",
+  "program_publisher": "KNIME AG",
   "open_process_names": ["knime.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",

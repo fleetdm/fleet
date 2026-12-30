@@ -13,7 +13,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/io"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/msrc"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/msrc/parsed"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 func panicif(err error) {
@@ -41,7 +41,11 @@ func main() {
 	ctx := context.Background()
 
 	githubHttp := fleethttp.NewGithubClient()
-	ghAPI := io.NewGitHubClient(githubHttp, github.NewClient(githubHttp).Repositories, wd)
+	ghClient, err := github.NewClient(github.WithHTTPClient(githubHttp))
+	if err != nil {
+		panic(err)
+	}
+	ghAPI := io.NewGitHubClient(githubHttp, ghClient.Repositories, wd)
 
 	msrcHttp := fleethttp.NewClient(fleethttp.WithNoTimeout())
 	msrcAPI := msrc.NewMSRCClient(msrcHttp, inPath, msrc.MSRCBaseURL)

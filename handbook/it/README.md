@@ -8,7 +8,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 | Role                                    | Contributor(s)
 |:----------------------------------------|:----------------------------------------------------------------------|
 | VP of IT Strategy                 | [Allen Houchins](https://www.linkedin.com/in/allenhouchins/) _([@allenhouchins](https://github.com/allenhouchins))_
-| Content Specialist | [Irena Reedy](https://www.linkedin.com/in/irena-reedy-520ab9354/) _([@irenareedy](https://github.com/irenareedy))_
+| Marketing Coordinator | [Irena Reedy](https://www.linkedin.com/in/irena-reedy-520ab9354/) _([@irenareedy](https://github.com/irenareedy))_
 | IT Support Administrator             | [Andrea Pepper](https://www.linkedin.com/in/lppepper/) _([@lppepper2](https://github.com/lppepper2))_ 
 | Windows Technical Marketing Engineer | [Deelan Sabido](https://www.linkedin.com/in/deelansabido/) _([@d-sabido](https://github.com/d-sabido))_
 | Technical Education Lead | [Dave Siederer](https://www.linkedin.com/in/siederer/) _([@ds0x](https://github.com/ds0x))_
@@ -24,7 +24,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 
 ## Responsibilities
 
-The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Content Specialist responsibilities, see the [Product Marketing](https://fleetdm.com/handbook/marketing#team) page.
+The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Marketing Coordinator responsibilities, see the [Product Marketing](https://fleetdm.com/handbook/marketing#team) page.
 
 
 ### Register a domain for Fleet
@@ -102,6 +102,16 @@ To see devices that are ready to ship, open **Hosts** in dogfood and [filter by 
 | Label Generated, Retrieval In Transit, Return Initiated | A return is underway or the device is on its way back to the warehouse. |
 | Not Returned, Lost In Transit | The device didn't make it back to the warehouse. |
 | Disposal Initiated, Delivered For Disposal, Disposed, Device Resold, Returned To Vendor, Transferred Ownership, Returned | No longer in Fleet's inventory, or on its way out. |
+
+
+### Monitor compliance tests
+
+1. Every Monday, log in to Vanta and create GitHub issues for any tests that are due or need remediation in the next 3 weeks.    
+2. To do this, access "Tests" on the left side menu.  This will provide a status report of the tests, when they are due, and who the DRI is.  
+3. Click on a test, then click on "Tasks".  
+4. Click on "Create task." Then, "Create GitHub issue."
+5. This will bring you to a screen where you can select the appropriate DRIs and GitHub labels (multiple, if necessary, but always include the ":help-it" label). Vanta will auto-populate the issue with a brief description of the test due and what needs to be remediated. You can manually add details if necessary.
+6. Follow up with the DRI of each issue daily until it's resolved. As needed, loop in their manager, Fleet's CTO, or the Head of IT. If the test is within 3 days of being overdue, DM the fleetie and their manager, asking to have the issue prioritized and completed before the due date.
 
 
 ### Review third-party app access requests
@@ -247,9 +257,6 @@ Please see [handbook/people#convert-a-fleetie-to-a-consultant](https://fleetdm.c
 
 ##### Review Fleet's US company benefits
 Please see [handbook/people#review-Fleets-us-company-benefits](https://fleetdm.com/handbook/people#review-Fleets-us-company-benefits)
-
-##### Monitor compliance tests
-Please see [handbook/people#monitor-compliance-tests](https://fleetdm.com/handbook/people#monitor-compliance-tests)
 
 
 <meta name="maintainedBy" value="allenhouchins">

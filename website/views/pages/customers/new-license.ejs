@@ -93,6 +93,9 @@
         </cloud-error>
         <ajax-button purpose="submit-button" spinner="true" :syncing="syncing" class="btn btn-block btn-lg btn-primary mt-4">Checkout</ajax-button>
       </ajax-form>
+      <cloud-error purpose="cloud-error" v-else-if="cloudError === 'tooManyHosts'">
+        <p>Self-service licenses are available for fewer than 500 hosts. Please <a href="/contact?talkToUs">talk to us</a> to complete your order.</p>
+      </cloud-error>
       <cloud-error purpose="cloud-error" v-else-if="cloudError">
         <p class="mb-3 text-bold text-strong">An error has occurred while processing your request.</p>
         <p class="mb-2">We're sorry that this happened. A human has been informed of this error and is looking into it.</p>
