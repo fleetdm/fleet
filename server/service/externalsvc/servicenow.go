@@ -27,8 +27,9 @@ const (
 	serviceNowPageSize     = 1000
 	serviceNowMaxAttempts  = 4
 	serviceNowMaxRetryWait = 30 * time.Second
-	// A page of 1,000 rows or the result of 1,000 records is a few hundred KB.
-	serviceNowMaxResponseSize = 32 << 20
+	// A page of 1,000 rows is about 0.5 MB, and a write result is 0.5 to 1 KB per
+	// record, so callers should send at most about 500 records per write.
+	serviceNowMaxResponseSize = 2 << 20
 )
 
 type ServiceNow struct {
