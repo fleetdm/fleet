@@ -17305,6 +17305,9 @@ func testWithHostLock(t *testing.T, ds *Datastore) {
 	defer func() { ds.hostLockSlots = originalSlots }()
 	entered := make(chan struct{})
 	release := make(chan struct{})
+	// Called once here and deferred too, so a failed assertion can't leave the callback holding its host row.
+	releaseFirst := sync.OnceFunc(func() { close(release) })
+	defer releaseFirst()
 	firstDone := make(chan error, 1)
 	secondDone := make(chan error, 1)
 	secondEntered := make(chan struct{})
@@ -17315,7 +17318,11 @@ func testWithHostLock(t *testing.T, ds *Datastore) {
 			return nil
 		})
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-firstDone:
+		require.FailNow(t, "first host lock returned before running its callback", "%v", err)
+	}
 	go func() {
 		secondDone <- ds.WithHostLock(ctx, otherHost.ID, func(context.Context) error { close(secondEntered); return nil })
 	}()
@@ -17327,10 +17334,45 @@ func testWithHostLock(t *testing.T, ds *Datastore) {
 	waitCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	require.ErrorIs(t, ds.WithHostLock(waitCtx, otherHost.ID, func(context.Context) error { return nil }), context.Canceled)
-	close(release)
+	releaseFirst()
 	require.NoError(t, <-firstDone)
 	require.NoError(t, <-secondDone)
 	<-secondEntered
+
+	// With free slots, the row lock alone keeps a second call for the same host out.
+	ds.hostLockSlots = make(chan struct{}, 3)
+	heldEntered := make(chan struct{})
+	heldRelease := make(chan struct{})
+	releaseHeld := sync.OnceFunc(func() { close(heldRelease) })
+	defer releaseHeld()
+	heldDone := make(chan error, 1)
+	go func() {
+		heldDone <- ds.WithHostLock(ctx, host.ID, func(context.Context) error {
+			close(heldEntered)
+			<-heldRelease
+			return nil
+		})
+	}()
+	select {
+	case <-heldEntered:
+	case err := <-heldDone:
+		require.FailNow(t, "host lock returned before running its callback", "%v", err)
+	}
+	sameHostEntered := make(chan struct{})
+	sameHostDone := make(chan error, 1)
+	go func() {
+		sameHostDone <- ds.WithHostLock(ctx, host.ID, func(context.Context) error { close(sameHostEntered); return nil })
+	}()
+	require.NoError(t, ds.WithHostLock(ctx, otherHost.ID, func(context.Context) error { return nil }))
+	select {
+	case <-sameHostEntered:
+		t.Error("second host lock for the same host entered while the first was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	releaseHeld()
+	require.NoError(t, <-heldDone)
+	require.NoError(t, <-sameHostDone)
+	<-sameHostEntered
 	called := false
 	err = ds.WithHostLock(ctx, 0, func(context.Context) error { called = true; return nil })
 	require.True(t, fleet.IsNotFound(err))

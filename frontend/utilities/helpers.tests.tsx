@@ -337,6 +337,23 @@ describe("formatEarlyNotificationDeadline", () => {
       );
     }
   );
+  it("defaults to the browser's timezone", () => {
+    const RealDateTimeFormat = Intl.DateTimeFormat;
+    // Simulates a browser in New York: Intl falls back to it when no timeZone is passed.
+    jest.spyOn(Intl, "DateTimeFormat").mockImplementation(
+      (locale, options) =>
+        new RealDateTimeFormat(locale, {
+          ...options,
+          timeZone: options?.timeZone ?? "America/New_York",
+        })
+    );
+    jest.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
+    // 03:00 UTC on December 5 is still December 4 in New York.
+    expect(formatEarlyNotificationDeadline("2026-12-05T03:00:00Z")).toEqual({
+      date: "Friday, December 4",
+      time: "10pm",
+    });
+  });
   it("returns null for an invalid deadline", () => {
     expect(formatEarlyNotificationDeadline("invalid")).toBeNull();
   });
