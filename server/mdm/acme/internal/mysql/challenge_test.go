@@ -30,6 +30,7 @@ func TestACMEChallenge(t *testing.T) {
 		{"UpdateChallengeInvalidStatus", testUpdateChallengeInvalidStatus},
 		{"UpdateChallengeNilChallenge", testUpdateChallengeNilChallenge},
 		{"UpdateChallengeNonExistentID", testUpdateChallengeNonExistentID},
+		{"UpdateChallengeKeepsFinalizedOrder", testUpdateChallengeKeepsFinalizedOrder},
 	}
 
 	for _, c := range cases {
@@ -175,4 +176,39 @@ func testUpdateChallengeNonExistentID(t *testing.T, env *testEnv) {
 	updatedChallenge, err := env.ds.UpdateChallenge(t.Context(), challenge)
 	require.Error(t, err)
 	require.Nil(t, updatedChallenge)
+}
+
+func testUpdateChallengeKeepsFinalizedOrder(t *testing.T, env *testEnv) {
+	for _, lateStatus := range []string{types.ChallengeStatusValid, types.ChallengeStatusInvalid} {
+		t.Run(lateStatus, func(t *testing.T) {
+			defer env.TruncateTables(t)
+			account, _ := createTestAccountForOrder(t, env)
+			order, _, challenge := createTestOrderForAccount(t, account, env)
+
+			late := *challenge
+			late.Status = lateStatus
+
+			challenge.Status = types.ChallengeStatusValid
+			_, err := env.ds.UpdateChallenge(t.Context(), challenge)
+			require.NoError(t, err)
+
+			const certSerial uint64 = 6001
+			certPEM := "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
+			insertTestCertificate(t, env, certSerial, certPEM, false)
+			require.NoError(t, env.ds.FinalizeOrder(t.Context(), order.ID, "csr", int64(certSerial)))
+
+			_, err = env.ds.UpdateChallenge(t.Context(), &late)
+			require.NoError(t, err)
+
+			storedOrder, _, err := env.ds.GetOrderByID(t.Context(), account.ID, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.OrderStatusValid, storedOrder.Status)
+			require.True(t, storedOrder.Finalized)
+			require.NoError(t, storedOrder.IsCertificateReady())
+
+			gotPEM, err := env.ds.GetCertificatePEMByOrderID(t.Context(), account.ID, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, certPEM, gotPEM)
+		})
+	}
 }

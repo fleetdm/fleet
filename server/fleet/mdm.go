@@ -43,6 +43,13 @@ const (
 	AppleMDMCommandTypeClearPasscode = "ClearPasscode"
 
 	OSUpdatesAlreadyConfiguredErrorMessage                       = "Couldn't add profile. OS updates are already configured. Remove the OS updates settings first."
+	DiskEncryptionAlreadyEnforcedReason                          = "Disk encryption is already enforced. Turn off disk encryption enforcement first."
+	DiskEncryptionAlreadyEnforcedErrorMessage                    = "Couldn't add profile. " + DiskEncryptionAlreadyEnforcedReason
+	DiskEncryptionAlreadyEnforcedEditErrorMessage                = "Couldn't edit profile. " + DiskEncryptionAlreadyEnforcedReason
+	DiskEncryptionEscrowAlreadyOnReason                          = "Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first."
+	DiskEncryptionEscrowAlreadyOnErrorMessage                    = "Couldn't add profile. " + DiskEncryptionEscrowAlreadyOnReason
+	DiskEncryptionEscrowAlreadyOnEditErrorMessage                = "Couldn't edit profile. " + DiskEncryptionEscrowAlreadyOnReason
+	DiskEncryptionProfileExistsErrorMessage                      = "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first."
 	CouldNotUpdateAppleOSSettingsWithCustomProfileErrorMessage   = "Couldn't update OS updates settings. A custom OS updates declaration profile already exists. Remove the custom profile first."
 	CouldNotUpdateWindowsOSSettingsWithCustomProfileErrorMessage = "Couldn't update OS updates settings. A custom OS updates profile already exists. Remove the custom profile first."
 	WindowsMDMNotTurnedOnMessage                                 = `Windows MDM isn’t turned on. This can be enabled by setting "controls.windows_mdm_enabled: true" in the default configuration. Visit https://fleetdm.com/guides/windows-mdm-setup and https://fleetdm.com/docs/configuration/yaml-files#controls to learn more about enabling MDM.`
@@ -179,7 +186,6 @@ var (
 	FleetVarNDESSCEPProxyURLRegexp                = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarNDESSCEPProxyURL))
 	FleetVarHostEndUserIDPFullnameRegexp          = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostEndUserIDPFullname))
 	FleetVarHostEndUserIDPExternalIDRegexp        = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostEndUserIDPExternalID))
-	FleetVarCertificateRenewalIDRegexp            = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarCertificateRenewalID))
 	// FleetVarRenewalIDRegexp matches either the preferred CERTIFICATE_RENEWAL_ID
 	// or the legacy SCEP_RENEWAL_ID name. Use this for validation checks where
 	// either form satisfies the requirement.
@@ -1367,15 +1373,6 @@ func RefetchAppsCommandUUID() string {
 	return RefetchAppsCommandUUIDPrefix + uuid.NewString()
 }
 
-func ListAppleRefetchCommandPrefixes() []string {
-	return []string{
-		RefetchBaseCommandUUIDPrefix,
-		RefetchDeviceCommandUUIDPrefix,
-		RefetchAppsCommandUUIDPrefix,
-		RefetchCertsCommandUUIDPrefix,
-	}
-}
-
 // VerifySoftwareInstallVPPPrefix is the prefix used for MDM commands used to verify VPP app installs.
 const VerifySoftwareInstallVPPPrefix = "VERIFY-VPP-INSTALLS-"
 
@@ -1421,13 +1418,6 @@ var AppleMDMStandardRetentionRequestTypes = []string{
 // purge must skip them even at active = 0.
 var AppleMDMInactivePurgeDenylist = []string{
 	"DeviceLock", "EraseDevice", EnableLostModeCmdName, DisableLostModeCmdName, AccountConfigurationCmdName,
-}
-
-// VPPTokenInfo is the representation of the VPP token that we send out via API.
-type VPPTokenInfo struct {
-	OrgName   string `json:"org_name"`
-	RenewDate string `json:"renew_date"`
-	Location  string `json:"location"`
 }
 
 // VPPTokenRaw is the representation of the decoded JSON object that is downloaded from ABM.
@@ -1732,6 +1722,41 @@ func ParseSSORelayState(raw string) SSORelayState {
 	}
 }
 
+// ssoRelayStateNativePrefix marks the RelayState of a Fleet Desktop flow that
+// returns to a native app. The SSO session ID follows it.
+const ssoRelayStateNativePrefix = SSOInitiatorFleetDesktop + "_native:"
+
+// NewSSONativeRelayState builds the RelayState for a Fleet Desktop flow that
+// returns to a native app. The callback runs in the system browser, which
+// never saw the handshake cookie, so RelayState carries the session ID. The
+// ID is re-encoded as URL-safe base64 because IdPs don't all echo "+" and "/"
+// back intact.
+func NewSSONativeRelayState(sessionID string) (SSORelayState, error) {
+	raw, err := base64.StdEncoding.Strict().DecodeString(sessionID)
+	if err != nil {
+		return SSORelayStateNone, fmt.Errorf("decode sso session id: %w", err)
+	}
+	return SSORelayState(ssoRelayStateNativePrefix + base64.RawURLEncoding.EncodeToString(raw)), nil
+}
+
+// ParseSSONativeRelayState returns the SSO session ID carried by a native
+// Fleet Desktop RelayState. ok reports whether raw is one at all, even when
+// the session ID in it is malformed, so the callback can still answer the app.
+func ParseSSONativeRelayState(raw string) (sessionID string, ok bool) {
+	if len(raw) > maxSSORelayStateLen {
+		return "", false
+	}
+	encoded, ok := strings.CutPrefix(raw, ssoRelayStateNativePrefix)
+	if !ok {
+		return "", false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+	if err != nil {
+		return "", true
+	}
+	return base64.StdEncoding.EncodeToString(decoded), true
+}
+
 // DeviceSSOInitiation is what a device needs to start the Fleet Desktop SSO
 // flow: the IdP URL to navigate to, plus the handshake session that ties the
 // eventual SAML callback back to this request.
@@ -1739,7 +1764,8 @@ type DeviceSSOInitiation struct {
 	// IdPURL is the URL the browser must navigate to in order to authenticate.
 	IdPURL string
 	// SessionID identifies the SSO handshake session, carried to the SAML
-	// callback by the __Host-FLEETSSOSESSIONID cookie.
+	// callback by the __Host-FLEETSSOSESSIONID cookie. Empty for a native
+	// callback flow, which carries it in RelayState instead.
 	SessionID string
 	// SessionDuration is how long the handshake session and its cookie stay
 	// valid; both must use it so neither outlives the other.

@@ -1,0 +1,46 @@
+These are instructions for pulling in the latest changes from the upstream version of this library.
+The `UPSTREAM_COMMIT` file tracks the upstream version that we last synced with (v1.2.0).
+
+Fleet change: `Verifier.verify` checks the Content-Digest only after the signature is verified, so unauthenticated
+requests can't make the server buffer their bodies. Upstream PR: https://github.com/remitly-oss/httpsig-go/pull/44
+When upstream releases that change, delete this directory and the `replace` directive in the root go.mod, and bump
+github.com/remitly-oss/httpsig-go to the release.
+
+_Notes:_
+- Update `/path/to/your/monorepo` below to your fleet repo location
+
+```bash
+export FLEET_REPO=/path/to/your/monorepo
+# Clone upstream
+git clone https://github.com/remitly-oss/httpsig-go.git ~/httpsig-go-merge
+cd ~/httpsig-go-merge
+
+# Check out the last upstream commit we vendored
+git checkout $(cat "$FLEET_REPO"/third_party/httpsig-go/UPSTREAM_COMMIT)
+
+# Create a branch for our downstream changes
+git checkout -b internal-changes
+
+# Copy current vendored version into this working repo
+rsync -a --delete "$FLEET_REPO"/third_party/httpsig-go/ ./ --exclude .git --exclude UPSTREAM_COMMIT --exclude UPDATE_INSTRUCTIONS
+git add .
+git commit -m "Apply downstream changes"
+
+# Fetch upstream updates and merge them
+git fetch origin
+git checkout main
+git merge origin/main
+git checkout internal-changes
+git merge main   # resolve conflicts
+
+# Copy merged result back into monorepo
+rsync -a --delete ./ "$FLEET_REPO"/third_party/httpsig-go/ --exclude .git --exclude UPSTREAM_COMMIT --exclude UPDATE_INSTRUCTIONS
+
+# Record the new upstream commit. Manually double check that it matches the upstream commit.
+git rev-parse origin/main > "$FLEET_REPO"/third_party/httpsig-go/UPSTREAM_COMMIT
+
+# Commit to monorepo
+cd "$FLEET_REPO"
+git add third_party/httpsig-go
+git commit -m "Update httpsig-go with latest upstream changes"
+```

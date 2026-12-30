@@ -349,6 +349,117 @@ describe("Vitals Card component", () => {
   });
 });
 
+describe("UUID", () => {
+  const TEST_UUID = "5A3C2F1E-0000-4B7D-9E8F-1234567890AB";
+
+  const getRenderedLabels = (container: HTMLElement) =>
+    Array.from(
+      container.querySelectorAll(".vitals-card__info-grid > .data-set > dt")
+    ).map((el) => el.textContent);
+
+  const renderHost = (overrides: Partial<IHost>) => {
+    const mockHost = createMockHost({
+      hardware_serial: "test-serial",
+      uuid: TEST_UUID,
+      ...overrides,
+    });
+    return render(
+      <Vitals
+        vitalsData={normalizeEmptyValues(pick(mockHost, HOST_VITALS_DATA))}
+        mdm={mockHost.mdm}
+      />
+    );
+  };
+
+  const companyOwned = () =>
+    createMockHostMdmData({
+      enrollment_status: "On (manual)",
+      is_personal_enrollment: false,
+    });
+
+  it.each<[string, HostPlatform]>([
+    ["macOS", "darwin"],
+    ["Windows", "windows"],
+    ["Linux", "ubuntu"],
+    ["iOS", "ios"],
+    ["iPadOS", "ipados"],
+    ["tvOS", "tvos"],
+  ])(
+    "shows UUID in alphabetical order for a company-owned %s host",
+    (_, platform) => {
+      const { container } = renderHost({ platform, mdm: companyOwned() });
+
+      const labels = getRenderedLabels(container);
+      expect(labels).toContain("UUID");
+      expect(labels).toEqual(
+        [...labels].sort((a, b) => (a ?? "").localeCompare(b ?? ""))
+      );
+      expect(screen.getByText(TEST_UUID)).toBeInTheDocument();
+      expect(screen.queryByText("Enrollment ID")).not.toBeInTheDocument();
+    }
+  );
+
+  it.each<[string, HostPlatform]>([
+    ["Android", "android"],
+    ["ChromeOS", "chrome"],
+  ])("doesn't show UUID for %s hosts", (_, platform) => {
+    renderHost({ platform, mdm: companyOwned() });
+
+    expect(screen.getByText("Serial number")).toBeInTheDocument();
+    expect(screen.queryByText("UUID")).not.toBeInTheDocument();
+    expect(screen.queryByText(TEST_UUID)).not.toBeInTheDocument();
+  });
+
+  it("shows UUID for a host that isn't enrolled in MDM", () => {
+    renderHost({ platform: "darwin", mdm: undefined });
+
+    expect(screen.getByText("UUID")).toBeInTheDocument();
+    expect(screen.getByText(TEST_UUID)).toBeInTheDocument();
+  });
+
+  it.each<[HostPlatform, MdmEnrollmentStatus]>([
+    ["darwin", "On (manual - personal)"],
+    ["ios", "On (personal)"],
+    ["ipados", "On (personal)"],
+    ["android", "On (personal)"],
+  ])(
+    "keeps Enrollment ID, and no UUID, for a personal (BYOD) %s host",
+    (platform, enrollmentStatus) => {
+      renderHost({
+        platform,
+        hardware_serial: "",
+        mdm: createMockHostMdmData({ enrollment_status: enrollmentStatus }),
+      });
+
+      expect(screen.getByText("Enrollment ID")).toBeInTheDocument();
+      expect(screen.getByText(TEST_UUID)).toBeInTheDocument();
+      expect(screen.queryByText("UUID")).not.toBeInTheDocument();
+      expect(screen.queryByText("Serial number")).not.toBeInTheDocument();
+    }
+  );
+
+  it("shows the empty-value placeholder when the host has no UUID", () => {
+    const { container } = renderHost({ platform: "windows", uuid: "" });
+
+    const uuidRow = Array.from(container.querySelectorAll(".data-set")).find(
+      (dataSet) => dataSet.querySelector("dt")?.textContent === "UUID"
+    );
+    expect(uuidRow?.querySelector("dd")).toHaveTextContent(
+      DEFAULT_EMPTY_CELL_VALUE
+    );
+  });
+
+  it("shows the full UUID in a tooltip when it's too long to fit", async () => {
+    mockedUseCheckTruncatedElement.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderHost({ platform: "darwin", mdm: undefined });
+
+    await user.hover(screen.getByText(TEST_UUID));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(TEST_UUID);
+  });
+});
+
 describe("Location vital", () => {
   const renderLocationVital = ({
     onMyDevicePage = false,
@@ -792,6 +903,7 @@ describe("Card vitals cap", () => {
       "Public IP address",
       "Serial number",
       "Timezone",
+      "UUID",
     ]);
     expect(rendered.length).toBeLessThanOrEqual(CAP);
   });
@@ -809,6 +921,7 @@ describe("Card vitals cap", () => {
       "Public IP address",
       "Serial number",
       "Timezone",
+      "UUID",
     ]);
   });
 
@@ -821,10 +934,10 @@ describe("Card vitals cap", () => {
 
     expect(rendered).toHaveLength(CAP);
     expect(isAlphabetical(rendered)).toBe(true);
-    // 9 built-in vitals plus the first 3 custom ones fill the two rows; the
-    // remaining 7 move behind "View all".
-    expect(rendered).toContain("zz vital c");
-    expect(rendered).not.toContain("zz vital d");
+    // 10 built-in vitals plus the first 2 custom ones fill the two rows; the
+    // remaining 8 move behind "View all".
+    expect(rendered).toContain("zz vital b");
+    expect(rendered).not.toContain("zz vital c");
   });
 
   it("shows a tooltip with the full value when a custom vital is too long to fit", async () => {

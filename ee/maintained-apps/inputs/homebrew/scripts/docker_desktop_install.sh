@@ -236,9 +236,10 @@ remove_stale_backups
 if [ -d "$APPDIR/Docker.app" ]; then
 	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
 fi
-if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR/Docker.app"; then
-	sudo rm -rf "$APPDIR/Docker.app"
-	if [ -d "$TMPDIR/Docker.app.bkp" ]; then
+if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR"; then
+	if [ -e "$APPDIR/Docker.app" ]; then
+		echo "Docker.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Docker.app.bkp" ]; then
 		sudo mv "$TMPDIR/Docker.app.bkp" "$APPDIR/Docker.app"
 	fi
 	exit 1

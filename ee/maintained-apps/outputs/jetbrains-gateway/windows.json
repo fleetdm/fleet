@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'JetBrains Gateway %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains Gateway %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.151') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains Gateway %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.9005.89') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('gateway.exe','gateway64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/idea/gateway/JetBrainsGateway-2026.3.1.exe",
+      "installer_url": "https://download.jetbrains.com/idea/gateway/JetBrainsGateway-2026.3.2.exe",
       "install_script_ref": "413ee7c3",
       "uninstall_script_ref": "1ea692bd",
-      "sha256": "0ef336b3b90bcffcb413f853d9056edc42f3d16ace29a43fb8849bd8b0393be4",
+      "sha256": "828e41a21f2ce3ec8af8d6ac7e2ce5cb4d12032ec41c3d08b791490c41971864",
       "default_categories": [
         "Developer tools"
       ]

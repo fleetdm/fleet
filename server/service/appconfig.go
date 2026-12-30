@@ -2916,12 +2916,18 @@ func (svc *Service) validateMDM(
 	); msg != "" {
 		invalid.Append(field, msg)
 	}
+	if field, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, 0, oldMdm.DiskEncryptionConfig(), mdm.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		invalid.Append(field, msg)
+	}
 
 	if mdm.OnlyAllowAppleBusinessEnrollment && !lic.IsPremium() {
 		invalid.Append("mdm.only_allow_apple_business_enrollment", ErrMissingLicense.Error())
 	}
 
-	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
+	// Gated on newly enabling so a server downgraded to Free with it still on can save unrelated changes.
+	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !oldMdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
 		invalid.Append("mdm.only_allow_android_zero_touch_enrollment", ErrMissingLicense.Error())
 	}
 

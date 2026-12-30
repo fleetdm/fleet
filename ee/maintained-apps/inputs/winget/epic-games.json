@@ -3,6 +3,7 @@
   "slug": "epic-games/windows",
   "package_identifier": "EpicGames.EpicGamesLauncher",
   "unique_identifier": "Epic Games Launcher",
+  "open_process_names": ["epicgameslauncher.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

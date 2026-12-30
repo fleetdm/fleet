@@ -7235,6 +7235,21 @@ software: null
 	_, err = teamFile.WriteString(fmt.Sprintf(teamConfig, teamName, 1, 2))
 	require.NoError(t, err)
 
+	// A dry run checks the certificates of the fleet, which doesn't exist yet, without comparing them with the Unassigned ones.
+	ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions,
+	) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+		var templates []*fleet.CertificateTemplateResponseSummary
+		if teamID == 0 {
+			templates = append(templates, &fleet.CertificateTemplateResponseSummary{ID: 1, Name: "Unassigned", CertificateAuthorityId: 1})
+		}
+		return templates, &fleet.PaginationMetadata{}, nil
+	}
+	out, err := runAppNoChecks([]string{"gitops", "-f", teamFile.Name(), "--dry-run"})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "[+] would've applied 2 Android certificates")
+	require.NotContains(t, out.String(), "would've deleted 1 Android certificate")
+	require.Empty(t, createdCertificates)
+
 	// Run GitOps
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamFile.Name()})
 	require.NoError(t, err)

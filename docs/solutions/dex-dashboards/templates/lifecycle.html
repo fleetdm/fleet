@@ -1,9 +1,10 @@
 <title>Hardware lifecycle</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .sig { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-2); }
@@ -70,11 +71,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const V = {
   refresh: { label: "Refresh candidate", group: "Refresh candidates", tone: "bad", hint: "Old CPU plus a failing battery, sustained memory strain, or Windows 10. Replacing it is the fix." },
   battery: { label: "Battery service", group: "Battery service", tone: "serious", hint: "The battery needs service on a newer CPU. Book a repair, not a replacement." },
@@ -171,7 +172,6 @@ function render() {
       sigs.length ? sigs.map(([l, n]) => h("div", { class: "rail-row" }, h("span", {}, l), h("b", {}, fmt.n(n)))) : h("span", { class: "support" }, "No signals here.")));
 
   const ages = active.map((m) => m.age).filter((a) => a != null);
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
     stat(`Active ${nounWord(true)}`, fmt.n(active.length), `${fmt.n(devs.length)} in Fleet`),
     stat("Median age", ages.length ? `${quantile(ages, 0.5)} yr` : "---", `oldest ${ages.length ? Math.max(...ages) : "---"} yr`),
@@ -197,7 +197,7 @@ function render() {
   const ageItems = buckets.map(([l, lo, hi]) => ({ label: l, segs: stack(active.filter((m) => m.age != null && m.age >= lo && m.age <= hi)) }));
   const unknownAge = active.filter((m) => m.age == null);
   if (unknownAge.length) ageItems.push({ label: "Unknown", segs: stack(unknownAge) });
-  mount("age", active.length ? [barRows(ageItems), legend(present.map((k) => [V[k].label, color(k)]))] : empty(`No active ${nounWord(true)}`, "Nothing to chart here."));
+  mount("age", active.length ? [legend(present.map((k) => [V[k].label, color(k)])), barRows(ageItems)] : empty(`No active ${nounWord(true)}`, "Nothing to chart here."));
 
   const fams = {};
   for (const m of active) (fams[m.chip_family] ||= []).push(m);
@@ -258,7 +258,7 @@ function render() {
     } },
     { key: "warranty", label: "Warranty", num: true, value: (m) => m.warranty_days, cell: (m) => {
       const w = warrantyText(m);
-      return [h("div", {}, w.main), h("div", { class: "cell-sub", style: w.tone ? `color:var(--${w.tone})` : null }, w.sub)];
+      return [h("div", {}, w.main), h("div", { class: "cell-sub", style: w.tone ? `color:var(--${w.tone}-ink)` : null }, w.sub)];
     } },
     { key: "seen", label: "Last seen", num: true, value: (m) => m.seen_days, cell: (m) => fmt.ago(m.seen_days) },
   ];

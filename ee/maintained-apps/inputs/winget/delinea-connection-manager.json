@@ -3,6 +3,7 @@
   "slug": "delinea-connection-manager/windows",
   "package_identifier": "Delinea.DelineaConnectionManager",
   "unique_identifier": "Delinea Connection Manager",
+  "open_process_names": ["delinea.connectionmanager.exe"],
   "program_publisher": "Delinea Inc..",
   "installer_arch": "x64",
   "installer_type": "msi",
