@@ -16199,7 +16199,7 @@ Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
 | software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
@@ -16590,7 +16590,7 @@ A software title can have more than one version of the same App Store app on a f
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). |
 | fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store, Google Play, or Microsoft Store app from the specified fleet.  |
 | name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
 | display_name    | string  | body | Optional override for the default `name`. |
@@ -17278,7 +17278,7 @@ Deletes one package from a software title. Use this endpoint for custom packages
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
 | fleet_id | integer | query | **Required.** The fleet ID. |
 
 #### Example
@@ -17305,7 +17305,7 @@ Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version f
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). |
 | fleet_id | integer | query | **Required.** The fleet ID. |
 
 #### Example
