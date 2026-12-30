@@ -10,6 +10,7 @@ Every one of those pickers is a GUI over a published schema. Apple's payload key
 
 - Fleet, with your configuration in a Git repository. An agent needs that reviewable, schema-legible structure to act against, something a GUI can't give it (see [why AI-powered device management requires GitOps](https://fleetdm.com/articles/why-ai-powered-device-management-requires-gitops)). Start with the [GitOps YAML reference](https://fleetdm.com/docs/configuration/yaml-files), which documents every key you can manage as code. To scaffold a new repo, run `fleetctl new`. To convert an existing Fleet instance, follow [Migrating to GitOps using fleetctl](https://fleetdm.com/guides/migrating-to-gitops-using-fleetctl).
 - An AI coding agent that can run shell commands. Claude Code, Codex, Grok Build, and GitHub Copilot all work.
+- fleetctl, signed in to your Fleet server. See [step 1](#step-1-add-fleets-skill).
 - MDM turned on for each platform you manage. See [Apple](https://fleetdm.com/guides/apple-mdm-setup), [Windows](https://fleetdm.com/guides/windows-mdm-setup), and [Android](https://fleetdm.com/guides/android-mdm-setup) setup.
 - [Fleet Premium](https://fleetdm.com/pricing) if you plan to scope profiles to labels.
 
@@ -24,6 +25,10 @@ fleetctl new
 ```
 
 Already have a repo? Copy the [skill folder](https://github.com/fleetdm/fleet/tree/main/cmd/fleetctl/fleetctl/templates/new/.agents/skills/fleet-gitops) into it as `.agents/skills/fleet-gitops/`, and for Claude Code, also as `.claude/skills/fleet-gitops/`.
+
+Then sign fleetctl in to your Fleet server with an API token. See [Authentication](https://fleetdm.com/guides/fleetctl#authentication). Any role can generate profiles, so give your agent an API-only user with the Observer+ role. It can generate profiles but can't change anything in Fleet.
+
+The skill uses fleetctl to generate Apple and Windows profiles with the same AI as the Fleet UI. If fleetctl isn't signed in, or for Android profiles, the agent writes the profile from the references below.
 
 The skill points the agent at these references:
 
@@ -50,6 +55,8 @@ Open your agent in the repo and state the intent, including the scope:
 > Require a 12-character passcode with no simple passcodes on all devices in the workstations fleet. Open a pull request.
 
 The agent finds the setting in the schema, writes the profile into the right directory, validates it, wires it into the workstations fleet, and opens a pull request. You didn't name a payload type, a LocURI, a file path, or a flag. That's the same sentence whether the target is macOS or Windows, and if your workstations fleet has both, the agent produces one profile for each.
+
+For Apple and Windows, the agent gets the same notes and the same pushback as the Fleet UI. If a setting needs a second step, the note goes in the pull request description. If your request is too vague to build, the agent asks you for specifics instead of guessing.
 
 The same pattern covers the other delivery methods:
 
