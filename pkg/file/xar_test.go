@@ -356,6 +356,16 @@ func TestGetPackageInfoPackageIdentifier(t *testing.T) {
 			expectedPackageIDs: []string{"org.example.proof.differs", "org.example.proof.differs.pkg"},
 		},
 		{
+			name: "package identifier kept for an app path with a trailing slash",
+			pkg: packageInfoXML{
+				Identifier: "org.example.proof.trailing.pkg",
+				Bundles: []distributionBundle{
+					{Path: "./Applications/Trailing.app/", ID: "org.example.proof.trailing"},
+				},
+			},
+			expectedPackageIDs: []string{"org.example.proof.trailing", "org.example.proof.trailing.pkg"},
+		},
+		{
 			name: "package identifier matches bundle identifier",
 			pkg: packageInfoXML{
 				Identifier:      "org.example.proof.same",

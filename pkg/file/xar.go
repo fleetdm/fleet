@@ -581,6 +581,7 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 		installPath = strings.TrimPrefix(installPath, "/")
 		installPath = strings.TrimPrefix(installPath, "./")
 		installPath = filepath.ToSlash(installPath)
+		installPath = strings.TrimRight(installPath, "/")
 		installPaths = append(installPaths, installPath)
 		if strings.HasSuffix(installPath, ".app") {
 			appBundlePaths[installPath] = struct{}{}
@@ -602,13 +603,8 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 
 	writesInsideForeignApp := false
 	for _, installPath := range installPaths {
-		for _, appPath := range enclosingAppPaths(installPath) {
-			if _, ok := appBundlePaths[appPath]; !ok {
-				writesInsideForeignApp = true
-				break
-			}
-		}
-		if writesInsideForeignApp {
+		if isInsideForeignApp(installPath, appBundlePaths) {
+			writesInsideForeignApp = true
 			break
 		}
 	}
@@ -664,16 +660,23 @@ func getPackageInfo(p *packageInfoXML) (name string, identifier string, version 
 	return name, identifier, version, packageIDs
 }
 
-// enclosingAppPaths returns the .app directories that contain path.
-func enclosingAppPaths(path string) []string {
-	parts := strings.Split(path, "/")
-	var paths []string
-	for i, part := range parts {
-		if strings.HasSuffix(part, ".app") && i < len(parts)-1 {
-			paths = append(paths, strings.Join(parts[:i+1], "/"))
+// isInsideForeignApp reports whether path sits inside a .app not owned by this package.
+func isInsideForeignApp(path string, appBundlePaths map[string]struct{}) bool {
+	start := 0
+	for start < len(path) {
+		end := strings.IndexByte(path[start:], '/')
+		if end < 0 {
+			return false
 		}
+		end += start
+		if strings.HasSuffix(path[start:end], ".app") {
+			if _, ok := appBundlePaths[path[:end]]; !ok {
+				return true
+			}
+		}
+		start = end + 1
 	}
-	return paths
+	return false
 }
 
 // isValidAppFilePath checks if the given input is a file name ending with .app
