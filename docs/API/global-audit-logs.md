@@ -3065,13 +3065,13 @@ This activity contains the following fields:
 Generated when Fleet's sync to ServiceNow fails. It's generated once when syncs start failing, not on every failed sync. After a sync succeeds, the next failure generates it again.
 
 This activity contains the following fields:
-- "error": The error ServiceNow returned, or the reason Fleet couldn't reach ServiceNow.
+- "error": The reason the sync failed.
 
 #### Example
 
 ```json
 {
-  "error": "ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys"
+  "error": "ServiceNow responded with status 401: User is not authenticated: Required to provide Auth information"
 }
 ```
 
