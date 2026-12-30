@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 
 	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/authz"
@@ -83,38 +84,41 @@ func TestInviteNewUserEmailLinkSubpath(t *testing.T) {
 }
 
 func TestRequestPasswordResetEmailLinkSubpath(t *testing.T) {
-	ds := new(mock.Store)
-	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{
-			ServerSettings: fleet.ServerSettings{ServerURL: subpathServerURL},
-			SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
-		}, nil
-	}
-	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
-		return &fleet.User{ID: 1, Email: email}, nil
-	}
-	ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
-		return req, nil
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{
+				ServerSettings: fleet.ServerSettings{ServerURL: subpathServerURL},
+				SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
+			}, nil
+		}
+		ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+			return &fleet.User{ID: 1, Email: email}, nil
+		}
+		ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
+			return req, nil
+		}
 
-	var sent fleet.Email
-	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { sent = e; return nil }}
+		var sent fleet.Email
+		mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { sent = e; return nil }}
 
-	svc := &Service{
-		ds:          ds,
-		config:      subpathTestConfig(),
-		mailService: mailer,
-		clock:       clock.NewMockClock(),
-		authz:       authz.Must(),
-		logger:      discardLogger(),
-	}
+		svc := &Service{
+			ds:          ds,
+			config:      subpathTestConfig(),
+			mailService: mailer,
+			clock:       clock.NewMockClock(),
+			authz:       authz.Must(),
+			logger:      discardLogger(),
+		}
 
-	require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
-	require.True(t, mailer.Invoked)
+		require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
+		synctest.Wait()
+		require.True(t, mailer.Invoked)
 
-	m, ok := sent.Mailer.(*mail.PasswordResetMailer)
-	require.True(t, ok)
-	require.Equal(t, subpathServerURL, string(m.BaseURL))
+		m, ok := sent.Mailer.(*mail.PasswordResetMailer)
+		require.True(t, ok)
+		require.Equal(t, subpathServerURL, string(m.BaseURL))
+	})
 }
 
 func TestModifyEmailAddressLinkSubpath(t *testing.T) {

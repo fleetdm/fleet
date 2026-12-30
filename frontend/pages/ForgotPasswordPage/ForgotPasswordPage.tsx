@@ -39,10 +39,10 @@ const ForgotPasswordPage = ({ router }: IForgotPasswordPage) => {
       return (
         <div className={`${baseClass}__text-wrapper`}>
           <p className={`${baseClass}__text`}>
-            An email was sent to{" "}
-            <span className={`${baseClass}__email`}>{email}</span>. Click the
-            link in the email to proceed with the password reset process. If you
-            did not receive an email please contact your Fleet administrator.
+            If <span className={`${baseClass}__email`}>{email}</span> has a
+            Fleet account with a password, you&apos;ll get an email with a link
+            to reset it. If it doesn&apos;t arrive, try again or contact your
+            Fleet administrator.
             <br />
             <br />
             You can find more information on resetting passwords at the{" "}

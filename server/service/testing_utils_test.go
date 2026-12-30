@@ -512,10 +512,13 @@ func createEnrollSecrets(t *testing.T, count int) []*fleet.EnrollSecret {
 type mockMailService struct {
 	SendEmailFn func(e fleet.Email) error
 	Invoked     bool
+	mu          sync.Mutex
 }
 
 func (svc *mockMailService) SendEmail(ctx context.Context, e fleet.Email) error {
+	svc.mu.Lock()
 	svc.Invoked = true
+	svc.mu.Unlock()
 	return svc.SendEmailFn(e)
 }
 

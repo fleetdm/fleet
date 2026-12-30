@@ -419,6 +419,41 @@ func TestSendMailSTARTTLSFailureWithVerifyOff(t *testing.T) {
 	require.Contains(t, err.Error(), "startTLS error")
 }
 
+func TestSendMailStopsAtContextDeadline(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, "220 fake.smtp.test ESMTP\r\n")
+		// Never answer the client's commands, and hang up long after its deadline.
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = mailService{}.SendEmail(ctx, fleet.Email{
+		Subject: "test",
+		To:      []string{"to@example.com"},
+		SMTPSettings: fleet.SMTPSettings{
+			SMTPConfigured:         true,
+			SMTPAuthenticationType: fleet.AuthTypeNameNone,
+			SMTPPort:               uint(ln.Addr().(*net.TCPAddr).Port), //nolint:gosec // dismiss G115
+			SMTPServer:             "127.0.0.1",
+			SMTPSenderAddress:      "test@example.com",
+		},
+		Mailer: fakeMailer{},
+	})
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.Less(t, time.Since(start), 1500*time.Millisecond)
+}
+
 func Test_getFrom(t *testing.T) {
 	type args struct {
 		e fleet.Email

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -1659,22 +1660,25 @@ func forgotPasswordRequestEmail(request any) string {
 
 func forgotPasswordEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*forgotPasswordRequest)
-	// Any error returned by the service should not be returned to the
-	// client to prevent information disclosure (it will be logged in the
-	// server logs).
+	// Only a missing email configuration is returned to the client, to prevent
+	// information disclosure. Failures to look up the user or send the email
+	// are logged in the server logs.
 	if err := svc.RequestPasswordReset(ctx, req.Email); errors.Is(err, fleet.ErrPasswordResetNotConfigured) {
 		return forgotPasswordResponse{Err: err}, nil
 	}
 	return forgotPasswordResponse{}, nil
 }
 
+// passwordResetEmailTimeout is a backstop for a mail server that stops responding. It's long because some mail servers
+// delay messages on purpose.
+const passwordResetEmailTimeout = 5 * time.Minute
+
 func (svc *Service) RequestPasswordReset(ctx context.Context, email string) error {
 	// skipauth: No viewer context available. The user is locked out of their
 	// account and trying to reset their password.
 	svc.authz.SkipAuthorization(ctx)
 
-	// Regardless of error, sleep until the request has taken at least 1 second.
-	// This means that any request to this method will take ~1s and frustrate a timing attack.
+	// Regardless of error, sleep until the request has taken at least 1 second, to slow down repeated requests.
 	defer func(start time.Time) {
 		time.Sleep(time.Until(start.Add(1 * time.Second)))
 	}(time.Now())
@@ -1687,17 +1691,39 @@ func (svc *Service) RequestPasswordReset(ctx context.Context, email string) erro
 		return fleet.ErrPasswordResetNotConfigured
 	}
 
+	// Everything that depends on the email runs in the background, so that the response time doesn't depend on it.
+	go func() {
+		// Unlike in the request, a panic here would end the process.
+		defer func() {
+			if r := recover(); r != nil {
+				svc.logger.ErrorContext(ctx, "panic sending password reset request email",
+					"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			}
+		}()
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), passwordResetEmailTimeout)
+		defer cancel()
+		if err := svc.sendPasswordResetEmail(bgCtx, config, email); err != nil {
+			svc.logger.ErrorContext(bgCtx, "failed to send password reset request email", "err", err)
+		}
+	}()
+	return nil
+}
+
+// sendPasswordResetEmail does nothing if the email doesn't belong to a user who logs in with a password.
+func (svc *Service) sendPasswordResetEmail(ctx context.Context, config *fleet.AppConfig, email string) error {
 	user, err := svc.ds.UserByEmail(ctx, email)
-	if err != nil {
-		return err
-	}
-	if user.SSOEnabled {
-		return ctxerr.New(ctx, "password reset for single sign on user not allowed")
+	switch {
+	case fleet.IsNotFound(err):
+		return nil
+	case err != nil:
+		return ctxerr.Wrap(ctx, err, "get user by email")
+	case user.SSOEnabled:
+		return nil
 	}
 
 	random, err := server.GenerateRandomText(svc.config.App.TokenKeySize)
 	if err != nil {
-		return err
+		return ctxerr.Wrapf(ctx, err, "generate password reset token for user %d", user.ID)
 	}
 	token := base64.URLEncoding.EncodeToString([]byte(random))
 
@@ -1707,7 +1733,7 @@ func (svc *Service) RequestPasswordReset(ctx context.Context, email string) erro
 	}
 	_, err = svc.ds.NewPasswordResetRequest(ctx, request)
 	if err != nil {
-		return err
+		return ctxerr.Wrapf(ctx, err, "create password reset request for user %d", user.ID)
 	}
 
 	var smtpSettings fleet.SMTPSettings
@@ -1727,11 +1753,10 @@ func (svc *Service) RequestPasswordReset(ctx context.Context, email string) erro
 		},
 	}
 
-	err = svc.mailService.SendEmail(ctx, resetEmail)
-	if err != nil {
-		svc.logger.ErrorContext(ctx, "failed to send password reset request email", "err", err)
+	if err := svc.mailService.SendEmail(ctx, resetEmail); err != nil {
+		return ctxerr.Wrapf(ctx, err, "send password reset email to user %d", user.ID)
 	}
-	return err
+	return nil
 }
 
 func (svc *Service) ListAvailableTeamsForUser(ctx context.Context, user *fleet.User) ([]*fleet.TeamSummary, error) {
