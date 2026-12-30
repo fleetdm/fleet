@@ -160,15 +160,20 @@ func TestWindowsZeroTouchScript(t *testing.T) {
 			assert.Contains(t, lines, `set "BACKUP=%TEMP%\fleet-zt-answer-%RANDOM%%RANDOM%.xml"`)
 			backup := `if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed`
 			assert.Equal(t, []string{backup, "set COPYING_ANSWER=1"}, lines[index(backup):][:2])
+			assert.Equal(t, `del /f /q "%BACKUP%" >nul 2>&1`, lines[index(`copy /y "%SOURCE%`+windowsZeroTouchAnswerFile+`" "%ANSWER%" > "%LOG%" 2>&1 || goto copy_failed`)+1])
 			assert.Equal(t, []string{
 				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
 				`if %COPYING_ANSWER%==1 if exist "%BACKUP%" copy /y "%BACKUP%" "%ANSWER%" >nul 2>&1`,
 				`if %COPYING_ANSWER%==1 if not exist "%BACKUP%" del /f /q "%ANSWER%" >nul 2>&1`,
 				`find "<Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description>" "%ANSWER%" >nul 2>&1 && ` +
 					`del /f /q "%ANSWER%" >nul 2>&1`,
+				`del /f /q "%BACKUP%" >nul 2>&1`,
 				"echo Failed to copy zero-touch files to %TARGET%:.",
-			}, lines[index(":copy_failed")+4:][:5])
-			assert.Less(t, index("if defined LOCKED goto locked"), index("call :count_internal_disks"))
+			}, lines[index(":copy_failed")+4:][:6])
+			// A locked USB drive mustn't hide a missing storage driver, and the message is the first locked drive's.
+			assert.Less(t, index("if %ENGLISH%==1 if %INTERNAL%==0 goto no_disk"), index("if defined LOCKED goto locked"))
+			assert.Contains(t, lines,
+				"for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined LOCKED call :check_locked %%D")
 			assert.Equal(t, []string{":locked", "echo Failed to copy zero-touch files to %LOCKED%:.", `type "%TEMP%\fleet-zt-dir.txt"`},
 				lines[index(":locked"):][:3])
 			assert.Equal(t, []string{
