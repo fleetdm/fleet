@@ -343,7 +343,7 @@
 #  ╠═╣║  ║  ║ ║║ ║║║║ ║   ║  ╠╦╝║╣ ╠═╣ ║ ║║ ║║║║ & ╠═╝╠═╣╚═╗╚═╗║║║║ ║╠╦╝ ║║  ╚═╗╚╦╝║║║║  
 #  ╩ ╩╚═╝╚═╝╚═╝╚═╝╝╚╝ ╩   ╚═╝╩╚═╚═╝╩ ╩ ╩ ╩╚═╝╝╚╝   ╩  ╩ ╩╚═╝╚═╝╚╩╝╚═╝╩╚══╩╝  ╚═╝ ╩ ╝╚╝╚═╝
 - industryName: Account creation & password sync
-  description: Automatically create macOS local accounts and sync passwords with any IdP that supports OAuth ROPG (e.g. Okta), so end users have one password for their Mac and third-party tools.
+  description: Automatically create macOS and Windows local accounts and sync passwords with any IdP that supports OAuth ROPG (e.g. Okta), so end users have one password for their computer and third-party tools.
   documentationUrl: https://fleetdm.com/docs/deploying-apple-account-provisioning-with-fleet
   productCategories: [Device management]
   pricingTableCategories: [Device management]
@@ -355,8 +355,12 @@
   waysToUse:
     - description: Create macOS local accounts during zero-touch setup using IdP credentials.
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/45524
+    - description: Create Windows local accounts during zero-touch setup using IdP credentials.
+      moreInfoUrl: https://github.com/fleetdm/fleet/issues/57799
     - description: Sync macOS local account passwords with IdP credentials from any IdP that supports OAuth ROPG.
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/45524
+    - description: Sync Windows local account passwords with IdP credentials from any IdP that supports OAuth ROPG.
+      moreInfoUrl: https://github.com/fleetdm/fleet/issues/61582
 #
 #  ╦ ╦╦ ╦╔╦╗╔═╗╔╗╔   ╔═╗╔╗╔╔╦╗╔═╗╔═╗╦╔╗╔╔╦╗  ╔╦╗╔═╗╔═╗╔═╗╦╔╗╔╔═╗
 #  ╠═╣║ ║║║║╠═╣║║║───║╣ ║║║ ║║╠═╝║ ║║║║║ ║   ║║║╠═╣╠═╝╠═╝║║║║║ ╦
