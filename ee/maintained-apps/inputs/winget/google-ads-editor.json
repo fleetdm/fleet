@@ -3,6 +3,7 @@
   "slug": "google-ads-editor/windows",
   "package_identifier": "Google.AdsEditor",
   "unique_identifier": "Google Ads Editor",
+  "open_process_names": ["google_ads_editor.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

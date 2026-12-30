@@ -3,6 +3,7 @@
   "slug": "electrum/windows",
   "package_identifier": "Electrum.Electrum",
   "unique_identifier": "Electrum",
+  "open_process_name_prefix": "electrum",
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "",

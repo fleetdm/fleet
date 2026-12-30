@@ -1577,6 +1577,12 @@ func newCleanupsAndAggregationSchedule(
 			},
 		),
 		schedule.WithJob(
+			"cleanup_windows_zero_touch_deleted_hosts",
+			func(ctx context.Context) error {
+				return ds.CleanupWindowsZeroTouchDeletedHosts(ctx)
+			},
+		),
+		schedule.WithJob(
 			"cleanup_orphaned_query_stats",
 			func(ctx context.Context) error {
 				return ds.DeleteOrphanedQueryStats(ctx)

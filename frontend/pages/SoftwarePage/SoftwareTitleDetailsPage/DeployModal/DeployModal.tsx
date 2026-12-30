@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 
 import Button from "components/buttons/Button";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
+import { AppContext } from "context/app";
+import useGitOpsMode from "hooks/useGitOpsMode";
 import { getErrorReason } from "interfaces/errors";
 import { isMacOS } from "interfaces/platform";
 import {
@@ -26,6 +28,9 @@ import softwareAPI from "services/entities/software";
 
 const baseClass = "deploy-modal";
 
+const SOFTWARE_EXCEPTION_TIP =
+  "Deploy options create or update policies, which are managed in GitOps even when the software exception is on.";
+
 interface IDeployModalProps {
   softwareTitle: ISoftwareTitleDetails;
   teamId: number;
@@ -39,6 +44,12 @@ const DeployModal = ({
   onExit,
   onSuccess,
 }: IDeployModalProps) => {
+  const { config } = useContext(AppContext);
+  // No entity: Deploy writes policies, which the software exception doesn't cover.
+  const { gitOpsModeEnabled } = useGitOpsMode();
+  const exceptionTip = config?.gitops?.exceptions?.software
+    ? SOFTWARE_EXCEPTION_TIP
+    : undefined;
   const softwarePackage = softwareTitle.packages?.[0];
   const automaticInstallPolicies =
     softwarePackage?.automatic_install_policies ?? [];
@@ -216,36 +227,38 @@ const DeployModal = ({
       isContentDisabled={isSaving}
     >
       <>
-        <GitOpsModeTooltipWrapper
-          entityType="software"
-          renderChildren={(disableChildren) => (
-            <SoftwareDeploySelector
-              forceInstall={forceInstall}
-              patch={patch}
-              patchOption={patchOption}
-              platform={platform}
-              endUserExperience={endUserExperience}
-              fleetId={teamId}
-              onToggleForceInstall={setForceInstall}
-              onTogglePatch={setPatch}
-              onSelectPatchOption={(next) => {
-                setPatchOption(next);
-                setEndUserExperience(
-                  getNextEndUserExperience(next, endUserExperience, platform)
-                );
-              }}
-              onSelectEndUserExperience={setEndUserExperience}
-              disabled={disableChildren}
-              showPatchWhenClosedNotice
-              hideLabel
+        <SoftwareDeploySelector
+          forceInstall={forceInstall}
+          patch={patch}
+          patchOption={patchOption}
+          platform={platform}
+          endUserExperience={endUserExperience}
+          fleetId={teamId}
+          onToggleForceInstall={setForceInstall}
+          onTogglePatch={setPatch}
+          onSelectPatchOption={(next) => {
+            setPatchOption(next);
+            setEndUserExperience(
+              getNextEndUserExperience(next, endUserExperience, platform)
+            );
+          }}
+          onSelectEndUserExperience={setEndUserExperience}
+          disabled={gitOpsModeEnabled}
+          showPatchWhenClosedNotice
+          hideLabel
+          renderControlWrapper={(renderControl, { isInputField }) => (
+            <GitOpsModeTooltipWrapper
+              customTipContent={exceptionTip}
+              isInputField={isInputField}
+              renderChildren={renderControl}
             />
           )}
         />
         <div className="modal-cta-wrap">
           <GitOpsModeTooltipWrapper
-            entityType="software"
             position="top"
             tipOffset={8}
+            customTipContent={exceptionTip}
             renderChildren={(disableChildren) => (
               <Button
                 onClick={onSave}

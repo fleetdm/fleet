@@ -84,7 +84,9 @@ org_settings:
 
 #### Step 3: Create the SCEP certificate profile
 
-Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new profile, and add a **SCEP** payload:
+Start from the example profile below. Fleet's AI-native profile builder doesn't generate SCEP or Platform SSO profiles.
+
+Set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -155,7 +157,7 @@ If you prefer to use a static challenge without Fleet acting as a SCEP proxy, fo
 
 #### Step 2: Create the SCEP certificate profile
 
-On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). Create a new profile and add a **SCEP** payload:
+Start from the example profile below, and set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -209,9 +211,11 @@ Turn on **Deploy** to have Fleet create a policy that installs Okta Verify on ho
 
 Desktop Password Sync requires multiple configuration profiles to work properly. You'll need to create separate profiles for each component.
 
+Start from the example profile for each one.
+
 ### 1. Associated Domains Profile
 
-Create a new profile in iMazing Profile Editor and add an **Associated Domains** payload:
+Create a new profile and add an **Associated Domains** payload:
 
 - **App Identifier:** `B7F62B65BN.com.okta.mobile.auth-service-extension`
 - **Associated Domains:** `authsrv:yourdomain.okta.com` (replace with your actual Okta domain)
@@ -483,8 +487,6 @@ If the Okta SCEP certificate enrollment fails or the Okta Verify installation fa
 For more detailed information about configuring Okta Desktop Password Sync, see the [official Okta documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/configure-macos-password-sync.htm).
 
 To see a full list of properites for the Extensible Single Sign-On configuration profile, see the [Apple documentation](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon).
-
-To create and customize configuration profiles, download [iMazing Profile Editor](https://imazing.com/profile-editor).
 
 For Device Access SCEP certificate configuration details, see [Use Okta as a CA for Device Access](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep-okta-ca.htm) and [Okta's Device Access certificates documentation](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep.htm).
 

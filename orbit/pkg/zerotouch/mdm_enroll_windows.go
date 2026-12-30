@@ -21,6 +21,10 @@ func (s *WindowsSystem) EnrollMDM(args windowsmdm.EnrollmentArgs) error {
 	return windowsmdm.Enroll(args)
 }
 
+func (s *WindowsSystem) ResolveInterruptedMDMEnrollAttempt(recordPath string) (bool, error) {
+	return windowsmdm.ResolveInterruptedAttempt(recordPath)
+}
+
 func (s *WindowsSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error) {
 	var sid string
 	account, _, _, err := windows.LookupSID("", SetupAccountName)

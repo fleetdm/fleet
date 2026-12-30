@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Google Earth Pro' AND publisher = 'Google';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Google Earth Pro' AND publisher = 'Google' AND version_compare(version, '7.3.7.1463') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'google earth pro.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'googleearth.exe');"
       },
       "installer_url": "https://dl.google.com/release2/Earth/acvehkaknyz7gjngsmi7l2xdxtla_7.3.7.1463/googleearth-win-pro-7.3.7.1463-x64.exe",
       "install_script_ref": "8916df19",

@@ -3,6 +3,7 @@
   "slug": "yaak/windows",
   "package_identifier": "Yaak.app",
   "unique_identifier": "Yaak",
+  "open_process_names": ["yaak-app-client.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "user",
