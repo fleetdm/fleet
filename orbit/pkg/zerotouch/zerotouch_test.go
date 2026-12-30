@@ -1586,21 +1586,32 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})
 
-	t.Run("a report of the move that can't go through doesn't keep zero-touch waiting", func(t *testing.T) {
+	t.Run("a report of the move that doesn't go through holds zero-touch for at most an hour", func(t *testing.T) {
 		for _, tc := range []struct {
 			name        string
 			then        func(h *harness)
 			wantReports int
-			// A replaced enrollment isn't pending anymore, so it isn't reported later either.
-			wantPending string
+			// Not reported later either: a replaced enrollment, and one Fleet refused for an hour.
+			wantPending, wantBound string
 		}{
-			{"Fleet refuses it", func(h *harness) {
+			{"Fleet takes it once it links the enrollment", func(h *harness) {
 				h.client.accountReportErr = statusError(http.StatusBadRequest)
-			}, 2, "ENROLLMENT-1"},
+				h.now = h.now.Add(time.Minute)
+				h.step()
+				require.Equal(h.t, PhasePreparing, h.phase(), "a 400 can be Fleet still linking the enrollment to the host")
+				h.client.accountReportErr = nil
+			}, 3, "ENROLLMENT-1", "ENROLLMENT-1"},
+			{"Fleet keeps refusing it", func(h *harness) {
+				h.client.accountReportErr = statusError(http.StatusBadRequest)
+				h.now = h.now.Add(keptReportGiveUp / 2)
+				h.step()
+				require.Equal(h.t, PhasePreparing, h.phase())
+				h.now = h.now.Add(keptReportGiveUp/2 - reportRetryMaxDelay)
+			}, 3, "", ""},
 			{"a kept account's enrollment replaced it", func(h *harness) {
 				h.client.accountReportErr = nil
 				h.sys.enrollmentID, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", true
-			}, 1, ""},
+			}, 1, "", ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				h := newHarness(t)
@@ -1613,7 +1624,7 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
 				h.client.accountReportErr = statusError(http.StatusTooManyRequests)
 				h.step()
-				require.Equal(t, PhasePreparing, h.phase(), "only a refusal ends the wait")
+				require.Equal(t, PhasePreparing, h.phase(), "a failed report holds")
 				tc.then(h)
 				h.now = h.now.Add(reportRetryMaxDelay)
 				h.step()
@@ -1623,8 +1634,32 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 				st, err := readState(filepath.Join(h.root, dirName))
 				require.NoError(t, err)
 				require.Equal(t, tc.wantPending, st.MovedEnrollmentID)
+				require.Equal(t, tc.wantBound, st.BoundEnrollmentID)
 			})
 		}
+	})
+
+	t.Run("seen once, holds when the check fails later", func(t *testing.T) {
+		h := newHarness(t)
+		st := h.runner.state
+		st.AfterReset = true
+		require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+		h.runner = h.mustNewRunner()
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.keptUser = true
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.client.accountReportErr = errors.New("offline")
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		h.sys.keptUser, h.sys.keptUserErr = false, errors.New("profile list unreadable")
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.False(t, h.sys.installed, "no zero-touch on a device whose accounts were kept")
+		h.client.accountReportErr = nil
+		h.now = h.now.Add(reportRetryMaxDelay)
+		h.step()
+		require.Equal(t, PhaseInactive, h.phase())
 	})
 
 	t.Run("seen after a restart with the gate up keeps Ctrl+Shift+X while the move fails", func(t *testing.T) {
@@ -1654,11 +1689,16 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Len(t, h.sys.brokers, brokers+1)
 		require.False(t, h.sys.brokers[brokers].exited, "Ctrl+Shift+X works while the gate stays up")
 
-		// Ctrl+Shift+X ends zero-touch. An enrollment a kept account makes after that stays as it is, also after a restart.
+		// Ctrl+Shift+X ends zero-touch. The setup account stays until its enrollment moved, also once Fleet stops holding the host.
 		h.breakOut()
 		h.sys.brokers[brokers].exited = true
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
+		h.config(nil)
+		h.step()
+		require.NotContains(t, h.sys.setupAccountEvents, "deleted")
+
+		// An enrollment a kept account makes after that stays as it is, also after a restart.
 		h.runner = h.mustNewRunner()
 		h.sys.bindErr = nil
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount, h.sys.enrollmentAsKeptUser = "ENROLLMENT-K", false, true
