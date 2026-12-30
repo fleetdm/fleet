@@ -3,6 +3,7 @@
   "slug": "openvpn-connect/windows",
   "package_identifier": "OpenVPNTechnologies.OpenVPNConnect",
   "unique_identifier": "OpenVPN Connect",
+  "open_process_names": ["openvpnconnect.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

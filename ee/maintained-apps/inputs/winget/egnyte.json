@@ -3,6 +3,7 @@
   "slug": "egnyte/windows",
   "package_identifier": "Egnyte.EgnyteDesktopApp",
   "unique_identifier": "Egnyte Desktop App",
+  "open_process_names": ["egnyteclient.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
