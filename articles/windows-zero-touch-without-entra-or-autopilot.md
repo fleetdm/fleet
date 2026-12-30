@@ -100,11 +100,18 @@ Windows reads `Unattend.xml` before the first setup screen, so copy both files t
 5. Copy the files to these locations on that drive:
    - The `.ppkg` file to `\ProgramData\Microsoft\Provisioning\`.
    - `Unattend.xml` to `\Windows\Panther\Unattend\`.
-6. Shut down the computer by running `wpeutil shutdown`.
+6. Turn off Smart App Control. Replace `W:` with the drive letter from point 4:
+   ```
+   reg load HKLM\OfflineSystem W:\Windows\System32\config\SYSTEM
+   reg add HKLM\OfflineSystem\ControlSet001\Control\CI\Policy /v VerifiedAndReputablePolicyState /t REG_DWORD /d 0 /f
+   reg unload HKLM\OfflineSystem
+   ```
+   > **Note:** A clean install of Windows 11 starts Smart App Control in evaluation mode, which can stop fleetd from installing the first time the computer turns on. Smart App Control stays off after you reset the computer from Fleet.
+7. Shut down the computer by running `wpeutil shutdown`.
 
 > **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.
 
-If your OEM or partner prepares the computers, give them both files and these locations.
+If your OEM or partner prepares the computers, give them both files, these locations, and the commands that turn off Smart App Control.
 
 ## Optional: Make an image
 
@@ -131,6 +138,10 @@ If you reimage the computer instead, delete its host in Fleet first.
 > **Note:** Fleet doesn't start zero-touch setup on a computer that's already a host in Fleet unless you reset it from Fleet. This prevents another computer from taking over a host by copying its hardware UUID.
 
 ## Troubleshoot
+
+**The computer stays on "Getting ready"**
+
+Smart App Control is probably still in evaluation mode, so Windows never finishes installing fleetd. Reinstall Windows, then follow [Step 4](#step-4-put-the-files-on-the-computers) again, including the commands that turn off Smart App Control.
 
 **The computer stays on "Getting this computer ready"**
 
