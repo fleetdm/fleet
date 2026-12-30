@@ -84,7 +84,9 @@ func unshownEarlyPatchApps(apps []fleet.PatchNotificationAppDetail, rows []*noti
 	shown := make(map[uint]struct{})
 	for _, row := range rows {
 		var payload patchDeadlineEarlyPayload
-		if row.DisplayedAt == nil || json.Unmarshal(row.Payload, &payload) != nil || payload.TargetUUID != targetUUID {
+		// Update now acts before fleetd reports the display, so an acted notice was shown without displayed_at.
+		seen := row.DisplayedAt != nil || row.Status == notifications_api.EndUserNotificationActed
+		if !seen || json.Unmarshal(row.Payload, &payload) != nil || payload.TargetUUID != targetUUID {
 			continue
 		}
 		for _, id := range payload.TitleIDs {

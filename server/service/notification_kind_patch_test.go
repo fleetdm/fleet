@@ -2183,6 +2183,31 @@ func TestCreatePatchDeadlineEarlyNotice(t *testing.T) {
 	}
 }
 
+func TestEarlyPatchNoticeActedCountsAsShown(t *testing.T) {
+	now := time.Now().UTC()
+	deadline := now.Add(8 * time.Hour)
+	target := &notifications_api.EndUserNotification{UUID: "target", NextAttemptAt: new(deadline.Add(-time.Hour))}
+	ds := new(mock.Store)
+	ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
+	ns := new(mock.MockNotificationsService)
+	svc := &Service{ds: ds, notificationsSvc: ns}
+	ns.NotificationAwaitingDisplayFunc = func(context.Context, uint, string) (*notifications_api.EndUserNotification, error) {
+		return target, nil
+	}
+	ds.ListPatchNotificationAppsFunc = func(context.Context, string) ([]fleet.PatchNotificationAppDetail, error) {
+		return []fleet.PatchNotificationAppDetail{{SoftwareTitleID: 1}}, nil
+	}
+	payload, err := json.Marshal(patchDeadlineEarlyPayload{TargetUUID: target.UUID, Deadline: deadline, TitleIDs: []uint{1}})
+	require.NoError(t, err)
+	// Update now acts on the notice before fleetd reports the display, so displayed_at stays unset.
+	acted := &notifications_api.EndUserNotification{UUID: "early", Status: notifications_api.EndUserNotificationActed, Payload: payload}
+	ns.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) {
+		return []*notifications_api.EndUserNotification{acted}, nil
+	}
+	require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+	require.False(t, ns.CreateNotificationFuncInvoked)
+}
+
 type earlyPatchFixture struct {
 	ds         *mock.Store
 	ns         *mock.MockNotificationsService
