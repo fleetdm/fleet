@@ -2850,10 +2850,10 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 
 	const platform = "linux"
 	// No installers
-	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, platform, nil)
+	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
 
@@ -2870,10 +2870,10 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 		ValidatedLabels: &fleet.LabelIdentsWithScope{},
 	})
 	require.NoError(t, err)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
 
@@ -2890,30 +2890,30 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 		ValidatedLabels: &fleet.LabelIdentsWithScope{},
 	})
 	require.NoError(t, err)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
 
 	// Create a non self-service VPP for global/linux (not truly possible as VPP is Apple but for testing)
 	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{AdamID: "adam_vpp_1", Platform: platform, Name: "vpp1", BundleIdentifier: "com.app.vpp1"}, nil, nil)
 	require.NoError(t, err)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
 
 	// Create a self-service VPP for global/linux (not truly possible as VPP is Apple but for testing)
 	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{AdamID: "adam_vpp_2", Platform: platform, SelfService: true, Name: "vpp2", BundleIdentifier: "com.app.vpp2"}, nil, nil)
 	require.NoError(t, err)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, platform, &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
 
@@ -2930,10 +2930,10 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 		ValidatedLabels: &fleet.LabelIdentsWithScope{},
 	})
 	require.NoError(t, err)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "ubuntu", nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "ubuntu"})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "ubuntu", &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "ubuntu", TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
 
@@ -2942,7 +2942,7 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Initially, darwin should not see any self-service installers in this team
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &teamSh.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin", TeamID: &teamSh.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService, "darwin should not see self-service before .sh is created")
 
@@ -2963,17 +2963,17 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Darwin host should now see self-service .sh package
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &teamSh.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin", TeamID: &teamSh.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService, "darwin host should see self-service .sh packages")
 
 	// Linux host should also see it
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "linux", &teamSh.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "linux", TeamID: &teamSh.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService, "linux host should see self-service .sh packages")
 
 	// Windows host shouldn't see .sh packages
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &teamSh.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "windows", TeamID: &teamSh.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService, "windows host should NOT see .sh packages")
 
@@ -2982,7 +2982,7 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Initially, darwin should not see any self-service installers in this team
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &teamPy.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin", TeamID: &teamPy.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService, "darwin should not see self-service before .py is created")
 
@@ -3003,17 +3003,17 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Darwin host should now see self-service .py package
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &teamPy.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin", TeamID: &teamPy.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService, "darwin host should see self-service .py packages")
 
 	// Linux host should also see it
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "linux", &teamPy.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "linux", TeamID: &teamPy.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService, "linux host should see self-service .py packages")
 
 	// Windows host shouldn't see .py packages
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &teamPy.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "windows", TeamID: &teamPy.ID})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService, "windows host should NOT see .py packages")
 
@@ -3021,10 +3021,10 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{AdamID: "adam_vpp_3", Platform: fleet.MacOSPlatform, SelfService: true, Name: "vpp3", BundleIdentifier: "com.app.vpp3"}, &team.ID, nil)
 	require.NoError(t, err)
 	// Check darwin
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", nil)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin"})
 	require.NoError(t, err)
 	assert.False(t, hasSelfService)
-	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "darwin", &team.ID)
+	hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "darwin", TeamID: &team.ID})
 	require.NoError(t, err)
 	assert.True(t, hasSelfService)
 
@@ -3047,7 +3047,7 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 	}
 	assertLinux := func(platform string, want bool) {
-		got, err := ds.HasSelfServiceSoftwareInstallers(ctx, platform, &teamLinux.ID)
+		got, err := ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: platform, TeamID: &teamLinux.ID})
 		require.NoError(t, err)
 		assert.Equal(t, want, got, platform)
 	}
@@ -3066,6 +3066,59 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 	addLinuxSelfService("tarball", "app.tar.gz", "tar.gz")
 	assertLinux("arch", true)
 	assertLinux("omarchy", true)
+
+	// An incompatible self-service package the host has install history for still shows in the list,
+	// so it keeps the tab visible
+	teamHistory, err := ds.NewTeam(ctx, &fleet.Team{Name: "team linux install history"})
+	require.NoError(t, err)
+	addHistoryInstaller := func(title string, selfService bool) uint {
+		id, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			Title:           title,
+			Source:          "deb_packages",
+			InstallScript:   "echo install",
+			TeamID:          &teamHistory.ID,
+			Filename:        title + ".deb",
+			Platform:        "linux",
+			Extension:       "deb",
+			SelfService:     selfService,
+			UserID:          user1.ID,
+			ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		return id
+	}
+	nonSelfServiceDeb := addHistoryInstaller("admin deb", false)
+	selfServiceDeb := addHistoryInstaller("self-service deb", true)
+	archHost := test.NewHost(t, ds, "arch-history", "", "arch-history-key", "arch-history-uuid", time.Now(),
+		test.WithPlatform("arch"), test.WithTeamID(teamHistory.ID))
+	otherArchHost := test.NewHost(t, ds, "arch-no-history", "", "arch-no-history-key", "arch-no-history-uuid", time.Now(),
+		test.WithPlatform("arch"), test.WithTeamID(teamHistory.ID))
+	assertHost := func(h *fleet.Host, want bool, msg string) {
+		got, err := ds.HasSelfServiceSoftwareInstallers(ctx, h)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, msg)
+	}
+	assertHost(archHost, false, "no history")
+
+	nonSelfServiceUUID, err := ds.InsertSoftwareInstallRequest(ctx, archHost.ID, nonSelfServiceDeb, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	assertHost(archHost, false, "history for a non-self-service package")
+
+	installUUID, err := ds.InsertSoftwareInstallRequest(ctx, archHost.ID, selfServiceDeb, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	assertHost(archHost, true, "pending install")
+	assertHost(otherArchHost, false, "another host's history")
+
+	// the non-self-service request is first in the queue; finish it so the self-service one activates
+	for _, uuid := range []string{nonSelfServiceUUID, installUUID} {
+		_, err = ds.SetHostSoftwareInstallResult(ctx, &fleet.HostSoftwareInstallResultPayload{
+			HostID:                archHost.ID,
+			InstallUUID:           uuid,
+			InstallScriptExitCode: new(1),
+		}, nil)
+		require.NoError(t, err)
+	}
+	assertHost(archHost, true, "failed install")
 }
 
 func testDeleteSoftwareInstallers(t *testing.T, ds *Datastore) {
@@ -10618,7 +10671,7 @@ func testHasSelfServiceIncludesMicrosoftStoreApps(t *testing.T, ds *Datastore) {
 	}, &team.ID, nil)
 	require.NoError(t, err)
 
-	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &team.ID)
+	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "windows", TeamID: &team.ID})
 	require.NoError(t, err)
 	require.True(t, hasSelfService)
 
@@ -10626,7 +10679,7 @@ func testHasSelfServiceIncludesMicrosoftStoreApps(t *testing.T, ds *Datastore) {
 	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "other team"})
 	require.NoError(t, err)
 	for _, teamID := range []*uint{&otherTeam.ID, nil} {
-		hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "windows", teamID)
+		hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, &fleet.Host{Platform: "windows", TeamID: teamID})
 		require.NoError(t, err)
 		require.False(t, hasSelfService)
 	}

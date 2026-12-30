@@ -4565,8 +4565,11 @@ SELECT
 	return id, nil
 }
 
-func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostPlatform string, hostTeamID *uint) (bool, error) {
-	// Must match the extension filtering in ListHostSoftware, or the tab shows with an empty list.
+func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, host *fleet.Host) (bool, error) {
+	// Must match what ListHostSoftware returns for self-service, or the tab shows with an empty list (or hides a
+	// nonempty one). The list drops .deb/.rpm the host can't install, but keeps self-service titles the host has
+	// install/uninstall history for, mapping an inactive (replaced FMA) installer to its title's active one.
+	hostPlatform := host.Platform
 	incompatibleExtensions := fleet.IncompatibleLinuxInstallerExtensions(hostPlatform)
 	if fleet.IsLinux(hostPlatform) {
 		hostPlatform = "linux"
@@ -4583,12 +4586,38 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 			SELECT 1
 			FROM vpp_apps_teams
 			WHERE self_service = 1 AND platform = ? AND global_or_team_id = ?
+		) OR EXISTS (
+			SELECT 1
+			FROM host_software_installs hsi
+			INNER JOIN software_installers recorded_si ON recorded_si.id = hsi.software_installer_id
+			INNER JOIN software_installers matched_si
+				ON matched_si.title_id = recorded_si.title_id
+				AND matched_si.global_or_team_id = recorded_si.global_or_team_id
+				AND matched_si.is_active = 1
+			WHERE hsi.host_id = ?
+			  AND hsi.removed = 0
+			  AND hsi.canceled = 0
+			  AND hsi.host_deleted_at IS NULL
+			  AND matched_si.self_service = 1
+		) OR EXISTS (
+			SELECT 1
+			FROM upcoming_activities ua
+			INNER JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+			INNER JOIN software_installers recorded_si ON recorded_si.id = siua.software_installer_id
+			INNER JOIN software_installers matched_si
+				ON matched_si.title_id = recorded_si.title_id
+				AND matched_si.global_or_team_id = recorded_si.global_or_team_id
+				AND matched_si.is_active = 1
+			WHERE ua.host_id = ?
+			  AND ua.activity_type IN ('software_install', 'software_uninstall')
+			  AND matched_si.self_service = 1
 		)`
 	var globalOrTeamID uint
-	if hostTeamID != nil {
-		globalOrTeamID = *hostTeamID
+	if host.TeamID != nil {
+		globalOrTeamID = *host.TeamID
 	}
-	stmt, args, err := sqlx.In(stmt, hostPlatform, hostPlatform, incompatibleExtensions, globalOrTeamID, hostPlatform, globalOrTeamID)
+	stmt, args, err := sqlx.In(stmt, hostPlatform, hostPlatform, incompatibleExtensions, globalOrTeamID, hostPlatform, globalOrTeamID,
+		host.ID, host.ID)
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "build self-service software installers query")
 	}

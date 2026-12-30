@@ -1299,7 +1299,7 @@ func (svc *Service) HasSelfServiceSoftwareInstallers(ctx context.Context, host *
 		}
 	}
 
-	return svc.ds.HasSelfServiceSoftwareInstallers(ctx, host.Platform, host.TeamID)
+	return svc.ds.HasSelfServiceSoftwareInstallers(ctx, host)
 }
 
 //////////////////////////////////////////////////////////////////////////////

@@ -3847,8 +3847,8 @@ type Datastore interface {
 	// caller filters those out. An empty incoming list returns all installers on the team.
 	GetSoftwareInstallersPendingDeletion(ctx context.Context, tmID *uint, incoming []SoftwareTitleIdentifier) ([]DeletedSoftwarePackage, error)
 
-	// HasSelfServiceSoftwareInstallers returns true if self-service software installers are available for the team or globally.
-	HasSelfServiceSoftwareInstallers(ctx context.Context, platform string, teamID *uint) (bool, error)
+	// HasSelfServiceSoftwareInstallers returns true if the host's My device Self service list would have any software.
+	HasSelfServiceSoftwareInstallers(ctx context.Context, host *Host) (bool, error)
 
 	CreateOrUpdateSoftwareTitleIcon(ctx context.Context, payload *UploadSoftwareTitleIconPayload) (*SoftwareTitleIcon, error)
 	GetSoftwareTitleIcon(ctx context.Context, teamID uint, titleID uint) (*SoftwareTitleIcon, error)

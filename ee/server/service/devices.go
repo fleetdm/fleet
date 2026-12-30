@@ -173,7 +173,7 @@ func (svc *Service) GetFleetDesktopSummary(ctx context.Context) (fleet.DesktopSu
 		return sum, err
 	}
 
-	hasSelfService, err := svc.ds.HasSelfServiceSoftwareInstallers(ctx, host.Platform, host.TeamID)
+	hasSelfService, err := svc.ds.HasSelfServiceSoftwareInstallers(ctx, host)
 	if err != nil {
 		return sum, ctxerr.Wrap(ctx, err, "retrieving self service software installers")
 	}
