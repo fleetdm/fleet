@@ -473,7 +473,7 @@ When an agreement is routed to the [CFO](https://fleetdm.com/handbook/finance#te
 
 ### Check GitHub terms
 
-Go to [GitHub's terms of services](https://docs.github.com/en/free-pro-team@latest/github/site-policy/github-terms-of-service) and search “inbound=outbound” to find the clause, if still there as is, paste a screenshot into the table in this [document](https://docs.google.com/document/d/101rcp9v3Zdml4YolGRmqYS5ruAKzQvXLOTHLXCavPuE/edit#heading=h.xu6qsi0wrns). If the clause has changed, contact Mike M. and let him know.
+Go to [GitHub's terms of service](https://docs.github.com/en/free-pro-team@latest/github/site-policy/github-terms-of-service) and search “inbound=outbound” to find the clause, if still there as is, paste a screenshot into the table in this [document](https://docs.google.com/document/d/101rcp9v3Zdml4YolGRmqYS5ruAKzQvXLOTHLXCavPuE/edit#heading=h.xu6qsi0wrns). If the clause has changed, contact Mike M. and let him know.
 
 
 ## Rituals
@@ -486,7 +486,7 @@ The following table lists this department's rituals, frequency, and Directly Res
 The following stubs are included only to make links backward compatible.
 
 ##### Monitor compliance tests
-Please see [handbook/people#monitor-compliance-tests](https://fleetdm.com/handbook/people#monitor-compliance-tests)
+Please see [handbook/it#monitor-compliance-tests](https://fleetdm.com/handbook/it#monitor-compliance-tests)
 
 ### Run payroll
 Please see [handbook/people#run-payroll](https://fleetdm.com/handbook/people#run-payroll)

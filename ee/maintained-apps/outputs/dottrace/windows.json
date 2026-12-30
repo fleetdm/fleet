@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.2",
+      "version": "2026.3.2.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotTrace%' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotTrace%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains dotTrace%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('dottrace32.exe','dottrace64.exe','dottrace64a.exe','dottraceviewer32.exe','dottraceviewer64.exe','dottraceviewer64a.exe','jetbrains.dottrace.home.shell.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.2/JetBrains.dotTrace.2026.3.2.web.exe",
+      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.2.1/JetBrains.dotTrace.2026.3.2.1.web.exe",
       "install_script_ref": "69d7201f",
       "uninstall_script_ref": "1369409a",
-      "sha256": "953f5c395ca83d1fdc69c8e7731ab6915c45b1d4e6aec5c60e3cf2c86b4a9efb",
+      "sha256": "3b9af0de4c365946df0a19f6a4f98695a4297699988c6fc62a6fdab13959556a",
       "default_categories": [
         "Developer tools"
       ]

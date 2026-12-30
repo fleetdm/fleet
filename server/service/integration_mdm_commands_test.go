@@ -1230,6 +1230,14 @@ func (s *integrationMDMTestSuite) TestLockUnlockWipeIOSIpadOS() {
 		{"iPadOS", iPadOSHost, iPadOSMDMClient},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Conditional access relies on this value between refetches.
+			require.NoError(t, s.ds.SetOrUpdateHostMDMAppleDeviceVitals(t.Context(), tc.mdmClient.UUID, fleet.MDMAppleDeviceVitals{IsMDMLostModeEnabled: new(false)}))
+			requireLostMode := func(want bool) {
+				enrolled := &fleet.Host{UUID: tc.mdmClient.UUID} // tc.host predates the enrollment that sets its UUID
+				require.NoError(t, s.ds.LoadHostMDMAppleDeviceVitals(t.Context(), enrolled))
+				require.Equal(t, &want, enrolled.IsMDMLostModeEnabled)
+			}
+
 			// get the host's information
 			var getHostResp getHostResponse
 			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", tc.host.ID), nil, http.StatusOK, &getHostResp)
@@ -1266,6 +1274,7 @@ func (s *integrationMDMTestSuite) TestLockUnlockWipeIOSIpadOS() {
 			require.Equal(t, "EnableLostMode", cmd.Command.RequestType)
 			_, err = tc.mdmClient.Acknowledge(cmd.CommandUUID)
 			require.NoError(t, err)
+			requireLostMode(true)
 
 			cmd, err = tc.mdmClient.Idle()
 			require.NoError(t, err)
@@ -1381,6 +1390,7 @@ func (s *integrationMDMTestSuite) TestLockUnlockWipeIOSIpadOS() {
 			require.Equal(t, "DisableLostMode", cmd.Command.RequestType)
 			_, err = tc.mdmClient.Acknowledge(cmd.CommandUUID)
 			require.NoError(t, err)
+			requireLostMode(false)
 
 			// refresh the host's status, it is now unlocked
 			getHostResp = getHostResponse{}

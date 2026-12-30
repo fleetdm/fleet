@@ -725,6 +725,40 @@ func (g *GroupedCertificateAuthorities) IsEmpty() bool {
 		len(g.GoogleCAS) == 0
 }
 
+// Summaries lists the CAs with their IDs, names and types. A CA from a spec has no ID, and the NDES CA, which has no name in a
+// spec, is saved as "NDES".
+func (g *GroupedCertificateAuthorities) Summaries() []*CertificateAuthoritySummary {
+	var cas []*CertificateAuthoritySummary
+	add := func(id uint, caType CAType, name string) {
+		cas = append(cas, &CertificateAuthoritySummary{ID: id, Name: name, Type: string(caType)})
+	}
+	if g.NDESSCEP != nil {
+		add(g.NDESSCEP.ID, CATypeNDESSCEPProxy, "NDES")
+	}
+	for _, ca := range g.DigiCert {
+		add(ca.ID, CATypeDigiCert, ca.Name)
+	}
+	for _, ca := range g.CustomScepProxy {
+		add(ca.ID, CATypeCustomSCEPProxy, ca.Name)
+	}
+	for _, ca := range g.Hydrant {
+		add(ca.ID, CATypeHydrant, ca.Name)
+	}
+	for _, ca := range g.EST {
+		add(ca.ID, CATypeCustomESTProxy, ca.Name)
+	}
+	for _, ca := range g.Smallstep {
+		add(ca.ID, CATypeSmallstep, ca.Name)
+	}
+	for _, ca := range g.EJBCA {
+		add(ca.ID, CATypeEJBCA, ca.Name)
+	}
+	for _, ca := range g.GoogleCAS {
+		add(ca.ID, CATypeGoogleCAS, ca.Name)
+	}
+	return cas
+}
+
 // ToCustomSCEPProxyCAMap converts the CustomScepProxy slice to a map keyed by CA name
 func (g *GroupedCertificateAuthorities) ToCustomSCEPProxyCAMap() map[string]*CustomSCEPProxyCA {
 	customSCEPCAs := make(map[string]*CustomSCEPProxyCA, len(g.CustomScepProxy))

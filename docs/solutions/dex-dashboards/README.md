@@ -21,7 +21,7 @@ The scripts need Python 3.9 or later and no third-party packages. To try them lo
 python3 run.py --work ./work --first-run --site ./site
 ```
 
-That writes the artifact's files under `work/out`: `index.html` is the overview, and each dashboard is `<page>/index.html` with its `data/` folder (its data files and `history.gz.txt`, and more parts on a large fleet). `--site` also writes a copy for your own web server, the same tree without histories. Pages link to each other by relative path and open in the same tab, and `#<tab name>` on the overview's address (for example `#patching`) opens that dashboard. Serve the folder over HTTP, because pages fetch their data files. On later runs, copy `work/out` somewhere else, for example to `last`, and pass it with `--in last` so each page picks up its history.
+That writes the artifact's files under `work/out`: `index.html` is the overview, and each dashboard is `<page>/index.html` with its `data/` folder (its data files and `history.gz.txt`, and more parts on a large fleet). `--site` also writes a copy for your own web server, the same tree without histories. Pages link to each other by relative path. A click swaps the content under the top nav without reloading the page, and `#<tab name>` on the overview's address (for example `#patching`) opens that dashboard. Serve the folder over HTTP, because pages fetch their data files. On later runs, copy `work/out` somewhere else, for example to `last`, and pass it with `--in last` so each page picks up its history.
 
 ## Large fleets
 

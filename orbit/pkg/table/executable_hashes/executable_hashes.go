@@ -486,14 +486,17 @@ func getExecutablePath(ctx context.Context, path string) string {
 		return ""
 	}
 	output, err := exec.CommandContext(ctx, "/usr/bin/defaults", "read", infoPlistPath, "CFBundleExecutable").Output()
-	if err != nil {
-		// lots of helper app bundles nested within parent bundles seem to have invalid Info.plists - warn and continue
-		log.Warn().Err(err).Str("path", path).Msg("failed to read CFBundleExecutable from Info.plist, returning empty binary path")
-		return ""
-	}
-
 	executableName := strings.TrimSpace(string(output))
-	if executableName == "" {
+	if err != nil || executableName == "" {
+		// Some bundles have no CFBundleExecutable (e.g. Apple's PassViewer.app); macOS then runs the
+		// executable named after the bundle.
+		bundleName := filepath.Base(path)
+		fallback := filepath.Join(path, "Contents", "MacOS", strings.TrimSuffix(bundleName, filepath.Ext(bundleName)))
+		if _, statErr := os.Stat(fallback); statErr == nil {
+			log.Debug().Err(err).Str("path", path).Msg("no CFBundleExecutable in Info.plist, using the executable named after the bundle")
+			return fallback
+		}
+		log.Warn().Err(err).Str("path", path).Msg("failed to read CFBundleExecutable from Info.plist, returning empty binary path")
 		return ""
 	}
 

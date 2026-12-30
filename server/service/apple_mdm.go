@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/file"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
@@ -242,6 +243,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	cp, err := fleet.NewMDMAppleConfigProfile([]byte(expanded), &teamID)
 	if err != nil {
+		if errors.Is(err, mobileconfig.ErrEmptyPayloadDisplayName) {
+			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "The file's PayloadDisplayName can't be empty."})
+		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{
 			Message: fmt.Sprintf("failed to parse config profile: %s", err.Error()),
 		})
@@ -257,6 +261,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 	}
 	if name != "" {
 		cp.Name = name
+	} else if utf8.RuneCountInString(cp.Name) > fleet.MaxProfileNameLength {
+		return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("name",
+			fmt.Sprintf("The file's PayloadDisplayName can't be longer than %d characters.", fleet.MaxProfileNameLength)))
 	}
 	if err := fleet.ValidateMDMProfileName(cp.Name); err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err)
@@ -301,13 +308,17 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 // CheckProfileIsNotSigned checks if the provided profile data is a signed profile.
 // If it is signed, it returns a BadRequestError indicating that signed profiles
-// are not allowed. If the profile is not signed, it returns nil.
+// are not allowed. If it is not signed but doesn't start with an XML declaration,
+// it returns a BadRequestError saying so. Otherwise, it returns nil.
 func CheckProfileIsNotSigned(data []byte) error {
 	mc := mobileconfig.Mobileconfig(data)
 	if mc.IsSignedProfile() {
 		return &fleet.BadRequestError{
 			Message: "Couldn't add. Configuration profiles can't be signed. Fleet will sign the profile for you. Learn more: https://fleetdm.com/learn-more-about/unsigning-configuration-profiles",
 		}
+	}
+	if !mc.HasXMLDeclaration() {
+		return &fleet.BadRequestError{Message: "Couldn't add. " + mobileconfig.NoXMLDeclarationErrMsg}
 	}
 	return nil
 }
@@ -506,7 +517,7 @@ type PKCS12Payload struct {
 
 type PKCS12PayloadContent []byte
 
-func (p *PKCS12PayloadContent) UnmarshalPlist(f func(interface{}) error) error {
+func (p *PKCS12PayloadContent) UnmarshalPlist(f func(any) error) error {
 	var val []byte
 	err := f(&val)
 	if err != nil {
@@ -670,7 +681,7 @@ type SCEPPayloadContent struct {
 	OrganizationalUnit string
 }
 
-func (p *SCEPPayloadContent) UnmarshalPlist(f func(interface{}) error) error {
+func (p *SCEPPayloadContent) UnmarshalPlist(f func(any) error) error {
 	val := &struct {
 		Challenge string `plist:"Challenge"`
 		URL       string `plist:"URL"`
@@ -990,8 +1001,7 @@ func (svc *Service) parseAndValidateAppleDeclaration(ctx context.Context, teamID
 
 	declVars, err := validateDeclarationFleetVariables(dataWithSecrets, lic)
 	if err != nil {
-		var badReqErr *fleet.BadRequestError
-		if errors.As(err, &badReqErr) {
+		if badReqErr, ok := errors.AsType[*fleet.BadRequestError](err); ok {
 			badReqErr.Message = "Couldn't upload profile. " + badReqErr.Message
 			err = badReqErr
 		}
@@ -2086,7 +2096,7 @@ type mdmAppleEnrollRequest struct {
 	MachineInfo *fleet.MDMAppleMachineInfo
 }
 
-func (mdmAppleEnrollRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (mdmAppleEnrollRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	decoded := mdmAppleEnrollRequest{}
 
 	tok := r.URL.Query().Get("token")
@@ -2229,7 +2239,7 @@ func (r mdmAppleEnrollResponse) HijackRender(ctx context.Context, w http.Respons
 	}
 }
 
-func mdmAppleEnrollEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func mdmAppleEnrollEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*mdmAppleEnrollRequest)
 
 	// Read from the primary so the whole request sees the latest ABM sync.
@@ -2277,7 +2287,7 @@ type mdmAppleAccountEnrollRequest struct {
 	EnrollmentToken string
 }
 
-func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	decoded := mdmAppleAccountEnrollRequest{}
 
 	rawData, err := io.ReadAll(io.LimitReader(r.Body, limit10KiB))
@@ -2327,7 +2337,7 @@ func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.R
 
 	auth := r.Header.Get("Authorization")
 	if strings.HasPrefix(auth, "Bearer ") {
-		decoded.EnrollReference = ptr.String(strings.Split(auth, "Bearer ")[1])
+		decoded.EnrollReference = new(strings.Split(auth, "Bearer ")[1])
 	}
 
 	token, _ := platform_http.PathVar(r, "token")
@@ -3116,11 +3126,11 @@ type getHostProfilesResponse struct {
 
 func (r getHostProfilesResponse) Error() error { return r.Err }
 
-func getHostProfilesEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getHostProfilesEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getHostProfilesRequest)
 	// GitOps users can't list hosts, so they can't look up an identifier. A host ID still works: the call gets it without a lookup.
 	sums, hostID, err := hostByIDOrIdentifier(ctx, svc, req.Identifier, func(hostID uint) ([]*fleet.MDMAppleConfigProfile, error) {
-		return svc.MDMListHostConfigurationProfiles(ctx, hostID)
+		return svc.MDMListHostConfigurationProfiles(ctx, hostID) //nolint:staticcheck // this endpoint still returns the fleet-wide list
 	})
 	if err != nil {
 		return getHostProfilesResponse{Err: err}, nil
@@ -3196,7 +3206,7 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent
-	ac.MDM.EnableDiskEncryption = optjson.SetBool(ac.MDM.DiskEncryptionSettingsAllEnabled())
+	ac.MDM.EnableDiskEncryption = optjson.SetBool(ac.MDM.DiskEncryptionSettingsAllEnabled()) //nolint:staticcheck // kept for API compatibility
 
 	if err := svc.ds.SaveAppConfig(ctx, ac); err != nil {
 		return err
@@ -3267,7 +3277,7 @@ type uploadBootstrapPackageResponse struct {
 }
 
 // TODO: Per-fleet authorization still runs after parsing because fleet_id is in the body.
-func (uploadBootstrapPackageRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (uploadBootstrapPackageRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	decoded := uploadBootstrapPackageRequest{}
 	err := parseMultipartForm(r)
 	if err != nil {
@@ -3317,7 +3327,7 @@ func (uploadBootstrapPackageRequest) DecodeRequest(ctx context.Context, r *http.
 
 func (r uploadBootstrapPackageResponse) Error() error { return r.Err }
 
-func uploadBootstrapPackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func uploadBootstrapPackageEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*uploadBootstrapPackageRequest)
 	var pkg io.Reader
 	if req.Package != nil {
@@ -3374,7 +3384,7 @@ func (r downloadBootstrapPackageResponse) HijackRender(ctx context.Context, w ht
 	}
 }
 
-func downloadBootstrapPackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func downloadBootstrapPackageEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*downloadBootstrapPackageRequest)
 	pkg, err := svc.GetMDMAppleBootstrapPackageBytes(ctx, req.Token)
 	if err != nil {
@@ -3416,7 +3426,7 @@ type bootstrapPackageMetadataResponse struct {
 
 func (r bootstrapPackageMetadataResponse) Error() error { return r.Err }
 
-func bootstrapPackageMetadataEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func bootstrapPackageMetadataEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*bootstrapPackageMetadataRequest)
 	meta, err := svc.GetMDMAppleBootstrapPackageMetadata(ctx, req.TeamID, req.ForUpdate)
 	switch {
@@ -3452,7 +3462,7 @@ type deleteBootstrapPackageResponse struct {
 
 func (r deleteBootstrapPackageResponse) Error() error { return r.Err }
 
-func deleteBootstrapPackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func deleteBootstrapPackageEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*deleteBootstrapPackageRequest)
 	if err := svc.DeleteMDMAppleBootstrapPackage(ctx, &req.TeamID, req.DryRun); err != nil {
 		return deleteBootstrapPackageResponse{Err: err}, nil
@@ -3483,7 +3493,7 @@ type getMDMAppleBootstrapPackageSummaryResponse struct {
 
 func (r getMDMAppleBootstrapPackageSummaryResponse) Error() error { return r.Err }
 
-func getMDMAppleBootstrapPackageSummaryEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getMDMAppleBootstrapPackageSummaryEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getMDMAppleBootstrapPackageSummaryRequest)
 	summary, err := svc.GetMDMAppleBootstrapPackageSummary(ctx, req.TeamID)
 	if err != nil {
@@ -3517,7 +3527,7 @@ type createMDMAppleSetupAssistantResponse struct {
 
 func (r createMDMAppleSetupAssistantResponse) Error() error { return r.Err }
 
-func createMDMAppleSetupAssistantEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func createMDMAppleSetupAssistantEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*createMDMAppleSetupAssistantRequest)
 	asst, err := svc.SetOrUpdateMDMAppleSetupAssistant(ctx, &fleet.MDMAppleSetupAssistant{
 		TeamID:  req.TeamID,
@@ -3553,7 +3563,7 @@ type getMDMAppleSetupAssistantResponse struct {
 
 func (r getMDMAppleSetupAssistantResponse) Error() error { return r.Err }
 
-func getMDMAppleSetupAssistantEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getMDMAppleSetupAssistantEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getMDMAppleSetupAssistantRequest)
 	asst, err := svc.GetMDMAppleSetupAssistant(ctx, req.TeamID)
 	if err != nil {
@@ -3641,7 +3651,7 @@ type deleteMDMAppleSetupAssistantResponse struct {
 func (r deleteMDMAppleSetupAssistantResponse) Error() error { return r.Err }
 func (r deleteMDMAppleSetupAssistantResponse) Status() int  { return http.StatusNoContent }
 
-func deleteMDMAppleSetupAssistantEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func deleteMDMAppleSetupAssistantEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*deleteMDMAppleSetupAssistantRequest)
 	if err := svc.DeleteMDMAppleSetupAssistant(ctx, req.TeamID); err != nil {
 		return deleteMDMAppleSetupAssistantResponse{Err: err}, nil
@@ -3676,7 +3686,7 @@ func (r updateMDMAppleSetupResponse) Status() int { return http.StatusNoContent 
 // This endpoint is required because the UI must allow maintainers (in addition
 // to admins) to update some MDM Apple settings, while the update config/update
 // team endpoints only allow write access to admins.
-func updateMDMAppleSetupEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func updateMDMAppleSetupEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateMDMAppleSetupRequest)
 	if err := svc.UpdateMDMAppleSetup(ctx, req.MDMAppleSetupPayload); err != nil {
 		return updateMDMAppleSetupResponse{Err: err}, nil
@@ -3792,7 +3802,7 @@ type callbackMDMSSORequest struct {
 // redirect to the UI and let the UI display an error instead. The errors are
 // rare enough (malformed data coming from the SSO provider) so they shouldn't
 // affect many users.
-func (callbackMDMSSORequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (callbackMDMSSORequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	sessionID, samlResponse, relayState, err := decodeCallbackRequest(ctx, r)
 	// decodeCallbackRequest parsed what it could of the form, even on failure.
 	nativeSessionID, nativeCallback := fleet.ParseSSONativeRelayState(r.FormValue("RelayState"))
@@ -3850,7 +3860,7 @@ func (r callbackMDMSSOResponse) SetCookies(_ context.Context, w http.ResponseWri
 // message.
 func (r callbackMDMSSOResponse) Error() error { return nil }
 
-func callbackMDMSSOEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func callbackMDMSSOEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	callbackRequest := request.(*callbackMDMSSORequest)
 	if callbackRequest.nativeCallback {
 		if callbackRequest.decodeErr != nil {
@@ -3925,7 +3935,7 @@ type getManualEnrollmentProfileRequest struct {
 	Personal bool `query:"byod,optional"`
 }
 
-func getManualEnrollmentProfileEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getManualEnrollmentProfileEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getManualEnrollmentProfileRequest)
 	profile, err := svc.GetMDMManualEnrollmentProfile(ctx, req.Personal)
 	if err != nil {
@@ -4488,8 +4498,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 	var scepRenewalInProgress bool
 	existingDeviceInfo, err := svc.ds.GetHostMDMCheckinInfo(r.Context, r.ID)
 	if err != nil {
-		var nfe fleet.NotFoundError
-		if !errors.As(err, &nfe) {
+		if _, ok := errors.AsType[fleet.NotFoundError](err); !ok {
 			return ctxerr.Wrap(r.Context, err, "getting checkin info")
 		}
 	}
@@ -5867,7 +5876,7 @@ func (svc *MDMAppleCheckinAndCommandService) handleScheduledUpdates(
 		teamID,
 		source,
 		fleet.SoftwareAutoUpdateScheduleFilter{
-			Enabled: ptr.Bool(true),
+			Enabled: new(true),
 		},
 	)
 	if err != nil {
@@ -5950,7 +5959,7 @@ func (svc *MDMAppleCheckinAndCommandService) handleScheduledUpdates(
 		// Load software title.
 		teamID := host.TeamID
 		if teamID == nil {
-			teamID = ptr.Uint(0)
+			teamID = new(uint(0))
 		}
 		softwareTitle, err := svc.ds.SoftwareTitleByID(ctx, softwareWithAutoUpdateSchedule.TitleID, teamID, fleet.TeamFilter{})
 		if err != nil {
@@ -6573,7 +6582,7 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchDeviceResults(ctx cont
 	}
 
 	var deviceInformationResponse struct {
-		QueryResponses map[string]interface{} `plist:"QueryResponses"`
+		QueryResponses map[string]any `plist:"QueryResponses"`
 	}
 	if err := plist.Unmarshal(cmdResult.Raw, &deviceInformationResponse); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to unmarshal device information command result")
@@ -6757,12 +6766,12 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchDeviceResults(ctx cont
 			if fleet.IsNotFound(err) {
 				// Device is in lost mode, but we do not have a lock command record for it.
 				// Lost mode was enabled outside of Fleet?
-				return nil, ctxerr.NewWithData(ctx, "device is in lost mode but no EnableLostMode command record found", map[string]interface{}{"host_uuid": host.UUID})
+				return nil, ctxerr.NewWithData(ctx, "device is in lost mode but no EnableLostMode command record found", map[string]any{"host_uuid": host.UUID})
 			}
 
 			svc.logger.DebugContext(ctx, "device is in lost mode and EnableLostMode command record found, updating host lock/wipe status",
 				"host_uuid", host.UUID)
-			err = svc.ds.SetLockCommandForLostModeCheckin(ctx, host.ID, cmd.CommandUUID)
+			err = svc.ds.SetLockCommandForLostModeCheckin(ctx, host.ID, cmd.CommandUUID) //nolint:nilaway // not-found is handled above
 			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "update host lost mode status on refetch")
 			}
@@ -6781,13 +6790,13 @@ func unmarshalAppList(ctx context.Context, response []byte, source string) ([]fl
 	error,
 ) {
 	var appsResponse struct {
-		InstalledApplicationList []map[string]interface{} `plist:"InstalledApplicationList"`
+		InstalledApplicationList []map[string]any `plist:"InstalledApplicationList"`
 	}
 	if err := plist.Unmarshal(response, &appsResponse); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to unmarshal installed application list command result")
 	}
 
-	truncateString := func(item interface{}, length int) string {
+	truncateString := func(item any, length int) string {
 		str, ok := item.(string)
 		if !ok {
 			return ""
@@ -7009,8 +7018,7 @@ func SendPushesToPendingDevices(
 	}
 
 	if err := commander.SendNotifications(ctx, enrollmentIDs); err != nil {
-		var apnsErr *apple_mdm.APNSDeliveryError
-		if errors.As(err, &apnsErr) {
+		if apnsErr, ok := errors.AsType[*apple_mdm.APNSDeliveryError](err); ok {
 			logger.InfoContext(ctx, "failed to send APNs notification to some hosts", "error", apnsErr.Error())
 			return nil
 		}
@@ -8170,7 +8178,7 @@ type generateABMKeyPairResponse struct {
 
 func (r generateABMKeyPairResponse) Error() error { return r.Err }
 
-func generateABMKeyPairEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func generateABMKeyPairEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	keyPair, err := svc.GenerateABMKeyPair(ctx)
 	if err != nil {
 		return generateABMKeyPairResponse{
@@ -8237,8 +8245,8 @@ type uploadABMTokenRequest struct {
 	Token *multipart.FileHeader
 }
 
-func (uploadABMTokenRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
-	err := r.ParseMultipartForm(platform_http.MaxMultipartFormSize)
+func (uploadABMTokenRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
+	err := r.ParseMultipartForm(platform_http.MaxMultipartFormSize) //nolint:gosec // G120: bounded by the route limit
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "failed to parse multipart form",
@@ -8263,7 +8271,7 @@ type uploadABMTokenResponse struct {
 
 func (r uploadABMTokenResponse) Error() error { return r.Err }
 
-func uploadABMTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func uploadABMTokenEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*uploadABMTokenRequest)
 	ff, err := req.Token.Open()
 	if err != nil {
@@ -8304,7 +8312,7 @@ type deleteABMTokenResponse struct {
 func (r deleteABMTokenResponse) Error() error { return r.Err }
 func (r deleteABMTokenResponse) Status() int  { return http.StatusNoContent }
 
-func deleteABMTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func deleteABMTokenEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*deleteABMTokenRequest)
 	if err := svc.DeleteABMToken(ctx, req.TokenID); err != nil {
 		return deleteABMTokenResponse{Err: err}, nil
@@ -8332,7 +8340,7 @@ type listABMTokensResponse struct {
 
 func (r listABMTokensResponse) Error() error { return r.Err }
 
-func listABMTokensEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func listABMTokensEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	tokens, err := svc.ListABMTokens(ctx)
 	if err != nil {
 		return &listABMTokensResponse{Err: err}, nil
@@ -8364,7 +8372,7 @@ type countABMTokensResponse struct {
 
 func (r countABMTokensResponse) Error() error { return r.Err }
 
-func countABMTokensEndpoint(ctx context.Context, _ interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func countABMTokensEndpoint(ctx context.Context, _ any, svc fleet.Service) (fleet.Errorer, error) {
 	tokenCount, err := svc.CountABMTokens(ctx)
 	if err != nil {
 		return &countABMTokensResponse{Err: err}, nil
@@ -8402,7 +8410,7 @@ type updateABMTokenTeamsResponse struct {
 
 func (r updateABMTokenTeamsResponse) Error() error { return r.Err }
 
-func updateABMTokenTeamsEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func updateABMTokenTeamsEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateABMTokenTeamsRequest)
 
 	tok, err := svc.UpdateABMTokenTeams(ctx, req.TokenID, fleet.ABTokenTeamIDs{
@@ -8472,8 +8480,8 @@ type renewABMTokenRequest struct {
 	Token   *multipart.FileHeader
 }
 
-func (renewABMTokenRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
-	err := r.ParseMultipartForm(platform_http.MaxMultipartFormSize)
+func (renewABMTokenRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
+	err := r.ParseMultipartForm(platform_http.MaxMultipartFormSize) //nolint:gosec // G120: bounded by the route limit
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "failed to parse multipart form",
@@ -8507,7 +8515,7 @@ type renewABMTokenResponse struct {
 
 func (r renewABMTokenResponse) Error() error { return r.Err }
 
-func renewABMTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func renewABMTokenEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*renewABMTokenRequest)
 	ff, err := req.Token.Open()
 	if err != nil {
@@ -8543,7 +8551,7 @@ type getOTAProfileRequest struct {
 	IdpSessionID string
 }
 
-func (getOTAProfileRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (getOTAProfileRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	enrollSecret := r.URL.Query().Get("enroll_secret")
 	if enrollSecret == "" {
 		return nil, &fleet.BadRequestError{
@@ -8579,7 +8587,7 @@ func (getOTAProfileRequest) DecodeRequest(ctx context.Context, r *http.Request) 
 	}, nil
 }
 
-func getOTAProfileEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getOTAProfileEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getOTAProfileRequest)
 	profile, err := svc.GetOTAProfile(ctx, req.EnrollSecret, req.IdpSessionID, req.Personal)
 	if err != nil {
@@ -8662,7 +8670,7 @@ type mdmAppleOTARequest struct {
 	DeviceInfo   fleet.MDMAppleMachineInfo
 }
 
-func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
+func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
 	enrollSecret := r.URL.Query().Get("enroll_secret")
 	if enrollSecret == "" {
 		return nil, &fleet.OTAForbiddenError{
@@ -8758,7 +8766,7 @@ func (r mdmAppleOTAResponse) HijackRender(ctx context.Context, w http.ResponseWr
 	}
 }
 
-func mdmAppleOTAEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func mdmAppleOTAEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*mdmAppleOTARequest)
 	xml, err := svc.MDMAppleProcessOTAEnrollment(ctx, req.Certificates, req.RootSigner, req.EnrollSecret, req.IdpSessionID, req.Personal, req.DeviceInfo)
 	if err != nil {

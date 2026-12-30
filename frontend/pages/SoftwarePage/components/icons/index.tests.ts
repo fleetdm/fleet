@@ -2,9 +2,11 @@ import AcrobatReader from "./AcrobatReader";
 import AdobePlugin from "./AdobePlugin";
 import Extension from "./Extension";
 import GoBinary from "./GoBinary";
+import MacOS from "./MacOS";
 import Package from "./Package";
 import AdobeCreativeCloud from "./png/AdobeCreativeCloud.png";
 import CodexApp from "./png/CodexApp.png";
+import Helium from "./png/Helium.png";
 import KensingtonKonnect from "./png/KensingtonKonnect.png";
 import Lightshot from "./png/Lightshot.png";
 import Minikube from "./png/Minikube.png";
@@ -117,6 +119,24 @@ describe("getMatchedSoftwareIcon", () => {
       expect(
         getMatchedSoftwareIcon({ name: "Lightshot", source: "programs" })
       ).toBe(Lightshot);
+    });
+
+    it("matches the Helium browser but not other software named Helium", () => {
+      expect(getMatchedSoftwareIcon({ name: "Helium", source: "" })).toBe(
+        Helium
+      );
+      expect(
+        getMatchedSoftwareIcon({ name: "Helium Helper (GPU)", source: "apps" })
+      ).toBe(Helium);
+      expect(
+        getMatchedSoftwareIcon({ name: "Helium Backup", source: "apps" })
+      ).toBe(MacOS);
+      expect(
+        getMatchedSoftwareIcon({
+          name: "Helium 10",
+          source: "chrome_extensions",
+        })
+      ).toBe(Extension);
     });
 
     it("matches Kensington Konnect's trademarked DisplayName", () => {

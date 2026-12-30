@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -39,7 +41,8 @@ func appleMobileOSVersion(version string) string {
 }
 
 // Enrolled devices pass by default. With additional checks enabled, missing
-// evidence for any of the three requirements fails compliance. The OS version
+// evidence for any of the three requirements fails compliance, except for Lost
+// Mode on account-driven enrollments, which can't report it. The OS version
 // check is skipped when the fleet sets no minimum version.
 func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalChecks bool, mdm *fleet.TeamMDM, now time.Time) bool {
 	if !h.ConnectedToFleet || !additionalChecks {
@@ -48,7 +51,10 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalC
 	if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > 24*time.Hour {
 		return false
 	}
-	if h.LostModeEnabled == nil || *h.LostModeEnabled || mdm == nil {
+	if h.LostModeEnabled == nil && !h.AccountDriven {
+		return false
+	}
+	if (h.LostModeEnabled != nil && *h.LostModeEnabled) || mdm == nil {
 		return false
 	}
 	updates := mdm.IOSUpdates
@@ -146,7 +152,16 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 			uploads.Go(func() error {
 				ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 				defer cancel()
-				err := svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				// Microsoft can apply a report that Fleet never sees confirmed.
+				current, err := svc.ds.ClearAppleMobileConditionalAccessReport(ctx, &h.HostConditionalAccessStatus)
+				if err != nil || !current {
+					return err
+				}
+				err = svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound && h.HostDeleted {
+					// Without its Entra user, a deleted host has no access left to withdraw.
+					return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, &h.HostConditionalAccessStatus, managed, compliant)
+				}
 				if err != nil {
 					svc.logger.ErrorContext(ctx, "sync Microsoft conditional access", "host_id", h.HostID, "err", err)
 				}

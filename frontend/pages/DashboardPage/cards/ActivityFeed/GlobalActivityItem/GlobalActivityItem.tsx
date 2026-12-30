@@ -64,6 +64,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.EditedMSEntraConditionalAccess,
 ]);
 
 const getProfilesPlatformDisplayName = (
@@ -2031,7 +2032,7 @@ const TAGGED_TEMPLATES = {
     <> configured Microsoft Entra conditional access.</>
   ),
   editedMSEntraConditionalAccess: () => (
-    <> edited Microsoft Entra conditional access configuration.</>
+    <> edited Microsoft Entra conditional access settings.</>
   ),
   deletedMSEntraConditionalAccess: () => (
     <> deleted Microsoft Entra conditional access configuration.</>

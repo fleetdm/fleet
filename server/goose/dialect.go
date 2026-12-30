@@ -2,7 +2,11 @@ package goose
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+
+	"github.com/VividCortex/mysqlerr"
+	"github.com/go-sql-driver/mysql"
 )
 
 // SqlDialect abstracts the details of specific SQL dialects
@@ -11,6 +15,8 @@ type SqlDialect interface {
 	createVersionTableSql(name string) string // sql string to create the goose_db_version table
 	insertVersionSql(name string) string      // sql string to insert the initial version table row
 	dbVersionQuery(db *sql.DB, name string) (*sql.Rows, error)
+	lockWaitSql() (set, reset string) // sql strings to set how many seconds a session waits for a lock, and to put the default back
+	isDeadlock(err error) bool        // whether the database rolled the transaction back to end a deadlock
 }
 
 func GetDialect() SqlDialect {
@@ -66,6 +72,10 @@ func (pg PostgresDialect) dbVersionQuery(db *sql.DB, name string) (*sql.Rows, er
 	return rows, err
 }
 
+func (pg PostgresDialect) lockWaitSql() (set, reset string) { return "", "" }
+
+func (pg PostgresDialect) isDeadlock(error) bool { return false }
+
 ////////////////////////////
 // MySQL
 ////////////////////////////
@@ -96,6 +106,15 @@ func (m MySqlDialect) dbVersionQuery(db *sql.DB, name string) (*sql.Rows, error)
 	return rows, err
 }
 
+func (m MySqlDialect) lockWaitSql() (set, reset string) {
+	return "SET SESSION innodb_lock_wait_timeout = ?", "SET SESSION innodb_lock_wait_timeout = DEFAULT"
+}
+
+func (m MySqlDialect) isDeadlock(err error) bool {
+	mysqlErr, ok := errors.AsType[*mysql.MySQLError](err)
+	return ok && mysqlErr.Number == mysqlerr.ER_LOCK_DEADLOCK
+}
+
 ////////////////////////////
 // sqlite3
 ////////////////////////////
@@ -124,3 +143,7 @@ func (m Sqlite3Dialect) dbVersionQuery(db *sql.DB, name string) (*sql.Rows, erro
 
 	return rows, err
 }
+
+func (m Sqlite3Dialect) lockWaitSql() (set, reset string) { return "", "" }
+
+func (m Sqlite3Dialect) isDeadlock(error) bool { return false }

@@ -8,13 +8,15 @@ import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
+import { APP_CONTEXT_ALL_TEAMS_ID } from "interfaces/team";
 import PATHS from "router/paths";
 import configAPI from "services/entities/config";
+import { getPathWithQueryParams } from "utilities/url";
 
 const baseClass = "conditional-access";
 
 const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
-  const { config, setConfig } = useContext(AppContext);
+  const { config, currentTeam, setConfig } = useContext(AppContext);
   const { gitOpsModeEnabled } = useGitOpsMode();
   const settings = config?.integrations?.entra_conditional_access;
   const [enabled, setEnabled] = useState(settings?.enable_ios_ipados ?? false);
@@ -94,20 +96,30 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
             To enable for macOS and Windows hosts and create custom checks, go
             to{" "}
             <CustomLink
-              url={`${PATHS.MANAGE_POLICIES}?manage_automations=1`}
+              url={getPathWithQueryParams(PATHS.MANAGE_POLICIES, {
+                manage_automations: 1,
+                fleet_id:
+                  currentTeam?.id === APP_CONTEXT_ALL_TEAMS_ID
+                    ? undefined
+                    : currentTeam?.id,
+              })}
               text="Policies > Manage automations"
             />
             .
           </p>
         </div>
         <div className="modal-cta-wrap">
-          <Button
-            type="submit"
-            isLoading={isSaving}
-            disabled={gitOpsModeEnabled || isSaving}
-          >
-            Save
-          </Button>
+          <GitOpsModeTooltipWrapper
+            renderChildren={(disabled) => (
+              <Button
+                type="submit"
+                isLoading={isSaving}
+                disabled={disabled || isSaving}
+              >
+                Save
+              </Button>
+            )}
+          />
           <Button variant="secondary" onClick={onExit}>
             Cancel
           </Button>

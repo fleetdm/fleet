@@ -3,6 +3,7 @@
   "slug": "devolutions-workspace/windows",
   "package_identifier": "Devolutions.Workspace",
   "unique_identifier": "Devolutions Password Manager",
+  "open_process_names": ["devolutions password manager.exe"],
   "program_publisher": "Devolutions Inc.",
   "installer_arch": "x64",
   "installer_type": "msi",
