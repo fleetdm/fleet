@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	testVCRedistURL = "https://download.visualstudio.microsoft.com/download/pr/1/VC_redist.x64.exe"
-	testVCRedistSHA = "9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9"
+	testVCRuntimeURL = "https://download.visualstudio.microsoft.com/download/pr/1/VC_redist.x64.exe"
+	testVCRuntimeSHA = "9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9"
 )
 
 func TestLookupSupportedDependency(t *testing.T) {
@@ -57,31 +57,31 @@ func TestSelectDependencyInstaller(t *testing.T) {
 
 	t.Run("picks the machine-scope installer for the architecture", func(t *testing.T) {
 		got, err := selectDependencyInstaller(manifest(
-			installer{Architecture: "arm64", InstallerURL: "https://download.visualstudio.microsoft.com/arm64.exe", InstallerSha256: testVCRedistSHA},
-			installer{Architecture: "x64", Scope: "user", InstallerURL: "https://download.visualstudio.microsoft.com/user.exe", InstallerSha256: testVCRedistSHA},
-			installer{Architecture: "x64", Scope: "machine", InstallerURL: testVCRedistURL, InstallerSha256: strings.ToLower(testVCRedistSHA)},
+			installer{Architecture: "arm64", InstallerURL: "https://download.visualstudio.microsoft.com/arm64.exe", InstallerSha256: testVCRuntimeSHA},
+			installer{Architecture: "x64", Scope: "user", InstallerURL: "https://download.visualstudio.microsoft.com/user.exe", InstallerSha256: testVCRuntimeSHA},
+			installer{Architecture: "x64", Scope: "machine", InstallerURL: testVCRuntimeURL, InstallerSha256: strings.ToLower(testVCRuntimeSHA)},
 		), "x64", hosts)
 		require.NoError(t, err)
-		require.Equal(t, dependencyInstaller{arch: "x64", url: testVCRedistURL, sha256: testVCRedistSHA}, got)
+		require.Equal(t, dependencyInstaller{arch: "x64", url: testVCRuntimeURL, sha256: testVCRuntimeSHA}, got)
 	})
 
 	t.Run("no installer for the architecture", func(t *testing.T) {
 		_, err := selectDependencyInstaller(manifest(
-			installer{Architecture: "arm64", InstallerURL: testVCRedistURL, InstallerSha256: testVCRedistSHA},
+			installer{Architecture: "arm64", InstallerURL: testVCRuntimeURL, InstallerSha256: testVCRuntimeSHA},
 		), "x64", hosts)
 		require.ErrorContains(t, err, "no machine-scope x64 installer")
 	})
 
 	rejected := map[string]installer{
-		"plain http":      {InstallerURL: "http://download.visualstudio.microsoft.com/a.exe", InstallerSha256: testVCRedistSHA},
-		"unexpected host": {InstallerURL: "https://example.com/a.exe", InstallerSha256: testVCRedistSHA},
-		"lookalike host":  {InstallerURL: "https://download.visualstudio.microsoft.com.example.com/a.exe", InstallerSha256: testVCRedistSHA},
-		"credentials":     {InstallerURL: "https://user@download.visualstudio.microsoft.com/a.exe", InstallerSha256: testVCRedistSHA},
-		"query string":    {InstallerURL: "https://download.visualstudio.microsoft.com/a.exe?x=1", InstallerSha256: testVCRedistSHA},
-		"quote in path":   {InstallerURL: "https://download.visualstudio.microsoft.com/a'; calc; '.exe", InstallerSha256: testVCRedistSHA},
-		"subexpression":   {InstallerURL: "https://download.visualstudio.microsoft.com/$(calc).exe", InstallerSha256: testVCRedistSHA},
-		"short hash":      {InstallerURL: testVCRedistURL, InstallerSha256: "ABCD"},
-		"non-hex hash":    {InstallerURL: testVCRedistURL, InstallerSha256: strings.Repeat("Z", 64)},
+		"plain http":      {InstallerURL: "http://download.visualstudio.microsoft.com/a.exe", InstallerSha256: testVCRuntimeSHA},
+		"unexpected host": {InstallerURL: "https://example.com/a.exe", InstallerSha256: testVCRuntimeSHA},
+		"lookalike host":  {InstallerURL: "https://download.visualstudio.microsoft.com.example.com/a.exe", InstallerSha256: testVCRuntimeSHA},
+		"credentials":     {InstallerURL: "https://user@download.visualstudio.microsoft.com/a.exe", InstallerSha256: testVCRuntimeSHA},
+		"query string":    {InstallerURL: "https://download.visualstudio.microsoft.com/a.exe?x=1", InstallerSha256: testVCRuntimeSHA},
+		"quote in path":   {InstallerURL: "https://download.visualstudio.microsoft.com/a'; calc; '.exe", InstallerSha256: testVCRuntimeSHA},
+		"subexpression":   {InstallerURL: "https://download.visualstudio.microsoft.com/$(calc).exe", InstallerSha256: testVCRuntimeSHA},
+		"short hash":      {InstallerURL: testVCRuntimeURL, InstallerSha256: "ABCD"},
+		"non-hex hash":    {InstallerURL: testVCRuntimeURL, InstallerSha256: strings.Repeat("Z", 64)},
 	}
 	for name, inst := range rejected {
 		t.Run("rejects "+name, func(t *testing.T) {
@@ -100,13 +100,13 @@ func TestPrependDependencies(t *testing.T) {
 	script := prependDependencies("install", "Foo's ‘App’", []resolvedDependency{{
 		supportedDependency: dep,
 		minVersion:          "14.42.0.0",
-		installers:          []dependencyInstaller{{arch: "x64", url: testVCRedistURL, sha256: testVCRedistSHA}},
+		installers:          []dependencyInstaller{{arch: "x64", url: testVCRuntimeURL, sha256: testVCRuntimeSHA}},
 	}})
 
 	require.True(t, strings.HasSuffix(script, "\ninstall"), "the app's own script must follow the dependency block")
 	require.Contains(t, script, "$appName = 'Foo''s ‘‘App’’'")
 	require.Contains(t, script, "Kind = 'vcredist'; Arch = 'x64'; Major = ''; MinVersion = '14.42.0.0'; Arguments = '/install /quiet /norestart'")
-	require.Contains(t, script, "Installers = @{ x64 = @{ Url = '"+testVCRedistURL+"'; Sha256 = '"+testVCRedistSHA+"' } }")
+	require.Contains(t, script, "Installers = @{ x64 = @{ Url = '"+testVCRuntimeURL+"'; Sha256 = '"+testVCRuntimeSHA+"' } }")
 	require.NotContains(t, script, "{{")
 }
 
@@ -204,7 +204,7 @@ func TestIngestDependencies(t *testing.T) {
 		}
 	}
 	vcRedistManifest = installerManifest{PackageVersion: "14.52", Scope: "machine", Installers: []installer{
-		{Architecture: "x64", InstallerURL: testVCRedistURL, InstallerSha256: testVCRedistSHA},
+		{Architecture: "x64", InstallerURL: testVCRuntimeURL, InstallerSha256: testVCRuntimeSHA},
 	}}
 
 	t.Run("no dependencies leaves the script alone", func(t *testing.T) {
@@ -228,7 +228,7 @@ func TestIngestDependencies(t *testing.T) {
 		require.True(t, strings.HasSuffix(out.InstallScript, "\napp install"))
 		require.Contains(t, out.InstallScript, "$appName = 'Foo'")
 		require.Contains(t, out.InstallScript, "MinVersion = '14.42.34433.0'")
-		require.Contains(t, out.InstallScript, "x64 = @{ Url = '"+testVCRedistURL+"'; Sha256 = '"+testVCRedistSHA+"' }")
+		require.Contains(t, out.InstallScript, "x64 = @{ Url = '"+testVCRuntimeURL+"'; Sha256 = '"+testVCRuntimeSHA+"' }")
 		require.Equal(t, 1, strings.Count(out.InstallScript, "Kind = 'vcredist'"), "a repeated dependency is listed once")
 		// WebView2 follows the host's architecture, so every machine-scope build is pinned.
 		require.Contains(t, out.InstallScript, "Kind = 'webview2'; Arch = 'host'")
@@ -271,7 +271,7 @@ func TestIngestDependencies(t *testing.T) {
 		good := vcRedistManifest
 		t.Cleanup(func() { vcRedistManifest = good })
 		vcRedistManifest = installerManifest{PackageVersion: "14.52", Scope: "machine", Installers: []installer{
-			{Architecture: "x64", InstallerURL: "https://example.com/VC_redist.x64.exe", InstallerSha256: testVCRedistSHA},
+			{Architecture: "x64", InstallerURL: "https://example.com/VC_redist.x64.exe", InstallerSha256: testVCRuntimeSHA},
 		}}
 		_, err := newIngester().ingestOne(t.Context(), input)
 		require.ErrorContains(t, err, "not an expected download location")
