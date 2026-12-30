@@ -65,6 +65,9 @@ const (
 	// BreakOutFile is written as SYSTEM when someone presses Ctrl+Shift+X at the sign-in screen. Only SYSTEM and
 	// Administrators can write the directory, so the view can't.
 	BreakOutFile = "break-out"
+	// mdmEnrollAttemptFile is there while an MDM enrollment attempt runs, see windowsmdm.ResolveInterruptedAttempt. The setup
+	// account, which makes that attempt at the sign-in screen, is an administrator.
+	mdmEnrollAttemptFile = "mdm-enroll-attempt"
 	// ViewDir holds the view's configuration. Only SYSTEM, Administrators and the view's logon session can read it.
 	ViewDir = "view"
 	// ViewConfigFile is the view's configuration in ViewDir.
@@ -239,6 +242,9 @@ type System interface {
 	// NameTaken reports whether a local user, group or well-known account has this name: Windows refuses a new user
 	// with any of those names.
 	NameTaken(name string) (bool, error)
+	// ResolveInterruptedMDMEnrollAttempt resolves an MDM enrollment attempt whose record at recordPath outlived it, see
+	// windowsmdm.ResolveInterruptedAttempt. pending reports that it isn't known yet what became of the enrollment Windows was making.
+	ResolveInterruptedMDMEnrollAttempt(recordPath string) (pending bool, err error)
 	// SignInAccountExists reports whether someone could sign in to Windows without zero-touch: with an enabled local account that
 	// isn't Windows' own or zero-touch's, or on a device joined to a domain or to Entra ID.
 	SignInAccountExists() (bool, error)
@@ -319,6 +325,10 @@ type Runner struct {
 	// mdmEnrollRequest is the MDM enrollment that Windows refused. EnrollInMDM leaves it here for the runner's goroutine (see loop),
 	// which makes it as the setup account. Guarded by mu.
 	mdmEnrollRequest *windowsmdm.EnrollmentArgs
+	// mdmEnrollMu is held during SYSTEM's MDM enrollment attempt and setupAccountEnrolls is set during the setup account's:
+	// SYSTEM's first removes an enrollment that Windows never finished, which is what one that's being made looks like.
+	mdmEnrollMu         sync.Mutex
+	setupAccountEnrolls atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -374,6 +384,11 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
+	// mdmAttemptPending is set while it isn't known what became of the enrollment that an interrupted attempt was making.
+	// mdmResolveDelay and mdmResolveNextAttempt pace trying again after a failure.
+	mdmAttemptPending     bool
+	mdmResolveDelay       time.Duration
+	mdmResolveNextAttempt time.Time
 	// mdmEnrollment is the MDM enrollment running as the setup account, and mdmEnrollmentStarted when it started.
 	mdmEnrollment        Process
 	mdmEnrollmentStarted time.Time
@@ -500,6 +515,8 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
+	// If fleetd last stopped during an MDM enrollment attempt, find out what became of it before fleetd can enroll again.
+	r.resolveInterruptedMDMEnrollAttempt(time.Now())
 	return r, nil
 }
 
@@ -541,6 +558,12 @@ func (r *Runner) AsksForHold() bool {
 // that runs as the setup account. This still returns an error, so the receiver calls again on every config until Fleet sees the
 // device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
+	r.mdmEnrollMu.Lock()
+	defer r.mdmEnrollMu.Unlock()
+	if r.setupAccountEnrolls.Load() {
+		return errors.New("the mdm enrollment as the zero-touch setup account is still running")
+	}
+	args.AttemptRecordPath = filepath.Join(r.dir, mdmEnrollAttemptFile)
 	err := r.sys.EnrollMDM(args)
 	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.mayEnrollAsSetupAccount.Load() {
 		return err
@@ -627,6 +650,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 	}()
 	cfg, received := r.currentConfig()
+	r.resolveInterruptedMDMEnrollAttempt(now)
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
 	// A hold starts awaiting the sign-in, so before this install was held any other status is an earlier install's, which Fleet
@@ -909,7 +933,8 @@ func (r *Runner) setup(now time.Time) error {
 		if r.setupInit == nil {
 			res, err := r.client.InitiateSetupExperience()
 			if err != nil {
-				return fmt.Errorf("start setup experience: %w", err)
+				// Tried again on the next step. The tile and the broker stay meanwhile, for Ctrl+Shift+X and its notice.
+				return errors.Join(fmt.Errorf("start setup experience: %w", err), r.showSetup())
 			}
 			log.Info().Bool("enabled", res.Enabled).Msg("windows zero-touch: setup experience started")
 			r.setupInit = &res
@@ -929,15 +954,8 @@ func (r *Runner) setup(now time.Time) error {
 		r.state = st
 		r.setupClock, r.setupClockBase = r.setupInitAt, 0
 	}
-	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
-	if err := r.writeSetupPage(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: write setup page")
-	}
-	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
-		return errors.Join(err, r.keepBroker())
-	}
-	if err := r.keepBroker(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
+	if err := r.showSetup(); err != nil {
+		return err
 	}
 
 	if now.Sub(r.lastStatusCheck) < statusCheckInterval {
@@ -972,6 +990,21 @@ func (r *Runner) setup(now time.Time) error {
 	default:
 		return r.setPhase(PhaseReady)
 	}
+}
+
+// showSetup keeps the setup tile, the progress page and the broker.
+func (r *Runner) showSetup() error {
+	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
+	if err := r.writeSetupPage(); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: write setup page")
+	}
+	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
+		return errors.Join(err, r.keepBroker())
+	}
+	if err := r.keepBroker(); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
+	}
+	return nil
 }
 
 func (r *Runner) writeSetupPage() error {
@@ -1365,7 +1398,7 @@ func (r *Runner) retireSetupAccount() {
 // keepsSetupAccount reports whether the setup account outlives Windows setup for now. Until someone signs in, Windows only enrolls
 // in MDM from a process that runs as a user's account, and this is the only one fleetd can log on.
 func (r *Runner) keepsSetupAccount() bool {
-	if r.mdmEnrollment != nil {
+	if r.mdmEnrollment != nil || r.mdmAttemptPending {
 		return true
 	}
 	if r.state.Phase == PhaseInactive {
@@ -1396,6 +1429,42 @@ func (r *Runner) canEnrollAsSetupAccount() bool {
 	return false
 }
 
+// resolveInterruptedMDMEnrollAttempt resolves an MDM enrollment attempt that was cut off: the device lost power or fleetd was
+// stopped during it, or fleetd stopped it. Windows finishes some of the enrollments such an attempt was making and leaves others
+// dead, so until fleetd knows which, the setup account stays to enroll again.
+func (r *Runner) resolveInterruptedMDMEnrollAttempt(now time.Time) {
+	// Not while an attempt runs: its record is there too.
+	if r.mdmEnrollment != nil || !r.mdmEnrollMu.TryLock() {
+		return
+	}
+	defer r.mdmEnrollMu.Unlock()
+	r.resolveInterruptedMDMEnrollAttemptLocked(now)
+}
+
+// resolveInterruptedMDMEnrollAttemptLocked is resolveInterruptedMDMEnrollAttempt for a caller that holds mdmEnrollMu.
+func (r *Runner) resolveInterruptedMDMEnrollAttemptLocked(now time.Time) {
+	if now.Before(r.mdmResolveNextAttempt) {
+		return
+	}
+	delay := r.mdmResolveDelay
+	pending, err := r.sys.ResolveInterruptedMDMEnrollAttempt(filepath.Join(r.dir, mdmEnrollAttemptFile))
+	r.mdmResolveDelay = 0
+	if err != nil {
+		r.mdmResolveDelay = min(max(2*delay, mdmEnrollRetryMinDelay), mdmEnrollRetryMaxDelay)
+		r.mdmResolveNextAttempt = now.Add(r.mdmResolveDelay)
+		log.Error().Err(err).Stringer("retry_in", r.mdmResolveDelay).
+			Msg("windows zero-touch: resolve an mdm enrollment attempt that was cut off")
+	}
+	switch {
+	case pending && !r.mdmAttemptPending:
+		log.Info().Msg("windows zero-touch: an mdm enrollment attempt was cut off, waiting to see whether Windows finished the " +
+			"enrollment")
+	case !pending && r.mdmAttemptPending:
+		log.Info().Msg("windows zero-touch: the mdm enrollment attempt that was cut off is resolved")
+	}
+	r.mdmAttemptPending = pending
+}
+
 // enrollAsSetupAccount makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
 // account. One at a time, and a failed one is tried again after a growing delay.
 func (r *Runner) enrollAsSetupAccount(now time.Time) {
@@ -1408,6 +1477,13 @@ func (r *Runner) enrollAsSetupAccount(now time.Time) {
 		switch {
 		case r.mdmEnrollment.Exited():
 			r.mdmEnrollment = nil
+			// An attempt that was stopped left its record, and maybe an enrollment that Windows never finished. SYSTEM's attempt
+			// stays out until that's resolved: it would remove the record. An earlier failure's retry delay doesn't hold this up.
+			r.mdmEnrollMu.Lock()
+			r.mdmResolveNextAttempt = time.Time{}
+			r.resolveInterruptedMDMEnrollAttemptLocked(now)
+			r.setupAccountEnrolls.Store(false)
+			r.mdmEnrollMu.Unlock()
 			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
 				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
 				return
@@ -1425,8 +1501,15 @@ func (r *Runner) enrollAsSetupAccount(now time.Time) {
 	if args == nil || !r.canEnrollAsSetupAccount() || now.Before(r.mdmEnrollNextAttempt) {
 		return
 	}
+	// Not while the receiver's attempt from SYSTEM runs. If Windows refuses that one too, it asks again.
+	if !r.mdmEnrollMu.TryLock() {
+		return
+	}
+	r.setupAccountEnrolls.Store(true)
+	r.mdmEnrollMu.Unlock()
 	p, err := r.sys.EnrollMDMAsSetupAccount(*args)
 	if err != nil {
+		r.setupAccountEnrolls.Store(false)
 		r.mdmEnrollFailed(now, err, "windows zero-touch: start mdm enrollment as the setup account")
 		return
 	}
@@ -1494,8 +1577,8 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if cfg == nil && (received || !r.state.FleetHeld) {
 		return
 	}
-	// The enrollment moves once the call that made it returned.
-	if r.mdmEnrollment != nil {
+	// The enrollment moves once the attempt that made it ended, and not while it's unknown what an interrupted attempt left.
+	if r.mdmEnrollment != nil || r.mdmAttemptPending {
 		return
 	}
 	id, err := r.sys.BindMDMEnrollmentToSystem()

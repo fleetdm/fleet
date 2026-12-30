@@ -17,6 +17,10 @@ type OsqueryStatus int
 
 var ErrLegacyQueryPack = errors.New("legacy query pack, storage not supported")
 
+// ErrOsqueryEnrollWaitsForWindowsZeroTouchHost is the datastore's EnrollOsquery error for a host deleted during Windows zero-touch
+// setup: fleetd's enrollment creates it, so that Fleet holds it again.
+var ErrOsqueryEnrollWaitsForWindowsZeroTouchHost = errors.New("osquery enrollment waits for fleetd to enroll the windows zero-touch host")
+
 // Stats contains the performance statistics about the execution of a specific osquery query.
 type Stats struct {
 	WallTimeMs uint64 `json:"wall_time_ms"`
