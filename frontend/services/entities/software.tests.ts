@@ -63,23 +63,23 @@ describe("softwareAPI.getSoftwarePackageToken", () => {
     mockSendRequest.mockResolvedValue({ token: "test-token" });
   });
 
-  it("omits installer_id from the query when undefined (single-package back-compat)", async () => {
-    await softwareAPI.getSoftwarePackageToken(42, 7);
+  it("requests the token for a package from the package's own URL", async () => {
+    await softwareAPI.getSoftwarePackageToken(42, 7, 99);
 
     const [method, path] = mockSendRequest.mock.calls[0];
     expect(method).toBe("POST");
-    expect(path).toContain("/software/titles/42/package/token");
-    expect(path).toContain("alt=media");
-    expect(path).toContain("fleet_id=7");
-    expect(path).not.toContain("installer_id");
+    expect(path).toBe(
+      "/latest/fleet/software/titles/42/packages/99/token?alt=media&fleet_id=7"
+    );
   });
 
-  it("forwards installer_id as a query param when provided (#49239)", async () => {
-    await softwareAPI.getSoftwarePackageToken(42, 7, 99);
+  it("requests the token for a package on Unassigned with fleet_id 0", async () => {
+    await softwareAPI.getSoftwarePackageToken(42, 0, 99);
 
     const [, path] = mockSendRequest.mock.calls[0];
-    expect(path).toContain("installer_id=99");
-    expect(path).toContain("fleet_id=7");
+    expect(path).toBe(
+      "/latest/fleet/software/titles/42/packages/99/token?alt=media&fleet_id=0"
+    );
   });
 });
 

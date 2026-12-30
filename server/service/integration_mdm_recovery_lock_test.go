@@ -9,8 +9,10 @@ package service
 // lock/wipe commands (integration_mdm_commands_test.go).
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -25,6 +27,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	micromdm "github.com/micromdm/micromdm/mdm/mdm"
@@ -658,6 +661,55 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
 		}, http.StatusOK, &appConfigResponse{})
+	})
+
+	t.Run("Rotate password API when the APNs push fails", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+		t.Cleanup(func() {
+			s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+				"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+			}, http.StatusOK, &appConfigResponse{})
+		})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+		ackSetThenVerify(t, mdmClient)
+
+		origPush := s.pushProvider.PushFunc
+		t.Cleanup(func() { s.pushProvider.PushFunc = origPush })
+		pushFailures := []struct {
+			name string
+			push func(context.Context, []*mdm.Push) (map[string]*push.Response, error)
+		}{
+			{"rejected by APNs", func(_ context.Context, pushes []*mdm.Push) (map[string]*push.Response, error) {
+				return map[string]*push.Response{pushes[0].Token.String(): {Err: errors.New("BadDeviceToken")}}, nil
+			}},
+			{"push provider error", func(context.Context, []*mdm.Push) (map[string]*push.Response, error) {
+				return nil, errors.New("push provider unavailable")
+			}},
+		}
+		rotatedName := fleet.ActivityTypeRotatedHostRecoveryLockPassword{}.ActivityName()
+		for i, pf := range pushFailures {
+			var getPasswordResp getHostRecoveryLockPasswordResponse
+			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusOK, &getPasswordResp)
+			require.NotNil(t, getPasswordResp.RecoveryLockPassword)
+			require.NotNil(t, getPasswordResp.RecoveryLockPassword.Password)
+			previousPassword := *getPasswordResp.RecoveryLockPassword.Password
+
+			s.pushProvider.PushFunc = pf.push
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK,
+				&rotateRecoveryLockPasswordResponse{})
+			s.pushProvider.PushFunc = origPush
+			require.Equal(t, i+1, s.countHostActivitiesOfType(host.ID, rotatedName), pf.name)
+
+			// The command was queued, so the device still gets it at its next check-in.
+			ackSetThenVerify(t, mdmClient)
+			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusOK, &getPasswordResp)
+			require.NotNil(t, getPasswordResp.RecoveryLockPassword)
+			require.NotEqual(t, previousPassword, *getPasswordResp.RecoveryLockPassword.Password, pf.name)
+		}
 	})
 
 	// =========================================================================

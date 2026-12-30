@@ -71,7 +71,9 @@ export const mapAutomationRows = (
             {
               name: script.name,
               type: "Script",
-              graphicName: script.name.endsWith(".sh") ? "file-sh" : "file-ps1",
+              graphicName: script.name.toLowerCase().endsWith(".sh")
+                ? "file-sh"
+                : "file-ps1",
             },
           ]
         : [];

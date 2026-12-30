@@ -44,7 +44,7 @@ How to view a report:
 
 2. In the **Reports** table, find the report you'd like to run and select the report's name.
 
-3. If you want to download the report, select **Export results** to save it as a CSV.
+3. If you want to download the report, select **Export results** to save it as a CSV. Fleet adds a `'` before values that start with `=`, `+`, `-`, or `@`, so spreadsheet apps show them as text instead of running them as formulas.
 
 Fleet limits each report to as many results as you have hosts. This means a report that returns one row per host always covers your whole fleet. As long as the report stays within this limit, Fleet updates it each time hosts send new data.
 
@@ -62,9 +62,9 @@ Fleet doesn't store any of a host's results if the host returns more than 1,000 
 
 Persisting results within Fleet creates load on the database, so you'll want to monitor database load as you add queries. If needed, you can disable stored results either globally or per-report.
 
-* Globally via the UI: **Settings** > **Advanced options** > **Store report results** (uncheck to disable)
+* Globally via the UI: **Settings** > **Organization settings** > **Advanced options** > **Store report results** (uncheck to disable)
 * Globally via the API: set [`server_settings.discard_reports_data`](https://fleetdm.com/docs/rest-api/rest-api#server-settings)
-* Per-report via the UI: **Edit report** > **Show advanced options** > **Store data** (uncheck to disable)
+* Per-report via the UI: **Edit report** > **Advanced options** > **Store data** (uncheck to disable)
 * Per-report via the API: Set the `discard_data` field when [creating](https://fleetdm.com/docs/rest-api/rest-api#create-report) or [updating](https://fleetdm.com/docs/rest-api/rest-api#update-report) the report
 
 ## Run a report
@@ -115,7 +115,7 @@ Those are target moments, not exact ones. The first time a host picks up a repor
 
 2. Select **Manage automations**.
 
-3. Check the box next to the queries you want to send data to your log destination, and select **Save**. (The interval that queries run at is set when a report is created.)
+3. Check the box next to the reports you want to send data to your log destination, and select **Save**. (The interval that reports run at is set when a report is created.)
 
 > Note: When viewing a specific [fleet](https://fleetdm.com/docs/using-fleet/segment-hosts) in Fleet Premium, only reports that belong to the selected fleet will be listed. When configuring automations for all hosts, only global reports will be listed.
 

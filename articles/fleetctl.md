@@ -124,9 +124,9 @@ An API-only user does not have access to the Fleet UI. Instead, it's only purpos
 
 #### Create API-only user
 
-To create an API-only user, navigate to **Settings > Users > Create user** and select the **API-only** option. 
+To create an API-only user, navigate to **Settings > Users > Add user** and select **API-only user**. 
 
-You can optionally restrict the user to a specific list of API endpoints, which narrows access without expanding permissions beyond the user's role (for example, a team admin granted access to the [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration) endpoint will still receive a `403` response, because that endpoint is restricted to global admins).
+You can optionally restrict the user to a specific list of API endpoints, which narrows access without expanding permissions beyond the user's role (for example, a fleet admin granted access to the [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration) endpoint will still receive a `403` response, because that endpoint is restricted to global admins).
 
 You can also create an API-only user with `fleetctl`. First, log in to fleetctl as an admin (see [authentication](#authentication) above for details), then run:
 
@@ -134,7 +134,7 @@ You can also create an API-only user with `fleetctl`. First, log in to fleetctl 
 fleetctl user create --name 'API User' --api-only
 ```
 
-`--email` and `--password` are optional when creating an API-only user. If omitted, Fleet generates an email derived from the creator's address; the user authenticates via API token only.
+`--email` is optional when creating an API-only user. If omitted, Fleet generates an email derived from the creator's address. Don't pass `--password`: API-only users authenticate with their API token only, so `fleetctl` returns an error if you include it.
 
 After running the command, you'll receive an API token:
 

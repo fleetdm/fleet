@@ -19,6 +19,7 @@ controls: # Controls added to "No team"
       - path: ./lib/macos-password.mobileconfig
   apple_require_hardware_attestation: false
   only_allow_apple_business_enrollment: true
+  only_allow_android_zero_touch_enrollment: true
   windows_settings:
     configuration_profiles:
       - path: ./lib/windows-screenlock.xml

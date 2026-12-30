@@ -1,0 +1,13 @@
+{
+  "name": "Simplenote",
+  "slug": "simplenote/windows",
+  "package_identifier": "Automattic.Simplenote",
+  "unique_identifier": "Simplenote",
+  "fuzzy_match_name": true,
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/simplenote_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/simplenote_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

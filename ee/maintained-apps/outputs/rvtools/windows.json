@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.7.1",
+      "version": "4.8.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'RVTools' AND publisher = 'Dell';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'RVTools' AND publisher = 'Dell' AND version_compare(version, '4.7.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'RVTools' AND publisher = 'Dell' AND version_compare(version, '4.8.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'rvtools.exe');"
       },
-      "installer_url": "https://downloads.dell.com/rvtools/rvtools4.7.1.msi",
+      "installer_url": "https://downloads.dell.com/rvtools/rvtools4.8.2.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "984f7604",
-      "sha256": "0506126bcbc4641d41c138e88d9ea9f10fb65f1eeab3bff90ad25330108b324c",
+      "sha256": "af9992080f8f449b83c62ef4fae258c7bfae66c640be3b9b414798f4f81eca58",
       "default_categories": [
         "Utilities"
       ],

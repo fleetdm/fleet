@@ -122,10 +122,10 @@ func TestProfileValidationMessages(t *testing.T) {
 	f := pv.Finding{Code: pv.CodeTypeMismatch, PayloadType: "com.apple.applicationaccess", KeyPath: "allowAirDrop", Expected: []string{"boolean"}}
 
 	require.Equal(t,
-		`Couldn't add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced options.`,
+		`Couldn't add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.`,
 		profileValidationAddMessage(f, false))
 	require.Equal(t,
-		`Couldn't edit profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced options.`,
+		`Couldn't edit profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.`,
 		profileValidationEditMessage(f, false))
 	require.Equal(t,
 		"Couldn't edit configuration_profiles. \"Disable AirDrop\": \"allowAirDrop\" expects a boolean. To skip validation, set `enable_profile_validation` to false in your GitOps configuration.",

@@ -1,14 +1,16 @@
 package fleet
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 type VPPAppID struct {
@@ -71,6 +73,12 @@ type VPPAppTeam struct {
 	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"-"`
 	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"-"`
 	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"-"`
+
+	// Microsoft Store apps only. Nil install and uninstall scripts on add mean the defaults.
+	InstallScript     *string `db:"install_script" json:"-"`
+	UninstallScript   *string `db:"uninstall_script" json:"-"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"-"`
+	PostInstallScript *string `db:"post_install_script" json:"-"`
 }
 
 // VPPApp represents a VPP (Volume Purchase Program) application,
@@ -153,6 +161,12 @@ type VPPAppStoreApp struct {
 	Configuration json.RawMessage `json:"configuration,omitempty"`
 	// ConfigurationUpdatedAt is when the configuration last changed.
 	ConfigurationUpdatedAt *time.Time `db:"configuration_updated_at" json:"-"`
+
+	// Microsoft Store apps only; nil on other platforms.
+	InstallScript     *string `db:"install_script" json:"install_script,omitempty"`
+	UninstallScript   *string `db:"uninstall_script" json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `db:"post_install_script" json:"post_install_script,omitempty"`
 }
 
 const (
@@ -275,6 +289,11 @@ type AppStoreAppUpdatePayload struct {
 	DisplayName      *string
 	Configuration    []byte
 	SoftwareAutoUpdateConfig
+	// Microsoft Store apps only. Nil means unchanged.
+	InstallScript     *string
+	UninstallScript   *string
+	PreInstallQuery   *string
+	PostInstallScript *string
 }
 
 // VPPClientUserStatus is the lifecycle state of a row in vpp_client_users.
@@ -332,16 +351,25 @@ func ValidateAppleAppConfiguration(config []byte) error {
 		return nil
 	}
 
-	var root map[string]any
-	format, err := plist.Unmarshal(config, &root)
-	if err != nil {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("invalid plist: %s", err))
-	}
 	// Apple's MDM InstallApplication only accepts XML plist for the
 	// Configuration dict; reject binary, OpenStep and GNUStep formats up front
 	// so admins don't get surprised when devices reject the install.
-	if format != plist.XMLFormat {
-		return NewInvalidArgumentError("configuration", "configuration must be an XML plist")
+	var root map[string]any
+	err := plist.NewXMLDecoder(bytes.NewReader(config)).Decode(&root)
+	if err != nil {
+		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
+	}
+
+	// A root dict whose only key is Command needs to set keys in the InstallApplication command.
+	commandValue, hasCommandKey := root["Command"]
+	if hasCommandKey {
+		if len(root) != 1 {
+			return NewInvalidArgumentError("configuration", `"Command" must be the only key in the root <dict>`)
+		}
+		err = validateAppleAppConfigurationCommand(commandValue)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Raw-bytes scan catches structural bypasses (duplicate keys, trailing
@@ -364,6 +392,72 @@ func ValidateAppleAppConfiguration(config []byte) error {
 	if malformed := ContainsMalformedCustomHostVitalRefs(string(config)); len(malformed) > 0 {
 		return NewInvalidArgumentError("configuration", (&InvalidCustomHostVitalRefError{Refs: malformed}).Error())
 	}
+	return nil
+}
+
+func validateAppleAppConfigurationCommand(commandValue any) error {
+	command, ok := commandValue.(map[string]any)
+	if !ok {
+		return NewInvalidArgumentError("configuration", `"Command" must be a <dict>`)
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(command)) {
+		value := command[key]
+
+		switch key {
+		case "ManagementFlags":
+			managementFlags, ok := value.(uint64)
+			if !ok || (managementFlags != 0 && managementFlags != 1 && managementFlags != 4 && managementFlags != 5) {
+				return NewInvalidArgumentError("configuration", `"ManagementFlags" must be 0, 1, 4, or 5`)
+			}
+		case "Configuration":
+			_, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Configuration" must be a <dict>`)
+			}
+		case "Attributes":
+			attributes, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Attributes" must be a <dict>`)
+			}
+
+			// Attributes keys and types of Apple's InstallApplication command.
+			// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
+			for _, attributeKey := range slices.Sorted(maps.Keys(attributes)) {
+				attributeValue := attributes[attributeKey]
+
+				switch attributeKey {
+				case "VPNUUID", "DNSProxyUUID", "ContentFilterUUID", "RelayUUID", "CellularSliceUUID":
+					_, ok := attributeValue.(string)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be a <string>`, attributeKey))
+					}
+				case "Removable", "Hideable", "Lockable", "TapToPayScreenLock", "AssociatedDomainsEnableDirectDownloads":
+					_, ok := attributeValue.(bool)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be <true/> or <false/>`, attributeKey))
+					}
+				case "AssociatedDomains":
+					domains, ok := attributeValue.([]any)
+					if !ok {
+						return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+					}
+
+					for _, domain := range domains {
+						_, ok := domain.(string)
+						if !ok {
+							return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+						}
+					}
+				default:
+					return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Attributes" doesn't support "%s"`, attributeKey))
+				}
+			}
+		default:
+			return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Command" doesn't support "%s"`, key))
+		}
+	}
+
 	return nil
 }
 

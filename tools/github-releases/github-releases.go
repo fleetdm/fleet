@@ -11,7 +11,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"golang.org/x/mod/semver"
 )
 
@@ -28,11 +28,12 @@ func main() {
 		log.Fatal("Cannot set both --last-minor-releases or --all-cpes")
 	}
 
-	c := github.NewClient(fleethttp.NewGithubClient()).Repositories
-	var (
-		githubReleases []*github.RepositoryRelease
-		err            error
-	)
+	gh, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	c := gh.Repositories
+	var githubReleases []*github.RepositoryRelease
 	var releaseVersions []string
 	if *allCPEs {
 		for page := 1; ; page++ {

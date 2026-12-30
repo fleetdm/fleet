@@ -73,6 +73,22 @@ describe("QuerySidePanel - component", () => {
       expect(tooltip).toBeInTheDocument();
     });
   });
+  it("names the displayed table in the hidden column tooltip, not the table selected in the query context", async () => {
+    const { user } = renderWithSetup(
+      <QuerySidePanel
+        selectedOsqueryTable={createMockOsqueryTable({ name: "processes" })}
+        onOsqueryTableSelect={() => noop}
+        onClose={noop}
+      />
+    );
+    await user.hover(screen.getByText("type"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Not returned in SELECT * FROM processes")
+      ).toBeInTheDocument();
+    });
+  });
   it("renders the platform specific column tooltip", async () => {
     const { user } = renderWithSetup(
       <QuerySidePanel

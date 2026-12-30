@@ -1,0 +1,1 @@
+- Hardening of HTTP message signature verification for fleetd requests.

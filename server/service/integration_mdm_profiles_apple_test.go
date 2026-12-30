@@ -1711,9 +1711,8 @@ func (s *integrationMDMTestSuite) TestHostMDMAppleProfilesStatus() {
 		t, s.ds, func(db sqlx.ExtContext) error {
 			_, err := db.ExecContext(
 				context.Background(),
-				"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+				"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 				uid,
-				label.Name,
 				label.ID,
 			)
 			return err

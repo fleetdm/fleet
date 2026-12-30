@@ -1,0 +1,14 @@
+{
+  "name": "digiKam",
+  "slug": "digikam/windows",
+  "package_identifier": "KDE.digiKam",
+  "unique_identifier": "digiKam",
+  "fuzzy_match_name": true,
+  "open_process_names": ["digikam.exe", "showfoto.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/digikam_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/digikam_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

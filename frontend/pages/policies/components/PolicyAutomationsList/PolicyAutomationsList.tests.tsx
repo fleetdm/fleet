@@ -173,6 +173,20 @@ describe("PolicyAutomationsList", () => {
       expect(screen.getByText("fix.sh")).toBeInTheDocument();
     });
 
+    it("shows the shell script icon for a script with an upper-case .SH extension", () => {
+      render(
+        <PolicyAutomationsList
+          storedPolicy={createMockPolicy({
+            automation_type: "script",
+            run_script: { id: 1, name: "FIX.SH" },
+          })}
+        />
+      );
+
+      expect(screen.getByTestId("file-sh-graphic")).toBeInTheDocument();
+      expect(screen.queryByTestId("file-ps1-graphic")).not.toBeInTheDocument();
+    });
+
     it("shows calendar automation row", () => {
       render(
         <PolicyAutomationsList

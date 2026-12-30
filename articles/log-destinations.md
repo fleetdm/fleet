@@ -5,7 +5,7 @@ Log destinations can be used in Fleet to log:
 - Fleet [audit logs](https://fleetdm.com/docs/using-fleet/audit-logs)
 - Status logs from [osquery](https://osquery.readthedocs.io/en/stable/deployment/logging/#status-logs)
 
-By default, logs are stored in the local filesystem on each host.
+By default, logs are stored in the local filesystem on the Fleet server.
 
 To configure an external log destination, you must set the correct logging configuration options in Fleet. Currently, only self-hosted users can modify this configuration. If you're a managed-cloud customer, please reach out to Fleet about modifying the configuration.
 
@@ -120,9 +120,9 @@ documentation](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limit
 When Fleet encounters logs that are too big for Lambda, notifications will be
 output in the Fleet logs and those logs _will not_ be sent to Lambda.
 
-Lambda is executed once per log line. As a result, queries with `differential` result logging might result in a higher number of Lambda invocations.
+Lambda is executed once per log line. As a result, reports with `differential` result logging might result in a higher number of Lambda invocations.
 
-> Queries are assigned `differential` result logging by default in Fleet. `differential` logs have two format options, single (event) and batched. [Check out the osquery documentation](https://osquery.readthedocs.io/en/stable/deployment/logging/#differential-logs) for more information on `differential` logs.
+> Reports use `snapshot` logging by default. Reports set to `differential` logging have two format options, single (event) and batched. [Check out the osquery documentation](https://osquery.readthedocs.io/en/stable/deployment/logging/#differential-logs) for more information on `differential` logs.
 
 Keep this in mind when using Lambda, as you're charged based on the number of requests for your functions and the duration, the time it takes for your code to execute. 
 

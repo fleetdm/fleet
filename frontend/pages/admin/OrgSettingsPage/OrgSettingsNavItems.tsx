@@ -4,6 +4,7 @@ import { ISideNavItem } from "../components/SideNav/SideNav";
 
 import Advanced from "./cards/Advanced";
 import Agents from "./cards/Agents";
+import AiAndMcp from "./cards/AiAndMcp";
 import { IAppConfigFormProps } from "./cards/constants";
 import FleetDesktop from "./cards/FleetDesktop";
 import Info from "./cards/Info";
@@ -25,7 +26,7 @@ const ORG_SETTINGS_NAV_ITEMS: ISideNavItem<IAppConfigFormProps>[] = [
     Card: WebAddress,
   },
   {
-    title: "SMTP options",
+    title: "Mail (SMTP)",
     urlSection: "smtp",
     path: PATHS.ADMIN_ORGANIZATION_SMTP,
     Card: Smtp,
@@ -50,7 +51,13 @@ const ORG_SETTINGS_NAV_ITEMS: ISideNavItem<IAppConfigFormProps>[] = [
     Card: FleetDesktop,
   },
   {
-    title: "Advanced options",
+    title: "AI and MCP",
+    urlSection: "ai-and-mcp",
+    path: PATHS.ADMIN_ORGANIZATION_AI_AND_MCP,
+    Card: AiAndMcp,
+  },
+  {
+    title: "Advanced",
     urlSection: "advanced",
     path: PATHS.ADMIN_ORGANIZATION_ADVANCED,
     Card: Advanced,

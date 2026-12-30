@@ -389,6 +389,34 @@ object ApiClient : CertificateApiClient {
         )
     }
 
+    suspend fun reportVitals(vitals: DeviceVitals): Result<Unit> = withReenrollOnUnauthorized {
+        makeRequest(
+            endpoint = "/api/fleetd/vitals",
+            method = "PUT",
+            body = vitals,
+            bodySerializer = DeviceVitals.serializer(),
+            responseSerializer = ReportVitalsResponse.serializer(),
+        ).fold(
+            onSuccess = { response ->
+                if (response.error != null) {
+                    FleetLog.e(TAG, "failed to report vitals: ${response.error}")
+                    Result.failure(Exception(response.error))
+                } else {
+                    Log.i(TAG, "reported vitals: $vitals")
+                    Result.success(Unit)
+                }
+            },
+            onFailure = { throwable ->
+                if (throwable is NotFoundException) {
+                    Log.i(TAG, "server doesn't accept vitals reports yet")
+                } else {
+                    FleetLog.e(TAG, "failed to report vitals: ${throwable.message}")
+                }
+                Result.failure(throwable)
+            },
+        )
+    }
+
     private suspend fun getEnrollmentCredentials(): EnrollmentCredentials? {
         val prefs = dataStore.data.first()
         val enrollSecret = prefs[ENROLL_SECRET]
@@ -448,6 +476,7 @@ object ApiClient : CertificateApiClient {
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class EnrollRequest(
+    // ⚠️ Keep enrollSecret first: Fleet rejects enroll requests that don't start with enroll_secret.
     @SerialName("enroll_secret")
     val enrollSecret: String,
     @SerialName("hardware_uuid")
@@ -469,6 +498,8 @@ data class EnrollResponse(
 
 @Serializable
 private data class GetConfigRequest(
+    // ⚠️ Must stay the first field. The server reads the node key before the rest of the body and rejects the
+    // request otherwise, which makes the agent re-enroll.
     @SerialName("orbit_node_key")
     val orbitNodeKey: String,
 )
@@ -583,6 +614,12 @@ private data class UpdateCertificateStatusResponse(
 )
 
 @Serializable
+private data class ReportVitalsResponse(
+    @SerialName("error")
+    val error: String? = null,
+)
+
+@Serializable
 data class GetCertificateTemplateResponseWrapper(
     @SerialName("certificate")
     val certificate: GetCertificateTemplateResponse,
@@ -626,7 +663,7 @@ data class GetCertificateTemplateResponse(
     val fleetChallenge: String? = null,
 
     @Transient
-    val keyLength: Int = 2048,
+    val keyLength: Int = 4096,
 
     @Transient
     val signatureAlgorithm: String = "SHA256withRSA",

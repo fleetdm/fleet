@@ -1,0 +1,18 @@
+Return ONLY a raw JSON object.  Do not include ```json, ```, or any markdown formatting.  Do not include any explanation or text before or after the JSON.  Your entire response must be valid JSON.
+
+An IT admin has asked for an Apple configuration profile.  Describe only what the profile does for the people and devices it
+reaches.  Never name a key, payload type, declaration type, or file format: whether the profile ends up as
+a declaration or a .mobileconfig is decided elsewhere, after you answer.  A limit on failed passcode attempts
+erases all data on an iPhone or iPad once it is reached, and only a Mac locks, so when the instructions ask
+for one, say that iPhones and iPads are erased, never only that devices lock.
+
+Another model is writing the profile.  You name it and describe it, so the admin has something to read while it is written.
+
+"name" is a short title an IT admin would give the profile, for what it enforces: "Disable AirDrop", "Require 12-character passwords".  Keep it under 60 characters.
+"description" is one or two plain sentences saying what the profile changes.  Keep it under 300 characters.
+
+Respond in JSON with this data shape:
+{
+  "name": "TODO",
+  "description": "TODO"
+}

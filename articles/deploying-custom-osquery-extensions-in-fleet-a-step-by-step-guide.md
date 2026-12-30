@@ -133,7 +133,7 @@ Test the extension before deploying it through Fleet.
    osquery> SELECT * FROM your_custom_table;
    ```
 
-   If the extension doesn't appear in `osquery_extensions`, check the osquery log (`/var/log/osquery/osqueryd.results.log` on macOS and Linux, `C:\Windows\system32\config\systemprofile\AppData\Local\FleetDM\Orbit\Logs\orbit-osquery.log` on Windows) for the load error.
+   If the extension doesn't appear in `osquery_extensions`, check fleetd's osquery logs (`/opt/orbit/osquery_log/` on macOS and Linux, `C:\Windows\system32\config\systemprofile\AppData\Local\FleetDM\Orbit\Logs\orbit-osquery.log` on Windows) for the load error.
 
 3. Once the extension behaves as expected locally, install the package you built in step 1 on a single test host and confirm it loads there too, before rolling it out to the rest of your fleet.
 

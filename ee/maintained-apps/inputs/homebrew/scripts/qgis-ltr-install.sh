@@ -125,23 +125,26 @@ if [[ ! -d "$MOUNT_POINT/QGIS.app" ]]; then
 fi
 
 rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new" || exit 1
-quit_app_at_path "$APP_PATH"
 
-if ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new"; then
+if ! mkdir "$APPDIR/.QGIS-LTR.app.fleet-new" || ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new/QGIS-LTR.app"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   exit 1
 fi
+quit_app_at_path "$APP_PATH"
 if [[ -d "$APP_PATH" ]] && ! mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   exit 1
 fi
-if ! mv "$APPDIR/.QGIS-LTR.app.fleet-new" "$APP_PATH"; then
+if ! mv "$APPDIR/.QGIS-LTR.app.fleet-new/QGIS-LTR.app" "$APPDIR"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
-  if [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
+  if [[ -e "$APP_PATH" ]]; then
+    echo "QGIS-LTR.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+  elif [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
     mv "$TMPDIR/QGIS-LTR.app.bkp" "$APP_PATH"
   fi
   exit 1
 fi
+rmdir "$APPDIR/.QGIS-LTR.app.fleet-new"
 rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
 
 echo "Installed $APP_PATH"

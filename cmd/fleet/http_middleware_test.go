@@ -70,6 +70,18 @@ func TestAPITimeoutOverrideHandler(t *testing.T) {
 			path:              "/api/latest/fleet/hosts",
 			wantInstallerSize: installersize.MaxSoftwareInstallerSize,
 		},
+		{
+			name:              "token download is left to the endpoint",
+			method:            http.MethodGet,
+			path:              "/api/latest/fleet/software/titles/1/package/token/abc",
+			wantInstallerSize: installersize.MaxSoftwareInstallerSize,
+		},
+		{
+			name:              "orbit installer download is left to the endpoint",
+			method:            http.MethodPost,
+			path:              "/api/fleet/orbit/software_install/package",
+			wantInstallerSize: installersize.MaxSoftwareInstallerSize,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var (

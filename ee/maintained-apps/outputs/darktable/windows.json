@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.6.2",
+      "version": "5.8.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name = 'darktable' OR name LIKE 'darktable %') AND publisher LIKE '%darktable%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'darktable' OR name LIKE 'darktable %') AND publisher LIKE '%darktable%') AND version_compare(version, '5.6.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'darktable' OR name LIKE 'darktable %') AND publisher LIKE '%darktable%') AND version_compare(version, '5.8.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'darktable.exe');"
       },
-      "installer_url": "https://github.com/darktable-org/darktable/releases/download/release-5.6.2/darktable-5.6.2-win64.exe",
+      "installer_url": "https://github.com/darktable-org/darktable/releases/download/release-5.8.0/darktable-5.8.0-win64.exe",
       "install_script_ref": "14588e29",
       "uninstall_script_ref": "43a78344",
-      "sha256": "7f7a1eabcd0a1b548dcfacac842c8203fc85a4175697fb09f90bb891c8931edd",
+      "sha256": "0ae2931bd4b073a044d310b8d3e4b9499f772ab93b0c9b40fa7275ea6d0a5b89",
       "default_categories": [
         "Productivity"
       ]

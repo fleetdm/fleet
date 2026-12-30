@@ -92,6 +92,7 @@ export default {
   ADMIN_ORGANIZATION_STATISTICS: `${URL_PREFIX}/settings/organization/statistics`,
   ADMIN_ORGANIZATION_ADVANCED: `${URL_PREFIX}/settings/organization/advanced`,
   ADMIN_ORGANIZATION_FLEET_DESKTOP: `${URL_PREFIX}/settings/organization/fleet-desktop`,
+  ADMIN_ORGANIZATION_AI_AND_MCP: `${URL_PREFIX}/settings/organization/ai-and-mcp`,
 
   // Software pages
   SOFTWARE: `${URL_PREFIX}/software`,

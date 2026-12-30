@@ -285,7 +285,14 @@ func TestSoftwareTitleByIDInstallerDetails(t *testing.T) {
 		return &fleet.VPPAppStoreApp{Name: "Bar", Configuration: appConfiguration}, nil
 	}
 	ds.GetAppStoreAppVersionsByTeamAndTitleIDFunc = func(ctx context.Context, teamID uint, titleID uint) ([]*fleet.VPPAppStoreApp, error) {
-		return []*fleet.VPPAppStoreApp{{Name: "Bar", Configuration: appConfiguration}}, nil
+		return []*fleet.VPPAppStoreApp{{
+			Name:              "Bar",
+			Configuration:     appConfiguration,
+			InstallScript:     new(installScript),
+			UninstallScript:   new(uninstallScript),
+			PreInstallQuery:   new(preInstallQuery),
+			PostInstallScript: new(postInstallScript),
+		}}, nil
 	}
 	ds.GetSummaryHostVPPAppInstallsFunc = func(ctx context.Context, versions []*fleet.VPPAppStoreApp) (map[uint]*fleet.VPPAppStatusSummary, error) {
 		return map[uint]*fleet.VPPAppStatusSummary{0: {}}, nil
@@ -407,10 +414,19 @@ func TestSoftwareTitleByIDInstallerDetails(t *testing.T) {
 			require.True(t, pkg.SelfService)
 			require.NotNil(t, pkg.Status)
 
+			app := title.AppStoreApps[0]
 			if tc.canReadInstaller {
-				require.NotEmpty(t, title.AppStoreApps[0].Configuration)
+				require.NotEmpty(t, app.Configuration)
+				require.Equal(t, installScript, *app.InstallScript)
+				require.Equal(t, uninstallScript, *app.UninstallScript)
+				require.Equal(t, preInstallQuery, *app.PreInstallQuery)
+				require.Equal(t, postInstallScript, *app.PostInstallScript)
 			} else {
-				require.Empty(t, title.AppStoreApps[0].Configuration)
+				require.Empty(t, app.Configuration)
+				require.Nil(t, app.InstallScript)
+				require.Nil(t, app.UninstallScript)
+				require.Nil(t, app.PreInstallQuery)
+				require.Nil(t, app.PostInstallScript)
 			}
 			require.Equal(t, "Bar", title.AppStoreApps[0].Name)
 

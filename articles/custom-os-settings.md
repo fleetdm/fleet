@@ -4,11 +4,13 @@ In Fleet you can use configuration profiles to enforce OS settings like security
 
 ## Create configuration profile
 
-For Apple and Windows hosts, the quickest way to start is to describe the setting you want and let Fleet generate the profile with AI. Learn how in [Enforce](#enforce).
+Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for [Android](https://github.com/fleetdm/fleet/issues/54801) and [BYO AI](https://github.com/fleetdm/fleet/issues/51815) is coming soon.
 
-To build a profile yourself, for macOS, iOS, and iPadOS hosts, Fleet recommends the [iMazing Profile Creator](https://imazing.com/profile-editor) tool for creating and exporting macOS configuration profiles. Fleet signs these profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
+You can also [use your own AI tool](https://fleetdm.com/guides/build-configuration-profiles-with-ai), like Copilot or Claude.
 
-For Windows hosts, copy this [Windows configuration profile template](https://fleetdm.com/example-windows-profile) and update the profile using any [configuration service providers (CSPs)](https://fleetdm.com/guides/creating-windows-csps) from [Microsoft's MDM protocol](https://learn.microsoft.com/en-us/windows/client-management/mdm/). For local testing on Windows, [SyncMLViewer](https://github.com/okieselbach/SyncMLViewer/releases) is a useful GUI tool for inspecting MDM traffic.
+For third-party macOS apps, like Google Chrome or Zoom, use [iMazing Profile Editor](https://imazing.com/profile-editor). Builder support is [coming soon](https://github.com/fleetdm/fleet/issues/57412).
+
+Fleet signs Apple profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
 
 For Android hosts, copy this [Android configuration profile template](https://fleetdm.com/learn-more-about/example-android-profile) and update the profile using the options available in [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#resource:-policy). To learn how, watch [this video](https://youtu.be/Jk4Zcb2sR1w). To learn more about the different settings availabe for fully managed vs. BYOD Android devices, see [Google's documentation](https://support.google.com/work/android/topic/9621435?hl=en&ref_topic=6151012,6090502,6090491,&sjid=13375704519136380831-NA).
 
@@ -29,7 +31,7 @@ The following configurations are not supported:
 - com.apple.configuration.watch.enrollment
 - com.apple.configuration.package
 
-> `com.apple.configuration.app.managed` is supported, but the referenced app must already be installed and managed via Fleet's VPP functionality for the configuration to apply on-device.
+> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), host the app and its manifest yourself and set `ManifestURL` in the declaration.
 
 #### Activations (`com.apple.activation.simple`)
 
@@ -94,6 +96,8 @@ Fleet UI:
   - **With AI (Apple and Windows):** choose the **Platform**, describe the setting you want in **Instructions** (for example, "Require a passcode with at least 8 characters"), and select the arrow to generate the profile. Fleet fills in the name, description, and profile contents. You can edit the name and description while the profile generates. To stop, select the stop button. To change your instructions and generate again, edit them below the profile and select **Retry**.
   - **Manually:** select **Create manually**. Then select **Upload a profile** or paste your profile into the editor. Fleet detects the profile type from its contents. You can enter a **Name** and **Description** (optional). If you leave **Name** empty, Fleet uses the profile's `PayloadDisplayName` (.mobileconfig) or file name (.json and .xml).
 
+  > Write your instructions in English. Other languages aren't supported, and the generated profile might not do what you asked.
+  >
   > AI can make mistakes. Review the generated profile before you add it. Fleet checks the profile with the same [profile validation](#create-configuration-profile) it runs on uploads, but it can't confirm the profile does what you asked.
 
 5. Select **Edit targets** to target all hosts or custom labels. Targeting is available in Fleet Premium. You can edit targets while a profile generates.
@@ -171,7 +175,7 @@ Fleet API: pass the same fields to the [Create configuration profile endpoint](h
 
 ### Removal behavior
 
-When a configuration profile is removed from Fleet or a host changes teams, Fleet reverses the settings that were applied by the profile:
+When a configuration profile is removed from Fleet or a host changes fleets, Fleet reverses the settings that were applied by the profile:
 
 - **macOS, iOS, iPadOS, tvOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
 
@@ -198,9 +202,7 @@ How to deliver user-scoped configuration profiles:
 
 For `.mobileconfig` configuration profiles:
 
-1. If you use iMazing Profile Creator, open your configuration profile in iMazing, select the **General** tab and update the **Payoad Scope** to **User**.
-
-2. If you edit your configuration profiles in a text editor, open the configuraiton profile in your text editor, find or add the `PayloadScope` key, and set the value to `User`. Here's an example `.mobileconfig` snippet:
+Open the configuration profile in a text editor, find or add the `PayloadScope` key, and set the value to `User`. If you use iMazing Profile Editor, select the **General** tab and set **Payload Scope** to **User** instead. Here's an example `.mobileconfig` snippet:
 
 ```
 <?xml version="1.0" encoding="UTF-8"?>
@@ -314,6 +316,8 @@ In the Fleet UI, head to the **Controls > OS settings** tab.
 
 To see the status of a specific setting, hover over the setting's row in the **Configuration profiles** table and select the information (**i**) icon.
 
+To find a profile, use **Search by name** above the table. To show only profiles scoped to certain labels, select the settings (gear) button and choose **Include labels** or **Exclude labels**. Filters are kept in the URL, so you can share a link to the filtered list.
+
 When editing a profile via Fleet's GitOps workflow, the profile's status will begin updating to "Pending" within 30 seconds. In larger installations, it may take a few minutes for the status to apply to all hosts.
 
 Editing a profile's labels sets the status to "Pending" for newly targeted hosts.
@@ -381,11 +385,13 @@ To avoid unexpected results, make sure each setting is in only one profile that 
 ### Special Android behavior
 
 On Android, if some settings from the profile fail (e.g. incompatible device), other settings from the profile will still be applied. Failed settings will be surfaced on **Host > OS settings**.
-Also, some settings from the profile might be overridden by another configuration profile, which means if multiple profiles include the same setting, the profile that is delivered most recently will be applied.
+If multiple profiles include the same setting, Fleet applies them in alphabetical order by name, so the profile whose name sorts last wins. The other profiles show as "Failed", with an error that names the overridden setting. To avoid conflicts, put each setting in only one profile per host. Use [labels](#target-hosts-with-labels) to target different hosts.
 
 The error message will provide the reason from the Android Management API (AMAPI) for why certain settings are not applied. Possible reasons are listed in the [AMAPI docs](https://developers.google.com/android/management/reference/rest/v1/NonComplianceReason).
 
 Note that the "Resend" button is only available for certificates. Fleet pushes certificates via Fleet's Android app. Other configuration profiles don't have the "Resend" button because they are sent via a different mechanism: the host checks in for these profiles periodically similarly to Apple declaration (DDM) profiles, rather than Fleet pushing them. 
+
+To retry a "Failed" profile, delete it and add it again. Fleet sends it to all hosts it's scoped to. In GitOps, remove the profile and run GitOps, then add it back and run GitOps again. Resending Android configuration profiles is [coming soon](https://github.com/fleetdm/fleet/issues/62366).
 
 #### Biometric unlock on personally-owned (BYOD) hosts
 

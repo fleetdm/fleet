@@ -1,6 +1,0 @@
-name: Unassigned
-controls:
-policies:
-software:
-  packages:
-    - url: ${SOFTWARE_INSTALLER_URL}/invalidtype.txt

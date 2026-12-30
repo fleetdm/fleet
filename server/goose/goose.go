@@ -57,14 +57,6 @@ func Run(command string, db *sql.DB, dir string, args ...string) error {
 		if err := Create(db, dir, args[0], args[1], migrationType); err != nil {
 			return err
 		}
-	case "down":
-		if err := globalGoose.Down(db, dir); err != nil {
-			return err
-		}
-	case "redo":
-		if err := globalGoose.Redo(db, dir); err != nil {
-			return err
-		}
 	case "status":
 		if err := globalGoose.Status(db, dir); err != nil {
 			return err

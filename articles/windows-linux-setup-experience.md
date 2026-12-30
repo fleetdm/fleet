@@ -10,7 +10,7 @@ Currently, Linux setup experience is only supported for Ubuntu, Debian, Fedora, 
 
 Here's what you can configure, and in what order each happen, to your Windows and Linux hosts during setup:
 
-1. Require [end users to authenticate](#end-user-authentication) with your identity provider (IdP).
+1. Require [end users to authenticate](#require-idp-authentication) with your identity provider (IdP).
 
 2. [Install software](#install-software) including [app store apps](https://fleetdm.com/guides/install-app-store-apps), [custom packages](https://fleetdm.com/guides/deploy-software-packages) (e.g. a bootstrap package), and [Fleet-maintained apps](https://fleetdm.com/guides/fleet-maintained-apps).
 
@@ -30,11 +30,11 @@ The sign-in page only works for a host that Fleet is currently waiting on. If th
 
 Fleet records every link between a host and an IdP account in the [audit log](https://fleetdm.com/docs/using-fleet/audit-logs#bound-host-to-idp-account), including any account it replaced, and records a separate [audit log entry](https://fleetdm.com/docs/using-fleet/audit-logs#refused-host-idp-account-change) when a sign-in that arrives after enrollment is not applied.
 
-Until the end user logs in, Fleet opens a new browser tab with the login page every 5 minutes. If your IdP settings in **Settings > Integrations > Identity provider (IdP)** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
+Until the end user logs in, Fleet opens a new browser tab with the login page every 5 minutes. If your IdP settings in **Settings > Integrations > Authentication (SSO) > End users** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
 
 If the end user enrolls through **Settings > Access work or school**, Fleet's authentication window will be skipped because the user already authenticated.
 
-Learn how to enforce authentication in the [setup experience guide](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+Learn how to enforce authentication in the [setup experience guide](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 When wiping and re-enrolling a host, delete the host from Fleet as well. Otherwise, IdP authentication won't be enforced when it re-enrolls.
 
@@ -68,13 +68,13 @@ The browser can be closed, and the installation will continue in the background.
 
 For Linux, Fleet automatically installs on compatible platforms. This means `.deb` packages are only installed on Ubuntu and Debian hosts. `.rpm` packages are only installed on Fedora, CentOS, Amazon Linux, and Red Hat Enterprise Linux (RHEL).
 
-If software installs fail, Fleet automatically retries. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+If software installs fail, Fleet automatically retries. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 To replace the Fleet logo with your organization's logo:
 
 1. Go to **Settings** > **Organization settings** > **Organization info**
 
-2. Add URLs to your logos in the **Organization avatar URL (for dark backgrounds)** and **Organization avatar URL (for light backgrounds)** fields
+2. Upload your logos in the **Organization logo (light mode)** and **Organization logo (dark mode)** fields
 
 3. Press **Save**
 
@@ -84,7 +84,7 @@ To replace the Fleet logo with your organization's logo:
 
 ### Policies are checked before install
 
-On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the software has associated policies and the host passes all of them, Fleet skips the install. If the host fails any of them, Fleet installs the software. Software without associated policies is always installed.
+On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the software has associated policies and the host passes all of them, Fleet skips the install. If the host fails any of them, Fleet installs the software. Software without associated policies is always installed. Fleet doesn't check policies for Microsoft Store apps yet, so they're always installed ([coming soon](https://github.com/fleetdm/fleet/issues/62022)).
 
 To associate a policy with software, use the policy's **Install software** automation. Learn more in the [automatic software install guide](https://fleetdm.com/guides/automatic-software-install-in-fleet).
 

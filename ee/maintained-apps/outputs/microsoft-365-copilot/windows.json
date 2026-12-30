@@ -1,10 +1,10 @@
 {
   "versions": [
     {
-      "version": "19.2609.33020.0",
+      "version": "19.2611.32040.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Microsoft 365 Copilot' AND publisher = 'Microsoft Corporation' AND install_location LIKE '%\\WindowsApps\\Microsoft.MicrosoftOfficeHub_%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft 365 Copilot' AND publisher = 'Microsoft Corporation' AND install_location LIKE '%\\WindowsApps\\Microsoft.MicrosoftOfficeHub_%' AND version_compare(version, '19.2609.33020.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft 365 Copilot' AND publisher = 'Microsoft Corporation' AND install_location LIKE '%\\WindowsApps\\Microsoft.MicrosoftOfficeHub_%' AND version_compare(version, '19.2611.32040.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'm365copilot.exe');"
       },
       "installer_url": "https://res.cdn.office.net/s01-officehomewindows/5mttl/prod/M365CopilotDesktopInstaller.exe",

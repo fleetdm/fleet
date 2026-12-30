@@ -27,6 +27,17 @@ declare module "*.mp4" {
   export = value;
 }
 
+// Script sources imported as raw strings (webpack `asset/source`).
+declare module "*.ps1" {
+  const value: string;
+  export = value;
+}
+
+declare module "*.sh" {
+  const value: string;
+  export = value;
+}
+
 declare const featureFlags: {
   [key: string]: type;
 };

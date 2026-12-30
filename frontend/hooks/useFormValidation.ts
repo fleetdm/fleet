@@ -94,7 +94,13 @@ interface IUseFormValidationReturn<TFormData> {
   getTextFieldProps: (name: TextFieldName<TFormData>) => ITextFieldProps;
   /** Wire to a field's `onFocus`. Clears that field's error, client or server. */
   clearFieldError: (name: string) => void;
-  setFieldError: (name: string, message: string) => void;
+  /** `fromServer` keeps the error through other fields' changes, like a
+   * `serverErrors` entry, without its toast. */
+  setFieldError: (
+    name: string,
+    message: string,
+    options?: { fromServer?: boolean }
+  ) => void;
   /**
    * Wire to a field's `onBlur`. Validates that one field, and only once it is
    * dirty, so a pristine required field stays silent until submit. Also drops
@@ -319,9 +325,15 @@ const useFormValidation = <TFormData extends object>({
     });
   }, []);
 
-  const setFieldError = useCallback((name: string, message: string) => {
-    setErrors((prev) => ({ ...prev, [name]: message }));
-  }, []);
+  const setFieldError = useCallback(
+    (name: string, message: string, options?: { fromServer?: boolean }) => {
+      if (options?.fromServer) {
+        serverErrorFieldsRef.current.add(name);
+      }
+      setErrors((prev) => ({ ...prev, [name]: message }));
+    },
+    []
+  );
 
   const validateField = useCallback((name: string) => {
     if (!dirtyFieldsRef.current.has(name)) {

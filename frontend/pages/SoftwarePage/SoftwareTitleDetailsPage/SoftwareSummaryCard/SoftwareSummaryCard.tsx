@@ -130,6 +130,7 @@ const SoftwareSummaryCard = ({
   const installerType = installerResult?.meta.installerType;
   const isFleetMaintainedApp = !!installerResult?.meta.isFleetMaintainedApp;
   const isAndroidPlayStoreApp = !!installerResult?.meta.isAndroidPlayStoreApp;
+  const isMsStoreApp = !!installerResult?.meta.isMsStoreApp;
   const isCustomPackage = !!installerResult?.meta.isCustomPackage;
   const isIosOrIpadosApp = !!installerResult?.meta.isIosOrIpadosApp;
   const canManageSoftware = !!installerResult?.meta.canManageSoftware;
@@ -168,7 +169,8 @@ const SoftwareSummaryCard = ({
   // VPP / App Store distinguishes by installer source (app-store vs package),
   // not by the host OS — VPP apps can be macOS too, and an iOS/iPadOS title can
   // ship as a custom package.
-  const isAppleVpp = installerType === "app-store" && !isAndroidPlayStoreApp;
+  const isAppleVpp =
+    installerType === "app-store" && !isAndroidPlayStoreApp && !isMsStoreApp;
   // Multi-package custom titles pluralize the kind chip — a title with two
   // .pkg installers reads "Custom packages", not "Custom package". Falls back
   // to singular for single-package titles (and back-compat responses where
@@ -189,6 +191,7 @@ const SoftwareSummaryCard = ({
     ? ([
         [isFleetMaintainedApp, "Fleet-maintained"],
         [isAppleVpp, "App Store (VPP)"],
+        [isMsStoreApp, "Microsoft Store"],
         [isCustomPackage, customPackageChipLabel],
       ] as const).find(([flag]) => flag)?.[1]
     : undefined;
@@ -372,6 +375,8 @@ const SoftwareSummaryCard = ({
       : undefined;
   const googlePlayId =
     isPremiumTier && !isAndroidPlayStoreWebApp ? androidPlayStoreId : undefined;
+  const msStoreId =
+    isPremiumTier && isMsStoreApp ? installerResult?.meta.msStoreId : undefined;
 
   const canEditAppearance = canManageSoftware;
   const canEditSoftware = canManageSoftware && !isAndroidPlayStoreApp;
@@ -449,6 +454,7 @@ const SoftwareSummaryCard = ({
               : undefined
           }
           googlePlayId={googlePlayId}
+          msStoreId={msStoreId}
         />
       </Card>
       {showEditIconModal && softwareInstallerOnTeam && (

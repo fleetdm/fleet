@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/blakesmith/ar"
 	"github.com/klauspost/compress/zstd"
 	"github.com/xi2/xz"
 )
@@ -24,7 +23,7 @@ import (
 func ExtractDebMetadata(r io.Reader) (*InstallerMetadata, error) {
 	h := sha256.New()
 	r = io.TeeReader(r, h)
-	rr := ar.NewReader(r)
+	rr := newARReader(r)
 
 	for {
 		hdr, err := rr.Next()

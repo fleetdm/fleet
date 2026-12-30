@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -242,7 +243,7 @@ func testConditionalAccessOneTimeChallenges(t *testing.T, ds *Datastore) {
 	}
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &row, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid,
-			TIMESTAMPDIFF(SECOND, NOW(6), expires_at) AS seconds_left FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+			TIMESTAMPDIFF(SECOND, NOW(6), expires_at) AS seconds_left FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 	})
 	require.Equal(t, fleet.AppleSCEPChallengeInfo{Purpose: fleet.ConditionalAccessSCEPChallengePurpose, UUID: new("ca-host-uuid")}, row.AppleSCEPChallengeInfo)
 	require.InDelta(t, fleet.ConditionalAccessSCEPChallengeTTL.Seconds(), row.SecondsLeft, 5)
@@ -272,7 +273,7 @@ func testConditionalAccessOneTimeChallenges(t *testing.T, ds *Datastore) {
 
 	// an expired challenge is neither accepted nor reused
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE mdm_apple_scep_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge = ?`, next)
+		_, err := q.ExecContext(ctx, `UPDATE mdm_apple_scep_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge_hash = ?`, fleetcrypto.HashToken(next))
 		return err
 	})
 	err = ds.ConsumeConditionalAccessSCEPChallenge(ctx, next, "ca-host-uuid")

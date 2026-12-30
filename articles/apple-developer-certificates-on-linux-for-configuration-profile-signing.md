@@ -17,8 +17,8 @@ Before we generate the CSR and deal with private keys, we must understand the im
 
 1. On your Linux host, do updates or upgrades as needed, then navigate to the `/tmp` directory:
 ```
-sudo apt get update
-sudo apt get upgrade
+sudo apt-get update
+sudo apt-get upgrade
 sudo apt install p11-kit
 sudo apt-get install -y ca-certificates
 cd /tmp
@@ -30,7 +30,7 @@ openssl req -nodes -newkey rsa:2048 -keyout application.key -out application.csr
 ````
 3. The `.csr` can be viewed with the following command (which will show the password used to create these files in plain text):
 ```
-openssl req -in installer.csr -noout -text
+openssl req -in application.csr -noout -text
 ```
 
 

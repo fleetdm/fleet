@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.35.4",
+      "version": "1.36.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Bdash %' AND publisher = 'Kazuhito Hokamura';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Bdash %' AND publisher = 'Kazuhito Hokamura' AND version_compare(version, '1.35.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Bdash %' AND publisher = 'Kazuhito Hokamura' AND version_compare(version, '1.36.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'bdash.exe');"
       },
-      "installer_url": "https://github.com/bdash-app/bdash/releases/download/v1.35.4/Bdash-Setup-1.35.4.exe",
+      "installer_url": "https://github.com/bdash-app/bdash/releases/download/v1.36.0/Bdash-Setup-1.36.0.exe",
       "install_script_ref": "9674403a",
       "uninstall_script_ref": "68367a65",
-      "sha256": "026e5a43f63c8d70abb6daa8548af4ca92261300ddf1bc933546b9578df59cc7",
+      "sha256": "457fb47bf94135e893d191ab4e3d0bd671764f182d1cf5d4980c1a3bc23c81c9",
       "default_categories": [
         "Productivity"
       ]

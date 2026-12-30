@@ -14,7 +14,7 @@ Follow the steps below to connect your Android hosts to enterprise Wi-Fi:
 
 1. Create a JSON file (e.g., `wifi-eap-tls.json`) with the following content, replacing the placeholder values described below.
 
-2. In Fleet, head to **Controls > OS settings > Custom settings**, select **Add profile**, select **Create manually**, and upload file below.
+2. In Fleet, head to **Controls > OS settings > Configuration profiles**, select **Add profile**, select **Create manually**, and upload file below.
 
 ```json
 {
@@ -66,7 +66,7 @@ Follow the steps below to connect your Android hosts to enterprise Wi-Fi:
 
 ## See status
 
-To check the status, go to the host and select **OS settings** in Fleet.
+To check the status, open the host's **Controls** tab in Fleet.
 
 If the profile shows `"openNetworkConfiguration" setting couldn't apply to a host. Reason: INVALID_VALUE.` error, the certificate specified in `ClientCertKeyPairAlias` isn't available on the host. Verify the name matches the certificate in **Controls > OS settings > Certificates** and that the certificate deployed successfully.
 

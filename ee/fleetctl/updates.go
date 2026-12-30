@@ -298,6 +298,9 @@ func updatesAddFunc(c *cli.Context) error {
 			dstPath += ".exe"
 		case strings.HasSuffix(target, ".app.tar.gz"):
 			dstPath += ".app.tar.gz"
+		// e.g. the windows-sign-in target (Windows zero-touch setup's sign-in screen components).
+		case strings.HasSuffix(target, ".tar.gz"):
+			dstPath += ".tar.gz"
 		case strings.HasSuffix(target, ".pkg"):
 			dstPath += ".pkg"
 		// osquery extensions require the .ext suffix
@@ -633,7 +636,16 @@ func copyTarget(srcPath, dstPath string) error {
 		return fmt.Errorf("create dst dir for copy: %w", err)
 	}
 
-	dst, err := secure.OpenFile(dstPath, os.O_RDWR|os.O_CREATE, 0o600)
+	// The target may already be the staged file (same path or a hard link): truncating dst would empty src.
+	srcInfo, err := src.Stat()
+	if err != nil {
+		return fmt.Errorf("stat src for copy: %w", err)
+	}
+	if dstInfo, err := os.Stat(dstPath); err == nil && os.SameFile(srcInfo, dstInfo) {
+		return nil
+	}
+
+	dst, err := secure.OpenFile(dstPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("open dst for copy: %w", err)
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Give tvOS apps their own software title additional identifier", Up_20261130135238, Down_20261130135238)
+	MigrationClient.AddMigration("Give tvOS apps their own software title additional identifier", Up_20261130135238)
 }
 
 // software_titles.additional_identifier discriminates titles that share a bundle
@@ -28,9 +28,5 @@ func Up_20261130135238(tx *sql.Tx) error {
 		return fmt.Errorf("adding tvos_apps to software_titles.additional_identifier: %w", err)
 	}
 
-	return nil
-}
-
-func Down_20261130135238(_ *sql.Tx) error {
 	return nil
 }

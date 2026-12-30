@@ -1,6 +1,12 @@
 import { AxiosError, AxiosResponse } from "axios";
 import { isBefore } from "date-fns";
-import React, { useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
@@ -13,6 +19,7 @@ import QueryProvider from "context/query";
 import TableProvider from "context/table";
 import useDeepEffect from "hooks/useDeepEffect";
 import { ICertificateAuthorityPartial } from "interfaces/certificates";
+import { IMdmVppToken } from "interfaces/mdm";
 import ErrorPageLayout from "layouts/ErrorPageLayout";
 // @ts-ignore
 import Fleet403 from "pages/errors/Fleet403";
@@ -35,6 +42,7 @@ import mdmAppleBMAPI, {
 import usersAPI from "services/entities/users";
 import authToken from "utilities/auth_token";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
+import { hasLicenseExpired } from "utilities/helpers";
 import { QueryParams } from "utilities/url";
 
 interface IAppProps {
@@ -81,6 +89,14 @@ export const getEarliestEJBCACertExpiry = (
   return records.length ? getEarliestExpiry(records) : "";
 };
 
+/** Organization units of the expired VPP tokens. Organization names aren't unique across tokens, so they can't tell tokens apart. */
+export const getExpiredVppTokenOrgUnits = (
+  vppTokens: Pick<IMdmVppToken, "location" | "renew_date">[]
+): string[] =>
+  vppTokens
+    .filter((token) => hasLicenseExpired(token.renew_date))
+    .map((token) => token.location);
+
 const baseClass = "app";
 
 const App = ({ children, location, router }: IAppProps): JSX.Element => {
@@ -91,8 +107,6 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     isGlobalMaintainer,
     isGlobalObserver,
     isGlobalTechnician,
-    isOnlyObserver,
-    isAnyTeamMaintainerOrTeamAdmin,
     setAvailableTeams,
     setUserSettings,
     setCurrentUser,
@@ -110,6 +124,11 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   } = useContext(AppContext);
 
   const [isLoading, setIsLoading] = useState(false);
+  // A server error from /me, shown in place of the page until /me succeeds
+  const [currentUserError, setCurrentUserError] = useState<{
+    status: number;
+  }>();
+  const latestMeRequest = useRef(0);
 
   // We will do a series of API calls to get the data that we need to display
   // warnings to the user about various token expirations.
@@ -202,7 +221,15 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
         !!config?.mdm.enabled_and_configured &&
         !!isPremiumTier,
       onSuccess: ({ vpp_tokens }) => {
-        vpp_tokens.length && setVppExpiry(getEarliestExpiry(vpp_tokens));
+        if (!vpp_tokens.length) {
+          // Clears the banner after the last token is deleted
+          setVppExpiry("", []);
+          return;
+        }
+        setVppExpiry(
+          getEarliestExpiry(vpp_tokens),
+          getExpiredVppTokenOrgUnits(vpp_tokens)
+        );
       },
     }
   );
@@ -272,13 +299,32 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   }, [setConfig, setSandboxExpiry, setNoSandboxHosts]);
 
   const fetchCurrentUser = useCallback(async () => {
+    // Each navigation starts a request; only the latest one may update the
+    // page, or a late error could replace a newer success with the error page.
+    latestMeRequest.current += 1;
+    const request = latestMeRequest.current;
     try {
       const { user, available_fleets, settings } = await usersAPI.me();
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
       setCurrentUser(user);
       setAvailableTeams(user, available_fleets);
       setUserSettings(settings);
+      setCurrentUserError(undefined);
       fetchConfig();
     } catch (error) {
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
+      const status = (error as { status?: number })?.status;
+      // A server error, like the database being briefly unreachable, says
+      // nothing about the session: keep the token so the user stays signed
+      // in once the server recovers, and show the error page meanwhile.
+      if (status !== undefined && status >= 500) {
+        setCurrentUserError({ status });
+        return true;
+      }
       if (
         // reseting a user's password requires the current token
         location?.pathname.includes("/login/reset") ||
@@ -294,10 +340,12 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       ) {
         return true;
       }
+      // Signed out now, so an earlier server error no longer applies
+      setCurrentUserError(undefined);
       authToken.remove();
       // AuthenticatedRoutes handles 401s with an SPA redirect; a reload here
       // would lose the session-expired notice and the page to return to.
-      if ((error as { status?: number })?.status === 401) {
+      if (status === 401) {
         return true;
       }
       // if this is not the device user page,
@@ -323,6 +371,12 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       !location?.pathname.includes("/logout")
     ) {
       fetchCurrentUser();
+    } else {
+      // No /me here would clear a server error, so drop it, and supersede any
+      // /me still in flight so its late error can't cover this page either
+      // (e.g. signing out from the error page).
+      latestMeRequest.current += 1;
+      setCurrentUserError(undefined);
     }
   }, [location?.pathname, fetchCurrentUser]);
 
@@ -341,13 +395,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
 
   useDeepEffect(() => {
     const canGetEnrollSecret =
-      currentUser &&
-      typeof isGlobalObserver !== "undefined" &&
-      !isGlobalObserver &&
-      typeof isOnlyObserver !== "undefined" &&
-      !isOnlyObserver &&
-      typeof isAnyTeamMaintainerOrTeamAdmin !== "undefined" &&
-      !isAnyTeamMaintainerOrTeamAdmin &&
+      (!!isGlobalAdmin || !!isGlobalMaintainer) &&
       !location?.pathname.includes("/device/");
 
     const getEnrollSecret = async () => {
@@ -362,7 +410,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     if (canGetEnrollSecret) {
       getEnrollSecret();
     }
-  }, [currentUser, isGlobalObserver, isOnlyObserver]);
+  }, [currentUser, isGlobalAdmin, isGlobalMaintainer]);
 
   // "any" is used on purpose. We are using Axios but this
   // function expects a native React Error type, which is incompatible.
@@ -401,7 +449,11 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
             fallbackRender={renderErrorOverlay}
             resetKeys={[location?.pathname]}
           >
-            <div className={baseClass}>{children}</div>
+            {currentUserError ? (
+              renderErrorOverlay({ error: currentUserError })
+            ) : (
+              <div className={baseClass}>{children}</div>
+            )}
           </ErrorBoundary>
         </PolicyProvider>
       </QueryProvider>

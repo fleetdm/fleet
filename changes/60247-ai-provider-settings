@@ -1,0 +1,1 @@
+- Added `ai_provider` settings for storing your own Anthropic or OpenAI API key and models.

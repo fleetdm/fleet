@@ -49,8 +49,10 @@ To setup Fleet infrastructure, use one of the available commands.
 				noPrompt = true
 			}
 
+			config.Server.ResolvePrivateKey(cmd.Context(), initFatal)
+
 			// migrations issue a prepared statement per row, the path most exposed to 1615
-			ds, err := mysql.New(config.Mysql, clock.C, mysql.WithReprepareRetry())
+			ds, err := mysql.New(config.Mysql, clock.C, mysql.WithReprepareRetry(), mysql.WithFleetConfig(&config))
 			if err != nil {
 				initFatal(err, "creating db connection")
 			}

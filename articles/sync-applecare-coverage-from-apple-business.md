@@ -30,7 +30,7 @@ To use a different name, set the `VITAL_NAME` environment variable when you run 
 
 The sync needs to find hosts, read one vital, and write that vital. Create an API-only user that can do only that:
 
-1. Go to **Settings > Users**, click **Create user**, and select **API-only**.
+1. Go to **Settings > Users**, click **Add user**, and select **API-only user**.
 2. Assign the global **Maintainer** role.
 3. Under API access, select **Specific API endpoints**, then select only these three:
 

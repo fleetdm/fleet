@@ -5,14 +5,14 @@
 package windowsupdatetable
 
 import (
-	"context"
-	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsupdate"
+	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/tablehelpers"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsupdate"
 	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,15 +20,16 @@ type windowsUpdatesSearcherMock struct {
 	searchCriteria string
 	SearchResult   *windowsupdate.ISearchResult
 	History        []*windowsupdate.IUpdateHistoryEntry
+	Err            error
 }
 
 func (wus *windowsUpdatesSearcherMock) Search(criteria string) (*windowsupdate.ISearchResult, error) {
 	wus.searchCriteria = criteria
-	return wus.SearchResult, nil
+	return wus.SearchResult, wus.Err
 }
 
 func (wus *windowsUpdatesSearcherMock) QueryHistoryAll() ([]*windowsupdate.IUpdateHistoryEntry, error) {
-	return wus.History, nil
+	return wus.History, wus.Err
 }
 
 func TestQueryUpdates(t *testing.T) {
@@ -68,30 +69,77 @@ func TestQueryUpdates(t *testing.T) {
 func TestTable(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name      string
-		queryFunc queryFuncType
+	testCases := []struct {
+		name        string
+		queryFunc   queryFuncType
+		searcher    *windowsUpdatesSearcherMock
+		searcherErr error
+		wantValues  map[string]string
 	}{
-		{name: "updates", queryFunc: queryUpdates},
-		{name: "history", queryFunc: queryHistory},
+		{
+			name:      "pending update",
+			queryFunc: queryUpdates,
+			searcher: &windowsUpdatesSearcherMock{SearchResult: &windowsupdate.ISearchResult{
+				Updates: []*windowsupdate.IUpdate{{Title: "2026-12 Cumulative Update"}},
+			}},
+			wantValues: map[string]string{"Updates/0/Title": "2026-12 Cumulative Update"},
+		},
+		{
+			name:      "no pending updates",
+			queryFunc: queryUpdates,
+			searcher:  &windowsUpdatesSearcherMock{SearchResult: &windowsupdate.ISearchResult{}},
+		},
+		{
+			name:      "history",
+			queryFunc: queryHistory,
+			searcher: &windowsUpdatesSearcherMock{History: []*windowsupdate.IUpdateHistoryEntry{
+				{Title: "2026-11 Cumulative Update"},
+			}},
+			wantValues: map[string]string{"0/Title": "2026-11 Cumulative Update"},
+		},
+		{
+			name:      "search error",
+			queryFunc: queryUpdates,
+			searcher:  &windowsUpdatesSearcherMock{Err: errors.New("search failed")},
+		},
+		{
+			name:        "searcher error",
+			queryFunc:   queryHistory,
+			searcherErr: errors.New("no update session"),
+		},
 	}
 
-	for _, tt := range tests {
-		tt := tt
+	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			table := Table{
 				logger:    zerolog.Nop(),
 				queryFunc: tt.queryFunc,
+				searcherFunc: func(locale string) (windowsUpdatesSearcher, string, int, error) {
+					if tt.searcherErr != nil {
+						return nil, locale, 0, tt.searcherErr
+					}
+					return tt.searcher, "1033", 1, nil
+				},
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
+			rows, err := table.generate(t.Context(), tablehelpers.MockQueryContext(nil))
+			require.NoError(t, err)
 
-			// ci doesn't return data, but we can, at least, check that the underlying API doesn't error.
-			_, err := table.generate(ctx, tablehelpers.MockQueryContext(nil))
-			require.NoError(t, err, "generate")
+			if len(tt.wantValues) == 0 {
+				assert.Empty(t, rows)
+				return
+			}
+			values := make(map[string]string, len(rows))
+			for _, row := range rows {
+				assert.Equal(t, "1033", row["locale"])
+				assert.Equal(t, "1", row["is_default"])
+				values[row["fullkey"]] = row["value"]
+			}
+			for key, want := range tt.wantValues {
+				assert.Equal(t, want, values[key], key)
+			}
 		})
 	}
 }

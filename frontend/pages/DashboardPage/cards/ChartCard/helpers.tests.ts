@@ -1,8 +1,11 @@
+import createMockHost from "__mocks__/hostMock";
 import { SeverityValue } from "components/SeverityFilter";
 import { ALL_CVE_SOFTWARE_CATEGORY_VALUES } from "interfaces/charts";
 
 import {
   buildInitialChartFilters,
+  chartFilterParams,
+  chartFiltersEdited,
   fillMissingDays,
   formatChartPoints,
   hostFilterLines,
@@ -116,6 +119,164 @@ describe("severityDefaultSentence", () => {
 
   it.each(cases)("describes $label", ({ filters, expected }) => {
     expect(severityDefaultSentence(filters)).toBe(expected);
+  });
+});
+
+describe("chartFilterParams", () => {
+  it("builds the filter part of the request from the selection", () => {
+    expect(
+      chartFilterParams(
+        {
+          ...buildInitialChartFilters(),
+          labelIDs: [3],
+          platforms: ["darwin"],
+          hostFilterMode: "include",
+          selectedHosts: [createMockHost({ id: 4 })],
+          softwareFilters: ["os"],
+          knownExploit: true,
+          epssMin: "5",
+          epssMax: "90",
+          severity: "high",
+          cvssMin: "7",
+          cvssMax: "8.9",
+          excludeCVEs: ["CVE-2025-0001"],
+        },
+        true
+      )
+    ).toEqual({
+      label_ids: "3",
+      platforms: "darwin",
+      include_host_ids: "4",
+      software_filters: "os",
+      has_known_exploit: true,
+      // Entered as a percentage, sent as a probability.
+      epss_min: 0.05,
+      epss_max: 0.9,
+      severity_min: 7,
+      severity_max: 8.9,
+      exclude_vulnerabilities: "CVE-2025-0001",
+    });
+  });
+
+  it("sends only the host filters for a dataset without software filters", () => {
+    expect(
+      chartFilterParams(
+        {
+          ...buildInitialChartFilters(),
+          hostFilterMode: "exclude",
+          selectedHosts: [createMockHost({ id: 4 })],
+          knownExploit: true,
+          excludeCVEs: ["CVE-2025-0001"],
+        },
+        false
+      )
+    ).toEqual({ exclude_host_ids: "4" });
+  });
+});
+
+describe("chartFiltersEdited", () => {
+  type Filters = ReturnType<typeof buildInitialChartFilters>;
+  const baseline = buildInitialChartFilters();
+  const hosts = [createMockHost({ id: 9 }), createMockHost({ id: 4 })];
+
+  const sameRequestCases: { label: string; filters: Partial<Filters> }[] = [
+    {
+      label: "Specific hosts is opened with no host picked",
+      filters: { hostFilterMode: "include" },
+    },
+    {
+      label: "Exclude hosts is opened with no host picked",
+      filters: { hostFilterMode: "exclude" },
+    },
+    {
+      label: "the same severity bounds go by another name",
+      filters: { severity: "custom" },
+    },
+    {
+      label: "an EPSS range narrows nothing",
+      filters: { epssMin: "0", epssMax: "100" },
+    },
+  ];
+
+  it.each(sameRequestCases)("is false when $label", ({ filters }) => {
+    expect(
+      chartFiltersEdited({ ...baseline, ...filters }, baseline, true)
+    ).toBe(false);
+  });
+
+  const reorderedCases: {
+    label: string;
+    picked: Partial<Filters>;
+    reordered: Partial<Filters>;
+  }[] = [
+    {
+      label: "labels",
+      picked: { labelIDs: [12, 3] },
+      reordered: { labelIDs: [3, 12] },
+    },
+    {
+      label: "platforms",
+      picked: { platforms: ["windows", "darwin"] },
+      reordered: { platforms: ["darwin", "windows"] },
+    },
+    {
+      label: "hosts",
+      picked: { hostFilterMode: "exclude", selectedHosts: hosts },
+      reordered: {
+        hostFilterMode: "exclude",
+        selectedHosts: [...hosts].reverse(),
+      },
+    },
+    {
+      label: "categories",
+      picked: { softwareFilters: ["os", "browsers"] },
+      reordered: { softwareFilters: ["browsers", "os"] },
+    },
+    {
+      label: "excluded CVEs",
+      picked: { excludeCVEs: ["CVE-2025-0002", "CVE-2025-0001"] },
+      reordered: { excludeCVEs: ["CVE-2025-0001", "CVE-2025-0002"] },
+    },
+  ];
+
+  it.each(reorderedCases)(
+    "is false for the same $label picked in another order",
+    ({ picked, reordered }) => {
+      expect(
+        chartFiltersEdited(
+          { ...baseline, ...reordered },
+          { ...baseline, ...picked },
+          true
+        )
+      ).toBe(false);
+    }
+  );
+
+  const editedCases: { label: string; filters: Partial<Filters> }[] = [
+    {
+      label: "a host is picked",
+      filters: { hostFilterMode: "exclude", selectedHosts: [hosts[0]] },
+    },
+    {
+      label: "a category is unchecked",
+      filters: { softwareFilters: ["os", "browsers", "office"] },
+    },
+    {
+      label: "the severity bounds change",
+      filters: { severity: "high", cvssMin: "7", cvssMax: "8.9" },
+    },
+  ];
+
+  it.each(editedCases)("is true when $label", ({ filters }) => {
+    expect(
+      chartFiltersEdited({ ...baseline, ...filters }, baseline, true)
+    ).toBe(true);
+  });
+
+  it("ignores the software filters for a dataset without them", () => {
+    expect(
+      chartFiltersEdited({ ...baseline, knownExploit: true }, baseline, false)
+    ).toBe(false);
   });
 });
 

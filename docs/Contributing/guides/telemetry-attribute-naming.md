@@ -1,6 +1,6 @@
 # Attribute naming conventions
 
-Per [ADR-0009](../../docs/Contributing/adr/0009-attribute-naming-conventions.md), Fleet uses consistent
+Per [ADR-0009](../adr/0009-attribute-naming-conventions.md), Fleet uses consistent
 attribute names across logs, traces, and metrics. This document covers the practical rules and the
 most common attributes.
 

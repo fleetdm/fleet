@@ -38,13 +38,13 @@ Now we need to connect and provision Fleet to operate on your Entra ID tenant (a
 
 > This step must be completed by someone who is both an Entra admin who can grant admin consent (for example, a Global Administrator) and a Fleet admin. Have that person sign in to Fleet and finish the whole step in one browser session. Don't start the flow and then send Microsoft's consent link to someone else. Fleet creates a new consent link each time you select **Save** or open **Settings > Integrations > Conditional access** while setup is incomplete, and only the newest link works. A link you forwarded earlier may be out of date by the time it's used.
 
-To connect Fleet to your Entra account you need your "Microsoft Entra tenant ID", which can be found in https://entra.microsoft.com. You can follow the steps in https://learn.microsoft.com/en-us/entra/fundamentals/how-to-find-tenant to get your tenant ID.
+To connect Fleet to your Entra account you need your "Microsoft Entra tenant ID". Sign in to [Microsoft Entra](https://entra.microsoft.com), search for **Tenant properties**, and copy the **Tenant ID**.
 
 Once you have your tenant ID, in Fleet, head to **Settings > Integrations > Conditional access** and enter the tenant ID.
 
 ![Conditional access setup](../website/assets/images/articles/conditional-access-setup-554x250@2x.png)
 
-After clicking **Save** you will be redirected to https://login.microsoftonline.com to consent to the permissions for Fleet's multi-tenant application. 
+After clicking **Save** you will be redirected to [Microsoft's sign-in page](https://login.microsoftonline.com) to consent to the permissions for Fleet's multi-tenant application. 
 
 After consenting you will be redirected back to Fleet (to `/settings/integrations/conditional-access`). If you don't see a green checkmark in Fleet, verify that you have a "Fleet conditional access" [group in Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-1-create-a-fleet-conditional-access-group-in-entra). If you do and you still don't see a green checkmark, see [Troubleshooting](https://fleetdm.com/guides/entra-conditional-access-integration#troubleshooting).
 
@@ -60,7 +60,7 @@ The following steps need to be configured for fleets you want to enable Microsof
 
 To enroll macOS devices to Entra for Conditional Access you will need to configure Fleet to automatically install the "Company Portal" macOS application.
 
-To configure automatic installation on your macOS hosts, head to **Software > Add software > Fleet-maintained**. Select `Company Portal` and check the **Automatic install** option.
+To configure automatic installation on your macOS hosts, head to **Software > Add software > Fleet-maintained**. Select `Company Portal` and, under **Deploy**, check **Force install**.
 
 !['Company Portal.app' automatic install](../website/assets/images/articles/company-portal-automatic-900x450@2x.png)
 
@@ -91,7 +91,7 @@ Select the avatar on the right side of the top navigation and select **Labels > 
 > For Windows, you can skip this step.
 
 For Entra's "Conditional Access" feature we need to deploy a Platform SSO extension for Company Portal.
-The extension must be deployed via configuration profiles. For more information see https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos.
+The extension must be deployed via configuration profiles. For more information, see [Microsoft's Platform SSO docs](https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos).
 
 If you're using Fleet's MDM features, head to **Controls > OS settings > Configuration profiles > Add profile > Create manually**.
 Set **Target > Custom > Include all** and select **Company Portal installed**.
@@ -188,6 +188,8 @@ Head to **Policies** and select the fleet that you want to enable conditional ac
 
 To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
+> **Note:** Entra can block a new host until Fleet marks it as compliant. For Fleet to do that, turn on conditional access for the host's fleet and make sure the host has at least one Fleet policy. It can be any policy, even one that doesn't use conditional access. Okta is different: it only blocks hosts that fail a policy.
+
 ## Step 6: Add Entra policies
 
 After you add policies in Fleet, you also need to add an Entra "Conditional Access" policy to block end-users access to specific resources when Fleet reports non-compliance. Follow [this Microsoft guide](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policies) to create the policy.
@@ -213,22 +215,22 @@ Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device 
 - The Mac has fleetd 1.64.0 or later.
 - The Platform SSO profile from [step 4](https://fleetdm.com/guides/entra-conditional-access-integration#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) allows `com.fleetdm.orbit` in `AppAllowList`.
 - The end user is signed in to Platform SSO.
-- No other host in Fleet has the same Entra device ID. An Entra device ID can belong to only one host. If you re-enrolled the device as a new host, delete the old host in Fleet.
+- No other host in Fleet has the same Entra device ID. See [Duplicate hosts](https://fleetdm.com/guides/entra-conditional-access-integration#duplicate-hosts).
 
 ### Fleet doesn't report a Windows host's compliance to Intune
 
 Fleet reports a Windows host's compliance only after fleetd sends the host's Entra device ID. Check that:
 
-- The host has fleetd 1.66.0 or later. Fleet doesn't report compliance for hosts with earlier versions of fleetd.
+- The host has fleetd 1.66.0 or later.
 - The logged-in user has their work account on the host. They either sign in to Windows with it (Entra joined), or they added it in **Settings > Accounts > Access work or school** (Entra registered). fleetd uses that account's Entra sign-in to prove the device ID, so it can't report it while nobody is logged in, or while the logged-in user has no work account on the host. This includes a user who joined the host with **Join this device to Microsoft Entra ID** and still signs in with a local account: joining doesn't add the work account to that local account, so they need to sign in to Windows with their work account.
 - Windows has a current Entra sign-in for that account. As the logged-in user, run `dsregcmd /status` in a Command Prompt. On an Entra joined host, `AzureAdJoined` and `AzureAdPrt` are both `YES`. If `AzureAdJoined` is `YES` but `AzureAdPrt` is `NO` and the user signs in with a local account, see the previous item. On an Entra registered host, `WorkplaceJoined` is `YES` and `WorkplaceTenantId` is your Entra tenant ID. If they aren't, sign out of Windows and back in, or remove the work account and add it again.
-- No other host in Fleet has the same Entra device ID. See [Duplicate hosts](#duplicate-hosts).
+- No other host in Fleet has the same Entra device ID. See [Duplicate hosts](https://fleetdm.com/guides/entra-conditional-access-integration#duplicate-hosts).
 - The host can reach `https://login.microsoftonline.com` directly or through a proxy set in the `HTTPS_PROXY` environment variable. fleetd doesn't use proxy auto-configuration (PAC) files or the WinHTTP proxy setting.
 - If several users are logged in at once, the user at the console has their work account on the host. fleetd uses the console user, or the first other active session when nobody is at the console.
 
 ### Duplicate hosts
 
-An Entra device ID can belong to only one host in Fleet. If the same device shows up as two hosts, for example after you replace its motherboard or rebuild a VM from the same disk, Fleet keeps reporting the host that reported the device ID first. The other host's compliance isn't reported until you delete the old host in Fleet.
+An Entra device ID can belong to only one host in Fleet. If the same device shows up as two hosts, for example after you re-enroll it, replace its motherboard, or rebuild a VM from the same disk, Fleet keeps reporting the host that reported the device ID first. The other host's compliance isn't reported until you delete the old host in Fleet.
 
 ## Disable
 
@@ -242,11 +244,11 @@ After the Platform SSO profile is deployed to end-user devices, users will see a
 
 ![Entra ID Platform SSO notification](../website/assets/images/articles/entra-platform-sso-notification-194x59@2x.png)
 
-After following the authentication steps, the user might hit the following message if it attempts to log in to a Microsoft services/apps right away after authenticating via Platform SSO (Fleet can take up to one hour to gather the information and send it to Intune):
+After following the authentication steps, the user might hit the following message if it attempts to log in to a Microsoft services/apps right away after authenticating via Platform SSO:
 
 ![Entra ID Platform SSO refetch needed](../website/assets/images/articles/entra-platform-sso-refetch-needed-431x351@2x.png)
 
-On that scenario, after hitting "Continue" the user will be redirected to https://fleetdm.com/microsoft-compliance-partner/enroll which will advise to click on the Fleet tray icon "My device" > "🔄 Refetch". The refetch will synchronize data to Intune and the user will be able to log in to Microsoft services/apps without entering credentials.
+On that scenario, after hitting "Continue" the user will be redirected to [fleetdm.com/turn-on-mdm](https://fleetdm.com/turn-on-mdm), which tells them to select **Fleet icon > My device > Refetch**. The refetch will synchronize data to Intune and the user will be able to log in to Microsoft services/apps without entering credentials.
 
 Fleet also updates Intune on its own once it has verified the host's Entra device ID, which can take up to 10 minutes after the user registers with Platform SSO. If the user still can't log in after refetching, they should wait a few minutes and try again.
 
@@ -255,7 +257,7 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973). They select **Connect** and sign in with their work account.
 
-Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host within a few minutes of that user logging in.
+Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host the next time it runs policies on the host, which can take up to two hours. To report it right away, the user can select the Fleet tray icon > **My device** > **Refetch**.
 
 If a user selects **Join this device to Microsoft Entra ID** instead, Windows joins the host to Entra but doesn't add the work account to the Windows account they're signed in with. Fleet reports the host only after they sign in to Windows with their work account.
 
@@ -269,8 +271,8 @@ E.g. here's "Microsoft Teams" message on a macOS blocked host:
 And here's the error message when trying to re-login:
 ![User tries to log in again](../website/assets/images/articles/entra-conditional-access-relogin-828x577@2x.png)
 
-Clicking on "Check Compliance" redirects the user to https://fleetdm.com/microsoft-compliance-partner/remediate.
-The user will be able to log in again once the failing policies are remediated.
+Clicking on "Check Compliance" redirects the user to [fleetdm.com/microsoft-compliance-partner/remediate](https://fleetdm.com/microsoft-compliance-partner/remediate).
+The user will be able to log in again once the failing policies are remediated. Fleet updates Intune when it checks policies on the host, about once an hour. To update it right away, the user selects **Fleet icon > My device > Refetch**.
 
 ### Disabling "Conditional Access"
 

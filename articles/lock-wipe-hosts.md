@@ -21,9 +21,7 @@ Lock works differently on each platform:
 
 - **macOS**: If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
 - **iOS and iPadOS**: Only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts. Fleet collects the host's location as part of locking it, and doesn't show it as locked until it has the location. If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
-- **Windows**: Fleet signs out all users, turns off cached logins, and shuts down the host. An updated lock and unlock for Windows is [coming in Fleet 5.1.0](https://github.com/fleetdm/fleet/issues/52076). Until then, the lock has two limits:
-  - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
-  - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
+- **Windows**: Fleet signs out all users, disables local accounts, blocks all sign-ins, and restarts the host. If an Active Directory group policy sets "Deny log on locally" or "Deny log on through Remote Desktop Services", that policy can replace Fleet's sign-in block when Windows next re-applies security policy (when the policy changes, or at least every 16 hours). Domain users can then sign in even though Fleet still shows the host as locked. On these hosts, also disable the end user's account in Active Directory when you lock the host in Fleet.
 - **Linux**: The host may reboot about 10 seconds after it locks.
 - **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
@@ -100,7 +98,7 @@ Example URL:
 ## Wipe a host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the device you want to wipe. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host Overview** page.
+2. Click the host to open the **Host details** page.
 3. Click the **Actions** dropdown, then click **Wipe**.
 4. Confirm that you want to wipe the device in the dialog.
    - **macOS, Windows, iOS, iPadOS, tvOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
@@ -108,7 +106,7 @@ Example URL:
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
 
-When wiping and re-installing the operating system (OS) on a host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key.
+When wiping and re-installing the operating system (OS) on a Windows or Linux host, delete the host from Fleet before you re-enroll it. Otherwise, Fleet might not escrow a new disk encryption key. You don't need to delete Android hosts, or Apple hosts that re-enroll through automatic enrollment (ADE). Learn more in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts).
 
 Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished. For Windows and Apple hosts, deleting the host before the wipe runs may hide the "Wipe pending" badge, but Fleet still wipes the host when it checks in over MDM.
 
@@ -173,7 +171,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 ## Unlock a host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the device you want to unlock. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host Overview** page.
+2. Click the host to open the **Host details** page.
 3. Click the **Actions** menu, then click **Unlock**.
     - **macOS**: A dialog with the PIN will appear. Type the PIN into the device to unlock it.
     - **Windows, Linux, iOS and iPadOS**: The command to unlock the host will be queued and the host will unlock once it receives the command (no PIN needed).*
@@ -183,7 +181,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 Unlock works differently on each platform:
 
 - **Linux**: The host reboots about 10 seconds after it unlocks, to restore the user interface. If the host loses connection to Fleet, the unlock may run again and reboot the host again.
-- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
+- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as a `viewed_host_unlock_pin` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
 
 ### How to unlock offline iOS and iPadOS hosts
 
@@ -252,7 +250,7 @@ DELETE /api/v1/fleet/hosts/:id/commands/:command_uuid
 ```
 Returns 204 No Content on success. The command_uuid can be obtained from the [List MDM commands](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands) endpoint.
 
-**Authorization**: Global admins, maintainers, and the GitOps role can cancel commands. Observers and technicians receive 403 Forbidden.
+**Authorization**: Global and fleet admins and maintainers can cancel commands. Observers, technicians, and the GitOps role receive 403 Forbidden.
 
 ### What happens when you cancel
 

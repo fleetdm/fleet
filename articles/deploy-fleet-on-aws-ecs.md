@@ -25,6 +25,8 @@ Running Fleet in ECS consists of two main components the ECS service & load bala
 
 Migrations in ECS can be achieved by running dedicated ECS tasks that run the `fleet prepare --no-prompt=true db` command.
 
+Give the migration task the same [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) as the Fleet service, using `FLEET_SERVER_PRIVATE_KEY` or `FLEET_SERVER_PRIVATE_KEY_ARN`. Fleet won't start, and migrations won't run, without it.
+
 Alternatively you can bake the prepare command into the same task definition see [here for a discussion](https://github.com/fleetdm/fleet/pull/1761#discussion_r697599457), but this is not recommended for production environments.
 
 

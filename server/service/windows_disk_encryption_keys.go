@@ -26,9 +26,6 @@ var wstepKeyBatchPause = time.Second
 // unreadable at once and they are all marked in that run, since an unreadable key is already lost. It finishes in one
 // run on a healthy server, so later runs find nothing to do.
 func ReencryptWSTEPDiskEncryptionKeys(ctx context.Context, logger *slog.Logger, ds fleet.Datastore, cfg *config.FleetConfig) error {
-	if cfg.Server.PrivateKey == "" {
-		return nil
-	}
 	// Without the pair nothing can read a legacy key, and a host asked to re-escrow could not do it either: the escrow
 	// endpoint requires Windows MDM, which cannot be on without the pair. The rows are left as they are.
 	if !cfg.MDM.IsMicrosoftWSTEPSet() {

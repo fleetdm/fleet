@@ -194,29 +194,32 @@ BUNDLE_IDS=()
 while IFS= read -r bundle_id; do
 	[[ -n "$bundle_id" ]] && BUNDLE_IDS+=("$bundle_id")
 done < <(installed_bundle_ids)
-rm -rf "$APPDIR/.KiCad.fleet-new" || abort_install
-for bundle_id in "${BUNDLE_IDS[@]}"; do
-	quit_and_track_application "$bundle_id" || abort_install
-done
 
 # copy to the applications folder beside the installed folder, then swap the
 # two with renames, so the apps aren't missing long enough for the Dock to unpin
-# them
-if ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR/.KiCad.fleet-new"; then
+# them. Quit them only once the copy is done, so they can't be reopened during it.
+rm -rf "$APPDIR/.KiCad.fleet-new" || abort_install
+if ! mkdir "$APPDIR/.KiCad.fleet-new" || ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR/.KiCad.fleet-new/KiCad"; then
 	rm -rf "$APPDIR/.KiCad.fleet-new"
 	abort_install
 fi
+for bundle_id in "${BUNDLE_IDS[@]}"; do
+	quit_and_track_application "$bundle_id" || { rm -rf "$APPDIR/.KiCad.fleet-new"; abort_install; }
+done
 if [ -d "$APPDIR/KiCad" ] && ! mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp"; then
 	rm -rf "$APPDIR/.KiCad.fleet-new"
 	abort_install
 fi
-if ! mv "$APPDIR/.KiCad.fleet-new" "$APPDIR/KiCad"; then
+if ! mv "$APPDIR/.KiCad.fleet-new/KiCad" "$APPDIR"; then
 	rm -rf "$APPDIR/.KiCad.fleet-new"
-	if [ -d "$TMPDIR/KiCad.bkp" ]; then
+	if [ -e "$APPDIR/KiCad" ]; then
+		echo "KiCad was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/KiCad.bkp" ]; then
 		mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
 	fi
 	abort_install
 fi
+rmdir "$APPDIR/.KiCad.fleet-new"
 detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 
 # Apps in a subfolder of /Applications are only inventoried once LaunchServices

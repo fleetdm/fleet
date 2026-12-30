@@ -232,6 +232,23 @@ describe("VitalsModal component", () => {
     });
   });
 
+  it("explains on hover that UDID is the same as UUID on company-owned devices", async () => {
+    const host = buildFullyPopulatedHost();
+    const customRender = createCustomRenderer({});
+
+    const { user } = customRender(
+      <VitalsModal host={host} vitalsData={host} mdm={host.mdm} onExit={noop} />
+    );
+
+    await user.hover(screen.getByText("UDID"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("On company-owned devices, UDID is the same as UUID.")
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("Nested-dict vitals", () => {
     const findNestedPairs = (container: HTMLElement, label: string) => {
       const nested = Array.from(container.querySelectorAll(".data-set"))

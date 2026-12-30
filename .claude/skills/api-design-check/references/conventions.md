@@ -6,7 +6,7 @@ These patterns were mined from `docs/API/rest-api.md` on 2026-10-06 (552 documen
 
 ## URL
 
-- **Majority**: every route is `/api/v1/fleet/<resource>[/...]`. The docs always show `v1`. In code, new routes use `ue.StartingAtVersion("2022-04")` (see `.claude/rules/fleet-api.md`).
+- **Majority**: every route is `/api/v1/fleet/<resource>[/...]`. The docs always show `v1`. In code, routes are registered with `/api/_version_/fleet/...`, which serves every version in `apiVersions` plus `latest`.
 - **Majority**: resources are plural snake_case nouns (`configuration_profiles`, `certificate_authorities`, `custom_host_vitals`). Exceptions are singletons (`config`, `logo`, `me`, `version`, `setup_experience`, `host_summary`).
 - **Inconsistent outlier**: the only hyphenated path is `conditional-access/microsoft`, while its siblings use `conditional_access/...`. Don't copy it.
 - **Exception**: SCIM paths (`/scim/Users`, `/scim/Groups`) and their camelCase JSON follow the SCIM RFC. Don't use them as a precedent.
@@ -90,7 +90,7 @@ Shared names, with their type and location (use exactly these):
 - Premium-only endpoints and parameters start their description with `_Available in Fleet Premium._` (the punctuation varies: 126 have a trailing `.`, 70 and 51 use other forms. Prefer `_Available in Fleet Premium._`).
 - Non-default auth (Android node key, Fleet Desktop token) gets a `#### Request headers` section showing each accepted `Authorization` form.
 - A request body that can be larger than `FLEET_SERVER_DEFAULT_MAX_REQUEST_BODY_SIZE` (1 MiB) states its limit, and the code uses `ue.WithRequestBodySizeLimit`.
-- Every new endpoint goes in `server/api_endpoints/api_endpoints.yml` (`method`, `path` with `:param`, and a `display_name` that matches the doc heading). This drives granular permissions for API-only users (handbook: `handbook/product-design/README.md`).
+- Every new endpoint goes in `server/api_endpoints/api_endpoints.yml` (`method`, `path` with `:param`, and a `display_name` that matches the doc heading) in the implementation PR to `main`, not in the API design PR on a `docs-vX.X.X` branch. This drives granular permissions for API-only users (story template: "API-only user permissions" under Engineering).
 
 ## Doc section structure
 

@@ -1,6 +1,12 @@
 import { pick } from "lodash";
 
-import { IHost, IHostEndUser, IGeoLocation } from "interfaces/host";
+import {
+  GeometryType,
+  IHost,
+  IHostEndUser,
+  IGeoLocation,
+  LocationSource,
+} from "interfaces/host";
 import { IHostMdmProfile } from "interfaces/mdm";
 import {
   IHostAppStoreApp,
@@ -133,11 +139,12 @@ export const createMockHostGeolocation = (
   overrides: Partial<IGeoLocation> = {}
 ): IGeoLocation => {
   return {
+    source: LocationSource.PublicIp,
     country_iso: "US",
     city_name: "Minneapolis",
     geometry: {
-      type: "Point",
-      coordinates: [-93.2602, 44.9844], // [lng, lat]
+      type: GeometryType.Point,
+      coordinates: [44.9844, -93.2602], // [lat, lng]
     },
     ...overrides,
   };

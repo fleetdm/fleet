@@ -25,7 +25,7 @@ func buildAISessionEventsQuery(t *testing.T, cursors []*fleet.HostAISessionEvent
 	}
 	ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	cfg := config.FleetConfig{Osquery: config.OsqueryConfig{AISessionMaxToolCalls: fleet.DefaultHostAISessionMaxEvents}}
-	q, ok := osquery_utils.GetDetailQueries(ctx, cfg, nil, nil, osquery_utils.Integrations{}, nil)["ai_agent_session_events"]
+	q, ok := osquery_utils.GetDetailQueries(ctx, cfg, nil, nil, nil)["ai_agent_session_events"]
 	require.True(t, ok)
 	query, ok := q.QueryFunc(ctx, slog.New(slog.DiscardHandler), &fleet.Host{ID: 1}, ds)
 	require.True(t, ok)

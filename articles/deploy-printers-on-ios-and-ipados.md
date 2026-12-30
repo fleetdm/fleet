@@ -11,9 +11,10 @@ You can add printers to iOS and iPadOS hosts with a configuration profile. iOS a
 
 ## Add the printer
 
-1. Build an AirPrint (`com.apple.airprint`) payload in [iMazing Profile Creator](https://imazing.com/profile-editor), starting from this [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/ios-ipados/configuration-profiles/airprint.mobileconfig). For each printer, add its IP address or hostname and resource path. Or skip the GUI and have an AI coding agent generate and validate the payload for you. See [Build and validate configuration profiles with AI instead of a GUI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
-2. In Fleet, go to **Controls > OS settings > Configuration profiles** and choose a fleet.
-3. Select **Add profile**, select **Create manually**, and upload the `.mobileconfig` file.
+1. In Fleet, go to **Controls > OS settings > Configuration profiles** and choose a fleet.
+2. Select **Add profile**. For **Platform**, choose Apple.
+3. In **Instructions**, describe the printer, and select the arrow to generate the profile. For example: "Add an AirPrint printer to our iPhones and iPads. Its IP address is 192.0.2.10 and its resource path is ipp/print."
+4. Review the generated profile, and select **Add profile**.
 
 Unlike the macOS Printing payload, [you can deliver more than one AirPrint payload](https://support.apple.com/guide/deployment/airprint-payload-settings-dep3b4cf515/web) to the same host.
 
@@ -30,7 +31,7 @@ controls:
 
 ## Verify
 
-1. On the host's **Host details** page in Fleet, open the **OS settings** tab and confirm the profile shows as **Verified**.
+1. On the host's **Host details** page in Fleet, open the **Controls** tab and confirm the profile shows as **Verified**.
 2. On the host, open the **Print** dialog from any app and confirm the printer appears under **Printer**.
 3. Print a test page from the host to confirm the connection works, not just that the profile installed.
 

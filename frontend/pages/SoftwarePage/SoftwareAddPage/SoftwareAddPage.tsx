@@ -16,6 +16,7 @@ import { QueryContext } from "context/query";
 import useToggleSidePanel from "hooks/useToggleSidePanel";
 import { APP_CONTEXT_NO_TEAM_ID } from "interfaces/team";
 import PATHS from "router/paths";
+import { findOsqueryTable } from "utilities/osquery_tables";
 import { getPathWithQueryParams } from "utilities/url";
 
 import {
@@ -73,7 +74,7 @@ const SoftwareAddPage = ({
   location,
   router,
 }: ISoftwareAddPageProps) => {
-  const { selectedOsqueryTable, setSelectedOsqueryTable } = useContext(
+  const { selectedOsqueryTableName, setSelectedOsqueryTable } = useContext(
     QueryContext
   );
   const { availableTeams } = useContext(AppContext);
@@ -161,7 +162,7 @@ const SoftwareAddPage = ({
             <QuerySidePanel
               key="query-side-panel"
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={() => setSidePanelOpen(false)}
             />
           </SidePanelContent>

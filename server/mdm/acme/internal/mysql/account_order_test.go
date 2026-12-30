@@ -55,6 +55,9 @@ func TestAccountOrder(t *testing.T) {
 		{"GetCertificatePEMNotFound", testGetCertificatePEMNotFound},
 		{"GetCertificatePEMRevoked", testGetCertificatePEMRevoked},
 		{"GetCertificatePEMWrongAccount", testGetCertificatePEMWrongAccount},
+
+		{"FinalizeOrder", testFinalizeOrder},
+		{"FinalizeOrderNotReady", testFinalizeOrderNotReady},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -541,4 +544,109 @@ func testGetCertificatePEMWrongAccount(t *testing.T, env *testEnv) {
 	var acmeErr *types.ACMEError
 	require.ErrorAs(t, err, &acmeErr)
 	require.Contains(t, acmeErr.Type, "certificateDoesNotExist") // nolint:nilaway // cannot be nil due to previous require
+}
+
+type finalizedOrderRow struct {
+	Status    string  `db:"status"`
+	Finalized bool    `db:"finalized"`
+	CSR       string  `db:"certificate_signing_request"`
+	Serial    *uint64 `db:"issued_certificate_serial"`
+}
+
+func getFinalizedOrderRow(t *testing.T, env *testEnv, orderID uint) finalizedOrderRow {
+	t.Helper()
+	var row finalizedOrderRow
+	err := env.DB.GetContext(t.Context(), &row,
+		`SELECT status, finalized, certificate_signing_request, issued_certificate_serial FROM acme_orders WHERE id = ?`, orderID)
+	require.NoError(t, err)
+	return row
+}
+
+func isCertificateRevoked(t *testing.T, env *testEnv, serial uint64) bool {
+	t.Helper()
+	var revoked bool
+	err := env.DB.GetContext(t.Context(), &revoked, `SELECT revoked FROM identity_certificates WHERE serial = ?`, serial)
+	require.NoError(t, err)
+	return revoked
+}
+
+func testFinalizeOrder(t *testing.T, env *testEnv) {
+	account, _ := createTestAccountForOrder(t, env)
+
+	order, authorization, challenge := buildTestOrder(account.ID, "serial-123")
+	created, err := env.ds.CreateOrder(t.Context(), order, authorization, challenge)
+	require.NoError(t, err)
+	_, err = env.DB.ExecContext(t.Context(), `UPDATE acme_orders SET status = 'ready' WHERE id = ?`, created.ID)
+	require.NoError(t, err)
+
+	const firstSerial, secondSerial uint64 = 4001, 4002
+	firstPEM := "-----BEGIN CERTIFICATE-----\nfirst\n-----END CERTIFICATE-----"
+	insertTestCertificate(t, env, firstSerial, firstPEM, false)
+	insertTestCertificate(t, env, secondSerial, "-----BEGIN CERTIFICATE-----\nsecond\n-----END CERTIFICATE-----", false)
+
+	require.NoError(t, env.ds.FinalizeOrder(t.Context(), created.ID, "first-csr", int64(firstSerial)))
+
+	requireFirstCertificateKept := func() {
+		row := getFinalizedOrderRow(t, env, created.ID)
+		require.Equal(t, types.OrderStatusValid, row.Status)
+		require.True(t, row.Finalized)
+		require.Equal(t, "first-csr", row.CSR)
+		require.NotNil(t, row.Serial)
+		require.Equal(t, firstSerial, *row.Serial)
+		require.False(t, isCertificateRevoked(t, env, firstSerial))
+
+		gotPEM, err := env.ds.GetCertificatePEMByOrderID(t.Context(), account.ID, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, firstPEM, gotPEM)
+	}
+	requireFirstCertificateKept()
+	require.False(t, isCertificateRevoked(t, env, secondSerial))
+
+	err = env.ds.FinalizeOrder(t.Context(), created.ID, "second-csr", int64(secondSerial))
+	var acmeErr *types.ACMEError
+	require.ErrorAs(t, err, &acmeErr)
+	require.Contains(t, acmeErr.Type, "orderNotReady") // nolint:nilaway // cannot be nil due to previous require
+
+	requireFirstCertificateKept()
+	require.True(t, isCertificateRevoked(t, env, secondSerial))
+}
+
+func testFinalizeOrderNotReady(t *testing.T, env *testEnv) {
+	cases := []struct {
+		name      string
+		status    string
+		finalized bool
+	}{
+		{"pending", types.OrderStatusPending, false},
+		{"invalid", types.OrderStatusInvalid, false},
+		{"valid", types.OrderStatusValid, true},
+		{"ready but finalized", types.OrderStatusReady, true},
+	}
+	const serial uint64 = 5001
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer env.TruncateTables(t)
+			account, _ := createTestAccountForOrder(t, env)
+
+			order, authorization, challenge := buildTestOrder(account.ID, "serial-123")
+			created, err := env.ds.CreateOrder(t.Context(), order, authorization, challenge)
+			require.NoError(t, err)
+			_, err = env.DB.ExecContext(t.Context(), `UPDATE acme_orders SET status = ?, finalized = ? WHERE id = ?`, c.status, c.finalized, created.ID)
+			require.NoError(t, err)
+
+			insertTestCertificate(t, env, serial, "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----", false)
+
+			err = env.ds.FinalizeOrder(t.Context(), created.ID, "csr", int64(serial))
+			var acmeErr *types.ACMEError
+			require.ErrorAs(t, err, &acmeErr)
+			require.Contains(t, acmeErr.Type, "orderNotReady") // nolint:nilaway // cannot be nil due to previous require
+
+			row := getFinalizedOrderRow(t, env, created.ID)
+			require.Equal(t, c.status, row.Status)
+			require.Equal(t, c.finalized, row.Finalized)
+			require.Empty(t, row.CSR)
+			require.Nil(t, row.Serial)
+			require.True(t, isCertificateRevoked(t, env, serial))
+		})
+	}
 }

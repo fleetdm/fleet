@@ -3,6 +3,7 @@
   "slug": "remote-desktop-manager/windows",
   "package_identifier": "Devolutions.RemoteDesktopManager",
   "unique_identifier": "Remote Desktop Manager",
+  "open_process_names": ["remotedesktopmanager.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

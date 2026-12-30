@@ -1482,6 +1482,11 @@ func (s *integrationTestSuite) TestOSVersions() {
 	}, fleet.MSRCSource)
 	require.NoError(t, err)
 
+	// Only CVE-2021-1234 is published by NVD, so only it links to NVD.
+	require.NoError(t, s.ds.InsertCVEMeta(context.Background(), []fleet.CVEMeta{
+		{CVE: "CVE-2021-1234", Published: new(time.Now().UTC().Truncate(time.Second))},
+	}))
+
 	assertOSVersion := func(t *testing.T, expected fleet.OSVersion, actual fleet.OSVersion) {
 		require.Equal(t, expected.HostsCount, actual.HostsCount)
 		require.Equal(t, expected.NameOnly, actual.NameOnly)
@@ -1516,7 +1521,7 @@ func (s *integrationTestSuite) TestOSVersions() {
 			},
 			{
 				CVE:         "CVE-2021-5678", // vulns are aggregated by OS name and version
-				DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2021-5678",
+				DetailsLink: "",
 			},
 		},
 	}

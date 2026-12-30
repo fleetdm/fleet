@@ -111,6 +111,8 @@ type StatisticsPayload struct {
 	NumAppleAiGeneratedProfiles   int `json:"numAppleAiGeneratedProfiles"`
 	NumWindowsAiGeneratedProfiles int `json:"numWindowsAiGeneratedProfiles"`
 	NumAndroidAiGeneratedProfiles int `json:"numAndroidAiGeneratedProfiles"`
+	// AIProviderName is the configured AI provider, or "fleet" for Fleet's own AI.
+	AIProviderName string `json:"aiProviderName"`
 
 	// The *LogDestination fields are the configured server-side log plugins
 	// (osquery.result_log_plugin, osquery.status_log_plugin, activity.audit_log_plugin),

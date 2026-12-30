@@ -1780,7 +1780,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 | ------------------- | ------ | ---- | --------------------------------------------------------------------------- |
 | customer_id         | string | body | **Required**. Your Google customer ID, with its leading `C` (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email         | string | body | **Required**. The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. Fleet stores it encrypted and never returns it. |
+| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. Fleet stores it encrypted and never returns it. |
 
 #### Example
 
@@ -1821,7 +1821,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 
 ##### Google refused the service account
 
-Nothing is saved.
+Nothing is saved. When the delegation is missing the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope, the reason starts with `Couldn't connect to Google with the read-only devices scope`.
 
 `Status: 422`
 
@@ -1837,9 +1837,9 @@ Nothing is saved.
 }
 ```
 
-##### fleetdm.com is unreachable
+##### fleetdm.com is unreachable or refuses the connection
 
-The settings and the key are saved, and `state` is `"registration_failed"`. To try again, send the same request, or [Update Google](#update-google) with an empty body.
+The settings and the key are saved. `state` is `"registration_failed"`, or `"pending"` when fleetdm.com started the connection and then stopped answering. `error_message` has the reason. To try again, send the same request, or [Update Google](#update-google) with an empty body.
 
 `Status: 502`
 
@@ -1878,10 +1878,10 @@ None.
 `state` is one of:
 
 - `""`: Google isn't configured. `customer_id` and `admin_email` are `""`.
-- `"pending"`: Fleet is connecting.
+- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt.
 - `"connected"`: Fleet marks hosts as managed in Google.
 - `"delegation_failed"`: Google refused the service account. Fleet only calls Google when it marks or unmarks a host, so this shows up the next time a host registers, or is deleted, unenrolled, or has its Google device ID removed. Fleet then checks again every 5 minutes, and `error_message` has Google's reason. Hosts that are already marked stay marked.
-- `"registration_failed"`: Fleet couldn't register with fleetdm.com. `error_message` has the reason.
+- `"registration_failed"`: Fleet couldn't reach fleetdm.com, or fleetdm.com refused the connection. `error_message` has the reason.
 - `"deleted"`: A delete didn't finish. [Delete Google](#delete-google) again.
 
 ### Update Google
@@ -1892,7 +1892,7 @@ _Available in Fleet Premium._
 
 Changes the Google conditional access settings. Fields you leave out keep their value, so you can change the admin email without sending the key, or replace the key on its own. Fleet checks the result with Google before saving anything.
 
-Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace.
+Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace. Fleet first removes the previous Google Workspace's connection on fleetdm.com. If it can't reach fleetdm.com, nothing changes and the response is `Status: 502`.
 
 An empty request body tries a connection that didn't complete again.
 
@@ -2119,6 +2119,7 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 
 ## Fleet configuration
 
+- [Set up Fleet](#set-up-fleet)
 - [Get Fleet certificate](#get-fleet-certificate)
 - [Get configuration](#get-configuration)
 - [Update configuration](#update-configuration)
@@ -2130,8 +2131,82 @@ Retrieves the specified carve block. This endpoint retrieves the data that was c
 - [Update fleet-level enroll secrets](#update-fleet-level-enroll-secrets)
 - [Get version](#get-version)
 
-The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations. These endpoints require prior authentication, you so you'll need to log in before calling any of the endpoints documented below.
+The Fleet server exposes API endpoints that handle the configuration of Fleet as well as endpoints that manage enroll secret operations.
 
+
+### Set up Fleet
+
+((Public))
+
+Sets up a new Fleet instance by creating the first admin and setting the organization name and Fleet server URL. Fleet also adds its [starter templates](https://github.com/fleetdm/fleet/tree/main/cmd/fleetctl/fleetctl/templates/new).
+
+This endpoint doesn't require an API token. It's only available until the first user is created.
+
+`POST /api/v1/setup`
+
+#### Parameters
+
+| Name       | Type   | In   | Description |
+| ---------- | ------ | ---- | ----------- |
+| admin      | object | body | **Required**. The first user, who becomes a global admin. Contains the following **required** fields: `name`, `email`, and `password`. The password must be at least 12 characters long and include at least 1 number and 1 symbol. |
+| org_info   | object | body | Contains the organization name (`org_name`). |
+| server_url | string | body | **Required**. The URL of the Fleet instance. Must start with `https://` or `http://`. |
+
+#### Example
+
+`POST /api/v1/setup`
+
+##### Request body
+
+```json
+{
+  "admin": {
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "password": "password!234"
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management"
+  },
+  "server_url": "https://fleet.example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+Use the returned `token` to authenticate further API requests.
+
+```json
+{
+  "admin": {
+    "created_at": "2026-12-29T19:40:04Z",
+    "updated_at": "2026-12-29T19:40:04Z",
+    "id": 1,
+    "name": "Jane Doe",
+    "email": "janedoe@example.com",
+    "force_password_reset": false,
+    "gravatar_url": "",
+    "sso_enabled": false,
+    "mfa_enabled": false,
+    "global_role": "admin",
+    "api_only": false,
+    "last_login_at": null,
+    "last_activity_at": null,
+    "fleets": []
+  },
+  "org_info": {
+    "org_name": "Fleet Device Management",
+    "org_logo_url_dark_mode": "",
+    "org_logo_url_light_mode": "",
+    "contact_url": ""
+  },
+  "server_url": "https://fleet.example.com",
+  "osquery_enroll_secret": null,
+  "token": "{your token}"
+}
+```
 
 ### Get Fleet certificate
 
@@ -2396,7 +2471,12 @@ None.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -2740,7 +2820,12 @@ Modifies the Fleet's configuration with the supplied information.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -2982,7 +3067,7 @@ Modifies the Fleet's configuration with the supplied information.
 | ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | activity_expiry_enabled           | boolean | When enabled, allows automatic cleanup of activities (and associated live report data) older than the specified number of days. Activities linked to a host are preserved until the host is deleted.    |
 | activity_expiry_window            | integer | The number of days to retain activity records, if activity expiry is enabled.                                                     |
-| preserve_host_activities_on_reenrollment | boolean | When enabled, preserves host activities after a wipe and re-enrollment. Supported for company-owned (AB) Apple hosts and Android hosts. **Delete activities > Max activity age** still applies. (Default: `false` on new Fleet instances. Fleet sets it to `true` when you upgrade an existing instance, so that prior behavior is preserved.) |
+| preserve_host_activities_on_reenrollment | boolean | When enabled, preserves host activities after a wipe and re-enrollment. Supported for company-owned (AB) Apple hosts and Android hosts. **Delete activities > Max activity age** still applies. Fleet still clears software install and script statuses and other host data. Learn more about [what Fleet clears when a host re-enrolls](https://fleetdm.com/guides/delete-and-re-enroll-hosts#preserve-host-activities). (Default: `false` on new Fleet instances. Fleet sets it to `true` when you upgrade an existing instance, so that prior behavior is preserved.) |
 
 <br/>
 
@@ -3032,6 +3117,21 @@ _Available in Fleet Premium._
 | ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | gitops_mode_enabled               | boolean | Whether to enable "GitOps mode", which restricts making changes via the UI that would be overridden by running `fleetctl-gitops`. (Default: `false`) |
 | repository_url                    | string  | The URL for the repository where changes are managed, for Fleet instances using GitOps. Users will be sent here when GitOps mode is enabled. |
+| exceptions                        | object  | See [`gitops.exceptions`](#gitops-exceptions). |
+
+<br/>
+
+##### gitops.exceptions
+
+`gitops.exceptions` is an object that sets which resources are managed outside of GitOps. Exceptions apply to `fleetctl gitops` whether or not GitOps mode is enabled. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode#exceptions).
+
+When an exception is `true`, you can edit the resource in the UI even when GitOps mode is enabled, and `fleetctl gitops` fails if the YAML includes the resource's key. When it's `false`, `fleetctl gitops` deletes the existing resources if the key is missing from the YAML.
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| labels                            | boolean | Whether labels are managed outside of GitOps. (Default: `false`) |
+| software                          | boolean | Whether software is managed outside of GitOps. (Default: `false`) |
+| secrets                           | boolean | Whether enroll secrets are managed outside of GitOps. (Default: `true`) |
 
 <br/>
 
@@ -3041,7 +3141,12 @@ _Available in Fleet Premium._
 {
   "gitops": {
     "gitops_mode_enabled": true,
-    "repository_url": "https://github.com/exampleorg/it-and-security"
+    "repository_url": "https://github.com/exampleorg/it-and-security",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": false
+    }
   }
 }
 ```
@@ -3181,7 +3286,7 @@ _Available in Fleet Premium._
 | enable_failing_policies           | boolean | Whether or not Zendesk integration is enabled for failing policies. Only one failing policy automation can be enabled at a given time (enable_failing_policies_webhook and enable_failing_policies). |
 | url                               | string  | The URL of the Zendesk server to integrate with. |
 | email                             | string  | The Zendesk user email to use for this Zendesk integration. |
-| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. |
+| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. Zendesk is [removing API tokens](https://support.zendesk.com/hc/en-us/articles/10840968198042-Announcing-the-removal-of-API-tokens-as-an-authentication-method-for-API-requests). Zendesk accounts created on or after July 28, 2026 can't use API tokens, and no Zendesk account can create a new token after October 27, 2026. Fleet only uses the token when it creates a ticket, and Zendesk turns off tokens that aren't used for 30 days. On April 30, 2027, Zendesk turns off all API tokens and Fleet can no longer create Zendesk tickets. Support for Zendesk OAuth clients is [coming soon](https://github.com/fleetdm/fleet/issues/62253). |
 | group_id                          | integer | The Zendesk group id to use for this integration. Zendesk tickets will be created in this group. |
 
 <br/>
@@ -3223,7 +3328,7 @@ _Available in Fleet Premium._
 | ------------ | ------ | ----------- |
 | customer_id  | string | Your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email  | string | The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
+| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
 
 If `integrations.google_conditional_access` is omitted or `null`, the settings don't change. To turn it off, use [Delete Google](#delete-google). You can also set it with [Connect Google](#connect-google) and [Update Google](#update-google).
 
@@ -3315,7 +3420,7 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | only_allow_apple_business_enrollment | boolean | _Available in Fleet Premium._ Specifies whether or not to allow only Apple hosts that are assigned to Fleet in Apple Business (AB) to turn on MDM, through Automated Device Enrollment (ADE). When enabled, manual enrollment, over-the-air (OTA) enrollment, and account-driven user enrollment (BYOD) are blocked. Fleet also stops renewing MDM certificates for enrolled hosts that aren't in AB, so those hosts lose MDM when their certificate expires. If `apple_require_hardware_attestation` is also enabled, only hosts with supported hardware can enroll (SCEP isn't used as a fallback), and enrolled hosts without supported hardware also stop renewing. |
 | enable_profile_validation          | boolean | Specifies whether or not to check that recognized settings in Apple and Windows configuration profiles have values of the expected type when profiles are added or edited. Settings and payload types Fleet doesn't recognize are always allowed. Default is `true`. Set to `false` to skip this check. |
 | macos_recovery_lock_password_enabled | boolean | _Available in Fleet Premium._ Unassigned hosts will have Recovery Lock password enabled if set to true. |
-| name_template                     | string  | _Available in Fleet Premium._ Naming convention applied to "Unassigned" macOS, iOS, iPadOS, and tvOS hosts. Supports the built-in host identity and IdP end-user variables and custom (`$FLEET_SECRET_*`) variables; certificate authority variables aren't supported. See the [Update host name template](#update-host-name-template) endpoint for the full list. An empty string clears the template. To set the template for a fleet, use that endpoint. |
+| name_template                     | string  | _Available in Fleet Premium._ Naming convention applied to "Unassigned" macOS, iOS, iPadOS, and tvOS hosts. Supports the built-in host identity and IdP end-user variables, custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); certificate authority variables aren't supported. See the [Update host name template](#update-host-name-template) endpoint for the full list. An empty string clears the template. To set the template for a fleet, use that endpoint. |
 | macos_updates            | object  | See [`mdm.macos_updates`](#mdm-macos-updates). |
 | ios_updates              | object  | See [`mdm.ios_updates`](#mdm-ios-updates). |
 | ipados_updates           | object  | See [`mdm.ipados_updates`](#mdm-ipados-updates). |
@@ -3921,6 +4026,7 @@ None.
 - [Get host's disk encryption key](#get-hosts-disk-encryption-key)
 - [Rotate host's disk encryption key](#rotate-hosts-disk-encryption-key)
 - [Get host's Recovery Lock password](#get-hosts-recovery-lock-password)
+- [Rotate host's Recovery Lock password](#rotate-hosts-recovery-lock-password)
 - [Get host's certificates](#get-hosts-certificates)
 - [Lock host](#lock-host)
 - [Unlock host](#unlock-host)
@@ -3938,6 +4044,7 @@ None.
 - [Run live report on host (ad hoc)](#run-live-report-on-host-ad-hoc)
 - [Bypass host's conditional access](#bypass-hosts-conditional-access)
 - [Get host's managed account password](#get-hosts-managed-account-password)
+- [Rotate host's managed local account password](#rotate-hosts-managed-local-account-password)
 - [Release host from Apple Business](#release-host-from-apple-business)
 
 
@@ -3990,7 +4097,7 @@ the `software` table.
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'.                                                                                                                                                                                                                                       |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                                                                                                                                                                                                                  |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                                                                                                                                                                                                                  |
-| software_installer_id | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer. |
+| software_package_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, tvOS, and Android only. |
 | software_status       | string | query | The status of the software install to filter hosts by. One of: `pending_install`, `failed_install`, `installed`, `pending_uninstall`, `failed_uninstall`, `pending`, or `failed`. Mutually exclusive with `software_version_id`, and must be supplied if `software_title_id` is set.   |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
@@ -4150,10 +4257,12 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
         "total_issues_count": 3
       },
       "geolocation": {
+        "source": "public_ip",
         "country_iso": "US",
+        "region_iso": "NY",
         "city_name": "New York",
         "geometry": {
-          "type": "point",
+          "type": "Point",
           "coordinates": [40.6799, -74.0028]
         }
       },
@@ -4279,7 +4388,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
 }
 ```
 
-> Note: the response above assumes a [GeoIP database is configured](https://fleetdm.com/docs/deploying/configuration#geoip), otherwise the `geolocation` object won't be included.
+> Note: `geolocation` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available. This endpoint always returns the location based on the host's public IP (`"source": "public_ip"`). To see the exact location of a locked iOS/iPadOS host, use [Get host](#get-host).
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
@@ -4345,7 +4454,7 @@ Response payload with the `munki_issue_id` filter provided:
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'.                                                                                                                                                                                                                                       |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                            |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                              |  
-| software_installer_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer.      |
+| software_package_id     | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, tvOS, and Android only.   |
 | software_status       | string | query | The status of the software install to filter hosts by. One of: `pending_install`, `failed_install`, `installed`, `pending_uninstall`, `failed_uninstall`, `pending`, or `failed`. Mutually exclusive with `software_version_id`, and must be supplied if `software_title_id` is set.   |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
@@ -4665,10 +4774,12 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
       }
     ],
     "geolocation": {
+      "source": "public_ip",
       "country_iso": "US",
+      "region_iso": "NY",
       "city_name": "New York",
       "geometry": {
-        "type": "point",
+        "type": "Point",
         "coordinates": [40.6799, -74.0028]
       }
     },
@@ -5044,10 +5155,11 @@ A profile with `"status": null` is a self-service profile the host can install b
       }
     ],
     "geolocation": {
-      "country_iso": "US",
-      "city_name": "New York",
+      "source": "device",
+      "country_iso": "",
+      "city_name": "",
       "geometry": {
-        "type": "point",
+        "type": "Point",
         "coordinates": [40.6799, -74.0028]
       }
     },
@@ -5186,7 +5298,7 @@ A profile with `"status": null` is a self-service profile the host can install b
       "name": "Fleet",
       "connected_to_fleet": true,
       "server_url": "https://acme.com/mdm/apple/mdm",
-      "device_status": "unlocked",
+      "device_status": "locked",
       "pending_action": "",
       "apple_settings": {
         "disk_encryption": null,
@@ -5313,6 +5425,9 @@ A profile with `"status": null` is a self-service profile the host can install b
         "config_mode": "ADMIN_CONFIGURED"
       }
     ],
+    "is_roaming": false,
+    "carrier": "Verizon",
+    "agent_vitals_reported_at": "2026-12-22T17:16:49.270659Z",
     "status": "online",
     "display_text": "Anna Chao's Google Pixel 9",
     "issues": {
@@ -5431,7 +5546,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 `release` is included when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions. `generated_cpe` is empty for Go binaries. Their vulnerabilities come from the [Go vulnerability database](https://vuln.go.dev) instead of NVD.
 
-> Note: the response above assumes a [GeoIP database is configured](https://fleetdm.com/docs/deploying/configuration#geoip), otherwise the `geolocation` object won't be included.
+> Note: `geolocation` with `"source": "public_ip"` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). If none is configured, `geolocation` is only included for hosts that report their exact location (`"source": "device"`). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available.
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
@@ -5442,12 +5557,16 @@ The `extension_for` field is included when set and when empty. It shows the brow
 > Note: 
 > - `signature_information` is set for macOS apps (`source: apps`) and Homebrew formulae (`source: homebrew_packages`). Apps get one entry per bundle. Homebrew formulae get one entry per Mach-O executable in the formula's `bin` and `sbin` directories, with `executable_path` and `executable_sha256`. For those entries, `team_identifier` is empty and `hash_sha256` is `null`. Homebrew hashes require fleetd 1.63.0.
 > - Currently, the following are supported only for iOS/iPadOS: `accessibility_settings`, `app_analytics_enabled`, `awaiting_configuration`, `battery_level`, `bluetooth_mac`, `cellular_technology`, `data_roaming_enabled`, `device_properties_attestation`, `diagnostic_submission_enabled`, `eas_device_identifier`, `is_cloud_backup_enabled`, `is_device_locator_service_enabled`, `is_do_not_disturb_in_effect`, `is_mdm_lost_mode_enabled`, `is_network_tethered`, `itunes_store_account_hash`, `itunes_store_account_is_active`, `last_cloud_backup_date`, `mdm_options`, `model_number`, `modem_firmware_version`, `organization_info`, `personal_hotspot_enabled`, `push_token`, `service_subscriptions`, `supplemental_build_version`, `supplemental_os_version_extra`, `udid`, and `wifi_mac`.
+> - For iOS, iPadOS, and tvOS hosts, `public_ip` is the IP address the host connected from the last time Fleet refetched its vitals. Fleet refetches hourly and when you refetch the host. `geolocation.source` is `"public_ip"` when location is based on the host's public IP, and `"device"` when it's the host's exact location (automatically enrolled iOS/iPadOS hosts in Lost Mode). The exact location takes precedence while the host is locked. When `source` is `"device"`, `geolocation` only has `geometry`: `city_name` and `country_iso` are empty strings, and `region_iso` is omitted.
 > - tvOS hosts report the subset of these that tvOS supports: `awaiting_configuration`, `bluetooth_mac`, `device_properties_attestation`, `itunes_store_account_hash`, `itunes_store_account_is_active`, `mdm_options`, `model_number`, `organization_info`, `supplemental_build_version`, `supplemental_os_version_extra`, `udid`, and `wifi_mac`.
 > - These iOS/iPadOS vitals are collected via Apple's [`DeviceInformation`](https://developer.apple.com/documentation/devicemanagement/deviceinformationcommand/command-data.dictionary/queries-data.dictionary) MDM command. A property the device doesn't report is omitted from the response rather than returned as `null`. The exception is `mdm_options`, which is returned as an empty object when the device reports it with nothing set.
 > - `cellular_technology` is one of `None`, `GSM`, `CDMA`, or `GSM and CDMA`. This will be `unknown` if Apple adds a value in the future that Fleet doesn't recognize.
 > - `device_properties_attestation` is an array of base64-encoded DER certificates forming a chain, leaf first. The chain is anchored to Apple's Enterprise Attestation Root CA, which is not itself included in the array.
-> - Currently, the following are supported only for Android: `adb_enabled`, `api_level`, `bootloader_version`, `device_kernel_version`, `encryption_type`, `imei`, `manufacturer`, `meid`, `passcode_protected`, `play_protect_enabled`, `security_posture`, `security_posture_details`, `security_update_version`, `system_update_status`, and `telephony_infos`.
-> - These Android vitals are collected from the status reports Fleet receives from the [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices) (AMAPI). A vital the device doesn't report is omitted from the response rather than returned as `null`. A host that hasn't sent a status report yet returns none of them, and a device whose Android version doesn't report a given vital omits just that one.
+> - Currently, the following are supported only for Android: `adb_enabled`, `agent_vitals_reported_at`, `api_level`, `bootloader_version`, `carrier`, `device_kernel_version`, `encryption_type`, `imei`, `is_roaming`, `manufacturer`, `meid`, `passcode_protected`, `play_protect_enabled`, `security_posture`, `security_posture_details`, `security_update_version`, `system_update_status`, and `telephony_infos`.
+> - Except for `is_roaming`, `carrier`, and `agent_vitals_reported_at`, these Android vitals are collected from the status reports Fleet receives from the [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices) (AMAPI). A vital the device doesn't report is omitted from the response rather than returned as `null`. A host that hasn't sent a status report yet returns none of them, and a device whose Android version doesn't report a given vital omits just that one.
+> - `is_roaming`, `carrier`, and `agent_vitals_reported_at` come from the Fleet Android agent. They're returned for company-owned and personal (BYOD) hosts, and omitted until the agent reports them. If the agent can't read a vital, Fleet keeps the last reported value.
+> - **Experimental feature**. In Fleet 5.2.0, `carrier` will be renamed to `carrier_name` and `agent_vitals_reported_at` to `agent_vitals_updated_at`. This is a breaking change.
+> - `is_roaming` is `true` when the host is registered on a roaming network, even if it's using Wi-Fi for data. It doesn't reflect the host's **Data roaming** setting. It's omitted for hosts that have never reported it, such as Wi-Fi-only tablets.
 > - `telephony_infos`, `imei`, and `meid` are never returned for a personal (BYOD) enrollment. AMAPI only reports them for fully managed devices in the first place, and Fleet gates the response on its own enrollment record so they stay hidden after a BYOD host unenrolls. `telephony_infos` holds one entry per SIM card, so a dual-SIM host reports more than one, and it requires Android 6 or above. Its `activation_state` and `config_mode` describe eSIMs on Android 15 and above only. A host reports either `imei` or `meid` depending on its radio, never both.
 > - `security_posture_details[].advice` holds AMAPI's default, non-localized admin-facing message for each risk. Fleet has no device locale to select a localized variant with, so the localized messages aren't returned.
 > - `encryption_type`, `security_posture`, `system_update_status`, `security_posture_details[].security_risk`, `telephony_infos[].activation_state`, and `telephony_infos[].config_mode` carry AMAPI's raw enum values, such as `ACTIVE`, `AT_RISK`, `UP_TO_DATE`, `UNKNOWN_OS`, `ACTIVATED`, and `ADMIN_CONFIGURED`. AMAPI's "no data" sentinels (`*_UNSPECIFIED` and `UPDATE_STATUS_UNKNOWN`) are omitted from the response instead of being returned.
@@ -5462,7 +5581,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 > Note: [Get human-device mapping](https://github.com/fleetdm/fleet/blob/62dc32454f6a40e81fe229abdfc370d3bf7a56c6/docs/REST%20API/rest-api.md?plain=1#L3518) is deprecated as of Fleet 4.67.0. It is maintained for backwards compatibility. Please use the [Get host](#get-host) endpoint to get human-device mapping.
 
 > Note: `mdm.enrollment_status` is one of the following:
-> - `"On (automatic)"`: enrolled via Apple's automatic enrollment (ADE), Windows Autopilot, or as a fully managed Android device.
+> - `"On (automatic)"`: enrolled via Apple's automatic enrollment (ADE), Windows Autopilot, Windows zero-touch, or as a fully managed Android device.
 > - `"On (manual)"`: enrolled with a manual enrollment profile as a company-owned device.
 > - `"On (personal)"`: enrolled with a Managed Apple Account (Account-driven User Enrollment) or an Android work profile as a personal (BYOD) device.
 > - `"On (manual - personal)"`: enrolled with a manual enrollment profile as a personal (BYOD) device.
@@ -5471,6 +5590,12 @@ The `extension_for` field is included when set and when empty. It shows the brow
 > - `null`: Fleet has no MDM information for this host.
 
 > Note: `mdm.is_personal_enrollment` reports whether the last MDM enrollment Fleet recorded for the host was personal (BYOD). Unlike `mdm.enrollment_status`, it is not cleared when the host unenrolls, so it stays `true` for an unenrolled Android or Apple mobile host. On macOS and Windows, MDM state is re-reported by the agent, which resets the field once the enrollment profile is gone.
+
+> Note: `mdm.zero_touch_status` is included only for Windows hosts set up with Windows zero-touch (_Available in Fleet Premium_). It's one of the following:
+> - `"awaiting_sign_in"`: Fleet holds the host's configuration profiles, scripts, and software until the end user signs in with the identity provider (IdP) at the Windows sign-in screen. A lock or unlock still runs.
+> - `"setting_up"`: the end user signed in with the IdP, and the host's setup runs.
+> - `"completed"`: setup finished, and the end user signed in to Windows.
+> - `"failed"`: setup couldn't finish, because a required software install failed, or setup ran for more than 3 hours while the fleet requires every software install to succeed. The end user can't sign in, and Fleet canceled the setup steps that were still pending.
 
 > Note: For iOS, iPadOS, and Android hosts with ⁠`mdm.enrollment_status` set to "On (personal)", ⁠`hardware_serial` and ⁠`uuid` represent a temporary enrollment ID. For Android work profile, this is what Google calls an [enterprise-specific ID](https://developer.android.com/work/versions/android-12#:~:text=An%20enrollment%2Dspecific%20ID%20provides%20a%20unique%20ID%20that%20identifies%20the%20work%20profile%20enrollment%20in%20a%20particular%20organization%2C%20and%20will%20remain%20stable%20across%20factory%20resets).
 
@@ -5492,6 +5617,8 @@ On a Windows host whose fleet requires a BitLocker startup PIN, `mdm.os_settings
 
 - `fleetd_can_set_pin`: whether the host's fleetd is new enough to be handed a PIN. When it's `false`, the end user has to create the PIN through Windows' **Manage BitLocker** instead.
 - `pin_request`: the end user's most recent BitLocker PIN submission, as `{"status": "pending" | "delivered" | "set" | "failed", "error": ""}`. `error` carries the agent's reason when the status is `failed`. The field is absent when there's no submission.
+
+For Android hosts, the response includes `is_roaming`, `carrier`, and `agent_vitals_reported_at`. See [Get host](#get-host) for details.
 
 This endpoint doesn't require API token authentication. Authentication on macOS, Windows, and Linux is enforced by generating a [random UUID that rotates hourly](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). For iOS/iPadOS, this is the host's hardware UUID.
 
@@ -5589,6 +5716,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
     "global_config": {
       "mdm": {
         "enabled_and_configured": false,
+        "windows_require_all_software": false,
         "only_allow_apple_business_enrollment": false
       }
     },
@@ -5730,6 +5858,8 @@ A profile with `"status": null` is a self-service profile the host can install b
 `release` is included when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions. `generated_cpe` is empty for Go binaries. Their vulnerabilities come from the [Go vulnerability database](https://vuln.go.dev) instead of NVD.
 
 > `global_config.mdm.enabled_and_configured` only represents Apple MDM, and will return false if Apple MDM is not configured even if other platforms have MDM enabled and configured.
+
+> `global_config.mdm.windows_require_all_software` (_Available in Fleet Premium_) is `true` when the host's fleet, or the global settings for a host with no fleet, cancel Windows setup if any software install fails.
 
 > `google_conditional_access_sign_in_required` is `true` when the host is a company-owned iOS or iPadOS host, [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) is connected, and the host isn't registered with Google yet. The **Self-service** web clip then starts the end user's Google sign-in. It's always `false` for other hosts.
 
@@ -6662,6 +6792,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
 
 For App Store apps, `app_store_app.version_id` is the ID of the version of the app that the host is scoped to. `app_store_app.version_name` is that version's name, and it's only included when the app has more than one version on the host's fleet.
 
+For Microsoft Store apps, `app_store_app.last_install` includes `install_uuid` instead of `command_uuid`, and `app_store_app.last_uninstall` includes `script_execution_id`.
+
 #### Example
 
 `GET /api/v1/fleet/hosts/123/software`
@@ -7027,7 +7159,7 @@ Some cell values are escaped so that spreadsheet applications treat them as text
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'. **Note: If `policy_id` is specified _without_ including `policy_response`, this will also return hosts where the policy is not configured to run or failed to run.** |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                            |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                              |
-| software_installer_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer.      |
+| software_package_id     | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, tvOS, and Android only.   |
 | software_status       | string | query | The status of the software install to filter hosts by. One of: `pending_install`, `failed_install`, `installed`, `pending_uninstall`, `failed_uninstall`, `pending`, or `failed`. Mutually exclusive with `software_version_id`, and must be supplied if `software_title_id` is set.   |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
@@ -7175,7 +7307,7 @@ Requirements:
 
 Retrieves the Recovery Lock password for a host.
 
-The host will only return a password if its Recovery Lock password status is "Verified."
+Fleet returns a password once the host accepts it. While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
 
 `GET /api/v1/fleet/hosts/:id/recovery_lock_password`
 
@@ -7218,7 +7350,7 @@ Rotates the Recovery Lock password for a host.
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate Recovery Lock password for.                                                  |
+| id                            | integer | path  | **Required**. The host ID to rotate Recovery Lock password for.                                    |
 
 #### Example
 
@@ -7306,7 +7438,7 @@ Sends a command to lock the specified macOS, iOS, iPadOS, Linux, Windows, or And
 
 To lock a macOS, iOS, or iPadOS host, the host must have MDM turned on. To lock a Windows or Linux host, the host must have [scripts enabled](https://fleetdm.com/docs/using-fleet/scripts).
 
-For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see location, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint.
+For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see the host's exact location, use [Get host](#get-host). While an automatically enrolled host is locked, `geolocation.source` is `"device"`.
 
 For Android, Fleet sends a [`RESET_PASSWORD`](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices/issueCommand#resetpasswordflag) command with a Fleet-generated password and the `LOCK_NOW` flag. The password is a 6-digit PIN unless the host's password policy requires more, in which case Fleet generates a longer or alphanumeric password. To get the password, set `view_pin` to `true`, or use [Unlock host](#unlock-host) after the host acknowledges the lock.
 
@@ -7345,13 +7477,14 @@ Fleet rejects the request with a `422` while a Clear passcode request is pending
 
 _Available in Fleet Premium_
 
-Sends a command to unlock the specified iOS, iPadOS, Windows, or Linux host, or retrieves the unlock PIN for a macOS or Android host. Apple TVs (tvOS) don't support lock, so requests for a tvOS host fail with a `422` status and the message "Couldn't unlock. Apple TVs don't support lock."
+Sends a command to unlock the specified iOS, iPadOS, Windows, or Linux host, or returns the unlock PIN for a macOS or Android host. For iOS and iPadOS, this disables Lost Mode. Apple TVs (tvOS) don't support lock, so requests for a tvOS host fail with a `422` status and the message "Couldn't unlock. Apple TVs don't support lock."
 
-For iOS and iPadOS, this disables Lost Mode.
+For macOS and Android hosts, no command is sent. The end user enters `unlock_pin` on the host to unlock it. You can call this endpoint again to get the PIN again. The difference is whether Fleet can tell when the host is unlocked:
 
-For Android, Fleet doesn't send a command to the host. The response returns the PIN that Fleet set when it locked the host, and the end user enters it on the device. Fleet logs an [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) activity each time the PIN is returned.
+- **macOS:** The host stays `locked` with a pending `unlock` until it checks in after the PIN is entered. Fleet records an [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) activity.
+- **Android:** Android doesn't report when the PIN is entered, so Fleet always reports the host as `unlocked`. Fleet records a [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) activity each time the PIN is returned.
 
-The response returns a `422` error while the lock is pending, and a `409` error when the Android host has no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
+The response returns a `422` error while a lock or wipe is pending, or, for iOS, iPadOS, Windows, and Linux hosts, while an unlock is pending. It returns a `409` error when the host is already unlocked. For Android hosts, that means there's no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
 
 `POST /api/v1/fleet/hosts/:id/unlock`
 
@@ -7361,9 +7494,9 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 | ---------- | ----------------- | ---- | ----------------------------------------------------------------------------- |
 | id | integer | path | **Required**. ID of the host to be unlocked. |
 
-#### Example
+#### Example (iOS, iPadOS, Windows, or Linux)
 
-`POST /api/v1/fleet/hosts/:id/unlock`
+`POST /api/v1/fleet/hosts/8/unlock`
 
 ##### Default response
 
@@ -7372,6 +7505,23 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 ```json
 {
   "host_id": 8,
+  "device_status": "locked",
+  "pending_action": "unlock"
+}
+```
+
+#### Example (macOS)
+
+`POST /api/v1/fleet/hosts/123/unlock`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "host_id": 123,
+  "unlock_pin": "123456",
   "device_status": "locked",
   "pending_action": "unlock"
 }
@@ -7396,7 +7546,7 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 
 `locked_at` is the time the host acknowledged the lock. It's only returned for Android hosts.
 
-> To verify the host successfully unlocked, you can use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint to retrieve the host's `mdm.device_status`. macOS and Android hosts require entering `unlock_pin` to unlock.
+> To verify that an iOS, iPadOS, Windows, Linux, or macOS host unlocked, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint to check the host's `mdm.device_status`. This doesn't work for Android hosts, which are always reported as `unlocked`.
 
 ### Wipe host
 
@@ -8138,7 +8288,7 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate the managed local account password for.                                      |
+| id                            | integer | path  | **Required**. The host ID to rotate the managed local account password for.                        |
 
 #### Example
 
@@ -8152,9 +8302,9 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 ((Admin)) ((Maintainer)) ((Technician)) ((Observer+)) ((Observer))
 
-Retrieves the managed account password for a macOS host.
+Retrieves the managed account password for a macOS or Windows host.
 
-On macOS, a password is returned only while its managed account password status is "Verified". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
+On macOS, a password is returned unless its managed account password status is "Failed". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
 
 `GET /api/v1/fleet/hosts/:id/managed_account_password`
 
@@ -8847,6 +8997,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
+- [Trigger Linux disk encryption escrow by Fleet Desktop token](#trigger-linux-disk-encryption-escrow-by-fleet-desktop-token)
 - [Update host name template](#update-host-name-template)
 - [Resend host name template](#resend-host-name-template)
 - [Get OS settings (configuration profiles) status](#get-os-settings-configuration-profiles-status)
@@ -9970,6 +10121,52 @@ The summary can optionally be filtered by fleet ID.
 }
 ```
 
+### Trigger Linux disk encryption escrow by Fleet Desktop token
+
+((Public with valid token))
+
+_Available in Fleet Premium_
+
+Prompts the end user for their LUKS passphrase so fleetd can escrow the host's disk encryption key. Disk encryption must be turned on for the host's fleet, the host must run a supported Linux distribution, its disk must already be encrypted, and its fleetd version must be new enough. If a request is already queued and fleetd hasn't picked it up yet, Fleet returns `204` without queuing another.
+
+Returns `400` if a key is already escrowed for the host or one of these conditions isn't met, and `409` if fleetd is already handling an earlier request for the host (for example, the end user has a passphrase prompt open). Fleet accepts a new request as soon as fleetd reports that the prompt was cancelled or timed out. Older fleetd versions don't report this, so Fleet waits up to 5 minutes.
+
+`POST /api/v1/fleet/device/:token/mdm/linux/trigger_escrow`
+
+#### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+
+#### Example
+
+`POST /api/v1/fleet/device/abcdef012456789/mdm/linux/trigger_escrow`
+
+##### Default response
+
+`Status: 204`
+
+##### Escrow already in progress
+
+Nothing was queued. The `Retry-After` header carries the number of seconds until a new request is accepted if fleetd reports nothing further.
+
+`Status: 409`
+
+`Retry-After: 287`
+
+```json
+{
+  "message": "A disk encryption key is already being created for this host.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "A disk encryption key is already being created for this host."
+    }
+  ]
+}
+```
+
 ### Update host name template
 
 ((Admin)) ((Maintainer)) ((GitOps))
@@ -9989,9 +10186,9 @@ Sending an empty `name_template` clears the template. Clearing the template stop
 | fleet_id      | integer | body | The fleet ID to apply the host name template to. The template is applied to "Unassigned" hosts if the value is absent or `0`. |
 | name_template | string  | body | The host name template. Send an empty string to clear the template.                                                            |
 
-The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), and custom (`$FLEET_SECRET_*`) variables; each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
+The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
 
-If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
+If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable or custom host vital must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
 
 #### Example
 
@@ -10118,6 +10315,7 @@ For self-service profiles, the counts include only hosts that opted in. Hosts th
 - [Get Fleet default MDM setup enrollment profile](#get-fleet-default-mdm-setup-enrollment-profile)
 - [Delete custom MDM setup enrollment profile](#delete-custom-mdm-setup-enrollment-profile)
 - [Get Over-the-Air (OTA) enrollment profile](#get-over-the-air-ota-enrollment-profile)
+- [Get Android enrollment token](#get-android-enrollment-token)
 - [Get manual enrollment profile](#get-manual-enrollment-profile)
 - [Create bootstrap package](#create-bootstrap-package)
 - [Get bootstrap package metadata](#get-bootstrap-package-metadata)
@@ -10283,7 +10481,7 @@ Deletes the custom MDM setup enrollment profile assigned to a fleet or "Unassign
 
 The returned value is a signed `.mobileconfig` OTA enrollment profile (see [Apple enrollment profile docs](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/iPhoneOTAConfiguration/OTASecurity/OTASecurity.html)). Install this profile on macOS, iOS, or iPadOS hosts to enroll them to a specific fleet in Fleet and turn on MDM features.
 
-If the fleet has [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) enabled, the profile from this endpoint won't work. Share the fleet's enrollment link (`https://<your_fleet_url>/enroll?enroll_secret=<enroll_secret>`) instead. End users sign in with your IdP before they download the profile.
+If the fleet has [Require IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) enabled, the profile from this endpoint won't work. Share the fleet's enrollment link (`https://<your_fleet_url>/enroll?enroll_secret=<enroll_secret>`) instead. End users sign in with your IdP before they download the profile.
 
 To add [human-device mapping](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to a macOS host that enrolled with this profile, use [Update human-device mapping](#update-human-device-mapping) after the host enrolls or use the [manual enrollment profile](#get-manual-enrollment-profile) instead if this is not possible. The manual enrollment profile requires [`mdm.apple_scep_static_challenge_enabled`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-scep-static-challenge-enabled) to be set to `true` (it's `false` by default).
 
@@ -10350,6 +10548,39 @@ X-Content-Type-Options: nosniff
 </plist>
 ```
 
+
+### Get Android enrollment token
+
+((Public))
+
+Retrieves a one-time Android enrollment token for the fleet that the enroll secret belongs to. The response includes the enrollment URL that opens the work profile setup on a personal Android device, and the QR code contents that start fully managed enrollment on a company-owned Android device that's at the initial setup screen after a factory reset.
+
+If the `only_allow_android_zero_touch_enrollment` setting is enabled, this endpoint returns a `403` error with the message: "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+
+`GET /api/v1/fleet/android_enterprise/enrollment_token`
+
+#### Parameters
+
+| Name          | Type    | In    | Description                                                                      |
+|---------------|---------|-------|----------------------------------------------------------------------------------|
+| enroll_secret | string  | query | **Required**. The enroll secret of the fleet this host will be assigned to.       |
+| fully_managed | boolean | query | If `true`, the token is for fully managed enrollment of a company-owned host (personal usage isn't allowed). Default is `false` (work profile enrollment of a personal host). |
+
+#### Example
+
+`GET /api/v1/fleet/android_enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p&fully_managed=true`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
+  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
+  "android_enrollment_qr_code": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
+}
+```
 
 ### Get manual enrollment profile
 
@@ -10802,6 +11033,7 @@ List software that can be automatically installed during setup. If `install_duri
       "icon_url": "/api/latest/fleet/software/titles/12/icon?fleet_id=3",
       "packages": [
         {
+          "id": 1435,
           "name": "FirefoxInstall.pkg",
           "platform": "darwin",
           "version": "125.6",
@@ -10986,6 +11218,8 @@ The possible `status` values for Android hosts are the following:
   ]
 }
 ```
+
+`payload` is populated only if you can run MDM commands on the host's fleet (admins and maintainers, globally or of the host's fleet). Payloads can include values that other roles can't access elsewhere in Fleet, like enroll secrets and lock PINs. The same applies on the **Host details** page in the Fleet UI.
 
 `results_metadata` contains command-specific metadata.
 
@@ -12500,6 +12734,7 @@ For example, a policy might ask "Is Gatekeeper enabled on macOS devices?" This p
       "type": "dynamic",
       "automation_type": "calendar",
       "continuous_automations_enabled": false,
+      "force_patch": false,
       "patch_when_closed": false,
       "notify_before_patching": false,
       "patch_deadline": false,
@@ -12531,6 +12766,7 @@ For example, a policy might ask "Is Gatekeeper enabled on macOS devices?" This p
       "type": "dynamic",
       "automation_type": "webhook_or_ticket",
       "continuous_automations_enabled": false,
+      "force_patch": false,
       "patch_when_closed": false,
       "notify_before_patching": false,
       "patch_deadline": false,
@@ -12664,13 +12900,13 @@ Returns the policy specified by ID.
 | labels_exclude_any | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **any of these** labels. |
 | labels_exclude_all | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **all of these** labels. |
 | type | string | body | The type of the policy. Options are `"dynamic"` (classic policy with an editable query) or `"patch"` (tied to `software_title_id` and automatically updated to include the newest Fleet-maintained app version). If not specified, defaults to `"dynamic"`. |
+| force_patch | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet patches the app the next time the policy fails, whether or not the app is open. |
 | patch_when_closed | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet adds a read-only pre-install condition that skips the automated install while the app is open. Requires `continuous_automations_enabled` to be `true`. |
 | notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported on macOS hosts with Fleet Desktop installed (available as Fleet-maintained app). |
 | patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. If omitted, the policy has no automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. If `software_title_id` is specified and the software has `labels_include_any` or `labels_exclude_any` defined, the policy will inherit this target in addition to specified `platform`. If `type` is `patch`, this is the Fleet-maintained app the policy checks. **Required if `automation_type` is `"software"` or `type` is `"patch"`.** |
-| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. |
-| software_installer_id | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package. |
+| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. If omitted, Fleet installs the title's first-added package. |
 | script_id         | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails. **Required if `automation_type` is `"script"`.** |
 | profile_uuid      | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. The profile must belong to the same fleet. **Required if `automation_type` is `"configuration_profile"`.** |
 | continuous_automations_enabled | boolean | body | _Available in Fleet Premium_. If enabled, software and script automations will run every time Fleet receives a failing response from a host. If not, all automations run on a host's first failure, and when a host's response changes from pass to fail. If the install software automation does not resolve the policy after 10 attempts, Fleet will wait 24 hours before retrying. |
@@ -12679,7 +12915,7 @@ Returns the policy specified by ID.
 
 If `automation_type` is `"webhook_or_ticket"`, Fleet uses the failing policies webhook, Jira, or Zendesk destination configured for the policy's fleet (or the global destination for "All fleets" policies). See [Update configuration](#update-configuration) and [Update fleet](#update-fleet).
 
-If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet installs the update the next time the policy fails, whether or not the app is open. If `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
+If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `force_patch`, `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet uses `force_patch`. If one of them is `true` and `automation_type` isn't set, Fleet sets `automation_type` to `"software"`. If none of them is `true` and `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
 
 Only one set of label targets (`labels_include_any`/`labels_include_all`) and one set of label exclusions (`labels_exclude_any`/`labels_exclude_all`) can be specified. If none are set, all hosts on the specified `platform` are targeted.
 
@@ -12789,13 +13025,13 @@ Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `f
 | labels_include_all              | array    | body | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will run on hosts that match **all of these** labels. |
 | labels_exclude_any | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **any of these** labels. |
 | labels_exclude_all | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **all of these** labels. |
+| force_patch | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app the next time the policy fails, whether or not the app is open. |
 | patch_when_closed | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet adds a read-only pre-install condition that skips the automated install while the app is open. Setting this to `true` also sets `continuous_automations_enabled` to `true`. |
 | notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be updated, waits 1 hour, and then installs. A reminder is shown 5 minutes before the install. Nothing is installed until the end user has been notified and the hour has elapsed. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported on macOS hosts with Fleet Desktop installed. |
 | patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation, so setting a new value replaces the policy's current automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. Set this to `null` to remove the policy's automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. **Required when setting `automation_type` to `"software"`**, except on a patch policy (`type` is `patch`), where it's the app the policy checks and can't be changed. |
-| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. Set to `null` to clear the pinned package. |
-| software_installer_id | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package. |
+| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. To go back to installing the title's first-added package, set `software_package_id` to `null` (or leave it out), and also send `automation_type: "software"` and `software_title_id`. |
 | script_id         | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails. **Required when setting `automation_type` to `"script"`.** |
 | profile_uuid      | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. The profile must belong to the same fleet. **Required when setting `automation_type` to `"configuration_profile"`.** |
 | continuous_automations_enabled | boolean | body | _Available in Fleet Premium_. If enabled, software and script automations will run every time Fleet receives a failing response from a host. If not, all automations run on a host's first failure, and when a host's response changes from pass to fail. If the install software automation does not resolve the policy after 10 attempts, Fleet will wait 24 hours before retrying. |
@@ -12804,11 +13040,11 @@ A policy can't be moved to a different fleet.
 
 `software_title_id`, `script_id`, and `profile_uuid` are only accepted with the matching `automation_type`. The exception is `software_title_id` on a patch policy, where it's the app the policy checks.
 
-If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet installs the update the next time the policy fails, whether or not the app is open. If `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
+If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `force_patch`, `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet uses `force_patch`. If one of them is `true` and `automation_type` isn't set, Fleet sets `automation_type` to `"software"`. If none of them is `true` and `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
 
 Only one set of label targets (`labels_include_any`/`labels_include_all`) and one set of label exclusions (`labels_exclude_any`/`labels_exclude_all`) can be specified. If none are set, all hosts on the specified `platform` are targeted.
 
-Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `false` after it was `true`, or removing the policy's software automation, removes the read-only pre-install condition Fleet added. `pre_install_query` becomes editable again on the software title.
+Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `false` after it was `true`, switching to `force_patch`, or removing the policy's software automation, removes the read-only pre-install condition Fleet added. `pre_install_query` becomes editable again on the software title.
 
 #### Example
 
@@ -14916,6 +15152,9 @@ Deletes the session specified by ID. When the user associated with the session n
 - [List Apple App Store apps](#list-apple-app-store-apps)
 - [Add app store app](#add-app-store-app)
 - [Update app store app](#update-app-store-app)
+- [Batch-apply software](#batch-apply-software)
+- [Get status of software batch-apply request](#get-status-of-software-batch-apply-request)
+- [Batch-apply App Store apps](#batch-apply-app-store-apps)
 - [List Fleet-maintained apps](#list-fleet-maintained-apps)
 - [Get Fleet-maintained app](#get-fleet-maintained-app)
 - [Create Fleet-maintained app](#create-fleet-maintained-app)
@@ -14923,8 +15162,9 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Uninstall software](#uninstall-software)
 - [Install self-service software by Fleet Desktop token](#install-self-service-software-by-fleet-desktop-token)
 - [Get software install result](#get-software-install-result)
-- [Download software](#download-package)
-- [Delete software](#delete-software)
+- [Download software](#download-software)
+- [Delete package](#delete-package)
+- [Delete app store app](#delete-app-store-app)
 - [Get patch deadline settings](#get-patch-deadline-settings)
 - [Update patch deadline settings](#update-patch-deadline-settings)
 
@@ -15375,7 +15615,7 @@ Returns information about the specified software. By default, `versions` are sor
             "version": "4.50.128",
             "platform": "darwin",
             "uploaded_at": "2026-06-04T17:29:09.155424Z",
-            "installer_id": 36817,
+            "id": 36817,
             "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
             "pre_install_query": "",
             "post_install_script": "",
@@ -15407,7 +15647,7 @@ Returns information about the specified software. By default, `versions` are sor
             "version": "4.51.133",
             "platform": "darwin",
             "uploaded_at": "2026-06-10T09:14:51.482217Z",
-            "installer_id": 36901,
+            "id": 36901,
             "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
             "pre_install_query": "",
             "post_install_script": "",
@@ -15480,18 +15720,58 @@ For Fleet-maintained apps, software package objects include three additional fie
         "version": "148.0.7794.0",
         "uploaded_at": "2026-05-21T11:02:55Z"
       }
-    ]
+    ],
+    "patch_policy": {
+      "id": 101,
+      "name": "macOS - Google Chrome up to date",
+      "patch_when_closed": false,
+      "notify_before_patching": false,
+      "patch_deadline": false,
+      "force_patch": true,
+      "continuous_automations_enabled": true
+    }
   }
 ]
 ```
 
 For in-house iOS apps, the `packages` array is populated with package information.
 
-For Apple App Store and Google Play apps, `packages` is `null` and `app_store_apps` is populated with information from the store.
+For Apple App Store, Google Play, and Microsoft Store apps, `packages` is `null` and `app_store_apps` is populated with information from the store.
 
-A software title can have more than one app store apps on the same fleet for iOS, iPadOS, and Android. Each one is a *version* of the app, and the `app_store_apps` array lists all of them. Fleet always installs the latest version available in the Apple App Store or Google Play, so versions don't differ by the app version that's installed. Instead, each version carries its own settings: `name`, `self_service`, `categories`, labels (`labels_include_any`, `labels_exclude_any`, `labels_include_all`), automatic update settings, and managed app configuration.
+A software title can have more than one app store apps on the same fleet for iOS, iPadOS, Android, and Windows. Each one is a *version* of the app, and the `app_store_apps` array lists all of them. Fleet always installs the latest version available in the Apple App Store or Google Play, so versions don't differ by the app version that's installed. Instead, each version carries its own settings: `name`, `self_service`, `categories`, labels (`labels_include_any`, `labels_exclude_any`, `labels_include_all`), automatic update settings, and managed app configuration.
 
 For iOS, iPadOS, and Android apps, each version includes `configuration`, the version's managed app configuration. It's in XML format for iOS and iPadOS apps, and JSON format for Android apps.
+
+For Microsoft Store apps (`windows`), `version` is empty, because the Microsoft Store doesn't share version numbers for most apps and Fleet always installs the latest version available in the store. Each version also includes `install_script`, `uninstall_script`, `pre_install_query`, and `post_install_script`. For example:
+
+```json
+"app_store_apps": [
+  {
+    "id": 57,
+    "name": "Default version",
+    "app_store_id": "9PLM9XGG6VKS",
+    "platform": "windows",
+    "version": "",
+    "status": {
+      "installed": 13,
+      "pending": 0,
+      "failed": 2
+    },
+    "self_service": true,
+    "automatic_install_policies": null,
+    "labels_include_any": null,
+    "labels_exclude_any": null,
+    "labels_include_all": null,
+    "created_at": "2026-11-10T21:49:04.145909Z",
+    "categories": null,
+    "display_name": "",
+    "install_script": "# Installs a Microsoft Store app for all users on the host...",
+    "uninstall_script": "# Uninstalls a Microsoft Store app for all users on the host...",
+    "pre_install_query": "",
+    "post_install_script": ""
+  }
+]
+```
 
 If a host is in scope for more than one version, Fleet installs the one that was added first (the earliest `created_at`).
 
@@ -15531,7 +15811,7 @@ For example:
         "🔐 Security"
       ],
       "display_name": "Cloudflare One Agent",
-      "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Production config -->",
+      "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Production config --></dict></dict></dict>",
       "vpp_token": {
         "id": 1,
         "org_name": "Fleet Device Management Inc.",
@@ -15566,7 +15846,7 @@ For example:
       "created_at": "2026-02-03T10:14:22.882031Z",
       "categories": null,
       "display_name": "Cloudflare One Agent",
-      "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Test config -->",
+      "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>",
       "vpp_token": {
         "id": 1,
         "org_name": "Fleet Device Management Inc.",
@@ -15872,14 +16152,14 @@ labels_exclude_any="QA"
 
 ```json
 {
-  "software_package": {
+  "package": {
     "title_id": 2792,
     "name": "Slack-4.50.128-macOS.pkg",
     "icon_url": null,
     "version": "4.50.128",
     "platform": "darwin",
     "uploaded_at": "2026-06-04T17:43:46.125681Z",
-    "installer_id": 36818,
+    "id": 36818,
     "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
     "pre_install_query": "",
     "post_install_script": "",
@@ -15912,13 +16192,14 @@ Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts
 
 > This endpoint accepts a maximum request body size of 10GB.
 
-`PATCH /api/v1/fleet/software/titles/:id/package`
+`PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| id | integer | path | ID of the software title being updated. |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
 | software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
@@ -15935,12 +16216,14 @@ Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. Only one of either `labels_include_any` or `labels_exclude_any` can be specified. |
 | labels_exclude_any | array | body | Target hosts that don't have any label, specified by label name, in the array. |
 | patch | boolean | body | _Available for Fleet-maintained apps only._ Enables or disables "Patch": a policy that triggers a software install when the installed version is outdated. Set to `false` to remove the policy (and its managed `pre_install_query`, if `patch_when_closed` was enabled). |
-| patch_when_closed | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true` (default), Fleet adds a read-only pre-install condition that skips the automated install while the app is open. If `false` ("Force patch"), Fleet installs the update the next time the policy fails, whether or not the app is open. |
+| patch_when_closed | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true` (default), Fleet adds a read-only pre-install condition that skips the automated install while the app is open. |
 | notify_before_patching | boolean | body |_Available for Fleet-maintained apps only. Only applies when `patch` is `true`. If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported on macOS hosts with Fleet Desktop installed (available as Fleet-maintained app). |
 | patch_deadline | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet notifies the end user and patches it at the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
 | version | string | body | Only available for Fleet-maintained apps. Pins the app to a specific or major version. Available versions are listed in the Fleet UI under **Actions > Versions**. To pin to a major version, use a caret (`^`) constraint and specify only the major version, without the minor and patch versions. For example, `"^147"` means Fleet continuously updates to the latest version until the app reaches 148.0. Set `version` to an empty string (`""`) to switch back to automatically updating to the latest version found in [Fleet's catalog](https://fleetdm.com/software-catalog). `version` can't be changed in the same request as other fields; omit it to leave the current pin unchanged. |
 
 > `patch`, `patch_when_closed`, `notify_before_patching`, and `patch_deadline` are only available for Fleet-maintained apps.
+
+> This endpoint doesn't support `force_patch`. To force patch, set `patch_when_closed`, `notify_before_patching`, and `patch_deadline` to `false`. Fleet then installs the update the next time the policy fails, whether or not the app is open.
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
@@ -15952,7 +16235,7 @@ Add the `X-Fleet-Scripts-Encoded: base64` header line to parse `install_script`,
 
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/1/package`
+`PATCH /api/v1/fleet/software/titles/2792/packages/36818`
 
 ##### Request body
 
@@ -15972,14 +16255,14 @@ post_install_script="sudo /Applications/Falcon.app/Contents/Resources/falconctl 
 
 ```json
 {
-  "software_installer": {
+  "package": {
     "title_id": 2792,
     "name": "Slack-4.45.64-macOS.pkg",
     "icon_url": null,
     "version": "4.45.64",
     "platform": "darwin",
     "uploaded_at": "2026-06-04T17:47:23Z",
-    "installer_id": 36818,
+    "id": 36818,
     "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
     "pre_install_query": "",
     "post_install_script": "",
@@ -16170,7 +16453,9 @@ Returns the list of Apple App Store (VPP) apps that can be added to the specifie
 
 _Available in Fleet Premium._
 
-Add Apple App Store or Google Play store app. Apple apps must be added in Apple Business (AB) before adding them to Fleet.
+Add Apple App Store, Google Play, or Microsoft Store app. Apple apps must be added in Apple Business (AB) before adding them to Fleet.
+
+Fleet installs Microsoft Store apps for all users on the Windows host. Only MSIX apps are supported. Apps that use their own installer (MSI or EXE) can't be added.
 
 You can add more than one version of the same app to a fleet. Fleet always installs the latest version available in the store, so versions don't differ by the app version that's installed. Instead, each version has its own `name`, `self_service`, `categories`, labels, automatic update settings, and managed app configuration. This lets you give different groups of hosts different settings (e.g. a different VPN configuration per IdP group) without creating a separate fleet.
 
@@ -16180,13 +16465,17 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
-| app_store_id   | string | body | **Required.** The ID of the Apple App Store app or Google Play app. |
+| app_store_id   | string | body | **Required.** The ID of the Apple App Store, Google Play, or Microsoft Store app. For Microsoft Store apps, this is the ID at the end of the app's Microsoft Store URL (e.g. `9PLM9XGG6VKS`). |
 | fleet_id       | integer | body | **Required**. The fleet ID. Adds app from the store to the specified fleet.  |
 | name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
-| platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, `tvos`, or `android`). Default is `darwin`. |
+| platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, `tvos`, `android`, or `windows`). Default is `darwin`. **Required** for Microsoft Store apps (`windows`). |
 | vpp_token_id | integer | body | **Required if the fleet has more than one VPP token**. The ID of the VPP token to add the Apple App Store app from. The VPP token must be assigned to the fleet. Fleet uses this VPP token for all requests to Apple related to the app in this fleet, like assigning licenses. Not needed if the fleet has only one VPP token. Not supported for Android apps. |
 | name | string | body | Admin-provided version name, unique per title per fleet. Defaults to `Default version` when omitted. Required if the title already has a version with the default name. |
-| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS and Android apps. Not supported for tvOS apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
+| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS, Windows, and Android apps. Not supported for tvOS apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS and Windows shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
+| install_script | string | body | Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). If not specified, Fleet runs the default install script. Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
+| uninstall_script | string | body | Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). If not specified, Fleet runs the default uninstall script. Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
+| pre_install_query | string | body | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. Only supported for Microsoft Store apps (`windows`). |
+| post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed and uninstalled. Only supported for Microsoft Store apps (`windows`). |
 | automatic_install | boolean | body | Specifies whether to create a policy that triggers a software install only on hosts missing the software. Only supported for `darwin`. |
 | categories | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | labels_include_all        | array     | body | Target hosts that have all labels, specified by label name, in the array. |
@@ -16199,7 +16488,11 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-`configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
+For iOS, iPadOS, and tvOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
+
+The older format, a `<dict>` that holds the managed configuration keys directly (without `Command`), still works but is deprecated. Put those keys under `Command` > `Configuration` instead.
+
+For Android, `configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
 An Apple App Store app can be added to a fleet from only one VPP token per platform. Fleet uses that VPP token for all requests to Apple related to the app in that fleet, like assigning licenses. To add the app from a different VPP token, delete the app from the fleet and add it again.
 
@@ -16219,6 +16512,17 @@ An Apple App Store app can be added to a fleet from only one VPP token per platf
 }
 ```
 
+##### Request body adding a Microsoft Store app
+
+```json
+{
+  "app_store_id": "9PLM9XGG6VKS",
+  "fleet_id": 2,
+  "platform": "windows",
+  "self_service": true
+}
+```
+
 ##### Request body adding a version with a managed app configuration
 
 To add more than one version of the same app, call this endpoint once per version with the same `app_store_id` and `platform`, and a different `name`.
@@ -16230,7 +16534,18 @@ To add more than one version of the same app, call this endpoint once per versio
   "platform": "ios",
   "name": "Test",
   "labels_include_any": ["Test"],
-  "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Test config -->"
+  "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict><key>example_key</key><string>example string value</string></dict></dict></dict>"
+}
+```
+
+##### Request body adding a version with per-app VPN
+
+```json
+{
+  "app_store_id": "6443476492",
+  "fleet_id": 2,
+  "platform": "ios",
+  "configuration": "<dict><key>Command</key><dict><key>Attributes</key><dict><key>VPNUUID</key><string>5C2F8F4E-2B7A-4C3D-9E1F-0A6B8D3C7E21</string></dict></dict></dict>"
 }
 ```
 
@@ -16264,21 +16579,22 @@ To add more than one version of the same app, call this endpoint once per versio
 
 _Available in Fleet Premium._
 
-Modify an Apple App Store (VPP) or a Google Play app's options.
+Modify an Apple App Store (VPP), Google Play, or Microsoft Store app's options.
 
-A software title can have more than one version of the same App Store app on a fleet. Use `version_id` to select which version to update — the version's `name` is a mutable field, not its identifier.
+A software title can have more than one version of the same App Store app on a fleet. The `version_id` in the URL selects which version to update. The version's `name` can change, so it doesn't identify the version.
 
-`PATCH /api/v1/fleet/software/titles/:title_id/app_store_app`
+`PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
 
 #### Parameters
 
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
-| fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store or Google Play Store app from the specified fleet.  |
-| version_id | integer | body | ID of the version of the app to update. **Required when the title has more than one version** on the fleet. |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). |
+| fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store, Google Play, or Microsoft Store app from the specified fleet.  |
 | name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
 | display_name    | string  | body | Optional override for the default `name`. |
-| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS and Android apps. Not supported for tvOS apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
+| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS, Windows, and Android apps. Not supported for tvOS apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS and Windows shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
 | categories | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | auto_update_enabled | boolean | body | Whether to enable automatic updates for iOS/iPadOS/tvOS App Store (VPP) apps. |
 | auto_update_window_start | string | body | Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS/tvOS App Store (VPP) apps, formatted as HH:MM. Required if `auto_update_enabled` is `true`. |
@@ -16287,19 +16603,27 @@ A software title can have more than one version of the same App Store app on a f
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. |
 | labels_exclude_any | array | body | Target hosts that don't have any label, specified by label name, in the array. |
 | configuration | object | body | The version's managed app configuration. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format. Currently only supported for iOS, iPadOS, tvOS, and Android. |
+| install_script | string | body | Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
+| uninstall_script | string | body | Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
+| pre_install_query | string | body | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. Only supported for Microsoft Store apps (`windows`). |
+| post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed and uninstalled. Only supported for Microsoft Store apps (`windows`). |
 
 All settings are set per version, so updating one version doesn't change any other version of the same app.
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-`configuration` only supports `managedConfiguration` and `workProfileWidgets` from the [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy). Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
+For iOS, iPadOS, and tvOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
+
+The older format, a `<dict>` that holds the managed configuration keys directly (without `Command`), still works but is deprecated. Put those keys under `Command` > `Configuration` instead.
+
+For Android, `configuration` only supports `managedConfiguration` and `workProfileWidgets` from the [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy). Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
 If a host is in scope for more than one version, Fleet installs the one that was added first. Fleet generates each version's `id` when it's added, and the response includes the `id` and a `created_at` timestamp so you can confirm which version takes precedence.
 
 
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/3467/app_store_app`
+`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/12`
 
 ##### Request body
 
@@ -16317,13 +16641,14 @@ If a host is in scope for more than one version, Fleet installs the one that was
 
 ##### Request body updating a specific version
 
+`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/42`
+
 ```json
 {
   "fleet_id": 2,
-  "version_id": 42,
   "name": "Test",
   "labels_include_any": ["Test"],
-  "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Test config -->"
+  "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>"
 }
 ```
 
@@ -16354,7 +16679,7 @@ If a host is in scope for more than one version, Fleet installs the one that was
     "auto_update_window_start": null,
     "auto_update_window_end": null,
     "created_at": "2026-08-25T14:22:03Z",
-    "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Test config -->",
+    "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>",
     "automatic_install_policies": [
       {
         "id": 345,
@@ -16371,6 +16696,218 @@ If a host is in scope for more than one version, Fleet installs the one that was
 }
 ```
 
+
+### Batch-apply software
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+`POST /api/v1/fleet/software/batch`
+
+This endpoint is asynchronous, meaning it will start a background process to download and apply the software and return a `request_uuid` in the JSON response that can be used to query the status of the batch-apply (using the `GET /api/v1/fleet/software/batch/:request_uuid` endpoint defined below).
+
+#### Parameters
+
+| Name                                  | Type     | In    | Description                                                                                                                                                                                                                 |
+|---------------------------------------|----------|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| fleet_name                             | string   | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'.                                                                                                         |
+| dry_run                               | bool     | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                                                   |
+| software                              | object   | body  | The fleet's software that will be available for install.                                                                                                                                                                    |
+| software.packages                     | array    | body  | An array of objects with values below.                                                                                                                                                                                      |
+| software.packages.slug                | string   | body  | The slug for a Fleet-maintained app                                                                                                                                                                                         |
+| software.packages.hash_sha256         | string   | body  | SHA256 hash of the package. If provided, must be 64 lower-case hex characters. One or both of sha256 or url must be provided.                                                                                               |
+| software.packages.url                 | string   | body  | URL to the software package (PKG, MSI, EXE or DEB). If sha256 is also provided and the installer isn't already uploaded with the same hash for that URL, call will fail if the downloaded installer doesn't match the hash. |
+| software.packages.categories          | string[] | body  | An array of categories, as they are displayed in the UI, to assign to the package.                                                                                                                                          |
+| software.packages.install_script      | string   | body  | Command that Fleet runs to install software.                                                                                                                                                                                |
+| software.packages.pre_install_query   | string   | body  | Condition query that determines if the install will proceed.                                                                                                                                                                |
+| software.packages.post_install_script | string   | body  | Script that runs after software install.                                                                                                                                                                                    |
+| software.packages.uninstall_script    | string   | body  | Command that Fleet runs to uninstall software.                                                                                                                                                                              |
+| software.packages.self_service        | boolean  | body  | Specifies whether end users can install self-service.                                                                                                                                                                |
+| software.packages.install_during_setup | boolean  | body  | Specifies whether the package is included in Setup experience.                                                                                                                                                                |
+| software.packages.labels_include_any  | array    | body  | Target hosts that have any label in the array. Only one of `labels_include_any` or `labels_exclude_any` can be included. If neither are included, all hosts are targeted.                                                   |
+| software.packages.labels_exclude_any  | array    | body  | Target hosts that don't have any labels in the array. Only one of `labels_include_any` or `labels_exclude_any` can be included. If neither are included, all hosts are targeted.                                            |
+
+`hash_sha256` can be provided alongside or as a replacement for `url`. If provided alongside `url`, adding software only succeeds if the software downloaded matches the specified hash. If provided without a URL, software with that hash must exist (either on that fleet or globally, depending on what level of access the API client is authorized at) prior to the GitOps run, whether from a previous GitOps run or an upload at the [Add package](https://fleetdm.com/docs/rest-api/rest-api#add-package) endpoint, at which point Fleet will ensure the software package exists on the selected fleet with the specified configuration without needing to retrieve it again.
+
+#### Example
+
+`POST /api/v1/fleet/software/batch`
+
+##### Default response
+
+`Status: 202`
+```json
+{
+  "request_uuid": "ec23c7b6-c336-4109-b89d-6afd859659b4"
+}
+```
+
+### Get status of software batch-apply request
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+`GET /api/v1/fleet/software/batch/:request_uuid`
+
+This endpoint allows querying the status of a batch-apply software request (`POST /api/v1/fleet/software/batch`).
+Returns `"status"` field that can be one of `"processing"`, `"completed"` or `"failed"`.
+If `"status"` is `"completed"` then the `"packages"` field contains the applied packages.
+If `"status"` is `"processing"` then the operation is ongoing and the request should be retried.
+If `"status"` is `"failed"` then the `"message"` field contains the error message.
+
+#### Parameters
+
+| Name         | Type   | In    | Description                                                                                                                                                           |
+| ------------ | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| request_uuid | string | path  | The request_uuid returned by the `POST /api/v1/fleet/software/batch` endpoint. |
+| fleet_name    | string | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'. |
+| dry_run      | bool   | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                         |
+
+##### Default responses
+
+`Status: 200`
+```json
+{
+  "status": "processing",
+  "message": "",
+  "packages": null
+}
+```
+
+`Status: 200`
+```json
+{
+  "status": "completed",
+  "message": "",
+  "packages": [
+    {
+      "fleet_id": 1,
+      "title_id": 2751,
+      "package_id": 36817,
+      "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
+      "hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_filename": "firefox-custom-icon.png"
+    },
+    {
+      "fleet_id": 1,
+      "title_id": 3496,
+      "package_id": 36818,
+      "url": "https://work-desktop-assets.8x8.com/prod-publish/ga/work-arm64-dmg-v8.29.1-3.dmg",
+      "hash_sha256": "c6aa78d0911a0cb504a21bcf8421de703cc7dd07b7388903cf29227ca5955737",
+      "fleet_maintained_app_id": 150,
+      "fleet_maintained_app_slug": "8x8-work/darwin",
+      "icon_hash_sha256": "dad98c7c1b9a5654a45972f2cd7e5c3e536fe5312b0e615291ceb35234eaaa7f",
+      "icon_filename": "custom-icon.png"
+    }
+  ]
+}
+```
+
+`Status: 200`
+```json
+{
+  "status": "failed",
+  "message": "validation failed: software.url Couldn't edit software. URL (\"https://foobar.does.not.exist.com\") returned \"Not Found\". Please make sure that URLs are reachable from your Fleet server.",
+  "packages": null
+}
+```
+
+### Batch-apply App Store apps
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+`POST /api/latest/fleet/software/app_store_apps/batch`
+
+#### Parameters
+
+| Name      | Type   | In    | Description                                                                                                                                                           |
+| --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| fleet_name | string | query | The name of the fleet to add the software package to. Omitting this parameter will add software to "Unassigned". |
+| dry_run   | bool   | query | If `true`, will validate the provided VPP apps and return any validation errors, but will not apply the changes.                                                                         |
+| app_store_apps | list   | body  | An array of objects. Each object contains `app_store_id` and `self_service`. |
+| app_store_apps.categories | string[] | body | An array of categories, as they are displayed in the UI, to assign to the app. |
+| app_store_apps.app_store_id | string   | body  | ID of the App Store app. |
+| app_store_apps.self_service | boolean   | body  | Whether the VPP app is available for install via the My device UI on macOS hosts. Not available for tvOS: the request fails with a `422` status if `platform` is `tvos`. If `platform` isn't specified, the tvOS app isn't added when this is `true`. |
+| app_store_apps.location | string   | body  | The name of the organization unit in Apple Business for the VPP token that the Apple App Store app is added from. The VPP token must be assigned to the fleet. If not specified, apps that are already added to the fleet keep their current VPP token, and new apps are added from the fleet's first-added VPP token. If specified and different from the current VPP token of an app that's already added, the request fails. |
+| app_store_apps.install_during_setup | boolean  | body  | Specifies whether the VPP app is included in Setup experience.                                                                                                                                                                |
+| app_store_apps.labels_include_any | array   | body  | App will only be available for install on hosts that **have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
+| app_store_apps.labels_exclude_any | array   | body  | App will only be available for install on hosts that **don't have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
+| app_store_apps.auto_update_enabled | boolean | body | **Optional**. Whether automatic updates are enabled for this iOS/iPadOS/tvOS VPP app. |
+| app_store_apps.auto_update_window_start | string | body | **Optional**. The start time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
+| app_store_apps.auto_update_window_end | string | body | **Optional**. The end time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
+| app_store_apps.platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, `tvos`, `android`, or `windows`). Required for Microsoft Store apps (`windows`). |
+| app_store_apps.install_script | string | body | **Optional**. Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). If omitted, Fleet uses the default install script. |
+| app_store_apps.uninstall_script | string | body | **Optional**. Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). If omitted, Fleet uses the default uninstall script. |
+| app_store_apps.pre_install_query | string | body | **Optional**. Query that is pre-install condition. Only supported for Microsoft Store apps (`windows`). |
+| app_store_apps.post_install_script | string | body | **Optional**. Script that Fleet runs after the app installs. Only supported for Microsoft Store apps (`windows`). |
+
+#### Example
+
+`POST /api/latest/fleet/software/app_store_apps/batch?fleet_name=Foobar`
+
+```json
+{
+  "app_store_apps": [
+    {
+      "app_store_id": "597799333",
+      "categories": ["Browsers"],
+      "self_service": false,
+      "install_during_setup": false,
+      "labels_include_any": [
+        "Engineering",
+        "Customer Support"
+      ]
+    },
+    {
+      "app_store_id": "497799835",
+      "self_service": true,
+      "auto_update_enabled": true,
+      "auto_update_window_start": "01:00",
+      "auto_update_window_end": "05:00"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "app_store_apps": [
+    {
+      "fleet_id": 1,
+      "title_id": 123,
+      "app_store_id": "597799333",
+      "platform": "darwin",
+      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_filename": "browser-custom-icon.png"
+    },
+    {
+      "fleet_id": 1,
+      "title_id": 124,
+      "app_store_id": "597799333",
+      "platform": "ios",
+      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_filename": "browser-custom-icon.png"
+    },
+    {
+      "fleet_id": 1,
+      "title_id": 125,
+      "app_store_id": "597799333",
+      "platform": "ipados",
+      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_filename": "browser-custom-icon.png"
+    }
+  ]
+}
+```
 
 ### List Fleet-maintained apps
 
@@ -16616,7 +17153,7 @@ _Available in Fleet Premium._
 
 Install software (package or app store app) on a macOS, iOS, iPadOS, tvOS, Windows, or Linux (Ubuntu) host. Software title must have a package or App Store app to be installed.
 
-Package installs time out after 1 hour.
+Package and Microsoft Store app installs time out after 1 hour.
 
 `POST /api/v1/fleet/hosts/:id/software/:software_title_id/install`
 
@@ -16691,7 +17228,7 @@ _Available in Fleet Premium._
 
 `GET /api/v1/fleet/software/install/:install_uuid/results`
 
-Get the results of a Fleet-maintained app or custom package install. To get uninstall results, use the [List activities](#list-activities) and [Get script result](#get-script-result) API endpoints.
+Get the results of a Fleet-maintained app, custom package, or Microsoft Store app install. To get uninstall results, use the [List activities](#list-activities) and [Get script result](#get-script-result) API endpoints.
 
 To get the results of an Apple App Store app install, use the [List MDM commands](#list-mdm-commands) and [Get MDM command results](#get-mdm-command-results) API endpoints. Fleet uses an MDM command to install Apple App Store apps.
 
@@ -16725,31 +17262,60 @@ When an install attempt was skipped because a patch policy has `patch_when_close
 }
 ```
 
-### Delete software
+
+### Delete package
 
 ((Admin)) ((Maintainer)) ((GitOps))
 
 _Available in Fleet Premium._
 
-Deletes software that's available for install. For Android hosts, the software is also uninstalled. For all other hosts, the software isn't uninstalled.
+Deletes one package from a software title. Use this endpoint for custom packages and Fleet-maintained apps. To delete an App Store app, use [Delete app store app](https://fleetdm.com/docs/rest-api/rest-api#delete-app-store-app). Fleet doesn't uninstall the software from hosts.
 
-`DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install`
+`DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| software_title_id              | integer | path | **Required**. The ID of the software title to delete software available for install. |
-| fleet_id | integer | query | **Required**. The fleet ID. Deletes a software package added to the specified fleet. |
-| version_id | integer | query | Deletes only the specified version of an App Store app. If omitted, all of the title's App Store app versions on the fleet are deleted. |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
+| fleet_id | integer | query | **Required.** The fleet ID. |
 
 #### Example
 
-`DELETE /api/v1/fleet/software/titles/24/available_for_install?fleet_id=2`
+`DELETE /api/v1/fleet/software/titles/24/packages/36818?fleet_id=2`
 
 ##### Default response
 
 `Status: 204`
+
+
+### Delete app store app
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version from a software title. To delete every version, call this endpoint once per version. To delete a custom package or Fleet-maintained app, use [Delete package](https://fleetdm.com/docs/rest-api/rest-api#delete-package). On Android hosts, Fleet also uninstalls the app. On all other hosts, the app stays installed.
+
+`DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
+
+#### Parameters
+
+| Name            | Type    | In   | Description                                      |
+| ----            | ------- | ---- | --------------------------------------------     |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software](https://fleetdm.com/docs/rest-api/rest-api#get-software). |
+| fleet_id | integer | query | **Required.** The fleet ID. |
+
+#### Example
+
+`DELETE /api/v1/fleet/software/titles/3467/app_store_apps/12?fleet_id=2`
+
+##### Default response
+
+`Status: 204`
+
 
 ### Get patch deadline settings
 
@@ -18005,7 +18571,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 
 | Name                                  | Type    | Description   |
 | ------------------------------------- | ------- | ------------- |
-| enable_end_user_authentication        | boolean | If set to true, IdP authentication will be required during automatic MDM enrollment of new macOS hosts. Apple TVs (tvOS) always enroll without IdP authentication. Settings for your IdP provider must also be [configured](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+| enable_end_user_authentication        | boolean | If set to true, IdP authentication will be required during automatic MDM enrollment of new macOS hosts. Apple TVs (tvOS) always enroll without IdP authentication. Settings for your IdP provider must also be [configured](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 | lock_end_user_info                    | boolean | If set to true, end user can't edit the local account's Account Name and Full Name in macOS Setup Assistant. These fields will be locked to values from your IdP. (Default: `true`) |
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
@@ -18887,7 +19453,7 @@ Creates a user account after an invited user provides registration information a
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token SjdReDNuZW5jd3dCbTJtQTQ5WjJTc2txWWlEcGpiM3c= was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }
@@ -19432,7 +19998,7 @@ Verify the specified invite.
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token <token> was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }

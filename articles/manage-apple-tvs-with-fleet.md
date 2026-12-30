@@ -51,6 +51,8 @@ Add configuration profiles and declarations to the Apple TV fleet the same way y
 
 To install App Store apps on Apple TVs, add the tvOS version of the app to the fleet. Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps).
 
+> In GitOps, an app under [`app_store_apps`](https://fleetdm.com/docs/configuration/yaml-files#app-store-apps) without a `platform` is added for every platform the app supports, including tvOS. The tvOS version isn't added if `self_service` is `true`. To keep an app off Apple TVs, list it once for each `platform` you want.
+
 To install an `.ipa` app built for tvOS, add it as a custom package. Learn how in the [deploy software guide](https://fleetdm.com/guides/deploy-software-packages).
 
 To install apps while an Apple TV goes through Setup Assistant, go to **Controls > Setup experience > 4. Install software**, select the **tvOS** tab, and add them. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#install-software).

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -185,6 +186,16 @@ func TestMalformedJSONKeepsV1Wording(t *testing.T) {
 	require.ErrorContains(t, err, "invalid character '}'")
 	require.NotContains(t, err.Error(), "jsontext")
 	require.False(t, IsTypeError(err))
+}
+
+func TestReadErrorMidValueStaysMatchable(t *testing.T) {
+	body := `{"data":[` + strings.Repeat(`{"message":"`+strings.Repeat("x", 800)+`"},`, 100) + `1]}`
+	var got struct{ Data []jsonv1.RawMessage }
+	err := NewDecoder(http.MaxBytesReader(nil, io.NopCloser(strings.NewReader(body)), 5000)).Decode(&got)
+	require.Error(t, err)
+	_, ok := errors.AsType[*http.MaxBytesError](err)
+	require.True(t, ok, err.Error())
+	require.NotContains(t, err.Error(), "jsontext")
 }
 
 func TestUnknownFieldKeepsV1Wording(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +18,8 @@ import (
 const origin = "https://fleet.example.com"
 
 type recordedRequest struct {
-	method, path, origin string
-	body                 map[string]string
+	method, path, origin, auth string
+	body                       map[string]string
 }
 
 func newTestRelay(t *testing.T, status int, response string) (Relay, *[]recordedRequest) {
@@ -30,11 +31,13 @@ func newRecordingServer(t *testing.T, status int, response string) (string, *[]r
 	var requests []recordedRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		requests = append(requests, recordedRequest{method: r.Method, path: r.URL.Path, origin: r.Header.Get("Origin"), body: body})
+		requests = append(requests, recordedRequest{
+			method: r.Method, path: r.URL.Path, origin: r.Header.Get("Origin"), auth: r.Header.Get("Authorization"), body: body,
+		})
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(response))
 	}))
@@ -42,24 +45,112 @@ func newRecordingServer(t *testing.T, status int, response string) (string, *[]r
 	return srv.URL, &requests
 }
 
-func TestRegister(t *testing.T) {
-	p, requests := newTestRelay(t, http.StatusOK, `{"fleetServerSecret":"s3cret"}`)
+func TestStartConnection(t *testing.T) {
+	p, requests := newTestRelay(t, http.StatusOK, `{"fleetServerSecret":"s3cret","nonce":"n0nce"}`)
 
-	resp, err := p.Register(t.Context(), origin, "C02cajzvg")
+	conn, err := p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.NoError(t, err)
-	require.Equal(t, &Registration{FleetServerSecret: "s3cret"}, resp)
+	require.Equal(t, &Connection{FleetServerSecret: "s3cret", Nonce: "n0nce"}, conn)
 	require.Equal(t, []recordedRequest{{
 		method: http.MethodPost,
-		path:   "/api/v1/google-conditional-access",
+		path:   "/api/v1/google-conditional-access/connect",
 		origin: origin,
 		body:   map[string]string{"googleCustomerId": "C02cajzvg"},
 	}}, *requests)
 }
 
-func TestRegisterWithoutSecretFails(t *testing.T) {
-	p, _ := newTestRelay(t, http.StatusOK, `{}`)
-	_, err := p.Register(t.Context(), origin, "C02cajzvg")
-	require.ErrorContains(t, err, "fleetServerSecret")
+func TestStartConnectionIncompleteResponse(t *testing.T) {
+	for _, response := range []string{`{"nonce":"n0nce"}`, `{"fleetServerSecret":"s3cret"}`} {
+		p, _ := newTestRelay(t, http.StatusOK, response)
+		_, err := p.StartConnection(t.Context(), origin, "C02cajzvg")
+		require.Error(t, err, response)
+	}
+}
+
+func TestFinishConnection(t *testing.T) {
+	p, requests := newTestRelay(t, http.StatusOK, `{"result":"connected"}`)
+
+	require.NoError(t, p.FinishConnection(t.Context(), origin, "C02cajzvg", "pending-s3cret", "signed.request.here"))
+	require.Equal(t, []recordedRequest{{
+		method: http.MethodPost,
+		path:   "/api/v1/google-conditional-access/connect/finish",
+		origin: origin,
+		auth:   "Bearer pending-s3cret",
+		body:   map[string]string{"googleCustomerId": "C02cajzvg", "assertion": "signed.request.here"},
+	}}, *requests)
+
+	p, _ = newTestRelay(t, http.StatusOK, `{"result":"pending"}`)
+	require.Error(t, p.FinishConnection(t.Context(), origin, "C02cajzvg", "pending-s3cret", "signed.request.here"))
+}
+
+func TestFinishConnectionErrorOmitsAssertion(t *testing.T) {
+	p, _ := newTestRelay(t, http.StatusInternalServerError, "boom")
+	err := p.FinishConnection(t.Context(), origin, "C02cajzvg", "pending-s3cret", "signed.request.here")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "signed.request.here")
+	require.NotContains(t, err.Error(), "pending-s3cret")
+}
+
+func TestConnectionStatus(t *testing.T) {
+	for _, want := range []ConnectionState{ConnectionPending, ConnectionConnected} {
+		p, requests := newTestRelay(t, http.StatusOK, `{"status":"`+string(want)+`"}`)
+		got, err := p.ConnectionStatus(t.Context(), origin, "s3cret")
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.Equal(t, []recordedRequest{{
+			method: http.MethodPost,
+			path:   "/api/v1/google-conditional-access/connect/status",
+			origin: origin,
+			auth:   "Bearer s3cret",
+		}}, *requests)
+	}
+
+	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
+	_, err := p.ConnectionStatus(t.Context(), origin, "s3cret")
+	require.True(t, fleet.IsNotFound(err), "%v", err)
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
+
+	// A 404 that isn't the relay's own answer says nothing about the connection.
+	for _, response := range []string{"Not Found", `{"error":"invalid_request"}`} {
+		p, _ = newTestRelay(t, http.StatusNotFound, response)
+		_, err = p.ConnectionStatus(t.Context(), origin, "s3cret")
+		se, ok := errors.AsType[*RelayStatusError](err)
+		require.True(t, ok, "%s: %v", response, err)
+		require.Equal(t, http.StatusNotFound, se.StatusCode())
+		require.False(t, fleet.IsNotFound(err), response)
+	}
+
+	p, _ = newTestRelay(t, http.StatusOK, `{"status":"maybe"}`)
+	_, err = p.ConnectionStatus(t.Context(), origin, "s3cret")
+	require.Error(t, err)
+}
+
+func TestConnectionCallsRequireSecret(t *testing.T) {
+	p, requests := newTestRelay(t, http.StatusOK, `{"result":"connected","status":"connected"}`)
+
+	require.Error(t, p.FinishConnection(t.Context(), origin, "C02cajzvg", "", "signed.request.here"))
+	_, err := p.ConnectionStatus(t.Context(), origin, "")
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
+	require.Empty(t, *requests)
+}
+
+func TestRelayErrorCodes(t *testing.T) {
+	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
+	err := p.FinishConnection(t.Context(), origin, "C02cajzvg", "s3cret", "signed.request.here")
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
+	se, ok := errors.AsType[*RelayStatusError](err)
+	require.True(t, ok, "%v", err)
+	require.Equal(t, http.StatusNotFound, se.StatusCode())
+	// Only a status check reads a 404 as "no such connection".
+	require.False(t, fleet.IsNotFound(err))
+
+	// A body that isn't the relay's JSON has no code.
+	p, _ = newTestRelay(t, http.StatusBadGateway, "<html>proxy error</html>")
+	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
+	require.Error(t, err)
+	require.Empty(t, RelayErrorCodeOf(err))
+	require.Empty(t, RelayErrorCodeOf(errors.New("not a relay error")))
 }
 
 func TestDeregister(t *testing.T) {
@@ -82,7 +173,7 @@ func TestDeregisterNotFound(t *testing.T) {
 
 func TestRelayStatusError(t *testing.T) {
 	p, _ := newTestRelay(t, http.StatusConflict, "registered from another origin\n")
-	_, err := p.Register(t.Context(), origin, "C02cajzvg")
+	_, err := p.StartConnection(t.Context(), origin, "C02cajzvg")
 	se, ok := errors.AsType[*RelayStatusError](err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusConflict, se.StatusCode())
@@ -92,9 +183,14 @@ func TestRelayStatusError(t *testing.T) {
 	require.EqualError(t, err, "409: registered from another origin")
 	require.EqualError(t, p.Deregister(t.Context(), origin, "C02cajzvg", "s3cret"), "409: registered from another origin")
 
-	// Only Deregister treats a 404 as "no such registration".
+	// A coded answer reads as its code, without the JSON around it.
+	p, _ = newTestRelay(t, http.StatusConflict, `{"error":"already_connected"}`)
+	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
+	require.EqualError(t, err, "409: already_connected")
+
+	// Only Deregister and a status check treat a 404 as "not found".
 	p, _ = newTestRelay(t, http.StatusNotFound, `{"error":"not found"}`)
-	_, err = p.Register(t.Context(), origin, "C02cajzvg")
+	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.False(t, fleet.IsNotFound(err))
 }
 
@@ -104,11 +200,11 @@ func TestRelayResponseBodies(t *testing.T) {
 	require.NoError(t, p.Deregister(t.Context(), origin, "C02cajzvg", "s3cret"))
 
 	p, _ = newTestRelay(t, http.StatusOK, ``)
-	_, err := p.Register(t.Context(), origin, "C02cajzvg")
+	_, err := p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.ErrorContains(t, err, "empty response body")
 
 	p, _ = newTestRelay(t, http.StatusOK, `{"fleetServerSecret":"`+strings.Repeat("x", maxRelayResponseBytes)+`"}`)
-	_, err = p.Register(t.Context(), origin, "C02cajzvg")
+	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.ErrorContains(t, err, "exceeds")
 }
 
@@ -118,7 +214,7 @@ func TestRelayRequiresOriginAndValidURI(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	p := NewRelay(srv.URL, AllowHTTP())
-	_, err := p.Register(t.Context(), "", "C02cajzvg")
+	_, err := p.StartConnection(t.Context(), "", "C02cajzvg")
 	require.ErrorContains(t, err, "missing origin")
 
 	// An unusable or unparsable URI fails the request, not NewRelay.
@@ -171,7 +267,7 @@ func TestRelayStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := p.Register(ctx, origin, "C02cajzvg")
+	_, err := p.StartConnection(ctx, origin, "C02cajzvg")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Less(t, time.Since(start), 5*time.Second)
 }

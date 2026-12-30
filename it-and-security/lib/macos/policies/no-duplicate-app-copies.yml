@@ -1,0 +1,27 @@
+- name: No duplicate app copies (macOS)
+  query: |-
+    SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM apps
+      WHERE bundle_identifier != ''
+        AND (path LIKE '/Applications/%' OR path LIKE '/Users/%' OR path LIKE '/Volumes/%')
+        AND path NOT LIKE '%/Contents/%'
+        AND path NOT LIKE '%/Library/%'
+        AND path NOT LIKE '%/.%'
+      GROUP BY bundle_identifier
+      HAVING COUNT(*) > 1
+    );
+  critical: false
+  description: |-
+    Your Mac has more than one copy of the same app. Fleet can only update one copy, so the other copy stays out of date and the app's update policy keeps failing. Copies inside other apps, in Library folders, or in hidden folders don't count.
+  resolution: |-
+    Keep the copy in the Applications folder and move the other copies to the Trash. Extra copies are usually in Downloads, Desktop, Documents, or the Applications folder inside your home folder. If an installer disk image is still mounted, eject it in Finder. If you can't find the extra copy, contact IT.
+
+    To list every copy of each duplicated app, run the following in Terminal:
+
+    mdfind "kMDItemContentType == 'com.apple.application-bundle'" |
+      grep -iE '^/(Applications|Users|Volumes)/' | grep -ivE '/Contents/|/Library/|/\.' |
+      while IFS= read -r app; do
+        printf '%s\t%s\n' "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" "$app"
+      done |
+      awk -F'\t' '$1 { id = $1; sub(/^[^\t]*\t/, ""); n[id]++; p[id] = p[id] $0 "\n" } END { for (i in n) if (n[i] > 1) printf "%s", p[i] }'
+  platform: darwin

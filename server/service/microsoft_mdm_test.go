@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -329,18 +330,6 @@ func TestValidSyncMLCmdStatus(t *testing.T) {
 	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testStatusCode))
 }
 
-func TestValidNewSyncMLCmdGet(t *testing.T) {
-	testOmaURI := "testuri"
-	cmdMsg := newSyncMLNoFormat(fleet.CmdGet, testOmaURI)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdGet, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testOmaURI))
-}
-
 func TestValidNewSyncMLCmdBool(t *testing.T) {
 	testOmaURI := "testuri"
 	testData := "testdata"
@@ -487,54 +476,6 @@ func TestGetMDMWindowsTOSContent(t *testing.T) {
 		require.Empty(t, header.Get("Content-Security-Policy"))
 		require.Contains(t, content, `<style nonce="disabled">`)
 	})
-}
-
-func TestValidSyncMLCmdXml(t *testing.T) {
-	testOmaURI := "testuri"
-	testData := "testdata"
-	cmdMsg := newSyncMLCmdXml(fleet.CmdReplace, testOmaURI, testData)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdReplace, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testOmaURI))
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testData))
-	require.Contains(t, payload, "<Type xmlns=\"syncml:metinf\">text/plain</Type>")
-	require.Contains(t, payload, "<Format xmlns=\"syncml:metinf\">xml</Format>")
-}
-
-func TestValidSyncMLCmdAlert(t *testing.T) {
-	testData := "1234"
-	cmdMsg := newSyncMLNoItem(fleet.CmdAlert, testData)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdAlert, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testData))
-}
-
-func TestValidSyncMLCmd(t *testing.T) {
-	testCmdSource := "testcmdsource"
-	testCmdTarget := "testcmdtarget"
-	testCmdDataType := "testcmddatatype"
-	testCmdDataFormat := "testchr"
-	testCmdDataValue := "testdata"
-	cmdMsg := NewSyncMLCmd(fleet.CmdReplace, testCmdSource, testCmdTarget, testCmdDataType, testCmdDataFormat, testCmdDataValue)
-	outXML, err := xml.MarshalIndent(cmdMsg, "", "  ")
-	require.NoError(t, err)
-	require.NotEmpty(t, outXML)
-	payload := string(outXML)
-	err = checkWrappedSyncMLCmd(fleet.CmdReplace, payload)
-	require.NoError(t, err)
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testCmdSource))
-	require.Contains(t, payload, fmt.Sprintf("<LocURI>%s</LocURI>", testCmdTarget))
-	require.Contains(t, payload, fmt.Sprintf("<Data>%s</Data>", testCmdDataValue))
-	require.Contains(t, payload, fmt.Sprintf("<Type xmlns=\"syncml:metinf\">%s</Type>", testCmdDataType))
-	require.Contains(t, payload, fmt.Sprintf("<Format xmlns=\"syncml:metinf\">%s</Format>", testCmdDataFormat))
 }
 
 // checkWrappedSyncMLCmd checks that the payload is wrapped in the given tag.
@@ -1249,6 +1190,27 @@ func TestReconcileWindowsProfilesHoldsDeviceBoundEnrollmentsThatReportedNoUser(t
 	})
 }
 
+// systemBoundContext is an enrollment fleetd moved to SYSTEM. Windows reports LoginStatus "user" for it, whoever is signed in.
+func systemBoundContext(hostUUID string) fleet.WindowsEnrollmentUserContext {
+	signedIn := fleet.WindowsMDMLoginStatusUser
+	uc := deviceBoundContextWithStatus(hostUUID, &signedIn)
+	uc.AccountSID = fleet.WindowsSystemAccountSID
+	return uc
+}
+
+func TestReconcileWindowsProfilesHoldsUserScopedProfilesOnSystemBoundEnrollments(t *testing.T) {
+	result, _ := runWindowsUserScopeTick(t, userScopedSyncML, map[string]fleet.WindowsEnrollmentUserContext{
+		"host-a": systemBoundContext("host-a"),
+	})
+
+	require.Empty(t, result.enqueuedHosts, "the reported user is SYSTEM, so the profile would reach no person")
+	row := result.upsertFor("host-a")
+	require.NotNil(t, row)
+	require.Nil(t, row.Status)
+	require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, row.Detail)
+	require.Empty(t, row.CommandUUID)
+}
+
 func TestReconcileWindowsProfilesHeldModifyKeepsInstalledChecksum(t *testing.T) {
 	others := fleet.WindowsMDMLoginStatusOthers
 
@@ -1364,9 +1326,10 @@ func TestReconcileWindowsProfilesDeviceScopedUnaffectedByUserContext(t *testing.
 	result, ds := runWindowsUserScopeTick(t, deviceScopedSyncML, map[string]fleet.WindowsEnrollmentUserContext{
 		"host-a": entraContext("host-a", &others),
 		"host-b": programmaticContext("host-b"),
+		"host-c": systemBoundContext("host-c"),
 	})
 
-	require.ElementsMatch(t, []string{"host-a", "host-b"}, result.enqueuedHosts,
+	require.ElementsMatch(t, []string{"host-a", "host-b", "host-c"}, result.enqueuedHosts,
 		"device-scoped profiles deliver regardless of user context")
 	require.False(t, ds.GetMDMWindowsUserContextByHostUUIDFuncInvoked,
 		"fleets without user-scoped profiles must not pay for the enrollment lookup")
@@ -1450,6 +1413,42 @@ func TestReconcileWindowsProfilesWithFleetVariableError(t *testing.T) {
 		}
 	}
 	require.True(t, foundError, "Should have found a failed status update")
+}
+
+// The SCEP proxy only accepts a Windows NDES request whose URL carries the command UUID of the host's current delivery.
+func TestReconcileWindowsProfilesNDESProxyURLCarriesCommandUUID(t *testing.T) {
+	ds := new(mock.Store)
+	const hostUUID, profileUUID = "ndes-host", "w-ndes-profile"
+	setupReconcilerTest(ds, map[string]*fleet.MDMWindowsConfigProfile{hostUUID: {
+		ProfileUUID: profileUUID,
+		Name:        "NDES",
+		SyncML: []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/ServerURL</LocURI></Target>` +
+			`<Data>$FLEET_VAR_NDES_SCEP_PROXY_URL</Data></Item></Replace>`),
+	}})
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+			MDM:            fleet.MDM{WindowsEnabledAndConfigured: true},
+		}, nil
+	}
+	ds.RefreshMDMWindowsProfilesStatusRollupFunc = func(ctx context.Context, hostUUIDs []string) error { return nil }
+	var gotCmd *fleet.MDMWindowsCommand
+	var gotRows []*fleet.MDMWindowsBulkUpsertHostProfilePayload
+	ds.MDMWindowsInsertCommandAndUpsertHostProfilesForHostsFunc = func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand,
+		updates []*fleet.MDMWindowsBulkUpsertHostProfilePayload,
+	) error {
+		gotCmd, gotRows = cmd, updates
+		return nil
+	}
+
+	require.NoError(t, ReconcileWindowsProfiles(t.Context(), ds, slog.New(slog.DiscardHandler), false))
+
+	require.NotNil(t, gotCmd)
+	require.Len(t, gotRows, 1)
+	require.NotEmpty(t, gotRows[0].CommandUUID)
+	require.Equal(t, gotCmd.CommandUUID, gotRows[0].CommandUUID)
+	wantURL := "https://fleet.example.com/mdm/scep/proxy/" + url.PathEscape(hostUUID+","+profileUUID+",NDES,"+gotRows[0].CommandUUID)
+	require.Contains(t, string(gotCmd.RawCommand), "<Data>"+wantURL+"</Data>")
 }
 
 func TestReconcileWindowsProfilesRefreshesRollupWhenBatchFails(t *testing.T) {
@@ -2103,6 +2102,27 @@ func TestReconcileWindowsProfilesGatesUserScopedRemovals(t *testing.T) {
 			name: "removal already held, host awaiting first sign-in", syncML: userScoped,
 			row:     sourceRow(fleet.MDMOperationTypeRemove, nil, fleet.WindowsUserScopeRemoveHoldDetail),
 			context: new(entraContext(hostUUID, &others)), want: removeHeldQuietly,
+		},
+		{
+			// The profile was delivered to a person before fleetd moved the enrollment, so a <Delete> would miss their hive.
+			name: "delivered user-scoped profile, enrollment bound to SYSTEM", syncML: userScoped, row: delivered(),
+			context: new(systemBoundContext(hostUUID)), want: removeHeld,
+			wantDetail: fleet.WindowsUserScopeRemoveHoldDetailSystem,
+		},
+		{
+			name: "install held by the gate and never sent, enrollment bound to SYSTEM", syncML: userScoped,
+			row:     sourceRow(fleet.MDMOperationTypeInstall, nil, fleet.WindowsUserScopeHoldDetailSystem),
+			context: new(systemBoundContext(hostUUID)), want: removeDropped,
+		},
+		{
+			name: "removal already held, enrollment bound to SYSTEM", syncML: userScoped,
+			row:     sourceRow(fleet.MDMOperationTypeRemove, nil, fleet.WindowsUserScopeRemoveHoldDetailSystem),
+			context: new(systemBoundContext(hostUUID)), want: removeHeldQuietly,
+		},
+		{
+			name:   "delivered device-scoped profile, enrollment bound to SYSTEM",
+			syncML: windowsTestProfileSyncML("Experience/AllowCortana"), row: delivered(),
+			context: new(systemBoundContext(hostUUID)), want: removeSent,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

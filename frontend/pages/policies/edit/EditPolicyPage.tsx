@@ -25,6 +25,7 @@ import PATHS from "router/paths";
 import policiesAPI from "services/entities/policies";
 import statusAPI from "services/entities/status";
 import { DOCUMENT_TITLE_SUFFIX } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 import { getPathWithQueryParams } from "utilities/url";
 
 interface IPolicyPageProps {
@@ -56,7 +57,7 @@ const PolicyPage = ({
   const {
     lastEditedQueryBody,
     policyTeamId,
-    selectedOsqueryTable,
+    selectedOsqueryTableName,
     setSelectedOsqueryTable,
     setLastEditedQueryId,
     setLastEditedQueryName,
@@ -319,7 +320,7 @@ const PolicyPage = ({
           <SidePanelContent>
             <QuerySidePanel
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSchemaSidebar}
             />
           </SidePanelContent>

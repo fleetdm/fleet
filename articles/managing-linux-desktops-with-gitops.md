@@ -113,10 +113,10 @@ Create a service account user to access the Fleet API. The service account user 
 
 ```bash
 # Global admin
-fleetctl user create --name 'API User' --email 'api@example.com' --password 'temp@pass123' --api-only --global-role 'admin'
+fleetctl user create --name 'API User' --email 'api@example.com' --api-only --global-role 'admin'
 
 # Service account with the GitOps role on Fleet with ID 4 (fleet-level roles require Fleet Premium)
-fleetctl user create --name 'API User' --email 'api@example.com' --password 'temp@pass123' --api-only --fleet 4:gitops
+fleetctl user create --name 'API User' --email 'api@example.com' --api-only --fleet 4:gitops
 ```
 
 The GitHub Action must have environment information and credentials to make API calls to Fleet. Create the necessary environment variables:

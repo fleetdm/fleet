@@ -75,6 +75,18 @@ curl -X POST https://fleet.example.com/api/v1/fleet/users/api_only \
 
 The `token` in the response is the API-only user's API token. Your AI tool uses it to connect.
 
+> **Note:** These endpoints are for Fleet 5.0.0 and later. On Fleet 4.95 and 4.96, Fleet rejects `/api/v1/fleet/policies/:id` with a `Validation Failed` error, because policies don't use the unified `/policies` endpoints until Fleet 5. On those versions, replace the two `/api/v1/fleet/policies` entries with these:
+>
+> ```
+> {"method": "GET", "path": "/api/v1/fleet/fleets/:fleet_id/policies/:policy_id"},
+> {"method": "GET", "path": "/api/v1/fleet/fleets/:id/policies"},
+> {"method": "GET", "path": "/api/v1/fleet/global/policies"},
+> {"method": "GET", "path": "/api/v1/fleet/global/policies/:id"},
+> {"method": "GET", "path": "/api/v1/fleet/hosts/identifier/:identifier"},
+> ```
+>
+> After you upgrade to Fleet 5, add **List policies** and **Get policy** to the user.
+
 For the standalone MCP server, replace `{"method": "POST", "path": "/api/v1/fleet/mcp"}` with `{"method": "GET", "path": "/api/v1/fleet/me"}` (**Get current user**). The standalone server checks the user at startup, and the token goes in its `FLEET_API_KEY`.
 
 You can also create the user in the Fleet UI. Go to **Settings > Users**, select **Add user > API-only user**, and choose **Specific API endpoints**. The endpoint names in the next section match the names in that list.
@@ -107,7 +119,7 @@ Your AI tool only sees the tools whose endpoints the user is allowed to call. To
 | `prepare_live_query` | Checks targets and gets the schema before a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title |
 | `run_live_query` | Runs a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title, Run live query on host (ad hoc), Run live report (async) |
 
-Live report results stream over a WebSocket, which isn't subject to endpoint restrictions, so there's nothing else to allow.
+Live report results stream over a WebSocket. Fleet only opens the stream for a user that's allowed **Run live report (async)**, which `run_live_query` already needs, so there's nothing else to allow.
 
 ## Connect your AI tool
 

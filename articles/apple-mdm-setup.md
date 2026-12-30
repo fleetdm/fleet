@@ -46,6 +46,8 @@ How to connect Fleet to APNs:
 
 7. Upload the APNs certificate (.pem file) in Fleet.
 
+> Fleet rejects a certificate whose CN doesn't match the current one. This usually means the certificate was made with **Create a Certificate** instead of **Renew**. Go back to Apple Push Certificates Portal and select **Renew** on the certificate with the matching CN. To switch to a new certificate, turn off Apple MDM first, then download a new CSR and use it to create the certificate.
+
 ## Apple Business (AB)
 
 > Available in Fleet Premium
@@ -54,14 +56,7 @@ Connect Fleet to your AB to allow automatic enrollment for company-owned and [Ac
 
 ### Re-enrolling AB hosts
 
-When an AB host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an AB host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing AB MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
+You don't need to delete an AB host from Fleet before it re-enrolls through automatic enrollment (ADE), for example after a wipe. Fleet resets the host automatically. Macs that migrate from another MDM solution aren't reset. Learn what's cleared and what's kept in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts#apple-hosts-that-re-enroll-through-ade).
 
 ### To connect Fleet to AB, you have to add an AB token to Fleet. To add an AB token:
 
@@ -142,7 +137,7 @@ Hosts that automatically enroll are assigned to a default fleet. To configure th
 
 > If no default fleet is set for a host platform (macOS, iOS, iPadOS, or tvOS), then newly enrolled hosts of that platform will be placed in "Unassigned".
 
- > A host can be transferred to a new (not default) fleet before it enrolls. In the Fleet UI, you can do this under **Settings** > **Fleets**.
+ > A host can be transferred to a new (not default) fleet before it enrolls. In the Fleet UI, go to **Hosts**, select the host's checkbox, and select **Transfer**.
 
 ### Default automatic enrollment profile
 
@@ -196,7 +191,7 @@ You can trigger policy automations right when MDM is turned on, because Fleet re
 1. On the **My device** page, the end user sees the same **Turn on MDM** banner.
 
 2. Clicking **Turn on MDM** opens a new tab.
-   - If [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) is enabled, the end user is prompted to sign in with your organization’s identity provider (IdP).
+   - If [IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) is enabled, the end user is prompted to sign in with your organization’s identity provider (IdP).
    - If authentication is successful, or if IdP authentication is disabled, the end user is taken to a page with instructions to download an enrollment profile and install it on their macOS host.
 
 ## Volume Purchasing Program (VPP)
@@ -331,7 +326,7 @@ If a host is restarted/shut down during macOS Setup Assistant, it will fail to e
 
 Failed enrollments also happen when the automatic enrollment profile isn't assigned in AB. Fleet surfaces failed automatic enrollment profile assignments on each host's **Host details** page:
 
-1. If there is an active issue assigning a profile, a vital called **AB issue** will be on the **Dashboard** page. This will take you to a filtered list of hosts with AB issues.
+1. If there is an active issue assigning a profile, the host's **MDM status** on the **Hosts** page shows an error icon. To list only hosts with AB issues, add `dep_profile_error=true` to the **Hosts** page URL.
 
 2. Select a host and click on the **MDM status** to view details.
 
@@ -354,7 +349,7 @@ unenrolls or wipes it.
 
 **Prerequisites:**
 - The host must be enrolled via Apple Business (DEP)
-- You must be a global admin or team admin
+- You must be a global admin or fleet admin
 
 **To release a host from Apple Business:**
 
@@ -373,19 +368,6 @@ for details.
 
 > **Note:** Releasing a host from Apple Business does not unenroll it from Fleet or wipe it. 
 > Admins must manually unenroll or wipe the host after releasing.
-
-### Re-enrolling Apple Business hosts
-
-When an Apple Business host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an Apple Business host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing Apple Business MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
-
-> For AB hosts, you do not need to delete the host from Fleet before re-enrolling. Fleet automatically clears pending and completed commands, scripts, software installs, and labels when the host re-enrolls. See [Re-enrolling AB hosts](#re-enrolling-ab-hosts).
 
 ### Re-enrolling after a logic board replacement
 

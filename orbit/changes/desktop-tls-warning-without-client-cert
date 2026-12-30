@@ -1,0 +1,1 @@
+- Fixed fleetd logging warnings about a missing TLS client certificate and key on every Fleet Desktop launch when it was built without a TLS client certificate.

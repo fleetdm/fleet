@@ -96,7 +96,7 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 2. Search for the app you want to remove and select the app to head to its **Software details** page.
 
-3. To edit the app icon and display name, click **Edit**.
+3. To edit the app icon and display name, click **Edit appearance**.
 
 4. To configure the app's self-service categories or change which hosts can install the app, expand the app's version and click the pencil (edit) icon.
 
@@ -143,7 +143,7 @@ Company-owned Android hosts come with Google apps, like Chrome, already installe
 
 1. Add each app to the fleet as a [Google Play app](#google-play-android), using its application ID from the table below.
 2. On the app's **Software details** page, expand the version, click the pencil (edit) icon, and add the high-priority configuration above.
-3. Go to **Controls > Setup experience > 4. Install software**, select the **Android** tab, and add the apps.
+3. Go to **Controls > Setup experience > Install software**, select the **Android** tab, and add the apps.
 
 | App | Application ID |
 |---|---|
@@ -238,6 +238,38 @@ You can use [built-in variables](https://fleetdm.com/guides/fleet-variables) (`$
 | `Attributes` | App attributes from Apple's [InstallApplication command](https://developer.apple.com/documentation/devicemanagement/install-application-command), as a `<dict>`: `VPNUUID`, `DNSProxyUUID`, `ContentFilterUUID`, `RelayUUID`, `CellularSliceUUID`, `AssociatedDomains`, `AssociatedDomainsEnableDirectDownloads`, `Removable`, `Hideable`, `Lockable`, and `TapToPayScreenLock`. |
 
 If you leave out a key, Fleet uses its default. Fleet always sets the rest of the install command itself, like the app's ID and `ChangeManagementState`.
+
+Configurations saved before Fleet 5.1 keep working as usual, with one unlikely exception: `Command` is the only root key and holds the app's own keys. In that case, Fleet installs the app without its managed configuration, usually with no error. To fix it, put the whole old configuration, including its `Command` key, under `Command` > `Configuration` and save it again.
+
+For example, if this is the old configuration:
+
+```xml
+<dict>
+  <key>Command</key>
+  <dict>
+    <key>serverURL</key>
+    <string>https://example.com</string>
+  </dict>
+</dict>
+```
+
+Change it to:
+
+```xml
+<dict>
+  <key>Command</key>
+  <dict>
+    <key>Configuration</key>
+    <dict>
+      <key>Command</key>
+      <dict>
+        <key>serverURL</key>
+        <string>https://example.com</string>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+```
 
 <details>
 <summary>Fleet's default install command</summary>
@@ -422,7 +454,10 @@ Apps can be installed manually on each host's **Host details** page. For macOS a
 
 > VPP app installs are automatically attempted up to 4 times (1 initial attempt + 3 retries) to handle intermittent issues.
 
-Currently, Apple App Store (VPP) apps can't be uninstalled via Fleet. If the app is uninstalled by the end user, or when the host is unenrolled, the license won't be revoked. You can revoke the license by running [this script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/scripts/revoke-vpp-licenses.sh).
+Currently, Fleet doesn't have a built-in way to uninstall Apple App Store (VPP) apps. If the app is uninstalled by the end user, or when the host is unenrolled, the license won't be revoked. To uninstall an app and get its license back:
+
+1. Uninstall the app by sending the [RemoveApplication](https://fleetdm.com/mdm-commands/apple-remove-application) command as a [custom MDM command](https://fleetdm.com/guides/mdm-commands). Set `Identifier` to the app's bundle ID.
+2. Revoke the license by running [this script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/scripts/revoke-vpp-licenses.sh). Before you run it, replace the placeholders (`{vpp_token}`, `adamId`, and the serial numbers) with your own values. The comments at the top of the script explain where to find each one.
 
 > VPP apps on iOS/iPadOS hosts will be uninstalled when the host has MDM features turned off.
 
@@ -430,7 +465,9 @@ Currently, Apple App Store (VPP) apps can't be uninstalled via Fleet. If the app
 
 If an end user already installed an app from the App Store, you can take over management by installing the same app through Fleet. Managing the app lets you apply [managed configuration](#managed-configuration) and makes sure the app is removed when the host is unenrolled.
 
-On company-owned hosts (enrolled automatically via Apple Business Manager), the app becomes managed silently. On BYOD hosts and hosts that are manually enrolled, the end user is prompted to allow management. If the end user declines, the app stays unmanaged.
+On company-owned hosts (enrolled automatically via Apple Business (AB)), the app becomes managed silently. On manually enrolled hosts, the end user is prompted to allow management. If the end user declines, the app stays unmanaged.
+
+On personal (BYOD) hosts enrolled with [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account), Fleet can't take over an app the end user already installed, and the install fails. Ask the end user to delete the app, then install it through Fleet again.
 
 > **Warning:** Fleet can't currently tell that the end user declined. Apple returns the app in the `InstalledApplicationList` MDM command as if it were managed, so Fleet reports the install as successful and lists the app in the host's software inventory. The app may drop out of inventory within minutes, or stay for up to 24 hours. In the meantime, managed configuration isn't applied and the app won't be removed when the host is unenrolled. Fleet plans to use the app's real management status to report these installs as failed. Follow [this issue](https://github.com/fleetdm/fleet/issues/52923) for progress.
 
@@ -458,13 +495,15 @@ Android apps can be installed via self-service in the end user's managed Google 
 
 Apps can be installed and uninstalled manually on each host's **Host details** page, via self-service on the end user's **Fleet Desktop > My device** page, or [automatically via policy automation](https://fleetdm.com/guides/automatic-software-install-in-fleet). They can also be installed during [setup experience](https://fleetdm.com/guides/setup-experience).
 
-Fleet runs the install, post-install, and uninstall scripts as the system, like other software. Apps are installed for all users on the host, including users who sign in later. No user needs to be logged in. The first time a user signs in after an install, the app can take a few seconds to appear in their Start menu. Uninstalling an app removes it for all users. If the app is open, its window can stay open until the user closes it.
+Fleet runs the install, post-install, and uninstall scripts as the system, like other software. Apps are installed for all users on the host, including users who sign in later. No user needs to be logged in. The first time a user signs in after an install, the app can take a few seconds to appear in their Start menu. Uninstalling an app removes it for all users. If the app is open, Fleet closes it before uninstalling.
 
 If an end user already installed the app themselves, Fleet installs it for all users, so you don't need to uninstall it first. When you select **Reinstall**, Fleet installs the latest version from the Microsoft Store. App settings and data are kept.
 
 If the app is open during a reinstall, the Microsoft Store closes it to install the update. The app doesn't open again on its own.
 
 Only free apps are supported. Paid apps fail to install with a licensing error.
+
+Fleet uses the **Microsoft Store** app on the host to install apps, so keep it installed. If it's removed (for example, by a script that removes built-in Windows apps), installs fail with error `0x803FB01A`. To stop end users from using the Microsoft Store, [block it with a configuration profile](#let-end-users-install-only-the-apps-you-allow) instead.
 
 #### Let end users install only the apps you allow
 

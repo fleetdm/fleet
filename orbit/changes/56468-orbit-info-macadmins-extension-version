@@ -1,0 +1,1 @@
+* Added the `macadmins_osquery_extension_version` column to the `orbit_info` table, with the version of the Mac Admins osquery extension built into fleetd.

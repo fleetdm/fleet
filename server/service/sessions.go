@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
@@ -21,6 +22,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/sso"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -122,6 +125,37 @@ type loginMfaResponse struct {
 func (r loginMfaResponse) Status() int { return http.StatusAccepted }
 
 func (r loginMfaResponse) Error() error { return r.Err }
+
+type emailCollator struct {
+	collator *collate.Collator
+	buf      collate.Buffer
+}
+
+// A Collator isn't safe for concurrent use.
+var emailCollators = sync.Pool{New: func() any {
+	return &emailCollator{collator: collate.New(language.Und, collate.Loose)}
+}}
+
+// emailRateLimitKey follows the case- and accent-insensitive collation of users.email, so every spelling that matches
+// an account shares its rate-limit bucket.
+func emailRateLimitKey(email string) string {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return ""
+	}
+	c := emailCollators.Get().(*emailCollator)
+	defer emailCollators.Put(c)
+	c.buf.Reset()
+	return string(c.collator.KeyFromString(&c.buf, email))
+}
+
+func loginRequestEmail(request any) string {
+	req, ok := request.(*fleet.LoginRequest)
+	if !ok {
+		return ""
+	}
+	return emailRateLimitKey(req.Email)
+}
 
 func loginEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.LoginRequest)

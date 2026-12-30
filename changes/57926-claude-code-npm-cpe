@@ -1,0 +1,1 @@
+- Fixed missed vulnerabilities for Claude Code (the `@anthropic-ai/claude-code` npm package and the `claude-code` Homebrew cask) and the `cline` npm package.
