@@ -142,7 +142,15 @@ func insertAppleMDMAssets(t *testing.T, ds *mysql.Datastore) {
 		{Name: fleet.MDMAssetCAKey, Value: keyPEM},
 		{Name: fleet.MDMAssetAPNSCert, Value: certPEM},
 		{Name: fleet.MDMAssetAPNSKey, Value: keyPEM},
+		{Name: fleet.MDMAssetABMCert, Value: certPEM},
+		{Name: fleet.MDMAssetABMKey, Value: keyPEM},
 	}, nil))
+	_, err = ds.InsertABMToken(t.Context(), &fleet.ABMToken{
+		OrganizationName: "Primary Org",
+		EncryptedToken:   []byte("token"),
+		RenewAt:          time.Now().Add(24 * time.Hour),
+	})
+	require.NoError(t, err)
 }
 
 // TestRunServeCmd boots the full server via runServeCmd against a real (migrated)
@@ -214,6 +222,7 @@ func TestRunServeCmd(t *testing.T) {
 		assert.Equal(t, "Primary Org", appCfg.OrgInfo.OrgName)
 		assert.Equal(t, "https://primary.example.com", appCfg.ServerSettings.ServerURL)
 		assert.True(t, appCfg.MDM.EnabledAndConfigured)
+		assert.True(t, appCfg.MDM.AppleBMEnabledAndConfigured)
 	})
 
 	// An invalid Redis host-cache configuration (enabled with a non-positive
