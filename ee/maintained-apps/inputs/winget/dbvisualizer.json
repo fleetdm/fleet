@@ -3,6 +3,7 @@
   "slug": "dbvisualizer/windows",
   "package_identifier": "DBVis.DBVisualizer",
   "unique_identifier": "DbVisualizer",
+  "open_process_names": ["dbvis.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

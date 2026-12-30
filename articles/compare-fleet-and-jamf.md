@@ -53,7 +53,7 @@ Fleet and Jamf serve different strategic purposes based on fleet composition and
  
 | | Fleet | Jamf Pro |
 | --- | --- | --- |
-| **Configuration profile delivery with full confirmation** | ✅ Upload custom profiles | ❌ |
+| **Configuration profile delivery with full confirmation** | ✅ Generate profiles with AI or upload your own | ❌ |
 | **Declarative Device Management (DDM)** | ✅ | ⚠️ Blueprints framework (Jamf Cloud) |
 | **Enforce disk encryption (FileVault/BitLocker)** | ✅ Mac + Windows | ✅ Mac only (FileVault) |
 | **Disk encryption key escrow and recovery** | ✅ Keys escrowed in Fleet, retrievable via host details | ✅ FileVault key escrow in Jamf Pro, retrievable by admin |
@@ -151,7 +151,7 @@ Both solutions also provide options for deploying MDM enrollment profiles via su
 
 Jamf allows admins to create Smart or Static groups as the mechanism for controlling the scope of management automations and configuration profile delivery. Jamf includes configuration profile templates for building profiles to deliver common settings.
 
-Fleet directs Apple device admins to iMazing Profile Creator for building configuration profiles. Fleet uses fleets and labels to assign and deliver configuration profiles to devices. Labels can be manual (e.g., arbitrary assignment by serial number), dynamic (based on device state assessed) or set via "Host vitals" (i.e., using server-side attributes of a device like IdP group membership.) Validation of configuration profile delivery is obtained separately from MDM for complete assurance of device state.
+In Fleet, admins describe the setting they want, and Fleet's AI-native profile builder writes the Apple or Windows profile for them to review. Admins can also upload their own profiles. Fleet uses fleets and labels to assign and deliver configuration profiles to devices. Labels can be manual (e.g., arbitrary assignment by serial number), dynamic (based on device state assessed) or set via "Host vitals" (i.e., using server-side attributes of a device like IdP group membership.) Validation of configuration profile delivery is obtained separately from MDM for complete assurance of device state.
 
 ### Software management
 

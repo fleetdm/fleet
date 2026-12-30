@@ -3,6 +3,7 @@
   "slug": "elgato-control-center/windows",
   "package_identifier": "Elgato.ControlCenter",
   "unique_identifier": "Elgato Control Center",
+  "open_process_names": ["controlcenter.exe"],
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/elgato-control-center_install.ps1",
   "installer_arch": "x64",
   "installer_type": "msi",

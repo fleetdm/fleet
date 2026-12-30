@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Air Explorer' AND publisher = 'http://www.airexplorer.net';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Air Explorer' AND publisher = 'http://www.airexplorer.net' AND version_compare(version, '6.0.0') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'air explorer.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'airexplorer.exe');"
       },
       "installer_url": "https://www.airexplorer.net/downloads/AirExplorer-OnlineInstaller.exe",
       "install_script_ref": "2f0b2cad",

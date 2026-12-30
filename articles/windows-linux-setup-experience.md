@@ -10,7 +10,7 @@ Currently, Linux setup experience is only supported for Ubuntu, Debian, Fedora, 
 
 Here's what you can configure, and in what order each happen, to your Windows and Linux hosts during setup:
 
-1. Require [end users to authenticate](#end-user-authentication) with your identity provider (IdP).
+1. Require [end users to authenticate](#require-idp-authentication) with your identity provider (IdP).
 
 2. [Install software](#install-software) including [app store apps](https://fleetdm.com/guides/install-app-store-apps), [custom packages](https://fleetdm.com/guides/deploy-software-packages) (e.g. a bootstrap package), and [Fleet-maintained apps](https://fleetdm.com/guides/fleet-maintained-apps).
 
@@ -34,7 +34,7 @@ Until the end user logs in, Fleet opens a new browser tab with the login page ev
 
 If the end user enrolls through **Settings > Access work or school**, Fleet's authentication window will be skipped because the user already authenticated.
 
-Learn how to enforce authentication in the [setup experience guide](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+Learn how to enforce authentication in the [setup experience guide](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 When wiping and re-enrolling a host, delete the host from Fleet as well. Otherwise, IdP authentication won't be enforced when it re-enrolls.
 
@@ -68,7 +68,7 @@ The browser can be closed, and the installation will continue in the background.
 
 For Linux, Fleet automatically installs on compatible platforms. This means `.deb` packages are only installed on Ubuntu and Debian hosts. `.rpm` packages are only installed on Fedora, CentOS, Amazon Linux, and Red Hat Enterprise Linux (RHEL).
 
-If software installs fail, Fleet automatically retries. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#require-idp-authentication).
+If software installs fail, Fleet automatically retries. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 To replace the Fleet logo with your organization's logo:
 
