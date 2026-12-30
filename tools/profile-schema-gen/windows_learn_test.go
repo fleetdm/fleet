@@ -29,7 +29,8 @@ func TestAddWindowsLearnNodes(t *testing.T) {
 
 		{"locUri": "./Device/Vendor/MSFT/Policy/Config/Zip/BothScopes", "scopes": ["Device", "User"], "format": "chr"},
 		{"locUri": "./Device/Vendor/MSFT/firewall/enablefirewall", "scopes": ["Device"], "format": "chr", "deprecated": true},
-		{"locUri": "./Vendor/MSFT/WiFi/Profile/{SSID}/WlanXml", "scopes": ["Device"], "format": "chr"}
+		{"locUri": "./Vendor/MSFT/WiFi/Profile/{SSID}/WlanXml", "scopes": ["Device"], "format": "chr"},
+		{"locUri": "./Vendor/MSFT/WiFi/Profile/Example/WlanXml", "scopes": ["Device"], "format": "chr"}
 	]}`
 	device, user := profilevalidation.WindowsScopeDevice, profilevalidation.WindowsScopeUser
 	node := func(format profilevalidation.WindowsFormat, scope profilevalidation.WindowsScope, source string) *profilevalidation.WindowsNode {

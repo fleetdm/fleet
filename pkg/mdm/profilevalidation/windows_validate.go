@@ -269,7 +269,7 @@ var knownWindowsFormats = []WindowsFormat{
 // ValidateWindowsProfile checks a SyncML profile's items against the schema. It runs after the
 // structural validator, so it only reports schema problems; malformed XML returns an error.
 // Lenient mode reports Data that doesn't parse as the node's format. Strict mode also reports
-// unknown LocURIs, a <Meta><Format> that disagrees with the DDF, and a path in the wrong scope.
+// unknown LocURIs, a <Meta><Format> that disagrees with the node, and a path in the wrong scope.
 func (s *ProfileValidationSchema) ValidateWindowsProfile(data []byte, mode Mode) ([]Finding, error) {
 	items, err := decodeWindowsProfile(data)
 	if err != nil {

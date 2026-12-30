@@ -88,7 +88,7 @@ Every run is checked:
 - At most one allowed-values kind: `enum`, `flag` (bit values), `range` (`min`/`max`), `regex`, `xsd` (a key into `windows_xsds`), or `admx_backed`.
 - `delimiter`, when the value is a list of allowed values joined by it.
 - `min_build`: the first build per servicing branch, as a list.
-- `deprecated`: `{"build": "…"}`, or `{}` when the DDF names no build.
+- `deprecated`: `{"build": "…"}`, or `{}` when the source names no build.
 - `override`.
 
 How the data is derived from Apple's YAML:
@@ -219,7 +219,7 @@ It runs after the structural validator in `server/fleet` (well-formed XML, allow
 
 - **`UNKNOWN_KEY`:** a LocURI that matches no node.
 - **`WRONG_SCOPE`:** a `./User/` path for a node declared only under `./Device/`, or the reverse. Lenient mode still checks its Data against that node.
-- **`FORMAT_MISMATCH`:** a `<Meta><Format>` that isn't one of the node's formats. Data is always checked against the DDF, never against Meta, because Meta is optional.
+- **`FORMAT_MISMATCH`:** a `<Meta><Format>` that isn't one of the node's formats. Data is always checked against the node, never against Meta, because Meta is optional.
 
 ## Checking the repo's profiles
 

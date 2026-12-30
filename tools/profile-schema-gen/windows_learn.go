@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -42,10 +43,7 @@ func addWindowsLearnNodes(ctx context.Context, logger *slog.Logger, path string,
 		return profilevalidation.WindowsLearnVersion{}, fmt.Errorf("%s has no nodes", path)
 	}
 
-	known := make(map[string]struct{}, len(schema.Windows))
-	for locURI := range schema.Windows {
-		known[foldWindowsPath(locURI)] = struct{}{}
-	}
+	zip := &profilevalidation.ProfileValidationSchema{Windows: maps.Clone(schema.Windows)}
 	added := 0
 	for _, n := range learn.Nodes {
 		locURI := learnLocURI(n.LocURI)
@@ -58,11 +56,9 @@ func addWindowsLearnNodes(ctx context.Context, logger *slog.Logger, path string,
 			locURIs = append(locURIs, "./User/"+rest)
 		}
 		for _, u := range locURIs {
-			key := foldWindowsPath(u)
-			if _, ok := known[key]; ok {
+			if schema.Windows[u] != nil || hasWindowsNode(zip, u) {
 				continue
 			}
-			known[key] = struct{}{}
 			node := &profilevalidation.WindowsNode{
 				Format: profilevalidation.WindowsFormats{profilevalidation.WindowsFormat(n.Format)},
 				Scope:  profilevalidation.WindowsScopeDevice,
@@ -94,12 +90,26 @@ func learnLocURI(locURI string) string {
 	return strings.Join(segs, "/")
 }
 
-// foldWindowsPath makes paths to the same node compare equal, as the validator treats them: case
-// doesn't matter, and ./Vendor/MSFT/X is ./Device/Vendor/MSFT/X.
-func foldWindowsPath(locURI string) string {
-	p := strings.ToLower(locURI)
-	if rest, ok := strings.CutPrefix(p, "./device/"); ok {
-		return "./" + rest
+// hasWindowsNode reports whether the zip already covers a path the way the validator looks it up:
+// ignoring case, through "*" segments, and with ./Vendor/MSFT/X the same as ./Device/Vendor/MSFT/X.
+// The DDF's catch-alls for ingested policies don't count, or every policy would look covered.
+func hasWindowsNode(zip *profilevalidation.ProfileValidationSchema, locURI string) bool {
+	paths := []string{locURI}
+	if rest, ok := strings.CutPrefix(locURI, "./Device/"); ok {
+		paths = append(paths, "./"+rest)
+	} else if !strings.HasPrefix(locURI, "./User/") {
+		paths = append(paths, "./Device/"+strings.TrimPrefix(locURI, "./"))
 	}
-	return p
+	for _, p := range paths {
+		n := zip.WindowsNode(p)
+		if n != nil && !slices.ContainsFunc(windowsPolicyCatchAlls, func(c string) bool { return zip.Windows[c] == n }) {
+			return true
+		}
+	}
+	return false
+}
+
+var windowsPolicyCatchAlls = []string{
+	"./Device/Vendor/MSFT/Policy/Config/*", "./Device/Vendor/MSFT/Policy/Config/*/*",
+	"./User/Vendor/MSFT/Policy/Config/*", "./User/Vendor/MSFT/Policy/Config/*/*",
 }
