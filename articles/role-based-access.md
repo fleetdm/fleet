@@ -130,7 +130,7 @@ Users can be assigned to multiple fleets, and can have different roles for each 
 | View hosts' [past](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-past-activity) and [upcoming](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-upcoming-activity) activity | ✅            | ✅             | ✅              | ✅              | ✅         |             |
 | Cancel hosts' [upcoming](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-upcoming-activity) activity                        |               |                |                 | ✅              | ✅         |             |
 | Add/remove manual labels to/from hosts                                                                                           |               |                | ✅              | ✅              | ✅         | ✅          |
-| Create and edit self-authored labels\***                                                                                         |               |                | ✅              | ✅              | ✅         | ✅          |
+| Create and edit self-authored labels                                                                                             |               |                | ✅              | ✅              | ✅         | ✅          |
 | Add hosts                                                                                                                        |               |                |                 | ✅              | ✅         |             |
 | Delete hosts                                                                                                                     |               |                | ✅              | ✅              | ✅         |             |
 | Transfer hosts between fleets\*                                                                                                  |               |                | ✅              | ✅              | ✅         |            |
@@ -191,8 +191,6 @@ Users can be assigned to multiple fleets, and can have different roles for each 
 \* Applies only to [Fleet REST API](https://fleetdm.com/docs/using-fleet/rest-api)
 
 \** Fleet-level users only see global report results for hosts on fleets where they have access.
-
-\*** When fleet-level users update the hosts in a global label they created, only hosts in fleets where they can add and remove labels change. Other hosts stay in the label.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">
