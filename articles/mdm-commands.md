@@ -146,6 +146,8 @@ To deliver the MDM command payload with `fleetctl`, use something like the follo
 
 For targeting multiple hosts, the `--hosts` option can be populated with comma-separated values.
 
+You can run an Apple command on up to 2,000 hosts at once, with `fleetctl` or the API. To run it on more hosts, split them into batches of 2,000 or fewer.
+
 > Android only supports one host per command: `fleetctl mdm run-command --payload='android-reboot-device.json' --hosts='someAndroidHostname'`.
 
 To deliver the MDM command payload via the Fleet API, use a command that conforms to the `curl` example below. (This can be achieved with any programmatic solution, e.g., python `requests` or `urllib.request`).
