@@ -3119,6 +3119,36 @@ func testHasSelfServiceSoftwareInstallers(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 	}
 	assertHost(archHost, true, "failed install")
+
+	// History only counts in the host's current fleet
+	teamEmpty, err := ds.NewTeam(ctx, &fleet.Team{Name: "team no self-service"})
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamEmpty.ID, []uint{archHost.ID})))
+	archHost.TeamID = &teamEmpty.ID
+	assertHost(archHost, false, "failed install in previous fleet")
+
+	pendingHost := test.NewHost(t, ds, "arch-pending-transfer", "", "arch-pending-key", "arch-pending-uuid", time.Now(),
+		test.WithPlatform("arch"), test.WithTeamID(teamHistory.ID))
+	_, err = ds.InsertSoftwareInstallRequest(ctx, pendingHost.ID, selfServiceDeb, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	assertHost(pendingHost, true, "pending install")
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamEmpty.ID, []uint{pendingHost.ID})))
+	pendingHost.TeamID = &teamEmpty.ID
+	assertHost(pendingHost, false, "pending install in previous fleet")
+
+	// An incompatible package in the host's inventory counts without any Fleet install history
+	inventoryHost := test.NewHost(t, ds, "arch-inventory", "", "arch-inventory-key", "arch-inventory-uuid", time.Now(),
+		test.WithPlatform("arch"), test.WithTeamID(teamHistory.ID))
+	assertHost(inventoryHost, false, "no inventory")
+	_, err = ds.UpdateHostSoftware(ctx, inventoryHost.ID, []fleet.Software{{Name: "admin deb", Version: "1.0", Source: "deb_packages"}})
+	require.NoError(t, err)
+	assertHost(inventoryHost, false, "inventory matches a non-self-service package")
+	_, err = ds.UpdateHostSoftware(ctx, inventoryHost.ID, []fleet.Software{{Name: "self-service deb", Version: "1.0", Source: "deb_packages"}})
+	require.NoError(t, err)
+	assertHost(inventoryHost, true, "inventory matches a self-service package")
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamEmpty.ID, []uint{inventoryHost.ID})))
+	inventoryHost.TeamID = &teamEmpty.ID
+	assertHost(inventoryHost, false, "inventory matches a package in another fleet")
 }
 
 func testDeleteSoftwareInstallers(t *testing.T, ds *Datastore) {
