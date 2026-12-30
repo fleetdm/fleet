@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -95,6 +94,9 @@ const (
 	// A report of the MDM enrollment's account that failed is sent again after a growing delay.
 	reportRetryMinDelay = 10 * time.Second
 	reportRetryMaxDelay = 10 * time.Minute
+	// keptReportGiveUp is how long a reset that kept the device's accounts keeps trying to tell Fleet of a moved MDM enrollment.
+	// Fleet answers 400 until it links the new enrollment to the host, which can take until the host's next check-in.
+	keptReportGiveUp = time.Hour
 
 	// An MDM enrollment as the setup account that failed is tried again after a growing delay.
 	mdmEnrollRetryMinDelay = time.Minute
@@ -407,8 +409,10 @@ type Runner struct {
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
-	// reportingEnrollmentID is the enrollment that reportDelay and reportNextAttempt are for.
+	// reportingEnrollmentID is the enrollment that reportDelay and reportNextAttempt are for, and reportFailingSince when its
+	// report first failed.
 	reportingEnrollmentID string
+	reportFailingSince    time.Time
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
@@ -937,9 +941,14 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
-		if kept, err := r.sys.KeptUser(); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
-		} else if kept {
+		kept := r.state.KeptUser
+		if !kept {
+			var err error
+			if kept, err = r.sys.KeptUser(); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
+			}
+		}
+		if kept {
 			if !r.state.KeptUser {
 				r.state.KeptUser = true
 				if err := r.writeState(r.state); err != nil {
@@ -1779,6 +1788,10 @@ func (r *Runner) keepsSetupAccount() bool {
 		return asSetupAccount
 	}
 	if r.state.Phase == PhaseDone {
+		// After a reset that kept the device's accounts, the move runs whether Fleet holds the host or not.
+		if r.state.KeptUser {
+			return asSetupAccount
+		}
 		// Zero-touch ended, so only while that move is still to come: on a host that Fleet sets up with zero-touch.
 		cfg, received := r.currentConfig()
 		return asSetupAccount && r.state.FleetHeld && (cfg != nil || !received)
@@ -1940,15 +1953,14 @@ func (r *Runner) recordMovedEnrollment(id string) {
 }
 
 // reportMovedEnrollment tells Fleet that the moved enrollment is SYSTEM's, at a growing interval while that fails. It reports
-// whether Fleet knows, or refused for good: Fleet answers 400 for a host it doesn't set up with zero-touch, or whose enrollment
-// can't move. Other errors, 401 and 429 included, are retried.
+// whether Fleet knows.
 func (r *Runner) reportMovedEnrollment(now time.Time) bool {
 	id := r.state.MovedEnrollmentID
 	if id == "" || id == r.state.BoundEnrollmentID {
 		return true
 	}
 	if id != r.reportingEnrollmentID {
-		r.reportingEnrollmentID, r.reportDelay, r.reportNextAttempt = id, 0, time.Time{}
+		r.reportingEnrollmentID, r.reportDelay, r.reportNextAttempt, r.reportFailingSince = id, 0, time.Time{}, time.Time{}
 	}
 	if now.Before(r.reportNextAttempt) {
 		return false
@@ -1957,11 +1969,13 @@ func (r *Runner) reportMovedEnrollment(now time.Time) bool {
 		r.reportDelay = min(max(2*r.reportDelay, reportRetryMinDelay), reportRetryMaxDelay)
 		r.reportNextAttempt = now.Add(r.reportDelay)
 		log.Error().Err(err).Dur("retry_in", r.reportDelay).Msg("windows zero-touch: report mdm enrollment moved to system")
-		var status interface{ StatusCode() int }
-		return errors.As(err, &status) && status.StatusCode() == http.StatusBadRequest
+		if r.reportFailingSince.IsZero() {
+			r.reportFailingSince = now
+		}
+		return false
 	}
 	log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system")
-	r.reportDelay, r.reportNextAttempt = 0, time.Time{}
+	r.reportDelay, r.reportNextAttempt, r.reportFailingSince = 0, time.Time{}, time.Time{}
 	r.state.BoundEnrollmentID = id
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
@@ -1983,7 +1997,7 @@ func (r *Runner) setupAccountEnrolled() bool {
 }
 
 // moveSetupAccountEnrollment moves the MDM enrollment to SYSTEM if it belongs to the setup account, and never another account's.
-// It reports whether the enrollment no longer depends on the setup account, and Fleet knows of a move or refused it for good.
+// It reports whether the enrollment no longer depends on the setup account, and Fleet knows of a move or keptReportGiveUp passed.
 func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 	_, asSetupAccount, err := r.sys.FleetMDMEnrollment()
 	switch {
@@ -1999,10 +2013,7 @@ func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 		var onSystem bool
 		if onSystem, err = r.sys.MDMEnrollmentOnSystem(); err == nil && !onSystem {
 			log.Info().Msg("windows zero-touch: the moved mdm enrollment is gone, not reporting it")
-			r.state.MovedEnrollmentID = ""
-			if err := r.writeState(r.state); err != nil {
-				log.Error().Err(err).Msg("windows zero-touch: save state")
-			}
+			r.forgetMovedEnrollment()
 			return true
 		}
 	}
@@ -2010,7 +2021,24 @@ func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
 		return false
 	}
-	return r.reportMovedEnrollment(now)
+	if r.reportMovedEnrollment(now) {
+		return true
+	}
+	// By then a power loss can't undo the move, so the setup account doesn't need to stay for it.
+	if !r.reportFailingSince.IsZero() && now.Sub(r.reportFailingSince) >= keptReportGiveUp {
+		log.Error().Msg("windows zero-touch: gave up telling Fleet that the mdm enrollment moved to system")
+		r.forgetMovedEnrollment()
+		return true
+	}
+	return false
+}
+
+// forgetMovedEnrollment stops reporting the moved enrollment.
+func (r *Runner) forgetMovedEnrollment() {
+	r.state.MovedEnrollmentID = ""
+	if err := r.writeState(r.state); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save state")
+	}
 }
 
 // movedEnrollment is the enrollment zero-touch moved to SYSTEM, also from a fleetd that saved only the reported one.
