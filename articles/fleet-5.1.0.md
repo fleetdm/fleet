@@ -30,11 +30,7 @@ GitHub issue: [#57796](https://github.com/fleetdm/fleet/issues/57796)
 
 ### Install Microsoft Store apps on Windows
 
-IT admins can now deploy Microsoft Store apps to Windows hosts. This covers apps that aren't available as Fleet-maintained apps or custom packages. Fleet supports modern (MSIX) apps. Apps that use their own installer, such as an MSI or EXE, still need to be added as a Fleet-maintained app or custom package.
-
-Copy the app's ID from the end of its Microsoft Store URL. In Fleet, go to **Software**, select a fleet, then select **Add software > App store** and choose Windows. You can also turn on **Self-service** to show the app on **My device**, and target specific hosts with labels. In GitOps, add the app under `app_store_apps` with `platform: windows`. This is a Fleet Premium feature.
-
-Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps).
+IT admins can now deploy Microsoft Store apps to Windows hosts. Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps).
 
 GitHub issue: [#43493](https://github.com/fleetdm/fleet/issues/43493)
 
