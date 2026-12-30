@@ -5,6 +5,7 @@
   "unique_identifier": "Power Automate for desktop",
   "open_process_names": ["pad.console.host.exe"],
   "program_publisher": "Microsoft Corporation",
+  "close_and_reopen_paths": ["%ProgramFiles(x86)%\\Power Automate Desktop\\dotnet\\PAD.Console.Host.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

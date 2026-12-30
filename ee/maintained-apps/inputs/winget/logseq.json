@@ -4,6 +4,7 @@
   "package_identifier": "Logseq.Logseq",
   "unique_identifier": "Logseq",
   "fuzzy_match_name": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\Logseq\\Logseq.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

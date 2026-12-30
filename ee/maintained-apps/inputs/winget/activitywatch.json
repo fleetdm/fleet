@@ -4,6 +4,7 @@
   "package_identifier": "ActivityWatch.ActivityWatch",
   "unique_identifier": "ActivityWatch",
   "open_process_names": ["aw-qt.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles(x86)%\\ActivityWatch\\aw-qt.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

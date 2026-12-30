@@ -3,6 +3,7 @@
   "slug": "bitwig-studio/windows",
   "package_identifier": "bitwig.bitwig",
   "unique_identifier": "Bitwig Studio",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Bitwig Studio\\Bitwig Studio.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

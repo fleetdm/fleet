@@ -3,6 +3,7 @@
   "slug": "talkdesk/windows",
   "package_identifier": "Talkdesk.Talkdesk",
   "unique_identifier": "Talkdesk",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Talkdesk\\Talkdesk.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

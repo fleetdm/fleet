@@ -3,6 +3,7 @@
   "slug": "flameshot/windows",
   "package_identifier": "Flameshot.Flameshot",
   "unique_identifier": "Flameshot",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Flameshot\\bin\\flameshot.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -4,6 +4,7 @@
   "package_identifier": "Aircall.AircallWorkspace",
   "unique_identifier": "Aircall Workspace",
   "open_process_names": ["aircallworkspace.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\AircallWorkspace\\AircallWorkspace.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

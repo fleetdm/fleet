@@ -3,6 +3,7 @@
   "slug": "testfully/windows",
   "package_identifier": "Testfully.Testfully",
   "unique_identifier": "Testfully",
+  "close_and_reopen_paths": ["%ProgramFiles%\\Testfully\\Testfully.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

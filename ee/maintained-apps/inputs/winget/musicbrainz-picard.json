@@ -4,6 +4,7 @@
   "package_identifier": "MusicBrainz.Picard",
   "unique_identifier": "MusicBrainz Picard",
   "open_process_names": ["picard.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\MusicBrainz Picard\\picard.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

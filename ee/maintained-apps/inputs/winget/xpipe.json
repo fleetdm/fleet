@@ -4,6 +4,7 @@
   "package_identifier": "xpipe-io.xpipe",
   "unique_identifier": "XPipe",
   "open_process_names": ["xpiped.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\XPipe\\xpiped.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
