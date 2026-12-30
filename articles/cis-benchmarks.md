@@ -85,14 +85,14 @@ Fleet updates the files in `docs/solutions/cis/` when CIS publishes new benchmar
 
 When you update, some policy names may have changed to match new CIS wording. GitOps matches policies by name:
 
-- Policies with the same name are updated and keep their results.
+- Policies with the same name are updated. They keep their results unless the query changed.
 - Renamed policies are deleted and recreated. They have no results until hosts next check in.
 
 To update:
 
 1. Copy the new YAML file over your copy in your GitOps repository.
 2. Run `fleetctl gitops --dry-run` to see which policies would be deleted.
-3. To keep a renamed policy's results, change its name in your copy back to the old name.
+3. To keep a renamed policy's results, change its name in your copy back to the old name. This only works if the query didn't change.
 4. Run `fleetctl gitops` to apply the changes.
 
 ## Levels 1 and 2
