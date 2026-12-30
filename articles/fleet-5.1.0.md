@@ -1,4 +1,4 @@
-# Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV enrollment, and more...
+# Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV management, and more...
 
 <!--
 <div purpose="embedded-content">
@@ -16,7 +16,7 @@ Fleet 5.1.0 includes breaking changes. Fleet follows semantic versioning, but [m
 - [Install Microsoft Store apps on Windows](#install-microsoft-store-apps-on-windows)
 - [A better Windows lock](#a-better-windows-lock)
 - [Allow only zero-touch enrollment for Android](#allow-only-zero-touch-enrollment-for-android)
-- [Enroll Apple TVs](#enroll-apple-tvs)
+- [Manage Apple TVs](#manage-apple-tvs)
 - [Public IP and location for mobile hosts and Apple TVs](#public-ip-and-location-for-mobile-hosts-and-apple-tvs)
 - [Per-app VPN for iOS and iPadOS apps](#per-app-vpn-for-ios-and-ipados-apps)
 
@@ -60,9 +60,9 @@ Learn more in the [Android zero-touch enrollment guide](https://fleetdm.com/guid
 
 GitHub issue: [#56446](https://github.com/fleetdm/fleet/issues/56446)
 
-### Enroll Apple TVs
+### Manage Apple TVs
 
-IT admins can now enroll Apple TVs to Fleet. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts. From there, you can deploy configuration profiles, enforce OS updates, and install App Store (VPP) and `.ipa` apps.
+IT admins can now manage Apple TVs in Fleet. You can deploy configuration profiles, enforce OS updates, install App Store (VPP) and `.ipa` apps, and wipe Apple TVs. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts.
 
 Each Apple Business token has a tvOS default fleet, and there's a new built-in **tvOS** label. Fleet refetches vitals and installed apps over MDM every hour, or when you select **Refetch**. Apple TVs enroll without end user authentication, even in fleets that require it, because tvOS can't complete it during Setup Assistant. In GitOps, use `controls.tvos_updates` for OS updates and `org_settings.mdm.apple_business[].tvos_fleet` for the default fleet. This is a Fleet Premium feature.
 
@@ -148,5 +148,5 @@ Visit our [Upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in
 <meta name="authorFullName" value="Luke Heath">
 <meta name="authorGitHubUsername" value="lukeheath">
 <meta name="publishedOn" value="2027-01-04">
-<meta name="articleTitle" value="Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV enrollment, and more...">
+<meta name="articleTitle" value="Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV management, and more...">
 <meta name="articleImageUrl" value="../website/assets/images/articles/fleet-5.1.0-1600x900@2x.png">
