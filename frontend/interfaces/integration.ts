@@ -103,6 +103,10 @@ export interface IGlobalIntegrations extends IZendeskJiraIntegrations {
   google_conditional_access?: IGlobalGoogleConditionalAccessIntegration | null;
   // whether or not conditional access is enabled for "No team"
   conditional_access_enabled?: boolean;
+  entra_conditional_access?: {
+    enable_ios_ipados: boolean;
+    require_additional_checks: boolean;
+  };
 }
 
 export interface ITeamIntegrations extends IZendeskJiraIntegrations {

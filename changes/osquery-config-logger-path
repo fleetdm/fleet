@@ -1,0 +1,1 @@
+- Fleet now ignores osquery's `logger_path` option in agent options `config` and `overrides`. To change the log directory, use `command_line_flags` (requires fleetd with scripts enabled) or set it on the host.
