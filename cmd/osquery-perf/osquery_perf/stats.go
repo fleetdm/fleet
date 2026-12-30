@@ -12,6 +12,7 @@ type Stats struct {
 	StartTime                      time.Time
 	errors                         int
 	osqueryEnrollments             int
+	osqueryReenrollments           int
 	orbitEnrollments               int
 	mdmEnrollments                 int
 	mdmUserEnrollments             int
@@ -114,6 +115,12 @@ func (s *Stats) IncrementEnrollments() {
 	s.l.Lock()
 	defer s.l.Unlock()
 	s.osqueryEnrollments++
+}
+
+func (s *Stats) IncrementOsqueryReenrollments() {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.osqueryReenrollments++
 }
 
 func (s *Stats) IncrementOrbitEnrollments() {
@@ -674,7 +681,7 @@ func (s *Stats) Log() {
 	// --- Host / General -----------------------------------------------------
 	b.WriteString("  [Host/General]\n")
 	fmt.Fprintf(&b, "    error rate:          %.2f\n", errorRate)
-	fmt.Fprintf(&b, "    osquery enrolls:     %d\n", s.osqueryEnrollments)
+	fmt.Fprintf(&b, "    osquery enrolls:     %d (re-enrolls: %d)\n", s.osqueryEnrollments, s.osqueryReenrollments)
 	fmt.Fprintf(&b, "    orbit enrolls:       %d\n", s.orbitEnrollments)
 	fmt.Fprintf(&b, "    distributed:         reads=%d writes=%d (errs: reads=%d writes=%d)\n",
 		s.distributedReads, s.distributedWrites, s.distributedReadErrors, s.distributedWriteErrors)
