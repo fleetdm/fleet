@@ -8,8 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
-	"strconv"
+	"regexp"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ var (
 
 	// Absolute paths, because this runs as root. Swapped out in tests.
 	toolPaths = []string{"/bin/df", "/usr/bin/df"}
+
+	// Blocks, used, available, capacity%, and the start of the mount path.
+	dfNumbers = regexp.MustCompile(`\s(\d+)\s+\d+\s+(-?\d+)\s+\d+%\s+(/)`)
 )
 
 // Columns returns the table's columns.
@@ -58,36 +62,28 @@ func Generate(ctx context.Context, _ table.QueryContext) ([]map[string]string, e
 }
 
 func parse(out []byte) ([]map[string]string, error) {
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if !strings.HasPrefix(lines[0], "Filesystem") {
 		return nil, fmt.Errorf("%s: unexpected output format", TableName)
 	}
 
 	var rows []map[string]string
 	for _, line := range lines[1:] {
-		// A device name can contain spaces, so find the four numeric columns
-		// (blocks, used, available, capacity%) instead of counting from the left.
-		f := strings.Fields(line)
-		i := 1
-		for i+4 < len(f) && !(isNumber(f[i]) && isNumber(f[i+1]) && strings.HasSuffix(f[i+3], "%")) {
-			i++
-		}
-		if i+4 >= len(f) {
+		// Names and paths can contain spaces and numbers, and users choose some of
+		// them. If the numeric columns could be in two places, fail instead of guessing.
+		matches := dfNumbers.FindAllStringSubmatchIndex(line, -1)
+		if len(matches) != 1 {
 			return nil, fmt.Errorf("%s: unexpected line format", TableName)
 		}
+		m := matches[0]
 		rows = append(rows, map[string]string{
-			"filesystem":   strings.Join(f[:i], " "),
-			"size_kb":      f[i],
-			"available_kb": f[i+2],
-			"mounted_on":   strings.Join(f[i+4:], " "),
+			"filesystem":   strings.TrimSpace(line[:m[0]]),
+			"size_kb":      line[m[2]:m[3]],
+			"available_kb": line[m[4]:m[5]],
+			"mounted_on":   line[m[6]:],
 		})
 	}
 	return rows, nil
-}
-
-func isNumber(s string) bool {
-	_, err := strconv.ParseInt(s, 10, 64)
-	return err == nil
 }
 
 // runTool runs the first of paths that exists, with a deadline, capped output,
@@ -111,7 +107,7 @@ func runTool(ctx context.Context, paths []string, args ...string) ([]byte, error
 			return nil, fmt.Errorf("running %s: %w", path, errOutputTooBig)
 		case err == nil:
 			return stdout.buf.Bytes(), nil
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist) && !exists(path):
 			continue
 		case ctx.Err() != nil:
 			return nil, fmt.Errorf("running %s: %w", path, ctx.Err())
@@ -120,6 +116,13 @@ func runTool(ctx context.Context, paths []string, args ...string) ([]byte, error
 		}
 	}
 	return nil, errNotInstalled
+}
+
+// exists tells a missing tool from one whose interpreter or loader is missing,
+// because both fail with fs.ErrNotExist.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // cappedBuffer holds up to max bytes. Past that it drops the rest if truncate

@@ -12,6 +12,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -85,19 +86,31 @@ func entryFromYAML(table string) ([]byte, error) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, errors.New("not a YAML mapping")
+	}
+	lowercaseTypes(doc.Content[0])
+
+	var b bytes.Buffer
+	if err := writeJSON(&b, doc.Content[0]); err != nil {
+		return nil, err
+	}
+
+	// Check the JSON and not the YAML: decoding YAML turns "description: 123" into a string.
 	var t struct {
 		Name, Description string
 		Platforms         []string
+		Evented           *bool
 		Columns           []struct {
 			Name, Description, Type string
 			Required                *bool
 		}
 	}
-	if err := doc.Decode(&t); err != nil {
+	if err := json.Unmarshal(b.Bytes(), &t); err != nil {
 		return nil, err
 	}
-	if t.Name != table || t.Description == "" || len(t.Platforms) == 0 || len(t.Columns) == 0 {
-		return nil, fmt.Errorf("name (matching the file), description, platforms, and columns are required")
+	if t.Name != table || t.Description == "" || len(t.Platforms) == 0 || t.Evented == nil || len(t.Columns) == 0 {
+		return nil, errors.New("name (matching the file), description, platforms, evented, and columns are required")
 	}
 	for _, c := range t.Columns {
 		if c.Name == "" || c.Description == "" || c.Type == "" || c.Required == nil {
@@ -105,13 +118,25 @@ func entryFromYAML(table string) ([]byte, error) {
 		}
 	}
 
-	var b bytes.Buffer
-	if err := writeJSON(&b, doc.Content[0]); err != nil {
-		return nil, err
-	}
 	b.Truncate(b.Len() - 1)
 	fmt.Fprintf(&b, `,"url":"https://fleetdm.com/tables/%[1]s","fleetRepoUrl":"https://github.com/fleetdm/fleet/blob/main/schema/tables/%[1]s.yml"}`, table)
 	return b.Bytes(), nil
+}
+
+// lowercaseTypes changes column types to lowercase, as the website's generator does.
+func lowercaseTypes(table *yaml.Node) {
+	for i := 0; i < len(table.Content); i += 2 {
+		if table.Content[i].Value != "columns" {
+			continue
+		}
+		for _, column := range table.Content[i+1].Content {
+			for j := 0; j+1 < len(column.Content); j += 2 {
+				if column.Content[j].Value == "type" {
+					column.Content[j+1].Value = strings.ToLower(column.Content[j+1].Value)
+				}
+			}
+		}
+	}
 }
 
 // writeJSON encodes a YAML node with its keys in the order they were written.

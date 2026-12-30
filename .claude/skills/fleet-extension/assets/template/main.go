@@ -9,7 +9,7 @@ import (
 	"log"
 	"time"
 
-	"example.com/example_table/example_table"
+	exttable "example.com/example_table/example_table"
 	"github.com/osquery/osquery-go"
 	"github.com/osquery/osquery-go/plugin/table"
 )
@@ -30,7 +30,7 @@ func main() {
 	}
 
 	server, err := osquery.NewExtensionManagerServer(
-		example_table.TableName,
+		exttable.TableName,
 		*socket,
 		osquery.ServerTimeout(time.Duration(*timeout)*time.Second),
 		osquery.ServerPingInterval(time.Duration(*interval)*time.Second),
@@ -38,7 +38,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("creating extension: %s", err)
 	}
-	server.RegisterPlugin(table.NewPlugin(example_table.TableName, example_table.Columns(), recoverPanics(example_table.Generate)))
+	server.RegisterPlugin(table.NewPlugin(exttable.TableName, exttable.Columns(), recoverPanics(exttable.Generate)))
 	if err := server.Run(); err != nil {
 		log.Fatal(err)
 	}

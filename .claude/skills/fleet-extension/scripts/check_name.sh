@@ -14,6 +14,12 @@ fetch() { # <repo> <ref>: every file path in the repo
 		curl -fsSL --max-time 30 "https://api.github.com/repos/$1/git/trees/$2?recursive=1" 2>/dev/null; } |
 		grep -o '"path": *"[^"]*"' | cut -d'"' -f4
 }
+search_prs() { # the same search without the gh CLI
+	local json
+	json="$(curl -fsSL --max-time 30 "https://api.github.com/search/issues?q=repo:osquery/osquery+is:pr+is:open+in:title+$name" 2>/dev/null)" || return 1
+	grep -oE '"html_url": *"[^"]*/pull/[0-9]+"' <<<"$json" | cut -d'"' -f4 | sort -u | sed 's/^/  /'
+	return 0
+}
 report() { echo "TAKEN  $1"; taken=1; }
 
 [[ -e "schema/tables/$name.yml" ]] && report "schema/tables/$name.yml"
@@ -27,16 +33,18 @@ else
 	echo "UNKNOWN  could not list osquery's tables. Check https://github.com/osquery/osquery/tree/master/specs"
 	unknown=1
 fi
-if prs="$(gh search prs --repo osquery/osquery --state open --match title "$name" --json url,title --jq '.[] | "  \(.title) \(.url)"' 2>/dev/null)"; then
+if prs="$(gh search prs --repo osquery/osquery --state open --match title "$name" --json url,title --jq '.[] | "  \(.title) \(.url)"' 2>/dev/null)" ||
+	prs="$(search_prs)"; then
 	[[ -n "$prs" ]] && printf 'CHECK  open osquery pull requests that mention it:\n%s\n' "$prs"
 else
 	echo "UNKNOWN  could not search osquery's pull requests. Check https://github.com/osquery/osquery/pulls?q=is:open+$name"
+	unknown=1
 fi
 
 similar="$(grep -E '^    "name":' schema/osquery_fleet_schema.json | cut -d'"' -f4 | grep -E "$(tr '_' '|' <<<"$name")" | grep -vx "$name" | head -15 | paste -sd' ' -)"
 [[ -n "$similar" ]] && echo "SIMILAR  tables that might already have the data: $similar"
 if [[ $taken == 0 && $unknown == 1 ]]; then
-	echo "NOT CHECKED  $name isn't used in this repo, but osquery couldn't be checked"
+	echo "NOT CHECKED  $name isn't used in this repo, but osquery couldn't be fully checked. See UNKNOWN above"
 	exit 2
 fi
 [[ $taken == 0 ]] && echo "FREE  $name"

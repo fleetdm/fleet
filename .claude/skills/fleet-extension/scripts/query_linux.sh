@@ -6,10 +6,17 @@
 # Users ann (1001) and bob (1002) already exist. Needs Docker.
 set -euo pipefail
 
-ext="${1:-}" sql="${2:-}" setup="${3:-/dev/null}" name="${4:-com.fleetdm.fleetd_tables.osquery_extension.v1}"
+ext="${1:-}" sql="${2:-}" setup="${3:-/dev/null}" name="${4:-}"
 if [[ ! -f "$ext" || -z "$sql" ]]; then
 	echo 'usage: query_linux.sh <linux extension.ext> "<SQL>" [setup.sh] [registered extension name]' >&2
 	exit 2
+fi
+if [[ -z "$name" ]]; then
+	if [[ "$(basename "$ext")" =~ ^fleetd_tables(_(linux|darwin))?(_(amd64|arm64|universal))?\.ext$ ]]; then
+		name=com.fleetdm.fleetd_tables.osquery_extension.v1
+	else
+		name="$(basename "$ext" .ext)" && name="${name%-x86_64}" && name="${name%-arm64}" && name="${name%-amd64}" && name="${name%-linux}"
+	fi
 fi
 abs() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 
@@ -27,8 +34,17 @@ RUN dpkg -i /tmp/osquery.deb && rm /tmp/osquery.deb && useradd -mu 1001 ann && u
 DOCKERFILE
 fi
 
+err="$(mktemp)"
+trap 'rm -f "$err"' EXIT
+status=0
 # env -i: a system service has almost no environment, and often no HOME.
 docker run --rm -v "$(abs "$ext"):/mnt/table.ext:ro" -v "$(abs "$setup"):/mnt/setup.sh:ro" "$image" bash -c '
 	bash -e /mnt/setup.sh && install -m 755 /mnt/table.ext /opt/table.ext &&
 	exec timeout 120 env -i PATH=/usr/bin:/bin osqueryi --json --extension /opt/table.ext --extensions_require="$1" --extensions_timeout=8 "$2"
-' _ "$name" "$sql"
+' _ "$name" "$sql" 2>"$err" || status=$?
+cat "$err" >&2
+if grep -q 'Required extension not found' "$err"; then
+	echo "\"$name\" didn't register. If the extension registers under another name, pass that as the fourth argument. Otherwise look for a duplicate table name, a missing flag, or a crash above." >&2
+	exit 1
+fi
+exit "$status"

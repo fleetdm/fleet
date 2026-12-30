@@ -9,6 +9,14 @@ if [[ ! "$name" =~ ^[a-z][a-z0-9_]*$ || -z "$dest" ]]; then
 	echo "usage: scaffold.sh <table_name> fleetd|<new folder>   (table_name: lowercase letters, digits, underscores)" >&2
 	exit 2
 fi
+# Go keywords, and names that Go doesn't treat as a normal package folder.
+case "$name" in
+break | case | chan | const | continue | default | defer | else | fallthrough | for | func | go | goto | if | import | \
+	interface | map | package | range | return | select | struct | switch | type | var | main | vendor | testdata | *_test)
+	echo "\"$name\" can't be the name of a Go package: pick a more specific table name" >&2
+	exit 2
+	;;
+esac
 template="$(cd "$(dirname "${BASH_SOURCE[0]}")/../assets/template" && pwd)"
 
 if [[ "$dest" == fleetd ]]; then

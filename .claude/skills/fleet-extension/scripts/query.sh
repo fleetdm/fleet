@@ -15,10 +15,11 @@ ext="$(cd "$(dirname "$ext")" && pwd)/$(basename "$ext")"
 
 name="${3:-}"
 if [[ -z "$name" ]]; then
-	case "$(basename "$ext")" in
-	fleetd_tables*) name=com.fleetdm.fleetd_tables.osquery_extension.v1 ;;
-	*) name="$(basename "$ext" .ext)" && name="${name%-x86_64}" && name="${name%-arm64}" && name="${name%-amd64}" && name="${name%-linux}" ;;
-	esac
+	if [[ "$(basename "$ext")" =~ ^fleetd_tables(_(linux|darwin))?(_(amd64|arm64|universal))?\.ext$ ]]; then
+		name=com.fleetdm.fleetd_tables.osquery_extension.v1
+	else
+		name="$(basename "$ext" .ext)" && name="${name%-x86_64}" && name="${name%-arm64}" && name="${name%-amd64}" && name="${name%-linux}"
+	fi
 fi
 
 osquery="${OSQUERY:-}"

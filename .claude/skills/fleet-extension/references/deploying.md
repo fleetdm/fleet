@@ -53,8 +53,8 @@ if command -v shasum >/dev/null; then sum="$(shasum -a 256 "$tmp")"; else sum="$
 chown "root:$group" "$tmp" && chmod 755 "$tmp"
 mv -f "$tmp" "$dir/$name.ext"                 # don't cp over a program that's running
 
-# Keep other extensions, and drop older entries for this one: two copies conflict.
-{ grep -v "/$name[^/]*\.ext$" "$list" 2>/dev/null || true; echo "$dir/$name.ext"; } >"$list.new"
+# Keep other extensions, and drop older entries for this one (<name>.ext, <name>-1.2.ext): two copies conflict.
+{ grep -vE "/$name(-v?[0-9][^/]*)?\.ext$" "$list" 2>/dev/null || true; echo "$dir/$name.ext"; } >"$list.new"
 chmod 644 "$list.new" && mv -f "$list.new" "$list"
 
 # osquery reads the list when it starts. This script is a child of orbit, so restart it later, from outside.
