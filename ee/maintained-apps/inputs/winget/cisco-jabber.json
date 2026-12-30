@@ -3,6 +3,7 @@
   "slug": "cisco-jabber/windows",
   "package_identifier": "Cisco.Jabber",
   "unique_identifier": "Cisco Jabber",
+  "open_process_names": ["ciscojabber.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

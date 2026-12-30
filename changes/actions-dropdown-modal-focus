@@ -1,0 +1,1 @@
+- Made keyboard focus return to the Actions button after closing a modal opened from its menu, instead of landing on a hidden input.

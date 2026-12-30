@@ -25,7 +25,8 @@ const (
 	ACMEPayloadType = "com.apple.security.acme"
 	// SCEPPayloadType is the Apple-defined PayloadType for SCEP certificate
 	// payloads (com.apple.security.scep).
-	SCEPPayloadType = "com.apple.security.scep"
+	SCEPPayloadType        = "com.apple.security.scep"
+	NoXMLDeclarationErrMsg = `Configuration profiles must start with "<?xml". Make sure the XML declaration is the first line and the file isn't saved with a byte order mark (BOM).`
 
 	// FleetdConfigPayloadIdentifier is the value for the PayloadIdentifier used
 	// by fleetd to read configuration values from the system.
@@ -88,12 +89,16 @@ type Parsed struct {
 	PayloadScope       string
 }
 
+// IsSignedProfile reports whether the profile starts with an ASN.1 SEQUENCE (0x30), as DER encoded CMS signed profiles do.
 func (mc Mobileconfig) IsSignedProfile() bool {
+	return len(mc) > 0 && mc[0] == 0x30
+}
+
+// HasXMLDeclaration reports whether the profile starts with an XML declaration or is only a secret variable.
+func (mc Mobileconfig) HasXMLDeclaration() bool {
 	trimmed := bytes.TrimSpace(mc)
-	if bytes.HasPrefix(trimmed, []byte("${FLEET_")) || bytes.HasPrefix(trimmed, []byte("$FLEET_")) {
-		return false // Not a signed profile since it only contains secret variable.
-	}
-	return !bytes.HasPrefix(bytes.TrimSpace(mc), []byte("<?xml"))
+	return bytes.HasPrefix(trimmed, []byte("<?xml")) ||
+		bytes.HasPrefix(trimmed, []byte("${FLEET_")) || bytes.HasPrefix(trimmed, []byte("$FLEET_"))
 }
 
 // ParseConfigProfile attempts to parse the Mobileconfig byte slice as a Fleet MDMAppleConfigProfile.
@@ -109,6 +114,9 @@ func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
 	}
+	if !mc.HasXMLDeclaration() {
+		return nil, errors.New(NoXMLDeclarationErrMsg)
+	}
 	var p Parsed
 	if err := plist.Unmarshal(mcBytes, &p); err != nil {
 		if strings.Contains(err.Error(), "illegal base64 data") || strings.Contains(err.Error(), "invalid character entity") || strings.Contains(err.Error(), "expected attribute name in element") {
@@ -123,7 +131,7 @@ func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
 		return nil, errors.New("empty PayloadIdentifier in profile")
 	}
 	if p.PayloadDisplayName == "" {
-		return nil, errors.New("empty PayloadDisplayName in profile")
+		return nil, ErrEmptyPayloadDisplayName
 	}
 	// PayloadScope is optional and according to
 	// Apple(https://developer.apple.com/business/documentation/Configuration-Profile-Reference.pdf
@@ -156,6 +164,9 @@ func (mc Mobileconfig) payloadSummary() ([]payloadSummary, error) {
 	mcBytes = variables.ProfileDataVariableRegex.ReplaceAll(mcBytes, []byte(""))
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
+	}
+	if !mc.HasXMLDeclaration() {
+		return nil, errors.New(NoXMLDeclarationErrMsg)
 	}
 
 	// unmarshal the values we need from the top-level object
@@ -313,6 +324,7 @@ func (e ErrInvalidPayloadType) Error() string {
 var (
 	ErrEmptyPayloadContent     = errors.New("empty PayloadContent")
 	ErrEncryptedPayloadContent = errors.New("encrypted PayloadContent")
+	ErrEmptyPayloadDisplayName = errors.New("empty PayloadDisplayName in profile")
 	// ErrDiskEncryptionPayload is returned by ScreenPayloads for FileVault payloads when they aren't allowed.
 	ErrDiskEncryptionPayload = errors.New("the configuration profile can't include FileVault settings")
 )

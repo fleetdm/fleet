@@ -1108,7 +1108,7 @@ describe("HostDetailsPage - policy click", () => {
       expect(router.push).toHaveBeenCalledWith({
         pathname: "/policies/7",
         query: { fleet_id: expectedFleetId },
-        state: { hostSearch: "Workstation 1" },
+        state: { hostSearch: "Workstation 1", hostId: 1 },
       });
     }
   );
