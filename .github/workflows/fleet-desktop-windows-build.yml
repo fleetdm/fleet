@@ -5,9 +5,10 @@ name: Build Fleet Desktop (Windows)
 # smoke test, an unsigned MSI per architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>), and install/repair/uninstall tests of
 # both MSIs: x64 on the x64 runner, arm64 on a Windows on ARM runner, which also checks each architecture's MSI replaces the other's.
 #
-# Pushes to main, manual runs on main, and callers of the reusable workflow (release-fleet-desktop-windows.yml) also code sign with Fleet's
-# DigiCert KeyLocker certificate via code-sign-windows.yml and upload the signed MSIs (fleet-desktop-windows-msi-x64,
-# fleet-desktop-windows-msi-arm64). Pull requests never reach the signing secrets. No GitHub Release is created.
+# Manual runs on main and callers of the reusable workflow (release-fleet-desktop-windows.yml) also code sign with Fleet's DigiCert
+# KeyLocker certificate via code-sign-windows.yml and upload the signed MSIs (fleet-desktop-windows-msi-x64,
+# fleet-desktop-windows-msi-arm64). Pushes and pull requests never sign. For a signed build to test, run this workflow manually on main.
+# No GitHub Release is created.
 #
 # The EXE is signed before it's packaged, so both the MSI and the installed FleetDesktop.exe carry Fleet's signature:
 #   build-exe -> sign-exe -> build-msi (packages the signed EXE) -> sign-msi
@@ -132,7 +133,7 @@ jobs:
         run: |
           # inputs.sign is only set when called as a reusable workflow.
           $sign = ($env:SIGN_INPUT -eq 'true') -or
-            ($env:REF -eq 'refs/heads/main' -and $env:EVENT_NAME -in @('push', 'workflow_dispatch'))
+            ($env:REF -eq 'refs/heads/main' -and $env:EVENT_NAME -eq 'workflow_dispatch')
           "sign=$($sign.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           Write-Host "Signing: $sign"
 

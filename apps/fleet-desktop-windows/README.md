@@ -300,7 +300,7 @@ Start-Process "fleet://refetch"
 
 C# is also scanned by CodeQL on pull requests that change `.cs` files, and Dependabot opens security updates for the NuGet packages.
 
-Pushes to `main`, manual runs on `main`, and the release workflow also sign. Pull requests never reach the signing secrets. For each architecture:
+Only manual runs on `main` and the release workflow sign. Pushes to `main` and pull requests build unsigned MSIs and never reach the signing secrets. To get a signed build for QA, run **Build Fleet Desktop (Windows)** from the Actions tab on `main`. For each architecture, a signing run:
 
 1. Signs the EXE with Fleet's DigiCert KeyLocker certificate via [`code-sign-windows.yml`](../../.github/workflows/code-sign-windows.yml)
 2. Builds the MSI from the publish directory with the signed EXE in place (`build.ps1 -MsiOnly`)
