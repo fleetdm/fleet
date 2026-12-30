@@ -1,4 +1,4 @@
-# Fleet 5.1.0 | Microsoft Store apps on Windows, Apple TV enrollment, zero-touch-only Android enrollment, and more...
+# Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV enrollment, and more...
 
 <!--
 <div purpose="embedded-content">
@@ -8,15 +8,27 @@
 
 Fleet 5.1.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.1.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs.
 
-Fleet 5.1.0 includes a breaking change. Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
+Fleet 5.1.0 includes breaking changes. Please review [Changes that may require action](#changes-that-may-require-action) before you upgrade.
 
 ## Highlights
 
+- [Windows zero-touch without Autopilot](#windows-zero-touch-without-autopilot)
 - [Install Microsoft Store apps on Windows](#install-microsoft-store-apps-on-windows)
-- [Enroll Apple TVs](#enroll-apple-tvs)
+- [A better Windows lock](#a-better-windows-lock)
 - [Allow only zero-touch enrollment for Android](#allow-only-zero-touch-enrollment-for-android)
-- [Public IP and location for iOS, iPadOS, and tvOS hosts](#public-ip-and-location-for-ios-ipados-and-tvos-hosts)
+- [Enroll Apple TVs](#enroll-apple-tvs)
+- [Public IP and location for mobile hosts and Apple TVs](#public-ip-and-location-for-mobile-hosts-and-apple-tvs)
 - [Per-app VPN for iOS and iPadOS apps](#per-app-vpn-for-ios-and-ipados-apps)
+
+### Windows zero-touch without Autopilot
+
+IT admins can now ship a new Windows computer straight to an end user, without Windows Autopilot or Microsoft Entra ID. The end user turns it on, connects to Wi-Fi, and signs in with your identity provider (IdP), such as Okta or Google Workspace. Fleet installs their software before they reach the desktop.
+
+To get computers ready, add a provisioning package and an `Unattend.xml` file, or have your OEM or partner do it. To set up a computer again for a new end user, select **Actions > Reset** on its **Host details** page. This is a Fleet Premium feature.
+
+Learn how in the [Windows zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
+
+GitHub issue: [#57796](https://github.com/fleetdm/fleet/issues/57796)
 
 ### Install Microsoft Store apps on Windows
 
@@ -28,43 +40,53 @@ Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-s
 
 GitHub issue: [#43493](https://github.com/fleetdm/fleet/issues/43493)
 
-### Enroll Apple TVs
+### A better Windows lock
 
-IT admins can now enroll Apple TVs to Fleet. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts. From there, you can deploy configuration profiles, enforce OS updates, and install App Store (VPP) apps.
+IT admins can now lock a Windows host without stranding remote end users after the unlock. Before, Fleet's lock turned off cached logins, so remote end users with an Active Directory account couldn't sign in until their computer reached a domain controller.
 
-Each Apple Business token has a tvOS default fleet, and there's a new built-in **tvOS** label. Fleet refetches vitals and installed apps over MDM every hour, or when you select **Refetch**. Apple TVs enroll without end user authentication, even in fleets that require it, because tvOS can't complete it during Setup Assistant. In GitOps, use `controls.tvos_updates` for OS updates and `org_settings.mdm.apple_business[].tvos_fleet` for the default fleet. This is a Fleet Premium feature.
+Now, the lock blocks all sign-ins with Windows' "deny log on" policies and restarts the host. Unlock puts the previous settings back, and end users can sign in right away.
 
-Before you upgrade, check the compatibility notes in [Changes that may require action](#changes-that-may-require-action). Learn more in the [Enroll hosts guide](https://fleetdm.com/guides/enroll-hosts).
+Learn more in [How Fleet 5.1.0 changes Windows lock](https://fleetdm.com/articles/how-fleet-locks-windows-hosts-now).
 
-GitHub issue: [#38791](https://github.com/fleetdm/fleet/issues/38791)
+GitHub issue: [#52076](https://github.com/fleetdm/fleet/issues/52076)
 
 ### Allow only zero-touch enrollment for Android
 
 IT admins can now make sure only company-owned Android devices enroll. When the new setting is on, Fleet blocks fully managed enrollment with the QR code and work profile enrollment. Only devices that enroll through Android zero-touch can enroll.
 
-Turn it on in the Fleet UI (TODO: confirm the UI path), or set `controls.only_allow_android_zero_touch_enrollment` to `true` in GitOps. The API setting is `mdm.only_allow_android_zero_touch_enrollment` in `PATCH /api/v1/fleet/config`. When it's on, Fleet adds activities when the setting is enabled or disabled.
+Go to **Settings > Organization settings > Advanced** and turn on **Allow only Android zero-touch enrollments**. In GitOps, set `controls.only_allow_android_zero_touch_enrollment` to `true` in `default.yml`. The setting applies to all fleets, and hosts that are already enrolled stay enrolled. This is a Fleet Premium feature.
 
-Learn more in the [Android zero-touch enrollment guide](https://fleetdm.com/guides/android-zero-touch-enrollment).
+Learn more in the [Android zero-touch enrollment guide](https://fleetdm.com/guides/android-zero-touch-enrollment#allow-only-android-zero-touch-enrollments).
 
 GitHub issue: [#56446](https://github.com/fleetdm/fleet/issues/56446)
 
-### Public IP and location for iOS, iPadOS, and tvOS hosts
+### Enroll Apple TVs
 
-IT admins who manage iPhones, iPads, and Apple TVs across several offices can now see where each host is connecting from. Fleet shows the public IP address and location on the **Host details** page and returns `public_ip` and `geolocation` from `GET /api/v1/fleet/hosts` and `GET /api/v1/fleet/hosts/:id`.
+IT admins can now enroll Apple TVs to Fleet. Apple TVs assigned to Fleet in Apple Business enroll automatically and appear as `tvos` hosts. From there, you can deploy configuration profiles, enforce OS updates, and install App Store (VPP) and `.ipa` apps.
 
-**Location** now links to Google Maps for every platform. If an iOS or iPadOS host reports an exact location (for example, in Lost Mode), the link opens that pin. Otherwise, it searches for the city and state or region shown. The `geolocation` object also has new `source` and `region_iso` fields. Android support is coming in a later release.
+Each Apple Business token has a tvOS default fleet, and there's a new built-in **tvOS** label. Fleet refetches vitals and installed apps over MDM every hour, or when you select **Refetch**. Apple TVs enroll without end user authentication, even in fleets that require it, because tvOS can't complete it during Setup Assistant. In GitOps, use `controls.tvos_updates` for OS updates and `org_settings.mdm.apple_business[].tvos_fleet` for the default fleet. This is a Fleet Premium feature.
 
-Learn more in the REST API docs (TODO: confirm the link).
+Before you upgrade, check the compatibility notes in [Changes that may require action](#changes-that-may-require-action). Learn more in the [Apple TV guide](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
 
-GitHub issue: [#58204](https://github.com/fleetdm/fleet/issues/58204)
+GitHub issue: [#38791](https://github.com/fleetdm/fleet/issues/38791)
+
+### Public IP and location for mobile hosts and Apple TVs
+
+IT admins who manage devices across several offices can now see where each iPhone, iPad, Android device, and Apple TV is connecting from. Fleet shows the public IP address and location on the **Host details** page and returns `public_ip` and `geolocation` in the API. Android hosts need Fleet's Android agent. Location requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip).
+
+**Location** now links to Google Maps for every platform. If an iOS or iPadOS host reports its exact location in Lost Mode, the link opens that pin. Otherwise, it searches for the city and the state or region shown. The `geolocation` object also has new `source` and `region_iso` fields.
+
+Learn more in the [REST API docs](https://fleetdm.com/docs/rest-api/rest-api#get-host).
+
+GitHub issues: [#58204](https://github.com/fleetdm/fleet/issues/58204), [#56095](https://github.com/fleetdm/fleet/issues/56095)
 
 ### Per-app VPN for iOS and iPadOS apps
 
-IT admins can now set up per-app VPN for iOS and iPadOS App Store (VPP) and `.ipa` apps. In the app's install command, set `VPNUUID` under `Attributes` to point to the VPN configuration profile that holds the per-app VPN settings.
+IT admins can now set up per-app VPN for iOS and iPadOS App Store (VPP) and `.ipa` apps. In the app's **Configuration**, set `VPNUUID` under `Command` > `Attributes` to the `VPNUUID` in the configuration profile that holds the per-app VPN settings.
 
-You can also set `ManagementFlags` to `0` in the install command. The app then stays on the device after unenrollment, so end users keep their personal data.
+You can also set `ManagementFlags` to `0` under `Command`. On company-owned hosts, the app then stays on the device after it unenrolls. On personal (BYOD) hosts, Apple always removes managed apps.
 
-Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps) (TODO: confirm the section link).
+Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#managed-configuration).
 
 GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 
@@ -72,9 +94,12 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 
 ### Changes that may require action
 
-- Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you don't have one, generate one with `openssl rand -base64 32` and add it before you upgrade. If you do, keep using it. This breaking change ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
+- Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you don't have one, generate one with `openssl rand -base64 32` and add it before you upgrade. If you do, keep using it. If you run `fleet prepare db` in a separate job, give that job the same key. This breaking change ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
 - If an iOS, iPadOS, or tvOS app's configuration has `Command` as its only root key, Fleet now reads it as [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp3). If you saved a configuration like this before 5.1 for an app that uses its own `Command` key, the app installs without its configuration, usually with no error. To fix it, put the whole old configuration, including its `Command` key, under `Command` > `Configuration` and save it again.
-- TODO
+- If you reinstall Windows on a host and enroll it again through Microsoft Entra, you may now need to [delete the host in Fleet](https://fleetdm.com/guides/delete-and-re-enroll-hosts) first. This breaking change affects hosts that enrolled through fleetd, or through Entra before Fleet 4.94.0 or without the `deviceid` claim. Hosts you wiped from Fleet aren't affected. Neither are hosts registered in Autopilot and synced to Fleet through Microsoft Graph, when Entra sends the `deviceid` claim. This also ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility).
+- If you use Microsoft Entra conditional access for Windows hosts, update fleetd to 1.66.0 or later on those hosts. Until you do, Fleet doesn't report their compliance to Entra.
+- If you list apps under `app_store_apps` in GitOps without a `platform`, Fleet now also adds the tvOS version when the app supports it, unless `self_service` is on. To keep an app off Apple TVs, list it once for each `platform` you want.
+- If you have a label named "tvOS", Fleet renames it to "tvOS 2" during the upgrade, because "tvOS" is now a built-in label. If you use GitOps, update the name in your YAML.
 
 ### TODO
 
@@ -91,6 +116,6 @@ Visit our [Upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in
 <meta name="category" value="releases">
 <meta name="authorFullName" value="Luke Heath">
 <meta name="authorGitHubUsername" value="lukeheath">
-<meta name="publishedOn" value="2026-12-28">
-<meta name="articleTitle" value="Fleet 5.1.0 | Microsoft Store apps on Windows, Apple TV enrollment, zero-touch-only Android enrollment, and more...">
+<meta name="publishedOn" value="2027-01-04">
+<meta name="articleTitle" value="Fleet 5.1.0 | Windows zero-touch without Autopilot, Microsoft Store apps, Apple TV enrollment, and more...">
 <meta name="articleImageUrl" value="../website/assets/images/articles/fleet-5.1.0-1600x900@2x.png">
