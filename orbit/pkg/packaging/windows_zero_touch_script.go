@@ -95,6 +95,7 @@ rem An answer file already there, like an OEM's, is put back if replacing it fai
 if exist "%ANSWER%" copy /y "%ANSWER%" "%BACKUP%" > "%LOG%" 2>&1 || goto copy_failed
 set COPYING_ANSWER=1
 copy /y "%SOURCE%{{unattend}}" "%ANSWER%" > "%LOG%" 2>&1 || goto copy_failed
+del /f /q "%BACKUP%" >nul 2>&1
 
 echo.
 echo Success!
@@ -119,13 +120,13 @@ echo {{specialized}}
 exit /b 1
 
 :no_windows
+call :count_internal_disks
+rem On a localized WinPE, diskpart's output can't be read here: the likelier message is then the better one.
+if %ENGLISH%==1 if %INTERNAL%==0 goto no_disk
 rem Windows on a drive BitLocker locked can't be found. Windows' error for such a drive names BitLocker.
 set "LOCKED="
 for %%D in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined LOCKED call :check_locked %%D
 if defined LOCKED goto locked
-call :count_internal_disks
-rem On a localized WinPE, diskpart's output can't be read here: the likelier message is then the better one.
-if %ENGLISH%==1 if %INTERNAL%==0 goto no_disk
 echo No Windows installation found. Install Windows first, then try again.
 exit /b 1
 
@@ -150,6 +151,7 @@ del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\{{ppkg}}" >nul 2>&1
 if %COPYING_ANSWER%==1 if exist "%BACKUP%" copy /y "%BACKUP%" "%ANSWER%" >nul 2>&1
 if %COPYING_ANSWER%==1 if not exist "%BACKUP%" del /f /q "%ANSWER%" >nul 2>&1
 find "<Description>{{description}}</Description>" "%ANSWER%" >nul 2>&1 && del /f /q "%ANSWER%" >nul 2>&1
+del /f /q "%BACKUP%" >nul 2>&1
 echo Failed to copy zero-touch files to %TARGET%:.
 type "%LOG%"
 exit /b 1
