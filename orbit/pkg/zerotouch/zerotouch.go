@@ -95,7 +95,8 @@ const (
 	reportRetryMinDelay = 10 * time.Second
 	reportRetryMaxDelay = 10 * time.Minute
 	// keptReportGiveUp is how long a reset that kept the device's accounts keeps trying to tell Fleet of a moved MDM enrollment.
-	// Fleet answers 400 until it links the new enrollment to the host, which can take until the host's next check-in.
+	// Fleet answers 400 until it links the new enrollment to the host: it asks for a refetch to link it, normally minutes, and if
+	// that fails, links it at the host's next detail queries (osquery_detail_update_interval, 1 hour by default).
 	keptReportGiveUp = time.Hour
 
 	// An MDM enrollment as the setup account that failed is tried again after a growing delay.
@@ -148,7 +149,7 @@ type State struct {
 	CompletedReported bool `json:"completed_reported,omitempty"`
 	// FailedReported is set once Fleet knows setup failed, so it canceled the steps still pending.
 	FailedReported bool `json:"failed_reported,omitempty"`
-	// BoundEnrollmentID is the Windows MDM enrollment fleetd moved to SYSTEM and reported to Fleet.
+	// BoundEnrollmentID is the Windows MDM enrollment fleetd moved to SYSTEM and reported to Fleet, or stopped reporting.
 	BoundEnrollmentID string `json:"bound_enrollment_id,omitempty"`
 	// MovedEnrollmentID is the Windows MDM enrollment fleetd found on SYSTEM or moved there, saved before Fleet is told: a report
 	// that didn't get through is retried after a restart, and a power loss that undoes the move is caught.
@@ -928,6 +929,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseDone:
 		return r.finish(cfg, received)
 	case PhaseInactive:
+		r.moveEnrollmentAgain()
 		return r.cleanUp()
 	default:
 		// A phase this fleetd doesn't know, saved by a newer one before a downgrade: it can't resume setup, and leaving
@@ -1774,8 +1776,9 @@ func (r *Runner) keepsSetupAccount() bool {
 	if r.mdmEnrollment != nil {
 		return true
 	}
-	// A finished setup that never moved an enrollment has none to move now (see moveEnrollmentAgain).
-	if r.state.Phase == PhaseInactive || (r.state.Finished && r.movedEnrollment() == "") {
+	// A finished setup, or a reset that kept the accounts, that never moved an enrollment has none to move now (see
+	// moveEnrollmentAgain).
+	if (r.state.Finished || r.state.Phase == PhaseInactive) && r.movedEnrollment() == "" {
 		return false
 	}
 	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1784,7 +1787,7 @@ func (r *Runner) keepsSetupAccount() bool {
 		return true
 	}
 	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until that enrollment moved.
-	if r.state.Finished {
+	if r.state.Finished || r.state.Phase == PhaseInactive {
 		return asSetupAccount
 	}
 	if r.state.Phase == PhaseDone {
@@ -2013,7 +2016,7 @@ func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 		var onSystem bool
 		if onSystem, err = r.sys.MDMEnrollmentOnSystem(); err == nil && !onSystem {
 			log.Info().Msg("windows zero-touch: the moved mdm enrollment is gone, not reporting it")
-			r.forgetMovedEnrollment()
+			r.stopReportingMovedEnrollment()
 			return true
 		}
 	}
@@ -2024,18 +2027,18 @@ func (r *Runner) moveSetupAccountEnrollment(now time.Time) bool {
 	if r.reportMovedEnrollment(now) {
 		return true
 	}
-	// By then a power loss can't undo the move, so the setup account doesn't need to stay for it.
 	if !r.reportFailingSince.IsZero() && now.Sub(r.reportFailingSince) >= keptReportGiveUp {
 		log.Error().Msg("windows zero-touch: gave up telling Fleet that the mdm enrollment moved to system")
-		r.forgetMovedEnrollment()
+		r.stopReportingMovedEnrollment()
 		return true
 	}
 	return false
 }
 
-// forgetMovedEnrollment stops reporting the moved enrollment.
-func (r *Runner) forgetMovedEnrollment() {
-	r.state.MovedEnrollmentID = ""
+// stopReportingMovedEnrollment stops reporting the moved enrollment. It stays saved as moved, so a power loss that undoes the move
+// is still caught.
+func (r *Runner) stopReportingMovedEnrollment() {
+	r.state.BoundEnrollmentID = r.state.MovedEnrollmentID
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
