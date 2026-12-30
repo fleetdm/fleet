@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>ExtensionIdentifier</key>
+            <string>com.microsoft.azureauthenticator.ssoextension</string>
+            <key>PayloadDisplayName</key>
+            <string>Microsoft Enterprise SSO plug-in</string>
+            <key>PayloadIdentifier</key>
+            <string>com.apple.extensiblesso.4F0C8A6E-2B7D-4C59-9E61-3A8D2F5B7C10</string>
+            <key>PayloadType</key>
+            <string>com.apple.extensiblesso</string>
+            <key>PayloadUUID</key>
+            <string>4F0C8A6E-2B7D-4C59-9E61-3A8D2F5B7C10</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>Type</key>
+            <string>Redirect</string>
+            <key>URLs</key>
+            <array>
+                <string>https://login.microsoftonline.com</string>
+                <string>https://login.microsoft.com</string>
+                <string>https://sts.windows.net</string>
+                <string>https://login.partner.microsoftonline.cn</string>
+                <string>https://login.chinacloudapi.cn</string>
+                <string>https://login.microsoftonline.us</string>
+                <string>https://login-us.microsoftonline.com</string>
+            </array>
+        </dict>
+    </array>
+    <key>PayloadDisplayName</key>
+    <string>Microsoft Enterprise SSO plug-in</string>
+    <key>PayloadIdentifier</key>
+    <string>com.fleetdm.microsoft-enterprise-sso.8B2E5D71-6C3A-4F9E-A1D4-7E0B9C2F6A35</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>8B2E5D71-6C3A-4F9E-A1D4-7E0B9C2F6A35</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>
