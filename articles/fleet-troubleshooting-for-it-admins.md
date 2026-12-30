@@ -29,10 +29,12 @@ Fleetd will send stdout/stderr logs to the following directories:
 - Windows: `C:\Windows\system32\config\systemprofile\AppData\Local\FleetDM\Orbit\Logs\orbit-osquery.log` (the log file is rotated).
 - Linux: Orbit and osqueryd stdout/stderr output is sent to syslog (`/var/log/syslog` on Debian systems, `/var/log/messages` on CentOS, and `journalctl -u orbit` on Fedora and Arch).
 
-If the `logger_path` agent configuration is set to `filesystem`, fleetd will send osquery's "result" and "status" logs to the following directories:
+By default, fleetd also writes osquery's "result" and "status" logs to the following directories:
 - macOS: `/opt/orbit/osquery_log`
 - Windows: `C:\Program Files\Orbit\osquery_log`
 - Linux: `/opt/orbit/osquery_log`
+
+If the logs aren't there, check whether the directory was changed with [`logger_path`](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) in agent options or `ORBIT_OSQUERY_LOG_PATH` on the host.
 
 The Fleet Desktop log files can be found in the following directories depending on the platform:
 
