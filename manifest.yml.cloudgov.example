@@ -25,6 +25,8 @@ applications:
     FLEET_REDIS_USE_TLS: true
     FLEET_SERVER_TLS: false
     FLEET_REDIS_CONNECT_RETRY_ATTEMPTS: 3
+    # Required. Generate with: openssl rand -base64 32
+    FLEET_SERVER_PRIVATE_KEY: <your_private_key>
     # FLEET_FIREHOSE_STATUS_STREAM: FALSE
     # FLEET_FIREHOSE_RESULT_STREAM: 
     # FLEET_FIREHOSE_REGION:
