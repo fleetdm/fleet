@@ -42,6 +42,52 @@ func TestEnsureBootUnsealProtector(t *testing.T) {
 	}
 }
 
+// fakeRecoveryVolume is a volume whose recovery password protectors are recoveryIDs.
+type fakeRecoveryVolume struct {
+	recoveryIDs []string
+	listErr     error
+	readErr     error
+}
+
+func (f fakeRecoveryVolume) getKeyProtectorIDs(protectorType int32) ([]string, error) {
+	if protectorType != KeyProtectorTypeNumericalPassword {
+		return nil, nil
+	}
+	return f.recoveryIDs, f.listErr
+}
+
+func (f fakeRecoveryVolume) getNumericalPassword(protectorID string) (string, error) {
+	return "password of " + protectorID, f.readErr
+}
+
+func TestSoleRecoveryPassword(t *testing.T) {
+	wmiErr := errors.New("WMI unavailable")
+
+	for _, tc := range []struct {
+		name    string
+		volume  fakeRecoveryVolume
+		want    string
+		wantErr bool
+	}{
+		{name: "the only recovery password is returned", volume: fakeRecoveryVolume{recoveryIDs: []string{"{a}"}}, want: "password of {a}"},
+		{name: "no recovery password", volume: fakeRecoveryVolume{}},
+		// Fleet holds one key per host, so it can't tell which of several the server has.
+		{name: "several recovery passwords", volume: fakeRecoveryVolume{recoveryIDs: []string{"{a}", "{b}"}}},
+		{name: "an unreadable protector list", volume: fakeRecoveryVolume{listErr: wmiErr}, wantErr: true},
+		{name: "an unreadable recovery password", volume: fakeRecoveryVolume{recoveryIDs: []string{"{a}"}, readErr: wmiErr}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := soleRecoveryPassword(tc.volume)
+			if tc.wantErr {
+				require.ErrorIs(t, err, wmiErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // fakePINVolume is an in-memory protector list for setTPMAndPINProtector.
 type fakePINVolume struct {
 	status     *EncryptionStatus

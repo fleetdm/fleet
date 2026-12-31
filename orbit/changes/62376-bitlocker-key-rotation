@@ -1,0 +1,1 @@
+- Fixed fleetd on Windows replacing the BitLocker recovery key about every 5 minutes after the disk finished encrypting. When Fleet already holds a working recovery key, fleetd now sends the key the disk has instead of rotating it, and Fleet refetches the host so its disk encryption status is verified sooner.

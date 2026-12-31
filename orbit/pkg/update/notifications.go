@@ -549,6 +549,9 @@ type execHasBootUnsealProtectorFunc func(volumeID string) (bool, error)
 // execHasRecoveryPasswordFunc reports whether the volume has a 48-digit recovery password protector.
 type execHasRecoveryPasswordFunc func(volumeID string) (bool, error)
 
+// execGetRecoveryKeyFunc returns the volume's recovery key, or an empty string when it doesn't have exactly one.
+type execGetRecoveryKeyFunc func(volumeID string) (string, error)
+
 // execAddTPMProtectorFunc adds a TPM-only protector.
 type execAddTPMProtectorFunc func(volumeID string) error
 
@@ -601,6 +604,9 @@ type windowsMDMBitlockerConfigReceiver struct {
 	// execRotateRecoveryKeyFn rotates the recovery key on an already-encrypted volume.
 	execRotateRecoveryKeyFn execRotateRecoveryKeyFunc
 
+	// execGetRecoveryKeyFn reads the recovery key a volume already has.
+	execGetRecoveryKeyFn execGetRecoveryKeyFunc
+
 	// execResumeConversionFn resumes a paused conversion. Set by the middleware from the COMWorker, or overridden in tests.
 	execResumeConversionFn execResumeConversionFunc
 
@@ -636,6 +642,7 @@ func ApplyWindowsMDMBitlockerFetcherMiddleware(
 		execEncryptVolumeFn:          comWorker.EncryptVolume,
 		execGetEncryptionStatusFn:    comWorker.GetEncryptionStatus,
 		execRotateRecoveryKeyFn:      comWorker.RotateRecoveryKey,
+		execGetRecoveryKeyFn:         comWorker.GetRecoveryKey,
 		execResumeConversionFn:       comWorker.ResumeConversion,
 		execHasBootUnsealProtectorFn: comWorker.HasBootUnsealProtector,
 		execHasRecoveryPasswordFn:    comWorker.HasRecoveryPassword,
@@ -671,7 +678,7 @@ func (w *windowsMDMBitlockerConfigReceiver) Run(cfg *fleet.OrbitConfig) error {
 		if w.mu.TryLock() {
 			defer w.mu.Unlock()
 
-			w.attemptBitlockerEncryption()
+			w.attemptBitlockerEncryption(cfg.Notifications.BitLockerKeyEscrowed)
 		}
 		return nil
 	}
@@ -783,8 +790,8 @@ const protectionSuccessBackoff = 5 * time.Minute
 
 // encryptionSuccessBackoff is how long the agent waits after a successful encryption, rotation, or escrow. It exists
 // only so that a server request built from a read taken before the escrow landed does not make the agent rotate a
-// second time and churn the volume's protectors. The server stops asking as soon as it sees the escrowed key, so this
-// does not need to be long.
+// second time and churn the volume's protectors, so it does not need to be long. The server keeps asking until osquery
+// reports the volume as encrypted.
 const encryptionSuccessBackoff = 5 * time.Minute
 
 const (
@@ -962,7 +969,9 @@ func (w *windowsMDMBitlockerConfigReceiver) reportProtectionOutcome(outcome flee
 	}
 }
 
-func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption() {
+// attemptBitlockerEncryption encrypts the volume, or escrows the recovery key of one that is already encrypted.
+// keyEscrowed is whether the server says it already holds a working recovery key for the host.
+func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption(keyEscrowed bool) {
 	if now := time.Now(); now.Before(w.encryptionRetryAfter) {
 		log.Info().Msgf("skipped BitLocker encryption, next attempt after %s", w.encryptionRetryAfter.Format(time.RFC3339))
 		return
@@ -1043,6 +1052,9 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption() {
 	// protector, removes old ones, and escrows the new key. This matches how other MDMs
 	// handle pre-encrypted disks.
 	if encryptionStatus.ConversionStatus == bitlocker.ConversionStatusFullyEncrypted {
+		if keyEscrowed && w.sendCurrentRecoveryKey(targetVolume) {
+			return
+		}
 		log.Debug().Msg("disk is already encrypted, rotating recovery key")
 
 		recoveryKey, err := w.execRotateRecoveryKeyFn(targetVolume)
@@ -1095,6 +1107,28 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption() {
 
 	w.pendingRecoveryKey = ""
 	w.encryptionRetryAfter = time.Now().Add(encryptionSuccessBackoff)
+}
+
+// sendCurrentRecoveryKey sends the server the recovery key that a fully encrypted volume already has, in place of a
+// rotation. The server keeps its key and requests a refetch when the two match, and stores this one when they don't.
+// It returns false when the volume doesn't have exactly one recovery password, which only a rotation fixes.
+func (w *windowsMDMBitlockerConfigReceiver) sendCurrentRecoveryKey(volume string) bool {
+	recoveryKey, err := w.execGetRecoveryKeyFn(volume)
+	if err != nil {
+		// Fleet holds a working key, so a failed read is no reason to replace it.
+		log.Error().Err(err).Msgf("could not read the recovery key of %s, will retry", volume)
+		return true
+	}
+	if recoveryKey == "" {
+		return false
+	}
+	if err := w.updateFleetServer(recoveryKey, nil); err != nil {
+		log.Error().Err(err).Msg("could not send the volume's recovery key to Fleet, will retry")
+		return true
+	}
+	log.Info().Msgf("%s is fully encrypted, sent Fleet the recovery key it already has", volume)
+	w.encryptionRetryAfter = time.Now().Add(encryptionSuccessBackoff)
+	return true
 }
 
 // getEncryptionStatusForVolume retrieves the encryption status for a specific volume.

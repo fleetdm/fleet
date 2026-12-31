@@ -1859,10 +1859,11 @@ func (s *integrationMDMTestSuite) TestBitLockerEnforcementNotifications() {
 	ctx := context.Background()
 	windowsHost := createOrbitEnrolledHost(t, "windows", t.Name(), s.ds)
 
-	checkNotification := func(want bool) {
+	checkNotification := func(want bool) fleet.OrbitConfigNotifications {
 		resp := fleet.OrbitGetConfigResponse{}
 		s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *windowsHost.OrbitNodeKey)), http.StatusOK, &resp)
 		require.Equal(t, want, resp.Notifications.EnforceBitLockerEncryption)
+		return resp.Notifications
 	}
 
 	// notification is false by default
@@ -1899,7 +1900,7 @@ func (s *integrationMDMTestSuite) TestBitLockerEnforcementNotifications() {
 
 	// host has disk encryption off, gets the notification
 	require.NoError(t, s.ds.SetOrUpdateHostDisksEncryption(context.Background(), windowsHost.ID, false, nil))
-	checkNotification(true)
+	require.False(t, checkNotification(true).BitLockerKeyEscrowed)
 
 	// host has disk encryption on, we don't have disk encryption info. Gets the notification
 	require.NoError(t, s.ds.SetOrUpdateHostDisksEncryption(context.Background(), windowsHost.ID, true, nil))
@@ -1967,6 +1968,10 @@ func (s *integrationMDMTestSuite) TestBitLockerEnforcementNotifications() {
 	err = s.ds.SetHostsDiskEncryptionKeyStatus(ctx, []uint{windowsHost.ID}, true, time.Now())
 	require.NoError(t, err)
 	checkNotification(false)
+
+	// osquery reports the disk as not encrypted while Fleet holds a working key. Gets the notification, and is told about the key
+	require.NoError(t, s.ds.SetOrUpdateHostDisksEncryption(ctx, windowsHost.ID, false, nil))
+	require.True(t, checkNotification(true).BitLockerKeyEscrowed)
 }
 
 func (s *integrationMDMTestSuite) TestHostDiskEncryptionKey() {
@@ -2101,6 +2106,25 @@ func (s *integrationMDMTestSuite) TestHostDiskEncryptionKey() {
 	require.NoError(t, err)
 	require.Equal(t, "DEF", decrypted)
 
+	// the key Fleet already holds is not stored again: no new activity, only a refetch to pick up the finished encryption
+	require.NoError(t, s.ds.UpdateHostRefetchRequested(ctx, host.ID, false))
+	s.Do("POST", "/api/fleet/orbit/disk_encryption_key", fleet.OrbitPostDiskEncryptionKeyRequest{
+		OrbitNodeKey:  *host.OrbitNodeKey,
+		EncryptionKey: []byte("DEF"),
+	}, http.StatusNoContent)
+	unchanged, err := s.ds.GetHostDiskEncryptionKey(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, hdek.Base64Encrypted, unchanged.Base64Encrypted)
+	require.Equal(t, hdek.UpdatedAt, unchanged.UpdatedAt)
+	for _, activity := range s.listActivities() {
+		if activity.Type == escrowKeyActivity.ActivityName() {
+			require.LessOrEqual(t, activity.ID, seenEscrowKeyActivityID, "an unchanged key must not add an escrow activity")
+		}
+	}
+	hostAfter, err := s.ds.Host(ctx, host.ID)
+	require.NoError(t, err)
+	require.True(t, hostAfter.RefetchRequested)
+
 	// report host disks as encrypted
 	err = s.ds.SetOrUpdateHostDisksEncryption(ctx, host.ID, true, nil)
 	require.NoError(t, err)
@@ -2186,6 +2210,19 @@ func (s *integrationMDMTestSuite) TestHostDiskEncryptionKey() {
 		require.Equal(t, escrowKeyActivity.HostID, host.ID)
 		require.Equal(t, escrowKeyActivity.HostDisplayName, host.DisplayName())
 	})
+
+	// after a reported error, the key Fleet holds is stored again, which is what clears the error
+	s.Do("POST", "/api/fleet/orbit/disk_encryption_key", fleet.OrbitPostDiskEncryptionKeyRequest{
+		OrbitNodeKey: *host.OrbitNodeKey,
+		ClientError:  "fail",
+	}, http.StatusNoContent)
+	s.Do("POST", "/api/fleet/orbit/disk_encryption_key", fleet.OrbitPostDiskEncryptionKeyRequest{
+		OrbitNodeKey:  *host.OrbitNodeKey,
+		EncryptionKey: []byte("NEW-KEY-2"),
+	}, http.StatusNoContent)
+	hdek, err = s.ds.GetHostDiskEncryptionKey(ctx, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, hdek.ClientError)
 }
 
 func (s *integrationMDMTestSuite) checkMDMDiskEncryptionSummaries(t *testing.T, teamID *uint, expectedSummary fleet.MDMDiskEncryptionSummary) {
