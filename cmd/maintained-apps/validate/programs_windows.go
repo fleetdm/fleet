@@ -104,10 +104,6 @@ func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery stri
 		executables = append(executables, path)
 	}
 	slices.Sort(executables)
-	var existing []string
-	for _, exe := range before.executables {
-		existing = append(existing, exe.path)
-	}
 
 	targets, err := startMenuTargets(ctx)
 	if err != nil {
@@ -124,7 +120,7 @@ func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery stri
 	slices.Sort(opened)
 
 	logger.DebugContext(ctx, "Programs the installer added", "executables", executables, "start_menu", opened)
-	return checkOpenQuery(ctx, logger, openQuery, executables, existing, opened)
+	return checkOpenQuery(ctx, logger, openQuery, executables, opened)
 }
 
 // TargetPath of an advertised MSI shortcut is an icon in C:\Windows\Installer, so ask

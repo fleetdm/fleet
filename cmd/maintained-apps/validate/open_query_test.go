@@ -5,13 +5,44 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
+	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 )
+
+// runQueriesInSQLite replaces osqueryi with SQLite, the engine that osquery runs queries in.
+func runQueriesInSQLite(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	original := runOsqueryi
+	t.Cleanup(func() {
+		runOsqueryi = original
+		require.NoError(t, db.Close())
+	})
+	runOsqueryi = func(ctx context.Context, query string) ([]byte, error) {
+		rows, err := db.QueryContext(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		result := []struct{}{}
+		for rows.Next() {
+			result = append(result, struct{}{})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return json.Marshal(result)
+	}
+}
 
 func TestCheckOpenQuery(t *testing.T) {
 	const (
@@ -24,24 +55,12 @@ func TestCheckOpenQuery(t *testing.T) {
 		return fmt.Sprintf("SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = '%s');", name)
 	}
 
-	// Stands in for osquery: a row when the stand-in table lacks the name the query looks for.
-	original := runOsqueryi
-	t.Cleanup(func() { runOsqueryi = original })
-	runOsqueryi = func(_ context.Context, q string) ([]byte, error) {
-		table, shipped, ok := strings.Cut(q, ") SELECT 1 WHERE")
-		require.True(t, ok, q)
-		name := strings.Split(shipped, "'")[1]
-		if strings.Contains(strings.ToLower(table), "('"+name+"',") {
-			return []byte("[]"), nil
-		}
-		return []byte(`[{"1":"1"}]`), nil
-	}
+	runQueriesInSQLite(t)
 
 	for _, tc := range []struct {
 		name         string
 		query        string
 		added        []string
-		existing     []string
 		startMenu    []string
 		errIs        error
 		errContains  string
@@ -54,12 +73,11 @@ func TestCheckOpenQuery(t *testing.T) {
 		{name: "no name matches and nothing to open", query: query("libreoffice.exe"), added: []string{helper, unins}, startMenu: []string{unins}, logsContains: "isn't in the Start menu"},
 		{name: "matches only a helper", query: query("gengal.exe"), added: []string{helper, soffice}, startMenu: []string{soffice}, errIs: errOpenQueryNotOpened, errContains: "but not one the Start menu opens (" + soffice},
 		{name: "nothing installed", query: query("soffice.exe"), errIs: errOpenQueryNotChecked, errContains: "didn't add any programs"},
-		{name: "already installed", query: query("soffice.exe"), added: []string{helper}, existing: []string{soffice}, startMenu: []string{helper}, errIs: errOpenQueryNotChecked, errContains: "there before the install"},
 		{name: "no query", added: []string{soffice}, errContains: "no open query"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			err := checkOpenQuery(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), tc.query, tc.added, tc.existing, tc.startMenu)
+			err := checkOpenQuery(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), tc.query, tc.added, tc.startMenu)
 			if tc.errContains != "" {
 				require.ErrorContains(t, err, tc.errContains)
 				if tc.errIs != nil {
@@ -88,6 +106,70 @@ func TestIsOpenQueryException(t *testing.T) {
 
 	for slug := range openQueryExceptions {
 		require.FileExists(t, "../../../ee/maintained-apps/outputs/"+slug+".json")
+	}
+}
+
+func TestOpenQueryMatches(t *testing.T) {
+	runQueriesInSQLite(t)
+
+	const byFolder = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('launcher.exe','launcher_x64.exe') AND LOWER(path) LIKE '%\devolutions\launcher\%');`
+	const byPrefix = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) LIKE 'electrum%');`
+	const byApostrophe = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'bob''s.exe');`
+
+	manyPrograms := make([]string, 1000)
+	for i := range manyPrograms {
+		manyPrograms[i] = fmt.Sprintf(`C:\Program Files\Big Suite\bin\tool%04d.exe`, i)
+	}
+
+	for _, tc := range []struct {
+		name        string
+		query       string
+		executables []string
+		matches     bool
+	}{
+		{"folder", byFolder, []string{`C:\Program Files\Devolutions\Launcher\Launcher.exe`}, true},
+		{"same name in another folder", byFolder, []string{`C:\Program Files\Rockstar Games\Launcher\Launcher.exe`}, false},
+		{"another name in the folder", byFolder, []string{`C:\Program Files\Devolutions\Launcher\Updater.exe`}, false},
+		{"prefix", byPrefix, []string{`C:\Program Files (x86)\Electrum\electrum-4.6.2.exe`}, true},
+		{"prefix in the middle of the name", byPrefix, []string{`C:\Electrum\run-electrum.exe`}, false},
+		{"apostrophe", byApostrophe, []string{`C:\Bob's Apps\Bob's.exe`}, true},
+		{"apostrophe in another program", byFolder, []string{`C:\Bob's Apps\Bob's.exe`}, false},
+		{"last of several tables", byPrefix, append(slices.Clone(manyPrograms), `C:\Electrum\electrum.exe`), true},
+		{"none of several tables", byPrefix, manyPrograms, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			matches, err := openQueryMatches(t.Context(), tc.query, tc.executables)
+			require.NoError(t, err)
+			require.Equal(t, tc.matches, matches)
+		})
+	}
+}
+
+func TestReportOpenQuery(t *testing.T) {
+	noMatch := fmt.Errorf("%w: details", errOpenQueryNoMatch)
+	for _, tc := range []struct {
+		name           string
+		slug           string
+		err            error
+		failed, warned bool
+		logsContain    []string
+	}{
+		{name: "passed", slug: "libreoffice/windows"},
+		{name: "wrong name", slug: "libreoffice/windows", err: noMatch, failed: true, logsContain: []string{"level=ERROR", "Open query check failed", "Set open_process_names"}},
+		{name: "query error", slug: "libreoffice/windows", err: errors.New("executing open query"), failed: true, logsContain: []string{"level=ERROR", "Open query check failed"}},
+		{name: "not checked", slug: "libreoffice/windows", err: fmt.Errorf("%w, because", errOpenQueryNotChecked), warned: true, logsContain: []string{"level=WARN"}},
+		{name: "exception", slug: "teamviewer-host/windows", err: noMatch, logsContain: []string{"level=INFO", "expected for this app"}},
+		{name: "exception with another error", slug: "blender/windows", err: noMatch, failed: true, logsContain: []string{"level=ERROR"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			failed, warned := reportOpenQuery(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), tc.slug, tc.err)
+			require.Equal(t, tc.failed, failed)
+			require.Equal(t, tc.warned, warned)
+			for _, want := range tc.logsContain {
+				require.Contains(t, logs.String(), want)
+			}
+		})
 	}
 }
 

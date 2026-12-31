@@ -293,21 +293,10 @@ func run(cfg *Config) error {
 			appLogger.InfoContext(ctx, "Patched query check passed")
 		}
 
-		openQueryFailed := false
-		if err := checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore); err != nil {
-			switch {
-			case isOpenQueryException(ac.Slug, err):
-				appLogger.InfoContext(ctx, fmt.Sprintf("Open query check: expected for this app: %v", err))
-			case errors.Is(err, errOpenQueryNotChecked):
-				appLogger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
-				warnApp()
-			default:
-				appLogger.ErrorContext(ctx, fmt.Sprintf("Open query check failed: %v", err))
-				if errors.Is(err, errOpenQueryNoMatch) || errors.Is(err, errOpenQueryNotOpened) {
-					appLogger.ErrorContext(ctx, openQueryFixHint)
-				}
-				openQueryFailed = true
-			}
+		openQueryFailed, openQueryWarned := reportOpenQuery(ctx, appLogger, ac.Slug,
+			checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore))
+		if openQueryWarned {
+			warnApp()
 		}
 
 		// Uninstall

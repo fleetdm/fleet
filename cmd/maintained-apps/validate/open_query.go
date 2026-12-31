@@ -52,15 +52,35 @@ func isOpenQueryException(slug string, err error) bool {
 	return ok && errors.Is(err, expected)
 }
 
+// reportOpenQuery logs the result of the open query check and returns whether it fails the
+// app or only warns.
+func reportOpenQuery(ctx context.Context, logger *slog.Logger, slug string, err error) (failed, warned bool) {
+	switch {
+	case err == nil:
+		return false, false
+	case isOpenQueryException(slug, err):
+		logger.InfoContext(ctx, fmt.Sprintf("Open query check: expected for this app: %v", err))
+		return false, false
+	case errors.Is(err, errOpenQueryNotChecked):
+		logger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
+		return false, true
+	}
+	logger.ErrorContext(ctx, fmt.Sprintf("Open query check failed: %v", err))
+	if errors.Is(err, errOpenQueryNoMatch) || errors.Is(err, errOpenQueryNotOpened) {
+		logger.ErrorContext(ctx, openQueryFixHint)
+	}
+	return true, false
+}
+
 // maxStandInTableLength keeps the osqueryi command under Windows' 32,767 character limit.
 const maxStandInTableLength = 15_000
 
 var uninstallerRegex = regexp.MustCompile(`(?i)^unins`)
 
 // checkOpenQuery checks that a Windows manifest's open query would notice the app running.
-// added are the programs the installer added or replaced, existing are the ones that were
-// there before, and startMenuTargets are the added ones that the Start menu opens.
-func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, added, existing, startMenuTargets []string) error {
+// added are the programs the installer added or replaced, and startMenuTargets are the ones
+// among them that the Start menu opens.
+func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, added, startMenuTargets []string) error {
 	if strings.TrimSpace(openQuery) == "" {
 		return errors.New("manifest has no open query")
 	}
@@ -84,15 +104,6 @@ func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, 
 			// Command-line tools, drivers, and runtimes have nothing to detect.
 			logger.InfoContext(ctx, fmt.Sprintf("Open query matches none of the %d programs the installer added, and the app isn't in the Start menu: %s", len(added), openQuery))
 			return nil
-		}
-		// An installer keeps files that are already up to date, so the app's own program
-		// might not count as added on a runner image that ships with the app.
-		wasInstalled, err := openQueryMatches(ctx, openQuery, existing)
-		if err != nil {
-			return err
-		}
-		if wasInstalled {
-			return fmt.Errorf("%w, because the open query matches a program that was there before the install: %s", errOpenQueryNotChecked, openQuery)
 		}
 		return fmt.Errorf("%w: the Start menu opens %s: %s", errOpenQueryNoMatch, strings.Join(opened, ", "), openQuery)
 	}
