@@ -4,7 +4,6 @@
 
 * Added Windows zero-touch setup. When fleetd is installed for it during Windows setup, the Windows sign-in screen shows Fleet's sign-in page and setup experience, then lets the end user choose a password for their new local account.
   * Moved the Windows MDM enrollment to the SYSTEM account, so deleting a user profile can't unenroll the device.
-  * Removed the account that `unattend.xml` creates once it's no longer needed.
   * Added a check for fleetd updates before the sign-in page shows. Later updates wait until setup is done, so they don't restart fleetd in the middle of setup.
   * Added Ctrl+Shift+X to go back to the normal Windows sign-in screen.
   * Added support for going through zero-touch again after a device reset from Fleet. fleetd keeps a copy of itself in `C:\Recovery\AutoApply` and reinstalls from it during Windows setup. A reset that keeps the device's user accounts ("Keep my files") sets the device up without zero-touch.
