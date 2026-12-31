@@ -333,10 +333,15 @@ func (s *SetupExperiencer) startSwiftDialog(binaryPath, orgLogo string, startWit
 	return nil
 }
 
+// itemsWait is how long after its start a setup experience with no software isn't taken as finished.
+const itemsWait = time.Minute
+
 // LinuxSetupExperiencer runs the setup experience on Linux hosts.
 type LinuxSetupExperiencer struct {
 	orbitClient OrbitClient
 	rootDir     string
+	// OnFinished, when set, is called when the setup experience is found finished.
+	OnFinished func()
 }
 
 // NewLinuxSetupExperiencer creates a config receiver to run the setup experience on Linux hosts.
@@ -365,7 +370,14 @@ func (s *LinuxSetupExperiencer) Run(_ *fleet.OrbitConfig) error {
 		return err
 	}
 
+	if sinceStart := time.Since(info.TimeInitiated); len(payload.Software) == 0 && sinceStart >= 0 && sinceStart < itemsWait {
+		// Fleet queued software, so an empty status this soon may be a stale read, such as from a read replica.
+		return nil
+	}
 	if setupExperienceDone(payload) {
+		if s.OnFinished != nil {
+			s.OnFinished()
+		}
 		info.TimeFinished = ptr.Time(time.Now())
 		if err := WriteSetupExperienceStatusFile(s.rootDir, info); err != nil {
 			log.Error().Err(err).Msg("write setup experience status file")

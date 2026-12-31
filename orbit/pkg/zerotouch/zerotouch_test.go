@@ -101,6 +101,15 @@ type fakeSystem struct {
 	reloads int
 	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
 	reloadResults []reloadResult
+
+	// awake is set while the runner keeps the computer awake, and awakeLimits are the limits it asked for.
+	awake       bool
+	awakeLimits []time.Duration
+}
+
+func (s *fakeSystem) KeepAwake(limit time.Duration) func() {
+	s.awake, s.awakeLimits = true, append(s.awakeLimits, limit)
+	return func() { s.awake = false }
 }
 
 func (s *fakeSystem) SetupInProgress() (bool, error) {
@@ -320,6 +329,8 @@ type harness struct {
 	componentsRemoved   int
 	componentsRemoveErr error
 	setupPageErr        error
+	// deviceToken is the token in the setup page's URL.
+	deviceToken string
 	// checkForUpdates is fleetd's update check.
 	checkForUpdates func() (bool, error)
 }
@@ -337,7 +348,7 @@ func newHarness(t *testing.T) *harness {
 	active, err := Decide(root, true, sys)
 	require.NoError(t, err)
 	require.True(t, active)
-	h := &harness{t: t, root: root, components: components, sys: sys, client: &fakeClient{}, now: time.Now()}
+	h := &harness{t: t, root: root, components: components, sys: sys, client: &fakeClient{}, now: time.Now(), deviceToken: "token"}
 	h.runner = h.mustNewRunner()
 	return h
 }
@@ -363,7 +374,7 @@ func (h *harness) newRunner() *Runner {
 			if h.setupPageErr != nil {
 				return "", h.setupPageErr
 			}
-			return "https://fleet.example.com/device/token?setup_only=1", nil
+			return "https://fleet.example.com/device/" + h.deviceToken + "?setup_only=1", nil
 		},
 		Restart:          func(string) { h.restarts++ },
 		CheckForUpdates:  h.checkForUpdates,
@@ -1288,11 +1299,20 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h.step()
 	require.Equal(t, []fleet.WindowsZeroTouchStatus{failed, failed}, h.client.results, "reported once it got through")
 
-	// A restart resumes where it was, without reporting again.
+	// The page's URL follows the device token, which expires: the view loads the page again after a restart or a crash.
+	h.deviceToken = "rotated"
+	h.step()
+	require.Equal(t, "https://fleet.example.com/device/rotated?setup_only=1", h.viewConfig().URL)
+
+	// A restart resumes where it was, without reporting again. The broker starts also without the page's URL, for Ctrl+Shift+X.
+	h.setupPageErr = errors.New("read device token: file in use")
+	brokers := len(h.sys.brokers)
+	h.sys.brokers[brokers-1].exited = true
 	h.runner = h.mustNewRunner()
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
 	require.Len(t, h.client.results, 2)
+	require.Len(t, h.sys.brokers, brokers+1)
 
 	// Fleet holds the host again while nobody can sign in: setup starts over at the waiting page.
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
@@ -2816,6 +2836,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 		RequireAllSoftware: true,
 		Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning}},
 	}
+	require.False(t, h.sys.awake, "the computer may sleep at the sign-in page")
 	h.step()
 	h.step()
 	require.Equal(t, 1, h.client.initCalls)
@@ -2831,11 +2852,14 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 	h.now = h.now.Add(10 * time.Hour)
 	h.step()
 	require.Equal(t, PhaseSetup, h.phase())
+	// Asked once per run, with a limit: a setup that can't end doesn't keep the computer awake for good.
+	require.Equal(t, []time.Duration{keepAwakeLimit, keepAwakeLimit}, h.sys.awakeLimits)
 
 	// The time limit counts the time before the restart too.
 	h.now = h.now.Add(time.Hour)
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
+	require.False(t, h.sys.awake)
 }
 
 func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
