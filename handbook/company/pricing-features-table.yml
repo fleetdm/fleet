@@ -517,7 +517,7 @@
 #  ║╣ ║║║╠╣ ║ ║╠╦╝║  ║╣   ║ ║╠═╝║╣ ╠╦╝╠═╣ ║ ║║║║║ ╦  ╚═╗╚╦╝╚═╗ ║ ║╣ ║║║  ║ ║╠═╝ ║║╠═╣ ║ ║╣ ╚═╗
 #  ╚═╝╝╚╝╚  ╚═╝╩╚═╚═╝╚═╝  ╚═╝╩  ╚═╝╩╚═╩ ╩ ╩ ╩╝╚╝╚═╝  ╚═╝ ╩ ╚═╝ ╩ ╚═╝╩ ╩  ╚═╝╩  ═╩╝╩ ╩ ╩ ╚═╝╚═╝
 - industryName: Enforce operating system (OS) updates
-  description: Keep operating systems up to date for macOS, iOS/iPadOS, Windows, and Android (coming soon) devices.
+  description: Keep operating systems up to date for macOS, iOS/iPadOS, Windows, and Android devices.
   documentationUrl: https://fleetdm.com/docs/using-fleet/mdm-macos-updates
   tier: Premium
   jamfProHasFeature: yes
@@ -526,7 +526,7 @@
   productCategories: [Device management,Vulnerability management]
   pricingTableCategories: [Device management]
   waysToUse:
-    - description: Enforce OS updates on macOS, iOS/iPadOS, Windows, and Android (coming soon).
+    - description: Enforce OS updates on macOS, iOS/iPadOS, Windows, and Android.
     - description: Remind end users to update macOS with Nudge.
       moreInfoUrl: https://fleetdm.com/guides/enforce-os-updates-on-macos-with-nudge
     - description: Automatically update Windows after the end user reaches a deadline.
