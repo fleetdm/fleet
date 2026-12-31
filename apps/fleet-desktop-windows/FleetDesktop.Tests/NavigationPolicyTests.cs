@@ -1,0 +1,177 @@
+using System;
+using FleetDesktop;
+using Xunit;
+
+namespace FleetDesktop.Tests;
+
+public class NavigationPolicyTests
+{
+    private const string FleetHost = "fleet.example.com";
+    private const string IdpHost = "idp.example.com";
+    private static readonly Uri Home = new("https://fleet.example.com/device/abc123/self-service");
+
+    public enum Flow
+    {
+        None,
+        Fresh,
+        Expired,
+    }
+
+    /// <summary>A policy pointed at <see cref="Home"/>, with an SSO flow on <see cref="IdpHost"/> in the requested state.</summary>
+    private static (NavigationPolicy Policy, Action<TimeSpan> Advance) NewPolicy(Flow flow)
+    {
+        var now = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var policy = new NavigationPolicy(() => now) { Home = Home };
+        void Advance(TimeSpan by) => now += by;
+        if (flow != Flow.None)
+        {
+            var started = policy.OnNavigationStarting(new Uri($"https://{IdpHost}/login"), isRedirected: true, isUserInitiated: false, FleetHost);
+            Assert.Equal(NavigationAction.Allow, started);
+            Assert.Equal(IdpHost, policy.SsoHost);
+        }
+        if (flow == Flow.Expired) Advance(NavigationPolicy.SsoFlowTimeout + TimeSpan.FromSeconds(1));
+        return (policy, Advance);
+    }
+
+    [Theory]
+    // No SSO flow.
+    [InlineData("Fleet page", "https://fleet.example.com/device/abc123/policies", false, true, FleetHost, Flow.None, NavigationAction.Allow, null)]
+    [InlineData("Fleet host in another case", "https://FLEET.example.com/device/abc123/software",
+        false, true, FleetHost, Flow.None, NavigationAction.Allow, null)]
+    [InlineData("Fleet host over http", "http://fleet.example.com/device/abc123/policies",
+        true, false, FleetHost, Flow.None, NavigationAction.Block, null)]
+    [InlineData("Fleet host on another port", "https://fleet.example.com:8443/device/abc123",
+        false, true, FleetHost, Flow.None, NavigationAction.Block, null)]
+    [InlineData("transparency endpoint", "https://fleet.example.com/api/latest/fleet/device/abc123/transparency", false, true, FleetHost, Flow.None,
+        NavigationAction.OpenTransparency, null)]
+    [InlineData("transparency endpoint over http", "http://fleet.example.com/api/latest/fleet/device/abc123/transparency", false, true, FleetHost,
+        Flow.None, NavigationAction.Block, null)]
+    [InlineData("about:blank", "about:blank", false, false, FleetHost, Flow.None, NavigationAction.Allow, null)]
+    [InlineData("link click to another site", "https://example.org/docs", false, true, FleetHost, Flow.None, NavigationAction.OpenExternal, null)]
+    [InlineData("mailto link", "mailto:it@example.com", false, true, FleetHost, Flow.None, NavigationAction.OpenExternal, null)]
+    [InlineData("file link", "file:///C:/Windows/notepad.exe", false, true, FleetHost, Flow.None, NavigationAction.Block, null)]
+    [InlineData("server redirect to an IdP starts SSO", "https://idp.example.com/sso",
+        true, false, FleetHost, Flow.None, NavigationAction.Allow, IdpHost)]
+    [InlineData("scripted navigation to an IdP starts SSO", "https://IDP.example.com/sso", false, false, FleetHost, Flow.None, NavigationAction.Allow,
+        IdpHost)]
+    [InlineData("Sign in again click with a SAML request starts SSO", "https://idp.example.com/sso?SAMLRequest=abc",
+        false, true, FleetHost, Flow.None,
+        NavigationAction.Allow, IdpHost)]
+    [InlineData("redirect to an IdP over http goes to the browser", "http://idp.example.com/sso", true, false, FleetHost, Flow.None,
+        NavigationAction.OpenExternal, null)]
+    [InlineData("redirect from a stranded external page goes home", "https://idp.example.com/sso", true, false, IdpHost, Flow.None,
+        NavigationAction.GoHome, null)]
+    [InlineData("link click with no page loaded goes home", "https://example.org/docs", false, true, null, Flow.None, NavigationAction.GoHome, null)]
+    // Fresh SSO flow on the IdP host.
+    [InlineData("page on the IdP host", "https://idp.example.com/mfa", false, true, IdpHost, Flow.Fresh, NavigationAction.Allow, IdpHost)]
+    [InlineData("redirect to a second IdP host moves the flow", "https://login.example.net/auth", true, false, IdpHost, Flow.Fresh,
+        NavigationAction.Allow, "login.example.net")]
+    [InlineData("auto-submitted form to a second host moves the flow", "https://login.example.net/auth", false, false, IdpHost, Flow.Fresh,
+        NavigationAction.Allow, "login.example.net")]
+    [InlineData("link click to another host goes to the browser", "https://example.org/help", false, true, IdpHost, Flow.Fresh,
+        NavigationAction.OpenExternal, IdpHost)]
+    [InlineData("http during the flow ends it", "http://idp.example.com/mfa", true, false, IdpHost, Flow.Fresh, NavigationAction.GoHome, null)]
+    [InlineData("Okta Verify launch", "com-okta-authenticator://challenge?id=1", false, false, IdpHost, Flow.Fresh,
+        NavigationAction.LaunchAuthenticator, IdpHost)]
+    [InlineData("callback to the Fleet origin", "https://fleet.example.com/api/v1/fleet/sso/callback", true, false, IdpHost, Flow.Fresh,
+        NavigationAction.Allow, IdpHost)]
+    // Expired SSO flow.
+    [InlineData("page on the IdP host after the timeout", "https://idp.example.com/mfa", false, true, IdpHost, Flow.Expired, NavigationAction.GoHome,
+        null)]
+    [InlineData("Okta Verify launch after the timeout", "com-okta-authenticator://challenge?id=1", false, false, IdpHost, Flow.Expired,
+        NavigationAction.GoHome, null)]
+    public void OnNavigationStarting(string name, string url, bool isRedirected, bool isUserInitiated, string? currentHost, Flow flow,
+        object want, string? wantSsoHost)
+    {
+        var (policy, _) = NewPolicy(flow);
+        var got = policy.OnNavigationStarting(new Uri(url), isRedirected, isUserInitiated, currentHost);
+        Assert.True(want.Equals(got), $"{name}: want {want}, got {got}");
+        Assert.True(wantSsoHost == policy.SsoHost, $"{name}: want SSO host {wantSsoHost ?? "none"}, got {policy.SsoHost ?? "none"}");
+    }
+
+    [Theory]
+    [InlineData("Fleet origin", "https://fleet.example.com/device/abc123/policies", Flow.None, NavigationAction.LoadInView)]
+    [InlineData("Fleet host over http", "http://fleet.example.com/device/abc123/policies", Flow.None, NavigationAction.Block)]
+    [InlineData("transparency endpoint", "https://fleet.example.com/api/v1/fleet/device/abc123/transparency", Flow.None,
+        NavigationAction.OpenTransparency)]
+    [InlineData("another site", "https://example.org/docs", Flow.None, NavigationAction.OpenExternal)]
+    [InlineData("file URL", "file:///C:/Windows/notepad.exe", Flow.None, NavigationAction.Block)]
+    [InlineData("Okta Verify with no flow", "com-okta-authenticator://challenge", Flow.None, NavigationAction.Block)]
+    [InlineData("IdP host during a fresh flow", "https://idp.example.com/popup", Flow.Fresh, NavigationAction.LoadInView)]
+    [InlineData("Okta Verify during a fresh flow", "com-okta-authenticator://challenge", Flow.Fresh, NavigationAction.LaunchAuthenticator)]
+    [InlineData("another site during a fresh flow", "https://example.org/docs", Flow.Fresh, NavigationAction.OpenExternal)]
+    [InlineData("IdP host after the timeout", "https://idp.example.com/popup", Flow.Expired, NavigationAction.OpenExternal)]
+    public void OnNewWindowRequested(string name, string url, Flow flow, object want)
+    {
+        var (policy, _) = NewPolicy(flow);
+        var got = policy.OnNewWindowRequested(new Uri(url));
+        Assert.True(want.Equals(got), $"{name}: want {want}, got {got}");
+    }
+
+    [Theory]
+    [InlineData("401", 401, false, false, IdpHost, LoadResult.TokenRejected, false)]
+    [InlineData("403 reported as success", 403, true, false, FleetHost, LoadResult.TokenRejected, false)]
+    [InlineData("cancelled by our policy", null, false, true, IdpHost, LoadResult.Cancelled, true)]
+    [InlineData("network failure", null, false, false, IdpHost, LoadResult.Failed, false)]
+    [InlineData("500", 500, false, false, FleetHost, LoadResult.Failed, false)]
+    [InlineData("Fleet page loaded", 200, true, false, FleetHost, LoadResult.Loaded, false)]
+    [InlineData("IdP page loaded", 200, true, false, IdpHost, LoadResult.Loaded, true)]
+    public void OnNavigationCompleted(string name, int? status, bool isSuccess, bool isCancelled, string currentHost, object want,
+        bool wantFlowActive)
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        var got = policy.OnNavigationCompleted(status, isSuccess, isCancelled, currentHost);
+        Assert.True(want.Equals(got), $"{name}: want {want}, got {got}");
+        Assert.True(wantFlowActive == policy.SsoFlowActive, $"{name}: want flow active {wantFlowActive}");
+    }
+
+    [Fact]
+    public void SsoFlowExpiresOnlyAfterTheTimeout()
+    {
+        var (policy, advance) = NewPolicy(Flow.Fresh);
+        advance(NavigationPolicy.SsoFlowTimeout);
+        Assert.False(policy.SsoFlowExpired);
+        advance(TimeSpan.FromSeconds(1));
+        Assert.True(policy.SsoFlowExpired);
+    }
+
+    [Fact]
+    public void MovingTheFlowToAnotherHostKeepsItsStartTime()
+    {
+        var (policy, advance) = NewPolicy(Flow.Fresh);
+        advance(TimeSpan.FromMinutes(9));
+        policy.OnNavigationStarting(new Uri("https://login.example.net/auth"), isRedirected: true, isUserInitiated: false, IdpHost);
+        advance(TimeSpan.FromMinutes(2));
+        Assert.True(policy.SsoFlowExpired);
+    }
+
+    [Fact]
+    public void ResetSsoFlowClearsTheFlow()
+    {
+        var (policy, _) = NewPolicy(Flow.Fresh);
+        policy.ResetSsoFlow();
+        Assert.False(policy.SsoFlowActive);
+        Assert.False(policy.SsoFlowExpired);
+    }
+
+    [Fact]
+    public void WithoutHomeNothingIsTheFleetOrigin()
+    {
+        var policy = new NavigationPolicy();
+        Assert.False(policy.IsFleetHost(FleetHost));
+        Assert.Equal(NavigationAction.GoHome,
+            policy.OnNavigationStarting(new Uri("https://fleet.example.com/device/abc123"), isRedirected: false, isUserInitiated: true, null));
+    }
+
+    [Theory]
+    [InlineData("https://example.org", true)]
+    [InlineData("http://example.org", true)]
+    [InlineData("MAILTO:it@example.com", true)]
+    [InlineData("file:///C:/Windows/notepad.exe", false)]
+    [InlineData("ms-settings:privacy", false)]
+    [InlineData("com-okta-authenticator://challenge", false)]
+    public void CanOpenExternally(string url, bool want)
+    {
+        Assert.Equal(want, NavigationPolicy.CanOpenExternally(new Uri(url)));
+    }
+}

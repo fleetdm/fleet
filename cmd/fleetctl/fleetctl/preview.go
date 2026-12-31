@@ -397,10 +397,20 @@ func previewCommand() *cli.Command {
 				logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			}
 
+			appConfig, err := client.GetAppConfig()
+			if err != nil {
+				return fmt.Errorf("failed to get app config: %w", err)
+			}
+
 			if err := service.ApplyStarterLibrary(
 				c.Context,
-				address,
-				token,
+				service.StarterLibraryOptions{
+					Address:   address,
+					Token:     token,
+					ServerURL: address,
+					OrgName:   appConfig.OrgInfo.OrgName,
+					Premium:   appConfig.License != nil && appConfig.License.IsPremium(),
+				},
 				logger,
 				func(args []string) error {
 					_, err := RunApp(args)

@@ -1508,6 +1508,52 @@ func TestEnsureHistoricalDataDefaults(t *testing.T) {
 	}
 }
 
+func TestEnsureEntraConditionalAccessDefaults(t *testing.T) {
+	cases := []struct {
+		name         string
+		integrations map[string]any
+		wantErr      string
+		wantValue    map[string]any
+	}{
+		{
+			name:         "missing key turns both settings off",
+			integrations: map[string]any{},
+			wantValue:    map[string]any{"enable_ios_ipados": false, "require_additional_checks": false},
+		},
+		{
+			name:         "nil value turns both settings off",
+			integrations: map[string]any{"entra_conditional_access": nil},
+			wantValue:    map[string]any{"enable_ios_ipados": false, "require_additional_checks": false},
+		},
+		{
+			name:         "partial map turns the missing setting off",
+			integrations: map[string]any{"entra_conditional_access": map[string]any{"enable_ios_ipados": true}},
+			wantValue:    map[string]any{"enable_ios_ipados": true, "require_additional_checks": false},
+		},
+		{
+			name:         "explicit values are preserved",
+			integrations: map[string]any{"entra_conditional_access": map[string]any{"enable_ios_ipados": true, "require_additional_checks": true}},
+			wantValue:    map[string]any{"enable_ios_ipados": true, "require_additional_checks": true},
+		},
+		{
+			name:         "scalar value is rejected",
+			integrations: map[string]any{"entra_conditional_access": true},
+			wantErr:      "integrations.entra_conditional_access must be a map, got bool",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ensureEntraConditionalAccessDefaults(tt.integrations)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantValue, tt.integrations["entra_conditional_access"])
+		})
+	}
+}
+
 func TestApplySoftwareInstallersProgress(t *testing.T) {
 	pkg := func(name string, status fleet.SoftwarePackageDownloadStatus) fleet.SoftwarePackageDownloadProgress {
 		return fleet.SoftwarePackageDownloadProgress{Name: name, Status: status}
