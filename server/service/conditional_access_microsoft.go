@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -179,6 +180,34 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 		}
 		after = hosts[len(hosts)-1].HostID
 	}
+}
+
+// ensureIOSCompliancePolicy creates the iOS partner compliance policy, if it's missing, when iOS/iPadOS
+// is turned on. Setup creates it for new connections; this covers connections made before it did.
+// Microsoft may not evaluate iOS compliance reports without it.
+func (svc *Service) ensureIOSCompliancePolicy(ctx context.Context, oldEntra, newEntra fleet.EntraConditionalAccessSettings) error {
+	if !newEntra.EnableIOSIPadOS || oldEntra.EnableIOSIPadOS {
+		return nil
+	}
+	integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+	if err != nil || integration == nil {
+		return err
+	}
+	// The proxy client has no timeout of its own.
+	callCtx, cancel := context.WithTimeout(ctx, fleethttp.DefaultTimeout)
+	defer cancel()
+	err = svc.conditionalAccessMicrosoftProxy.CreateCompliancePolicy(callCtx, integration.TenantID, integration.ProxyServerSecret, "iOS")
+	if err == nil {
+		return nil
+	}
+	if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+		return fleet.NewInvalidArgumentError("integrations.entra_conditional_access",
+			`No "Fleet conditional access" group was found in Microsoft Entra. Create the group and try again.`)
+	}
+	// A 502 hides the proxy's status: a 401 from fleetdm.com would read as an expired Fleet session.
+	return ctxerr.Wrap(ctx,
+		fleet.NewBadGatewayError("Couldn't create the iOS compliance policy in Microsoft Intune", err),
+		"create iOS compliance policy")
 }
 
 type conditionalAccessMicrosoftCreateRequest struct {

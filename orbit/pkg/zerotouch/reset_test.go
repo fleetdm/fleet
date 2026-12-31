@@ -69,6 +69,11 @@ func TestResetScripts(t *testing.T) {
 	// Only "sc create" starts the installer in specialize. The installer keeps retrying, and keeps the answer file, whose password
 	// is the way in if fleetd never comes back.
 	require.NotContains(t, resetScript, "schtasks")
+	// Before the MSI installs the same file, Windows has opened its setup pages.
+	require.Contains(t, resetScript, `$tag = Join-Path $env:windir 'Setup\Scripts\DisableCMDRequest.TAG'`)
+	require.Contains(t, resetScript, "New-Item -ItemType File -Force -Path $tag")
+	// Without the service, fleetd never comes back, so a file that can't be written doesn't stop the script.
+	require.Contains(t, resetScript, "$ErrorActionPreference = 'Continue'")
 	require.Contains(t, resetInstaller, "$installed = $code -eq 0 -or $code -eq 3010 -or $code -eq 1638")
 	// fleetd installed by the package Fleet's Reset reapplies makes msiexec's repair fail, which must not keep the installer.
 	require.Contains(t, resetInstaller,
