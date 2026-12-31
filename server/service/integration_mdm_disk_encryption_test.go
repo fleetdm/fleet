@@ -1972,12 +1972,15 @@ func (s *integrationMDMTestSuite) TestBitLockerEnforcementNotifications() {
 	require.NoError(t, s.ds.SetOrUpdateHostDisksEncryption(ctx, windowsHost.ID, false, nil))
 	checkNotification(false)
 
-	// the same report is from over an hour after the key. Gets the notification
+	// the same report is from an hour after the key. Gets the notification
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		const ageKey = `UPDATE host_disk_encryption_keys SET updated_at = updated_at - INTERVAL 2 HOUR WHERE host_id = ?`
-		_, err := q.ExecContext(ctx, ageKey, windowsHost.ID)
+		_, err := q.ExecContext(ctx, `UPDATE host_disk_encryption_keys SET updated_at = updated_at - INTERVAL 1 HOUR`)
 		return err
 	})
+	checkNotification(true)
+
+	// the key is new again, but not decryptable by fleet. Gets the notification
+	require.NoError(t, s.ds.SetHostsDiskEncryptionKeyStatus(ctx, []uint{windowsHost.ID}, false, time.Now()))
 	checkNotification(true)
 }
 

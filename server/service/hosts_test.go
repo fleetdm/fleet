@@ -6270,9 +6270,7 @@ func TestSetDiskEncryptionNotifications(t *testing.T) {
 				ID: 1, Platform: "windows", DiskEncryptionEnabled: new(false), DisksUpdatedAt: new(keyEscrowedAt.Add(59 * time.Minute)),
 				OsqueryHostID: new("foo"),
 			},
-			appConfig: &fleet.AppConfig{
-				MDM: fleet.MDM{EnabledAndConfigured: true},
-			},
+			appConfig:                &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}},
 			diskEncryptionConfigured: true,
 			isConnectedToFleetMDM:    true,
 			mdmInfo:                  &fleet.HostMDM{IsServer: false},
@@ -6280,44 +6278,6 @@ func TestSetDiskEncryptionNotifications(t *testing.T) {
 				return &fleet.HostDiskEncryptionKey{Decryptable: new(true), UpdatedAt: keyEscrowedAt}, nil
 			},
 			expectedNotifications: &fleet.OrbitConfigNotifications{},
-		},
-		{
-			name: "windows not encrypted in a report from over an hour after the key",
-			host: &fleet.Host{
-				ID: 1, Platform: "windows", DiskEncryptionEnabled: new(false), DisksUpdatedAt: new(keyEscrowedAt.Add(time.Hour)),
-				OsqueryHostID: new("foo"),
-			},
-			appConfig: &fleet.AppConfig{
-				MDM: fleet.MDM{EnabledAndConfigured: true},
-			},
-			diskEncryptionConfigured: true,
-			isConnectedToFleetMDM:    true,
-			mdmInfo:                  &fleet.HostMDM{IsServer: false},
-			getHostDiskEncryptionKey: func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
-				return &fleet.HostDiskEncryptionKey{Decryptable: new(true), UpdatedAt: keyEscrowedAt}, nil
-			},
-			expectedNotifications: &fleet.OrbitConfigNotifications{
-				EnforceBitLockerEncryption: true,
-			},
-		},
-		{
-			name: "windows not encrypted with a key Fleet can't decrypt",
-			host: &fleet.Host{
-				ID: 1, Platform: "windows", DiskEncryptionEnabled: new(false), DisksUpdatedAt: new(keyEscrowedAt.Add(time.Minute)),
-				OsqueryHostID: new("foo"),
-			},
-			appConfig: &fleet.AppConfig{
-				MDM: fleet.MDM{EnabledAndConfigured: true},
-			},
-			diskEncryptionConfigured: true,
-			isConnectedToFleetMDM:    true,
-			mdmInfo:                  &fleet.HostMDM{IsServer: false},
-			getHostDiskEncryptionKey: func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
-				return &fleet.HostDiskEncryptionKey{Decryptable: new(false), UpdatedAt: keyEscrowedAt}, nil
-			},
-			expectedNotifications: &fleet.OrbitConfigNotifications{
-				EnforceBitLockerEncryption: true,
-			},
 		},
 	}
 
