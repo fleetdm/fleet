@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.0.0",
+      "version": "10.7.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.protopie';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.protopie' AND version_compare(bundle_short_version, '9.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.protopie' AND version_compare(bundle_short_version, '10.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.protopie' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://release.protopie.io/ProtoPie-9.0.0-universal.dmg",
+      "installer_url": "https://release.protopie.io/ProtoPie-10.7.0-universal.dmg",
       "install_script_ref": "dd57593f",
       "uninstall_script_ref": "60ef5fcf",
-      "sha256": "f0324271712b257563b45c45f5cd7f4b2dfae30721f330c75a5f5c697f78c902",
+      "sha256": "2ec743a2d0c6cdc5f3e58b0ee696b56be74408ad205c4aa031c16876adf43853",
       "default_categories": [
         "Productivity"
       ]

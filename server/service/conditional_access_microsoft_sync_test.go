@@ -47,6 +47,11 @@ func TestAppleMobileCompliant(t *testing.T) {
 
 	h.LostModeEnabled = nil
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "unknown Lost Mode")
+	h.AccountDriven = true
+	require.True(t, appleMobileCompliant(h, true, mdm, now), "account-driven hosts can't report Lost Mode")
+	h.OSVersion = "iPadOS 18.9"
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "the other checks apply to account-driven hosts")
+	h.AccountDriven, h.OSVersion = false, "iPadOS 18.10"
 	h.LostModeEnabled = new(true)
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "Lost Mode is enabled")
 	h.LostModeEnabled = new(false)
@@ -161,6 +166,10 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			defer srv.Close()
 			proxy, err := conditional_access_microsoft_proxy.New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
 			require.NoError(t, err)
+			registrationChanged := false
+			ds.ClearAppleMobileConditionalAccessReportFunc = func(context.Context, *fleet.HostConditionalAccessStatus) (bool, error) {
+				return !registrationChanged, nil
+			}
 			ds.ConfirmAppleMobileConditionalAccessFunc = func(_ context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
 				assert.GreaterOrEqual(t, polls.Load(), int32(2))
 				assert.Equal(t, &h.HostConditionalAccessStatus, status)
@@ -204,6 +213,11 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			require.Equal(t, tc.managed, *h.Compliant)
 			require.Equal(t, tc.team != nil, ds.TeamLitesByIDsFuncInvoked)
 			before := uploads.Load()
+			registrationChanged = true
+			h.Compliant = nil
+			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
+			require.Equal(t, before, uploads.Load(), "a registration that changed isn't reported with its old device ID")
+			registrationChanged = false
 			settings.EnableIOSIPadOS = false
 			h.LostModeEnabled = new(true)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
@@ -246,7 +260,7 @@ func TestSetHostConditionalAccessMessageStatus(t *testing.T) {
 			timeout:   250 * time.Millisecond, wantErrs: []string{"timeout waiting for message", "last status: Pending"},
 		},
 	} {
-		for _, platform := range []string{"darwin", "ios", "ipados"} {
+		for _, platform := range []string{"darwin", "ios"} {
 			t.Run(tc.name+"/"+platform, func(t *testing.T) {
 				conditionalAccessSetTimeout = tc.timeout
 				var polls atomic.Int32

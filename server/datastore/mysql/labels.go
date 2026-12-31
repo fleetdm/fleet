@@ -906,13 +906,14 @@ func (ds *Datastore) LabelMembershipHostIDs(ctx context.Context, labelID uint) (
 }
 
 func (ds *Datastore) labelDB(ctx context.Context, lid uint, teamFilter fleet.TeamFilter, q sqlx.QueryerContext) (*fleet.LabelWithTeamName, []uint, error) {
+	hostFilter := ds.whereFilterHostsByTeams(teamFilter, "h")
 	stmt := fmt.Sprintf(`
 		SELECT
 		       l.*, teams.name team_name,
 		       (SELECT COUNT(1) FROM label_membership lm JOIN hosts h ON (lm.host_id = h.id) WHERE lm.label_id = l.id AND %s) AS host_count
 		FROM labels l LEFT JOIN teams ON teams.id = l.team_id
 		WHERE l.id = ?
-	`, ds.whereFilterHostsByTeams(teamFilter, "h"))
+	`, hostFilter)
 
 	stmt, params, err := applyLabelTeamFilter(stmt, teamFilter, lid)
 	if err != nil {
@@ -929,7 +930,13 @@ func (ds *Datastore) labelDB(ctx context.Context, lid uint, teamFilter fleet.Tea
 
 	var hostIDs []uint
 	if label.LabelMembershipType == fleet.LabelMembershipTypeManual && label.HostCount > 0 {
-		if err := sqlx.SelectContext(ctx, q, &hostIDs, `SELECT host_id FROM label_membership WHERE label_id = ?`, lid); err != nil {
+		from := "label_membership lm JOIN hosts h ON lm.host_id = h.id"
+		// Skip the join when the filter allows all hosts.
+		if hostFilter == "TRUE" {
+			from = "label_membership lm"
+		}
+		hostIDsStmt := fmt.Sprintf(`SELECT lm.host_id FROM %s WHERE lm.label_id = ? AND %s`, from, hostFilter)
+		if err := sqlx.SelectContext(ctx, q, &hostIDs, hostIDsStmt, lid); err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "selecting label host IDs")
 		}
 	}
@@ -950,15 +957,13 @@ func (ds *Datastore) ListLabels(ctx context.Context, filter fleet.TeamFilter, op
 	query := "SELECT l.* FROM labels l "
 	// When applicable, filter host membership by team and return counts with the labels.
 	if filter.User != nil && includeHostCounts {
-		// Read label_membership by primary key, not idx_lm_label_id: hosts keep changing their label rows, and on recently
-		// changed secondary index pages MySQL checks each row against the primary key for visibility, which
-		// made the count several times slower while hosts check in.
-		countFrom := "label_membership lm FORCE INDEX (PRIMARY) JOIN hosts h ON (lm.host_id = h.id)"
+		countFrom := "label_membership lm JOIN hosts h ON (lm.host_id = h.id)"
 		// When the team filter allows all hosts ("TRUE"),
-		// skip the join to the hosts table and count straight off label_membership.
+		// skip the join to the hosts table and count straight off the
+		// label_membership index.
 		teamFilter := ds.whereFilterHostsByTeams(filter, "h")
 		if teamFilter == "TRUE" {
-			countFrom = "label_membership lm FORCE INDEX (PRIMARY)"
+			countFrom = "label_membership lm"
 		}
 		query = fmt.Sprintf(`
 				WITH label_host_counts AS (

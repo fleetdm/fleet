@@ -76,7 +76,7 @@ type extraHandlerOpts struct {
 	ssoRateLimit    *throttled.Rate
 	httpSigVerifier func(http.Handler) http.Handler
 	agentWSHub      *agentws.Hub
-	mcpConn         *MCPConn
+	internalConn    *InternalConn
 	mcpHandler      http.Handler
 }
 
@@ -121,11 +121,11 @@ func WithAgentWSHub(hub *agentws.Hub) ExtraHandlerOption {
 	}
 }
 
-// WithMCPConn provides the in-memory connection the embedded MCP uses to reach
-// this server's API; the caller starts it once the root handler exists.
-func WithMCPConn(conn *MCPConn) ExtraHandlerOption {
+// WithInternalConn provides the connection the embedded MCP calls this server's
+// API through; the caller starts it once the root handler exists.
+func WithInternalConn(conn *InternalConn) ExtraHandlerOption {
 	return func(o *extraHandlerOpts) {
-		o.mcpConn = conn
+		o.internalConn = conn
 	}
 }
 
@@ -186,10 +186,10 @@ func MakeHandler(
 	r := endpointer.NewRouter()
 	useRouteMiddleware(r, config, ipStrategy, eopts.httpSigVerifier)
 
-	if eopts.mcpConn == nil {
-		eopts.mcpConn = NewMCPConn()
+	if eopts.internalConn == nil {
+		eopts.internalConn = NewInternalConn()
 	}
-	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.mcpConn, config.Server.URLPrefix)
+	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.internalConn, config.Server.URLPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("initializing the embedded MCP: %w", err)
 	}
@@ -226,12 +226,15 @@ func useRouteMiddleware(r *endpointer.Router, cfg config.FleetConfig, ipStrategy
 }
 
 func publicIPMiddleware(ipStrategy realclientip.Strategy, next http.Handler) http.Handler {
+	rateLimitStrategy := endpointer.RateLimitIPStrategy(ipStrategy)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		rateLimitIP := rateLimitStrategy.ClientIP(req.Header, req.RemoteAddr)
 		ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
 		if ip != "" {
 			req.RemoteAddr = ip
 		}
-		next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
+		ctx := ratelimit.WithClientIP(publicip.NewContext(req.Context(), ip), rateLimitIP)
+		next.ServeHTTP(w, req.WithContext(ctx))
 	})
 }
 
@@ -778,13 +781,18 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// By default, MDM SSO shares the login rate limit bucket; if MDM SSO limit is overridden, MDM SSO gets its
 	// own rate limit bucket.
 	loginRateLimit := throttled.PerMin(10)
+	// Looser than the per-IP quota, so one client staying within its own limit can't keep an account locked out.
+	loginAccountRateLimit := throttled.PerMin(30)
 	if extra.loginRateLimit != nil {
 		loginRateLimit = *extra.loginRateLimit
+		loginAccountRateLimit = *extra.loginRateLimit
 	}
-	loginLimiter := limiter.Limit("login", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9})
+	loginLimiter := limiter.Limit("login", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9},
+		ratelimit.PerClientIP(),
+		ratelimit.PerAccount(throttled.RateQuota{MaxRate: loginAccountRateLimit, MaxBurst: 29}, loginRequestEmail))
 	mdmSsoLimiter := loginLimiter
 	if extra.mdmSsoRateLimit != nil {
-		mdmSsoLimiter = limiter.Limit("mdm_sso", throttled.RateQuota{MaxRate: *extra.mdmSsoRateLimit, MaxBurst: 9})
+		mdmSsoLimiter = limiter.Limit("mdm_sso", throttled.RateQuota{MaxRate: *extra.mdmSsoRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())
 	}
 	// The SSO callback gets its own dedicated bucket (separate from the login
 	// bucket) so a flood on the unauthenticated callback can't exhaust the
@@ -794,7 +802,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	if extra.ssoRateLimit != nil {
 		ssoRateLimit = *extra.ssoRateLimit
 	}
-	ssoLimiter := limiter.Limit("sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
+	ssoLimiter := limiter.Limit("sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())
 
 	// Device-authenticated endpoints.
 	de := newDeviceAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
@@ -1122,12 +1130,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	quota := throttled.RateQuota{MaxRate: throttled.PerHour(10), MaxBurst: forgotPasswordRateLimitMaxBurst}
 	ne.
-		WithCustomMiddleware(limiter.Limit("forgot_password", quota)).
+		WithCustomMiddleware(limiter.Limit("forgot_password", quota, ratelimit.PerClientIP(), ratelimit.PerAccount(quota, forgotPasswordRequestEmail))).
 		POST("/api/_version_/fleet/forgot_password", forgotPasswordEndpoint, forgotPasswordRequest{})
 
 	ne.WithCustomMiddleware(loginLimiter).
 		POST("/api/_version_/fleet/login", loginEndpoint, fleet.LoginRequest{})
-	ne.WithCustomMiddleware(limiter.Limit("mfa", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9})).
+	ne.WithCustomMiddleware(limiter.Limit("mfa", throttled.RateQuota{MaxRate: loginRateLimit, MaxBurst: 9}, ratelimit.PerClientIP())).
 		POST("/api/_version_/fleet/sessions", sessionCreateEndpoint, sessionCreateRequest{})
 
 	ne.HEAD("/api/fleet/device/ping", devicePingEndpoint, devicePingRequest{})
@@ -1164,7 +1172,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 // WithSetup is an http middleware that checks if setup procedures have been completed.
 // If setup hasn't been completed it serves the API with a setup middleware.
 // If the server is already configured, the default API handler is exposed.
-func WithSetup(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, serverURL, token string) error, next http.Handler) http.HandlerFunc {
+func WithSetup(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error, next http.Handler) http.HandlerFunc {
 	rxOsquery := regexp.MustCompile(`^/api/[^/]+/osquery`)
 	// Once setup has completed, never re-open it for the life of the process,
 	// even if the users table later reads as empty.

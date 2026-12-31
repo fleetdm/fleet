@@ -526,6 +526,8 @@ export interface IActivityDetails {
    * HH:MM 24-hour time in the host's local timezone. */
   days?: string[];
   time?: string;
+  enable_ios_ipados?: boolean;
+  require_additional_checks?: boolean;
 }
 
 /**

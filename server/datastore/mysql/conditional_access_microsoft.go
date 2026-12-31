@@ -200,36 +200,50 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 	}
 
 	if err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// No foreign key ties the row to its host. Locking the host keeps a concurrent deletion
+		// from leaving a row that nothing would clean up.
+		var lockedHostID uint
+		if err := sqlx.GetContext(ctx, tx, &lockedHostID, `SELECT id FROM hosts WHERE id = ? FOR SHARE`, hostID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, notFound("Host").WithID(hostID))
+			}
+			return ctxerr.Wrap(ctx, err, "lock host")
+		}
+
 		// A device ID belongs to one host; it moves to another host only after the old host is
 		// deleted. The locking read keeps a concurrent claim from assigning it twice.
 		var others []struct {
-			HostID   uint `db:"host_id"`
-			Verified bool `db:"verified"`
+			HostID      uint `db:"host_id"`
+			Verified    bool `db:"verified"`
+			HostDeleted bool `db:"host_deleted"`
 		}
 		if err := sqlx.SelectContext(ctx, tx, &others,
-			`SELECT host_id, verified FROM microsoft_compliance_partner_host_statuses WHERE device_id = ? AND host_id <> ? FOR UPDATE`,
+			`SELECT s.host_id, s.verified, h.id IS NULL AS host_deleted
+			FROM microsoft_compliance_partner_host_statuses s
+			LEFT JOIN hosts h ON h.id = s.host_id
+			WHERE s.device_id = ? AND s.host_id <> ? FOR UPDATE OF s`,
 			deviceID, hostID,
 		); err != nil {
 			return ctxerr.Wrap(ctx, err, "check Entra device ID assignment")
 		}
 		if len(others) > 0 {
 			// A verified claim proves the device ID is this host's, so it replaces unverified
-			// claims, but not another verified one.
+			// claims, but not another verified one unless that one's host is deleted.
 			otherHostIDs := make([]uint, 0, len(others))
 			for _, o := range others {
-				if !verified || o.Verified {
+				if !verified || (o.Verified && !o.HostDeleted) {
 					return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: "Entra device ID is already assigned to another host"})
 				}
 				otherHostIDs = append(otherHostIDs, o.HostID)
 			}
 			stmt, args, err := sqlx.In(`DELETE FROM microsoft_compliance_partner_host_statuses WHERE host_id IN (?)`, otherHostIDs)
 			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build delete unverified holders query")
+				return ctxerr.Wrap(ctx, err, "build delete previous holders query")
 			}
 			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete unverified Entra device ID holders")
+				return ctxerr.Wrap(ctx, err, "delete previous Entra device ID holders")
 			}
-			ds.logger.InfoContext(ctx, "moved Entra device ID from hosts with an unverified claim",
+			ds.logger.InfoContext(ctx, "moved Entra device ID from hosts that were deleted or had an unverified claim",
 				"host_id", hostID, "previous_host_ids", otherHostIDs)
 		}
 
@@ -255,7 +269,7 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 	return true, nil
 }
 
-// Keep the registration and enrollment checks identical on transfers and uploads.
+// Keep the registration check identical on transfers and uploads.
 // An acknowledged erase can leave the enrollment enabled without a checkout.
 const (
 	appleMobileRegistration = `s.verified = 1 AND h.platform IN ('ios', 'ipados')
@@ -271,24 +285,45 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 	var hosts []fleet.AppleMobileConditionalAccessHost
 	err := sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, `
 		SELECT s.host_id, s.device_id, s.user_principal_name, s.managed, s.compliant, s.updated_at,
-			h.team_id, h.platform, h.os_version, hdn.display_name,
-			COALESCE(nst.seen_time, nes.created_at, h.created_at) AS last_check_in_time,
+			h.id IS NULL AS host_deleted, h.team_id,
+			COALESCE(h.platform, s.host_details->>'$.platform') AS platform,
+			COALESCE(NULLIF(h.os_version, ''), s.host_details->>'$.os_version', '') AS os_version,
+			COALESCE(hdn.display_name, s.host_details->>'$.display_name') AS display_name,
+			COALESCE(nst.seen_time, nes.created_at, h.created_at, CAST(s.host_details->>'$.last_check_in_time' AS DATETIME)) AS last_check_in_time,
 			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
 			COALESCE(u.target_os_version, '') AS target_os_version,
-			(`+appleMobileEnrolled+`) AS connected_to_fleet
+			(`+appleMobileEnrolled+`) AS connected_to_fleet,
+			COALESCE(nes.type = 'User Enrollment (Device)', 0) AS account_driven
 		FROM microsoft_compliance_partner_host_statuses s
-		JOIN hosts h ON h.id = s.host_id
-		JOIN host_display_names hdn ON hdn.host_id = h.id
+		LEFT JOIN hosts h ON h.id = s.host_id
+		LEFT JOIN host_display_names hdn ON hdn.host_id = h.id
 		`+appleMobileEnrollmentJoins+`
 		LEFT JOIN nano_seen_times nst ON nst.id = nes.id
 		LEFT JOIN host_mdm_apple_device_vitals v ON v.host_uuid = h.uuid
 		LEFT JOIN host_mdm_apple_os_updates u ON u.host_uuid = h.uuid
-		WHERE s.host_id > ? AND `+appleMobileRegistration+`
+		WHERE s.host_id > ? AND (
+			(hdn.host_id IS NOT NULL AND `+appleMobileRegistration+`) OR
+			(h.id IS NULL AND s.host_details IS NOT NULL)
+		)
 		ORDER BY s.host_id LIMIT ?`, fleet.MDMAppleStatusAcknowledged, afterHostID, limit)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "list Apple mobile conditional access hosts")
 	}
 	return hosts, nil
+}
+
+func (ds *Datastore) ClearAppleMobileConditionalAccessReport(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error) {
+	// updated_at identifies the registration when its report is confirmed, so it must not change here.
+	res, err := ds.writer(ctx).ExecContext(ctx, `
+		UPDATE microsoft_compliance_partner_host_statuses SET managed = NULL, compliant = NULL, updated_at = updated_at
+		WHERE host_id = ? AND device_id = ? AND user_principal_name = ? AND verified = 1 AND updated_at = ?`,
+		status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "clear Apple mobile conditional access report")
+	}
+	// Matched rows, not changed rows: the connection uses clientFoundRows.
+	n, err := res.RowsAffected()
+	return n > 0, ctxerr.Wrap(ctx, err, "cleared Apple mobile conditional access report")
 }
 
 func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error) {
@@ -389,11 +424,78 @@ func (ds *Datastore) ConsumeMicrosoftConditionalAccessRegistrationToken(ctx cont
 func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
 	// Registration can change while Microsoft processes the upload. Leave a
 	// replacement row pending rather than acknowledging it with the old result.
+	if !managed && !compliant {
+		// The row of a deleted host is only kept until this report.
+		res, err := ds.writer(ctx).ExecContext(ctx, `
+			DELETE s FROM microsoft_compliance_partner_host_statuses s
+			LEFT JOIN hosts h ON h.id = s.host_id
+			WHERE h.id IS NULL AND s.host_id = ? AND s.device_id = ? AND s.user_principal_name = ? AND s.verified = 1 AND s.updated_at = ?`,
+			status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "delete Apple mobile conditional access of deleted host")
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+	}
 	_, err := ds.writer(ctx).ExecContext(ctx, `
 		UPDATE microsoft_compliance_partner_host_statuses SET managed = ?, compliant = ?
 		WHERE host_id = ? AND device_id = ? AND user_principal_name = ? AND verified = 1 AND updated_at = ?`,
 		managed, compliant, status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
 	return ctxerr.Wrap(ctx, err, "confirm Apple mobile conditional access")
+}
+
+// cleanupConditionalAccessOnHostDeletion must run before the hosts are deleted. It keeps the
+// rows of the iPhones and iPads that Entra may consider compliant, with what the sync needs to
+// tell it that they no longer are. That includes those with no confirmed report, since Microsoft
+// may have applied one. The others have no access to withdraw. A host restored from Apple Business
+// after an earlier deletion has no OS version, so the one already saved is kept.
+func cleanupConditionalAccessOnHostDeletion(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
+	// Registration locks its host first too, so it either completes before the deletion or
+	// finds no host.
+	stmt, args, err := sqlx.In(`SELECT id FROM hosts WHERE id IN (?) ORDER BY id FOR UPDATE`, hostIDs)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build lock deleted hosts")
+	}
+	var locked []uint
+	if err := sqlx.SelectContext(ctx, tx, &locked, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "lock deleted hosts")
+	}
+	// A host that was already deleted may have a row waiting to be reported, so leave it alone.
+	if len(locked) == 0 {
+		return nil
+	}
+	if err := cleanupUnreportedConditionalAccess(ctx, tx, locked); err != nil {
+		return err
+	}
+	stmt, args, err = sqlx.In(`
+		DELETE FROM microsoft_compliance_partner_host_statuses
+		WHERE host_id IN (?) AND compliant = FALSE`, locked)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build delete non-compliant conditional access of deleted hosts")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete non-compliant conditional access of deleted hosts")
+	}
+	stmt, args, err = sqlx.In(`
+		UPDATE microsoft_compliance_partner_host_statuses s
+		JOIN hosts h ON h.id = s.host_id
+		LEFT JOIN host_display_names hdn ON hdn.host_id = h.id
+		`+hostMDMSeenTimeJoin+`
+		SET s.host_details = JSON_OBJECT(
+			'platform', h.platform,
+			'os_version', COALESCE(NULLIF(h.os_version, ''), s.host_details->>'$.os_version', ''),
+			'display_name', COALESCE(hdn.display_name, h.hostname),
+			'last_check_in_time', COALESCE(nst.seen_time, nes.created_at, h.created_at)
+		)
+		WHERE s.host_id IN (?)`, locked)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build keep conditional access of deleted hosts")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "keep conditional access of deleted hosts")
+	}
+	return nil
 }
 
 func (ds *Datastore) SetHostConditionalAccessStatus(ctx context.Context, hostID uint, managed, compliant bool) error {

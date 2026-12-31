@@ -1,0 +1,1 @@
+- Fixed the `executable_hashes` table skipping app bundles whose `Info.plist` has no `CFBundleExecutable`; it now hashes the executable named after the bundle, as macOS does.

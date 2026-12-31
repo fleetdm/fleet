@@ -369,6 +369,11 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 			)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed: end user authentication required")
 		}
+		if errors.Is(err, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost) {
+			svc.logger.InfoContext(ctx, "blocking osquery enrollment: host deleted during windows zero-touch setup, fleetd enrolls first",
+				"host_identifier", hostIdentifier, "host_uuid", hardwareUUID)
+			return "", newOsqueryErrorWithInvalidNode("enroll failed: fleetd enrolls this host first")
+		}
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
 			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, resolved.oneTime), attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
@@ -899,6 +904,13 @@ func (svc *Service) buildClientConfig(ctx context.Context, bypassTeamPackCache b
 		if opts, ok := config["options"].(map[string]any); ok {
 			delete(opts, "distributed_plugin")
 		}
+	}
+
+	// osquery applies these config options (logger_path and its alias) over fleetd's --logger_path, which fleetd keeps on hosts
+	// without scripts. The log directory can still be set in command_line_flags.
+	if opts, ok := config["options"].(map[string]any); ok {
+		delete(opts, "logger_path")
+		delete(opts, "osquery_log_dir")
 	}
 
 	packConfigJSON, err := svc.getPackConfig(ctx, host, bypassTeamPackCache)

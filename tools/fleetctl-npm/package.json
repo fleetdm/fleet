@@ -19,8 +19,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "axios": "1.20.0",
-    "tar": "8.0.2"
+    "axios": "1.22.0",
+    "tar": "8.2.2"
   },
   "keywords": [
     "osquery",

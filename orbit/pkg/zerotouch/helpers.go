@@ -37,10 +37,10 @@ const ViewAccountName = constant.WindowsSignInViewAccountName
 // SetupAccountName and SetupAccountDescription identify the local account that the zero-touch unattend.xml creates, because
 // Windows setup skips its account page only when the answer file creates one. fleetd retires it: it changes its password
 // during Windows setup and deletes it once Windows setup ends. An account with the name and another description is IT's own,
-// and fleetd leaves it alone. Windows' own tools allow at most 48 characters in a description.
+// and fleetd leaves it alone.
 const (
-	SetupAccountName        = "_fleetsetup"
-	SetupAccountDescription = "Temporary account for Fleet zero-touch setup"
+	SetupAccountName        = constant.WindowsZeroTouchSetupAccountName
+	SetupAccountDescription = constant.WindowsZeroTouchSetupAccountDescription
 )
 
 // UsernameFromIdPUsername derives a local account name from the IdP username (often an email address): the part before
@@ -134,6 +134,17 @@ func keptProfile(sid, machineSID string, localAccount func(sid string) (name str
 	// _fleetadmin counts: IT can sign in with it.
 	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) &&
 		!sameAccount(name, ViewAccountName), nil
+}
+
+// signInAccount reports whether someone could sign in with a local account, other than Windows' own and zero-touch's. rid is the
+// account's relative ID: the built-in accounts' are below 1000, and of those only Administrator is one to sign in with.
+func signInAccount(name string, rid uint32, enabled bool) bool {
+	const administratorRID = 500
+	if !enabled || (rid < 1000 && rid != administratorRID) {
+		return false
+	}
+	// _fleetadmin counts: IT can sign in with it.
+	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) && !sameAccount(name, ViewAccountName)
 }
 
 // oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.

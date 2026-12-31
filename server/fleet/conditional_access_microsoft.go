@@ -57,13 +57,18 @@ type EntraConditionalAccessSettings struct {
 // with the current MDM enrollment of an iPhone or iPad.
 type AppleMobileConditionalAccessHost struct {
 	HostConditionalAccessStatus
+	// HostDeleted is true for a host that was deleted before Entra was told that it's no longer managed.
+	HostDeleted      bool       `db:"host_deleted"`
 	Platform         string     `db:"platform"`
 	TeamID           *uint      `db:"team_id"`
 	ConnectedToFleet bool       `db:"connected_to_fleet"`
 	LastCheckInTime  time.Time  `db:"last_check_in_time"`
 	LastMDMCheckIn   *time.Time `db:"last_mdm_check_in"`
 	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
-	TargetOSVersion  string     `db:"target_os_version"`
+	// AccountDriven is true for a personal host enrolled with a work account. Apple doesn't let it
+	// report Lost Mode.
+	AccountDriven   bool   `db:"account_driven"`
+	TargetOSVersion string `db:"target_os_version"`
 }
 
 const (

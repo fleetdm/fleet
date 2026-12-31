@@ -204,6 +204,11 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 	if isGlobalAdmin || isAnyTeamAdmin {
 		smtpSettings = appConfig.SMTPSettings
 		ssoSettings = appConfig.SSOSettings
+	} else if appConfig.SMTPSettings != nil {
+		// Non-admins get only the configured flag so the UI can decide
+		// whether to allow them to edit their own email. Host, port,
+		// credentials and other fields stay hidden.
+		smtpSettings = &fleet.SMTPSettings{SMTPConfigured: appConfig.SMTPSettings.SMTPConfigured}
 	}
 	// Global GitOps users can already write the SMTP settings. They get to
 	// read them too so that fleetctl can warn when a run is about to clear
@@ -391,10 +396,10 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 func (svc *Service) validateConditionalAccessIntegrations(
 	ctx context.Context, cfg *fleet.AppConfig, enabled optjson.Bool, oldEnabled bool, oldEntra fleet.EntraConditionalAccessSettings,
 ) (bool, error) {
-	// Turning the settings off needs no integration, so they can still be
+	// Turning a setting off needs no integration, so each can still be
 	// cleared after the Microsoft integration is deleted.
 	newEntra := cfg.Integrations.EntraConditionalAccess
-	if oldEntra != newEntra && newEntra != (fleet.EntraConditionalAccessSettings{}) {
+	if (newEntra.EnableIOSIPadOS && !oldEntra.EnableIOSIPadOS) || (newEntra.RequireAdditionalChecks && !oldEntra.RequireAdditionalChecks) {
 		if !license.IsPremium(ctx) {
 			return false, fleet.ErrMissingLicense
 		}
@@ -1434,6 +1439,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return obfuscatedAppConfig, nil
 	}
 
+	// Called before the steps below write anything, so a failure at Microsoft leaves nothing half applied.
+	// Creating the policy and then failing later is harmless: creating it again reuses it.
+	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
+		return nil, err
+	}
+
 	// Perform validation of the applied SMTP settings.
 	if newAppConfig.SMTPSettings != nil {
 		// Ignore the values for SMTPEnabled and SMTPConfigured.
@@ -1563,10 +1574,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if err := bootstrapPSSOAssets(ctx, svc.ds); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "bootstrap psso assets")
 		}
-	}
-
-	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
-		return nil, err
 	}
 
 	// clear cert renewals before saving app config, as doing it after with failure can lead to incorrect renewal attempts.

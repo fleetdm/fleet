@@ -56,6 +56,11 @@ func TestTable_parseOutput(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:     "no protectors",
+			input:    []byte(`[]`),
+			expected: nil,
+		},
 	}
 	table := &Table{
 		logger: zerolog.New(zerolog.NewTestWriter(t)),

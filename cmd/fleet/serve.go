@@ -57,6 +57,7 @@ import (
 	chart_api "github.com/fleetdm/fleet/v4/server/chart/api"
 	chart_bootstrap "github.com/fleetdm/fleet/v4/server/chart/bootstrap"
 	configpkg "github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	licensectx "github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/datastore/azure"
@@ -432,18 +433,22 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	mdmPushService := initAppleMDMPushService(mdmStorage, config.MDM.AppleAPNsPushExpiration, logger)
 	mds.WithPusher(mdmPushService)
 
-	// reconcile Apple MDM and Business Manager configuration with the database
-	reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), config, ds, logger, initFatal)
-	reconcileAppleMDMABMAssets(context.Background(), config, ds, logger, initFatal)
+	// For startup reads whose result is written back: a lagging replica would
+	// make us overwrite newer data on the primary.
+	primaryCtx := ctxdb.RequirePrimary(context.Background(), true)
 
-	appCfg, err := ds.AppConfig(context.Background())
+	// reconcile Apple MDM and Business Manager configuration with the database
+	reconcileAppleMDMAPNsAndSCEPAssets(primaryCtx, config, ds, logger, initFatal)
+	reconcileAppleMDMABMAssets(primaryCtx, config, ds, logger, initFatal)
+
+	appCfg, err := ds.AppConfig(primaryCtx) // nolint:nilaway // serve exits before this when initRedis returns a nil ds
 	if err != nil {
 		initFatal(err, "loading app config")
 	}
 
 	appCfg.MDM.EnabledAndConfigured = false
 	appCfg.MDM.AppleBMEnabledAndConfigured = false
-	appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
+	appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
 		fleet.MDMAssetCACert,
 		fleet.MDMAssetCAKey,
 		fleet.MDMAssetAPNSKey,
@@ -454,7 +459,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	}
 
 	var appleBMCerts bool
-	appleBMCerts, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
+	appleBMCerts, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
 		fleet.MDMAssetABMCert,
 		fleet.MDMAssetABMKey,
 	})
@@ -464,7 +469,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	if appleBMCerts {
 		// the ABM certs are there, check if a token exists and if so, apple
 		// BM is enabled and configured.
-		count, err := ds.GetABMTokenCount(context.Background())
+		count, err := ds.GetABMTokenCount(primaryCtx)
 		if err != nil {
 			initFatal(err, "loading MDM ABM token from database")
 		}
@@ -862,7 +867,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	cspEV := os.Getenv("FLEET_SERVER_ENABLE_CSP")
 	serveCSP := cspEV == "1" || cspEV == "true"
 
-	mcpConn := service.NewMCPConn()
+	internalConn := service.NewInternalConn()
 	var apiHandler, frontendHandler, endUserEnrollOTAHandler, endUserEnrollNextStepsHandler http.Handler
 	{
 		frontendHandler = service.PrometheusMetricsHandler(
@@ -883,7 +888,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if agentWSHub != nil {
 			extra = append(extra, service.WithAgentWSHub(agentWSHub))
 		}
-		extra = append(extra, service.WithMCPConn(mcpConn))
+		extra = append(extra, service.WithInternalConn(internalConn))
 
 		apiHandler, err = service.MakeHandler(svc, config, httpLogger, limiterStore, redisPool, carveStore,
 			service.FeatureRoutes(android_service.GetRoutes(svc, eeAndroidSvc), activityRoutes, notificationsRoutes, acmeRoutes, chartRoutes), extra...)
@@ -914,16 +919,22 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// Pass in a closure to run the fleetctl command, so that the service layer
 			// doesn't need to import the CLI package.
 			// When Primo mode is enabled, skip the starter library.
-			var applyStarterLibrary func(ctx context.Context, serverURL, token string) error
+			var applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error
 			if config.Partnerships.EnablePrimo {
-				applyStarterLibrary = func(ctx context.Context, _, _ string) error {
+				applyStarterLibrary = func(ctx context.Context, _, _, _ string) error {
 					logger.DebugContext(ctx, "Skipping starter library application in Primo mode")
 					return nil
 				}
 			} else {
-				applyStarterLibrary = func(ctx context.Context, serverURL, token string) error {
-					return service.ApplyStarterLibrary(ctx, serverURL, token, logger, func(args []string) error {
-						_, err := fleetctl.RunApp(args)
+				applyStarterLibrary = func(ctx context.Context, orgName, serverURL, token string) error {
+					return service.ApplyStarterLibrary(ctx, service.StarterLibraryOptions{
+						Address:   service.InternalBaseURL + config.Server.URLPrefix,
+						Token:     token,
+						ServerURL: serverURL,
+						OrgName:   orgName,
+						Premium:   license.IsPremium(),
+					}, logger, func(args []string) error {
+						_, err := fleetctl.RunApp(args, service.WithDialContext(internalConn.DialContext))
 						return err
 					})
 				}
@@ -1175,7 +1186,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	if liveQueryRestPeriod > srv.WriteTimeout {
 		srv.WriteTimeout = liveQueryRestPeriod
 	}
-	mcpConn.Start(ctx, rootMux)
+	internalConn.Start(ctx, rootMux)
 	srv.SetKeepAlivesEnabled(config.Server.Keepalive)
 	errs := make(chan error, 2)
 	go func() {
@@ -1234,8 +1245,8 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 				agentWSHub.Shutdown()
 			}
 			err := srv.Shutdown(ctx)
-			if mcpErr := mcpConn.Shutdown(ctx); mcpErr != nil {
-				logger.ErrorContext(ctx, "failed to shut down the embedded MCP connection", "err", mcpErr)
+			if connErr := internalConn.Shutdown(ctx); connErr != nil {
+				logger.ErrorContext(ctx, "failed to shut down the internal API connection", "err", connErr)
 			}
 			return err
 		}()
@@ -1509,7 +1520,7 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 func initLicense(config *configpkg.FleetConfig, devLicense, devExpiredLicense bool) (*fleet.LicenseInfo, error) {
 	if devLicense {
 		// This license key is valid for development only
-		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxNzk4NTk3MDU1LCJzdWIiOiJkZXZlbG9wbWVudCIsImRldmljZXMiOjEwMDAsIm5vdGUiOiJmb3IgZGV2ZWxvcG1lbnQgb25seSIsInRpZXIiOiJwcmVtaXVtIiwiaWF0IjoxNzgyODI5MDU1fQ.SCwrVBV3fIb7JSS5tOLx0EmlyS6m20h34C9WOW1RqlLf009gEldWk2eO3ma8caW5_te4aEbjcvTBDeIkvM7NIA"
+		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxODMwMjk3NjAwLCJzdWIiOiJkZXZlbG9wbWVudCIsImRldmljZXMiOjEwMDAsIm5vdGUiOiJmb3IgZGV2ZWxvcG1lbnQgb25seSIsInRpZXIiOiJwcmVtaXVtIiwibm90ZWwiOmZhbHNlLCJpYXQiOjE3OTg2NTM5MTF9.W7lhG7pTMORkLrEezINBFlvOdwUOu0_-XjEbXuQMc17sibKFdTERrB2oOD-XdqsI6lSEqorzN6OrCPPYfy_X7w" // nolint:nilaway // config is the address of a struct value, never nil
 	} else if devExpiredLicense {
 		// An expired license key
 		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxNjI5NzYzMjAwLCJzdWIiOiJEZXYgbGljZW5zZSAoZXhwaXJlZCkiLCJkZXZpY2VzIjo1MDAwMDAsIm5vdGUiOiJUaGlzIGxpY2Vuc2UgaXMgdXNlZCB0byBmb3IgZGV2ZWxvcG1lbnQgcHVycG9zZXMuIiwidGllciI6ImJhc2ljIiwiaWF0IjoxNjI5OTA0NzMyfQ.AOppRkl1Mlc_dYKH9zwRqaTcL0_bQzs7RM3WSmxd3PeCH9CxJREfXma8gm0Iand6uIWw8gHq5Dn0Ivtv80xKvQ"

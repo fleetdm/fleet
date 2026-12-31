@@ -136,8 +136,8 @@ type windowsMDMEnrollmentConfigReceiver struct {
 	// OrbitNodeKey is the current host's orbit node key.
 	nodeKeyGetter OrbitNodeKeyGetter
 
-	// for tests, to be able to mock API commands. If nil, will use
-	// windowsmdm.Enroll and windowsmdm.Unenroll respectively.
+	// to be able to replace API commands, in tests and for Windows zero-touch. If nil,
+	// will use windowsmdm.Enroll and windowsmdm.Unenroll respectively.
 	execEnrollFn   execWinAPIFunc
 	execUnenrollFn execWinAPIFunc
 
@@ -153,15 +153,18 @@ type OrbitNodeKeyGetter interface {
 	GetNodeKey() (string, error)
 }
 
+// ApplyWindowsMDMEnrollmentFetcherMiddleware enrolls with enroll, or with windowsmdm.Enroll if it's nil.
 func ApplyWindowsMDMEnrollmentFetcherMiddleware(
 	frequency time.Duration,
 	hostUUID string,
 	nodeKeyGetter OrbitNodeKeyGetter,
+	enroll func(windowsmdm.EnrollmentArgs) error,
 ) fleet.OrbitConfigReceiver {
 	return &windowsMDMEnrollmentConfigReceiver{
 		Frequency:     frequency,
 		HostUUID:      hostUUID,
 		nodeKeyGetter: nodeKeyGetter,
+		execEnrollFn:  enroll,
 	}
 }
 
@@ -376,6 +379,10 @@ type runScriptsConfigReceiver struct {
 	// on macos and only if ScriptsExecutionEnabled is false.
 	dynamicScriptsEnabled              atomic.Bool
 	dynamicScriptsEnabledCheckInterval time.Duration
+	// dynamicScriptsFirstCheckTimeout is how long orbit's startup waits for the first check.
+	dynamicScriptsFirstCheckTimeout time.Duration
+	// triggerOrbitRestart is called when a later check finds that the profile's EnableScripts changed.
+	triggerOrbitRestart func(reason string)
 	// for tests, if set will use this instead of profiles.GetFleetdConfig.
 	testGetFleetdConfig func() (*fleet.MDMAppleFleetdConfig, error)
 
@@ -391,12 +398,14 @@ type runScriptsConfigReceiver struct {
 }
 
 func ApplyRunScriptsConfigFetcherMiddleware(
-	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string,
+	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string, triggerOrbitRestart func(reason string),
 ) (fleet.OrbitConfigReceiver, func() bool) {
 	scriptsFetcher := &runScriptsConfigReceiver{
 		ScriptsExecutionEnabled:            scriptsEnabled,
 		ScriptsClient:                      scriptsClient,
 		dynamicScriptsEnabledCheckInterval: 5 * time.Minute,
+		dynamicScriptsFirstCheckTimeout:    10 * time.Second,
+		triggerOrbitRestart:                triggerOrbitRestart,
 		rootDirPath:                        rootDirPath,
 	}
 	// start the dynamic check for scripts enabled if required
@@ -413,29 +422,44 @@ func (h *runScriptsConfigReceiver) runDynamicScriptsEnabledCheck() {
 	// only run on macos and only if scripts are disabled by default for the
 	// agent (but always run if a test get fleetd config function is set).
 	if (runtime.GOOS == "darwin" && !h.ScriptsExecutionEnabled) || (h.testGetFleetdConfig != nil) {
-		go func() {
-			runCheck := func() {
-				cfg, err := getFleetdConfig()
-				if err != nil {
-					if err != profiles.ErrNotImplemented {
-						// note that an unenrolled host will not return an error, it will
-						// return the zero-value struct, so this logging should not be too
-						// noisy unless something goes wrong.
-						log.Info().Err(err).Msg("get fleetd configuration failed")
-					}
-					return
+		runCheck := func() {
+			cfg, err := getFleetdConfig()
+			if err != nil {
+				if err != profiles.ErrNotImplemented {
+					// note that an unenrolled host will not return an error, it will
+					// return the zero-value struct, so this logging should not be too
+					// noisy unless something goes wrong.
+					log.Info().Err(err).Msg("get fleetd configuration failed")
 				}
-				h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+				return
 			}
+			h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+		}
 
+		firstCheckDone := make(chan struct{})
+		go func() {
 			// check immediately at startup, before checking at the interval
 			runCheck()
+			close(firstCheckDone)
 
-			// check every minute
+			// Compare with the first check, not with what orbit started with: if the first check always outlasts the wait below,
+			// orbit would restart on every start.
+			enabledAtFirstCheck := h.dynamicScriptsEnabled.Load()
 			for range time.Tick(h.dynamicScriptsEnabledCheckInterval) {
 				runCheck()
+				if h.triggerOrbitRestart != nil && h.dynamicScriptsEnabled.Load() != enabledAtFirstCheck {
+					h.triggerOrbitRestart("EnableScripts changed in the fleetd configuration profile")
+					return
+				}
 			}
 		}()
+
+		// osqueryd's flags depend on whether scripts are enabled, so orbit has to know before it starts osqueryd.
+		select {
+		case <-firstCheckDone:
+		case <-time.After(h.dynamicScriptsFirstCheckTimeout):
+			log.Info().Msg("reading the fleetd configuration profile is slow, starting with scripts disabled")
+		}
 	}
 }
 

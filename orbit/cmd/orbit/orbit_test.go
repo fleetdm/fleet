@@ -527,6 +527,45 @@ func TestProcessSetupExperience(t *testing.T) {
 	}
 }
 
+func TestMakeFleetURLFileReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode bits are not supported on Windows")
+	}
+
+	const fleetURL = "https://fleet.example.com"
+
+	requireFile := func(t *testing.T, path string, mode os.FileMode, contents string) {
+		t.Helper()
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, mode, info.Mode().Perm())
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, contents, string(b))
+	}
+
+	t.Run("only the URL file becomes world-readable", func(t *testing.T) {
+		root := t.TempDir()
+		urlPath := filepath.Join(root, constant.FleetURLFileName)
+		secretPath := filepath.Join(root, constant.OsqueryEnrollSecretFileName)
+		require.NoError(t, writeFleetURL(fleetURL, root))
+		require.NoError(t, writeSecret("secret", root))
+		requireFile(t, urlPath, 0o600, fleetURL)
+
+		require.NoError(t, makeFleetURLFileReadable(root))
+		requireFile(t, urlPath, 0o644, fleetURL)
+		requireFile(t, secretPath, 0o600, "secret")
+
+		// Rewriting the URL on the next startup keeps the file readable.
+		require.NoError(t, writeFleetURL(fleetURL+"/new", root))
+		requireFile(t, urlPath, 0o644, fleetURL+"/new")
+	})
+
+	t.Run("missing file is not an error", func(t *testing.T) {
+		require.NoError(t, makeFleetURLFileReadable(t.TempDir()))
+	})
+}
+
 type fakeDeviceToken struct {
 	mu        sync.Mutex
 	token     string
@@ -820,4 +859,19 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute, time.Hour)()
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
+}
+
+func TestOsqueryFlagsAfterFlagfile(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		scriptsEnabled bool
+		want           []string
+	}{
+		{name: "scripts disabled", want: []string{"--host-identifier", "uuid", "--logger_path", "/opt/orbit/osquery_log"}},
+		{name: "scripts enabled", scriptsEnabled: true, want: []string{"--host-identifier", "uuid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, osqueryFlagsAfterFlagfile("uuid", "/opt/orbit/osquery_log", tc.scriptsEnabled))
+		})
+	}
 }
