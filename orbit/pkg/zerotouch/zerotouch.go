@@ -1115,8 +1115,6 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 		// The prewarm's browser holds the view's profile until it exits.
 		return nil
 	}
-	// Also when the check for kept accounts kept failing: a restart can bring setup back to this step.
-	r.state.AfterReset = false
 	return r.setPhase(PhaseSignIn)
 }
 
@@ -2175,6 +2173,10 @@ func (r *Runner) chooseUsername(idpUsername string) (string, error) {
 func (r *Runner) setPhase(p Phase) error {
 	st := r.state
 	st.Phase = p
+	if p == PhaseSignIn {
+		// Also when the check for kept accounts kept failing: a restart can bring setup back to preparing.
+		st.AfterReset = false
+	}
 	if err := r.writeState(st); err != nil {
 		return err
 	}
