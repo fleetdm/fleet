@@ -1,5 +1,7 @@
 package fleet
 
+import "time"
+
 // ConditionalAccessMicrosoftIntegrations holds settings for a "Conditional access" integration.
 type ConditionalAccessMicrosoftIntegration struct {
 	// TenantID is the Entra's tenant ID.
@@ -43,4 +45,28 @@ type HostConditionalAccessStatus struct {
 
 	// UpdateCreateTimestamps holds the timestamps of the entry.
 	UpdateCreateTimestamps
+}
+
+// EntraConditionalAccessSettings applies to iPhones and iPads across all fleets.
+type EntraConditionalAccessSettings struct {
+	EnableIOSIPadOS         bool `json:"enable_ios_ipados"`
+	RequireAdditionalChecks bool `json:"require_additional_checks"`
+}
+
+// AppleMobileConditionalAccessHost combines the last reported Microsoft status
+// with the current MDM enrollment of an iPhone or iPad.
+type AppleMobileConditionalAccessHost struct {
+	HostConditionalAccessStatus
+	// HostDeleted is true for a host that was deleted before Entra was told that it's no longer managed.
+	HostDeleted      bool       `db:"host_deleted"`
+	Platform         string     `db:"platform"`
+	TeamID           *uint      `db:"team_id"`
+	ConnectedToFleet bool       `db:"connected_to_fleet"`
+	LastCheckInTime  time.Time  `db:"last_check_in_time"`
+	LastMDMCheckIn   *time.Time `db:"last_mdm_check_in"`
+	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
+	// AccountDriven is true for a personal host enrolled with a work account. Apple doesn't let it
+	// report Lost Mode.
+	AccountDriven   bool   `db:"account_driven"`
+	TargetOSVersion string `db:"target_os_version"`
 }

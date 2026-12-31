@@ -747,8 +747,11 @@ var extraDetailQueries = map[string]DetailQuery{
 			-- old enrollments that aren't completely cleaned up may still be around
 			-- in the registry so we want to make sure we return the one with an actual
 			-- discovery URL set if there is one. LENGTH is used here to prefer those
-			-- with actual URLs over empty string/null if there are multiple
-					ORDER BY LENGTH(e.discovery_service_url) DESC
+			-- with actual URLs over empty string/null if there are multiple.
+			-- An enrollment that Windows finished has a provider ID too, and comes
+			-- before one that it left unfinished.
+					ORDER BY (COALESCE(e.discovery_service_url, '') <> '' AND COALESCE(e.provider_id, '') <> '') DESC,
+						LENGTH(e.discovery_service_url) DESC
 					LIMIT 1;
 		`,
 		DirectIngestFunc: directIngestMDMWindows,
@@ -3532,16 +3535,70 @@ func deduceMDMNameWindows(data map[string]string) string {
 	return fleet.MDMNameFromServerURL(serverURL)
 }
 
-func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	if len(rows) == 0 {
-		// no mdm information in the registry
-		return ds.SetOrUpdateMDMData(ctx, host.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
+// WindowsEnrollmentInProgressTimeLimit is how long after a device enrolled it may show the enrollment unfinished: Windows is still
+// making it. A host details report from that time may also have read the registry before the enrollment was there.
+const WindowsEnrollmentInProgressTimeLimit = 5 * time.Minute
+
+// windowsEnrollmentIsRecent reports whether the host enrolled in this server's Windows MDM less than
+// WindowsEnrollmentInProgressTimeLimit ago.
+func windowsEnrollmentIsRecent(ctx context.Context, ds fleet.Datastore, hostUUID string) (bool, error) {
+	appConfig, err := ds.AppConfig(ctx)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get app config to check for a recent windows mdm enrollment")
 	}
+	if !appConfig.MDM.WindowsEnabledAndConfigured {
+		return false, nil
+	}
+	state, err := ds.GetMDMWindowsHostConfigState(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, ctxerr.Wrap(ctx, err, "get windows host config state to check for a recent enrollment")
+	}
+	return state != nil && time.Since(state.EnrolledAt) < WindowsEnrollmentInProgressTimeLimit, nil
+}
+
+// windowsEnrollmentIsUnfinished reports an enrollment in this Fleet server without the provider ID that Fleet's answer sets: Windows
+// never finished it, as after a power cut during the enrollment.
+func windowsEnrollmentIsUnfinished(ctx context.Context, ds fleet.Datastore, data map[string]string) (bool, error) {
+	discoveryURL := data["discovery_service_url"]
+	if discoveryURL == "" || data["provider_id"] != "" {
+		return false, nil
+	}
+	appConfig, err := ds.AppConfig(ctx)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get app config to check the windows mdm discovery url")
+	}
+	fleetDiscoveryURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "resolve windows mdm discovery url")
+	}
+	return strings.EqualFold(discoveryURL, fleetDiscoveryURL), nil
+}
+
+func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
 	if len(rows) > 1 {
 		logger.WarnContext(ctx, fmt.Sprintf("mdm expected single result got %d",
 			len(rows)), "component", "service", "method", "directIngestMDMWindows")
 		// assume the extension is not there
 		return nil
+	}
+	unfinished := false
+	if len(rows) == 1 {
+		var err error
+		if unfinished, err = windowsEnrollmentIsUnfinished(ctx, ds, rows[0]); err != nil {
+			return err
+		}
+	}
+	if len(rows) == 0 || unfinished || rows[0]["discovery_service_url"] == "" {
+		// The report shows no enrollment. One from before Windows finished an enrollment can arrive after the device enrolled, and
+		// would turn MDM off for the host until its next report.
+		recent, err := windowsEnrollmentIsRecent(ctx, ds, host.UUID)
+		if err != nil || recent {
+			return err
+		}
+	}
+	if len(rows) == 0 {
+		// no mdm information in the registry
+		return ds.SetOrUpdateMDMData(ctx, host.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	}
 
 	if host.RefetchCriticalQueriesUntil != nil {
@@ -3551,6 +3608,10 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 	}
 
 	data := rows[0]
+	if unfinished {
+		// fleetd finds no enrollment on such a device either, so the host isn't enrolled, and Fleet asks fleetd to enroll it again.
+		data = map[string]string{"installation_type": data["installation_type"]}
+	}
 	var enrolled bool
 	var automatic bool
 	serverURL := data["discovery_service_url"]
@@ -4342,49 +4403,24 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 	}
 }
 
-// bitLockerPresent matches a host where BitLocker can be used at all: it is either built in, and so never appears as
-// an optional feature, or it appears and is enabled. Every BitLocker discovery clause starts from this. osquery enumerates
-// all of Win32_OptionalFeature, which has one row per name, each time the table is referenced, so it is referenced once.
-const bitLockerPresent = `NOT EXISTS(SELECT 1 FROM windows_optional_features WHERE name = 'BitLocker' AND state IS NOT 1)`
-
-// bitLockerPresentDiscovery is the complete discovery clause for a query whose only precondition is that BitLocker is
-// usable on the host.
-var bitLockerPresentDiscovery = fmt.Sprintf(`
-			WITH should_run(yes) AS (
-			SELECT
-				%s
-			)
-			SELECT 1 FROM should_run WHERE yes = 1`, bitLockerPresent)
-
-// bitLockerDiscovery is the discovery clause for a query that needs BitLocker to be usable and the given conditions to hold.
-// The conditions sit behind CASE because osquery's SQLite evaluates every operand of AND, and bitlocker_key_protectors errors
-// where BitLocker is absent. A failing discovery query makes osquery drop the host's whole distributed batch.
-func bitLockerDiscovery(conditions string) string {
-	return fmt.Sprintf(`
-			WITH should_run(yes) AS (
-			SELECT
-				CASE WHEN %s THEN (%s
-				) ELSE 0 END
-			)
-			SELECT 1 FROM should_run WHERE yes = 1`, bitLockerPresent, conditions)
-}
-
 // bitlockerPolicyQueries run wherever Fleet enforces Windows disk encryption, whether or not a startup PIN is required.
+//
+// As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and
+// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell. Queries that depend on protectors read it in
+// their main query, where a failure only skips that query. bitlocker_info is safe: it has no rows where BitLocker is absent.
 var bitlockerPolicyQueries = map[string]DetailQuery{
 	// An admin, third-party software, or a previous MDM can leave a volume encrypted but unprotected while policy forbids the
 	// TPM-only protector the agent has to create, and Windows offers the end user no way to add a protector to an unprotected volume.
 	"bitlocker_startup_policy_relax": {
 		Platforms: []string{"windows"},
-		// We only want to run this query iff:
-		// - BitLocker is not an optional component (is built in) OR is an optional component and enabled.
-		// - And no protector that can release the volume master key at boot exists, so the agent has to create one.
-		// - And the volume is fully encrypted, whether or not protection is currently on.
-		Discovery: bitLockerDiscovery(`
-				-- 1, 4, 5, 6 are the TPM-family protectors; 2 is an external startup key on a USB stick.
-				NOT EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (1,2,4,5,6))
-				-- Volume is fully encrypted.
-				AND EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1)`),
-		Query: "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'",
+		// Only run where the volume is fully encrypted, whether or not protection is currently on.
+		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1`,
+		// No rows when a protector can release the volume master key at boot, because the agent has none to create.
+		// 1, 4, 5, 6 are the TPM-family protectors; 2 is an external startup key on a USB stick.
+		Query: `
+			SELECT data FROM registry
+			WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE\UseTPM'
+				AND NOT EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (1,2,4,5,6))`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4431,7 +4467,9 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 	// scan, so both answers come from a single aggregate scan rather than one EXISTS per column.
 	"bitlocker_key_protectors_verify": {
 		Platforms: []string{"windows"},
-		Discovery: bitLockerPresentDiscovery,
+		// Skip hosts where BitLocker is an optional feature that isn't enabled. Without it the table errors or is empty, and the
+		// aggregate below would record an empty table as "no boot protector". Where BitLocker is built in, it isn't listed.
+		Discovery: `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM windows_optional_features WHERE name = 'BitLocker' AND state IS NOT 1)`,
 		Query: `
 			SELECT
 				-- 1, 4, 5, 6 are the TPM-family protectors; 2 is an external startup key on a USB stick.
@@ -4470,19 +4508,16 @@ var tpmPINQueries = map[string]DetailQuery{
 	// standard users changing their own PIN. If any is off, one MDM command sets all of them.
 	"tpm_pin_config_verify": {
 		Platforms: []string{"windows"},
-		// We only want to run this query iff:
-		// - BitLocker is not an optional component (is built in) OR is an optional component and enabled.
-		// - And a TPM PIN is not yet set.
-		// - And the volume is encrypted (to avoid errors while trying to apply the policy).
-		Discovery: bitLockerDiscovery(`
-				-- PIN is already set, so regardless of the current config, we don't need to enforce it:
-				-- 4: TPM And PIN.
-				-- 6: TPM And PIN And Startup key.
-				NOT EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (4,6))
-				-- Volume is encrypted
-				AND EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1)`),
+		// Only run where the volume is encrypted (to avoid errors while trying to apply the policy).
+		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1`,
 		// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
-		Query: "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'",
+		// tpm_pin_set is added as a row of its own, because missing registry values also call for a command.
+		// 4: TPM And PIN. 6: TPM And PIN And Startup key.
+		Query: `
+			SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE'
+			UNION ALL
+			SELECT 'tpm_pin_set' AS name,
+				EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (4,6)) AS data`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4498,6 +4533,10 @@ var tpmPINQueries = map[string]DetailQuery{
 			values := make(map[string]string, len(rows))
 			for _, row := range rows {
 				values[strings.ToLower(row["name"])] = strings.TrimSpace(row["data"])
+			}
+			// Once a PIN is set, the current config doesn't need enforcing.
+			if values["tpm_pin_set"] != "0" {
+				return nil
 			}
 			useTPMPIN := values["usetpmpin"]
 			minimumPIN, minimumPINSet := values["minimumpin"]

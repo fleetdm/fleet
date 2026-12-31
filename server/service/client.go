@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -127,6 +128,24 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 			m[k] = v
 		}
 		c.customHeaders = m
+		return nil
+	}
+}
+
+// WithDialContext makes the client open its connections with dial.
+func WithDialContext(dial func(ctx context.Context, network, addr string) (net.Conn, error)) ClientOption {
+	return func(c *Client) error {
+		httpClient, ok := c.HTTP.(*http.Client)
+		if !ok {
+			return errors.New("client is not *http.Client")
+		}
+		transport, ok := httpClient.Transport.(*http.Transport)
+		if !ok {
+			return errors.New("client transport is not *http.Transport")
+		}
+		transport.DialContext = dial
+		// With a proxy set in the environment, dial would be asked for the proxy instead of the server.
+		transport.Proxy = nil
 		return nil
 	}
 }
@@ -2027,6 +2046,8 @@ func checkMDMRequirements(specs *spec.Group, getAppConfig func() (*fleet.Enriche
 	return nil
 }
 
+// This doesn't confine the path. If a GitOps file path is first read while applying, add it to confineApplyTimePaths in
+// pkg/spec.
 func resolveApplyRelativePath(baseDir, path string) string {
 	return resolveApplyRelativePaths(baseDir, []string{path})[0]
 }

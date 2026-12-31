@@ -3,6 +3,7 @@
   "slug": "sonicwall-netextender/windows",
   "package_identifier": "SonicWall.NetExtender",
   "unique_identifier": "SonicWall NetExtender",
+  "open_process_names": ["netextender.exe"],
   "program_publisher": "SonicWall Inc.",
   "installer_arch": "x64",
   "installer_type": "msi",

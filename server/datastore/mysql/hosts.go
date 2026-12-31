@@ -416,7 +416,6 @@ var hostRefs = []string{
 	"host_scim_user",
 	"batch_activity_host_results",
 	"host_mdm_commands",
-	"microsoft_compliance_partner_host_statuses",
 	"host_identity_scep_certificates",
 	"conditional_access_scep_certificates",
 	"host_conditional_access",
@@ -462,6 +461,9 @@ var hostRefs = []string{
 // MDM-enrolled with Platform SSO active, and its registered keys must keep
 // authenticating token requests. ADE re-enrollment clears them via
 // MDMAppleResetOnReenrollment.
+
+// - microsoft_compliance_partner_host_statuses: cleanupConditionalAccessOnHostDeletion keeps the
+// rows of iPhones and iPads that Entra may consider compliant until the sync has told it that they are gone.
 
 // - host_ai_sessions (and host_ai_session_events, by its foreign key): a host can have too many events
 // to delete with it, so the cleanups cron deletes the sessions of deleted hosts in batches
@@ -641,6 +643,13 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		if _, survives := ownerSurvives[strings.ToLower(info.UUID)]; !survives {
 			windowsHostUUIDs = append(windowsHostUUIDs, info.UUID)
 		}
+	}
+
+	if err := cleanupConditionalAccessOnHostDeletion(ctx, tx, hostIDs); err != nil {
+		return err
+	}
+	if err := recordDeletedWindowsZeroTouchHostsDB(ctx, tx, hostIDs); err != nil {
+		return err
 	}
 
 	stmt, args, err = sqlx.In(`DELETE FROM hosts WHERE id IN (?)`, hostIDs)
@@ -1863,12 +1872,14 @@ func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interfa
 	return sql, params
 }
 
-// hostMDMSeenTimeJoin joins on nano enrollment (for the type filter; consistent reads take no
-// locks) and its seen time so that the effective last-seen time can fall back to the Apple MDM
-// protocol's seen time for hosts that never check in via osquery (ios/ipados).
-// It uses a dedicated alias (nes) to avoid colliding with the connected-to-Fleet join (ne)
-const hostMDMSeenTimeJoin = `
-	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')
+// hostMDMEnrollmentJoin uses a dedicated alias (nes) to avoid colliding with
+// the connected-to-Fleet join (ne).
+const hostMDMEnrollmentJoin = `
+	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')`
+
+// hostMDMSeenTimeJoin provides the Apple MDM last-seen time for hosts that
+// never check in via osquery (iOS and iPadOS).
+const hostMDMSeenTimeJoin = hostMDMEnrollmentJoin + `
 	LEFT JOIN nano_seen_times nst ON nst.id = nes.id`
 
 // hostMobileMDMSeenTimeJoin is the mobile online/offline join. Filters to
@@ -3106,6 +3117,11 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		if err := sqlx.GetContext(ctx, tx, &host.UUID, `SELECT uuid FROM hosts WHERE id = ?`, host.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "load persisted host uuid after orbit enroll")
 		}
+		if hostInfo.Platform == "windows" && host.UUID != "" {
+			if err := forgetDeletedWindowsZeroTouchHostDB(ctx, tx, host.UUID); err != nil {
+				return err
+			}
+		}
 
 		return nil
 	})
@@ -3214,6 +3230,13 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		case errors.Is(err, sql.ErrNoRows):
 			if enrollConfig.RequireOrbitEnrolledHost {
 				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
+			}
+			deletedInSetup, err := windowsZeroTouchDeletedHostDB(ctx, tx, hardwareUUID)
+			if err != nil {
+				return err
+			}
+			if deletedInSetup {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost, "no matching host")
 			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {
@@ -3723,6 +3746,12 @@ func (ds *Datastore) LoadHostByDeviceAuthToken(ctx context.Context, authToken st
 	}
 }
 
+// deviceAuthPreviousTokenSlack covers Orbit rotations that reach the server a
+// little after the one-hour device token TTL. Orbit sets the identifier file
+// mtime only after the server accepts the new token, so the next rotation is
+// often a second or more late. Without this slack the previous token is dropped.
+const deviceAuthPreviousTokenSlack = 5 * time.Minute
+
 // SetOrUpdateDeviceAuthToken inserts or updates the auth token for a host.
 func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint, authToken string) error {
 	// Note that by not specifying "updated_at = VALUES(updated_at)" in the UPDATE part
@@ -3733,8 +3762,8 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	//
 	// When the token changes, the current token is saved to previous_token so that
 	// both the old and new tokens can be used for authentication during the transition
-	// period (see #38351). If the current token is already expired (older than 1 hour,
-	// matching deviceAuthTokenTTL), previous_token is set to NULL to avoid reviving it.
+	// period (see #38351). If the current token is already expired (older than 1 hour
+	// plus deviceAuthPreviousTokenSlack), previous_token is set to NULL to avoid reviving it.
 	//
 	// Tokens are compared by hash. The encrypted copy gets a new nonce on every write, so it is
 	// only replaced when the token changes; otherwise updated_at would move on every check-in.
@@ -3746,7 +3775,7 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 			(?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			previous_token_hash = IF(token_hash = VALUES(token_hash), previous_token_hash,
-				IF(updated_at >= DATE_SUB(NOW(), INTERVAL 3600 SECOND), token_hash, NULL)),
+				IF(updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND), token_hash, NULL)),
 			token_encrypted = IF(token_hash = VALUES(token_hash), token_encrypted, VALUES(token_encrypted)),
 			token_hash = VALUES(token_hash)
 `
@@ -3754,7 +3783,8 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "encrypt device auth token")
 	}
-	_, err = ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleetcrypto.HashToken(authToken), encrypted)
+	keepPreviousWithin := int((time.Hour + deviceAuthPreviousTokenSlack).Seconds())
+	_, err = ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleetcrypto.HashToken(authToken), encrypted, keepPreviousWithin)
 	if err != nil {
 		if IsDuplicate(err) {
 			return fleet.ConflictError{Message: "auth token conflicts with another host"}
@@ -4361,7 +4391,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupLabelMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete label membership")
 				}
-				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
+				if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
 				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {

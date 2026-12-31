@@ -61,7 +61,9 @@ describe("HostSoftwareTable", () => {
     // Empty state copy
     expect(screen.getByText("No software found")).toBeInTheDocument();
     expect(
-      screen.getByText(/Expecting to see software\? Check back later/i)
+      screen.getByText(
+        "Recently installed software will appear after the next scheduled check-in."
+      )
     ).toBeInTheDocument();
 
     // Shows 0 items count
@@ -87,7 +89,7 @@ describe("HostSoftwareTable", () => {
 
     // Falls through to the standard empty software table
     expect(
-      screen.getByText(/no items match the current search criteria/i)
+      screen.getByText("No software matches your filters")
     ).toBeInTheDocument();
 
     // Search is NOT disabled
@@ -203,7 +205,7 @@ describe("HostSoftwareTable", () => {
     });
 
     expect(
-      screen.getByText(/no items match the current search criteria/i)
+      screen.getByText("No software matches your filters")
     ).toBeInTheDocument();
   });
 
@@ -232,16 +234,24 @@ describe("HostSoftwareTable", () => {
     });
 
     expect(
-      screen.getByText(/no items match the current search criteria/i)
+      screen.getByText("No software matches your filters")
     ).toBeInTheDocument();
   });
 
   it.each([
-    { name: "vulnerable", filter: { vulnerable: true } },
-    { name: "AI tools", filter: { aiTool: true } },
+    {
+      name: "vulnerable",
+      filter: { vulnerable: true },
+      header: "No vulnerable software matches your filters",
+    },
+    {
+      name: "AI tools",
+      filter: { aiTool: true },
+      header: "No software matches your filters",
+    },
   ])(
     "shows the filtered empty state when the $name filter joins the macOS default",
-    ({ filter }) => {
+    ({ filter, header }) => {
       renderWithContext({
         platform: "darwin",
         macosApplicationsFilter: true,
@@ -249,11 +259,40 @@ describe("HostSoftwareTable", () => {
         data: createMockGetHostSoftwareResponse({ count: 0, software: [] }),
       });
 
-      expect(
-        screen.getByText(/no items match the current search criteria/i)
-      ).toBeInTheDocument();
+      expect(screen.getByText(header)).toBeInTheDocument();
     }
   );
+
+  it("mentions the Android reporting delay when a search has no matches", () => {
+    renderWithContext({
+      platform: "android",
+      searchQuery: "nonexistent",
+      data: createMockGetHostSoftwareResponse({ count: 0, software: [] }),
+    });
+
+    expect(
+      screen.getByText("No software matches your filters")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Recently installed software will appear after the next scheduled check-in. It may take up to 24 hours for Android to report the software."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("shows only the header on Android when the vulnerable filter has no matches", () => {
+    renderWithContext({
+      platform: "android",
+      searchQuery: "nonexistent",
+      filters: { vulnerable: true },
+      data: createMockGetHostSoftwareResponse({ count: 0, software: [] }),
+    });
+
+    expect(
+      screen.getByText("No vulnerable software matches your filters")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/check-in|24 hours/)).not.toBeInTheDocument();
+  });
 
   it("keeps macos_applications and the filters in the URL on pagination", async () => {
     const router = createMockRouter();

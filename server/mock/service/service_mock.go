@@ -473,7 +473,7 @@ type GetPolicyByIDFunc func(ctx context.Context, policyID uint) (*fleet.Policy, 
 
 type ResetPolicyFunc func(ctx context.Context, policyID uint, hostID *uint) error
 
-type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
+type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
 
 type ApplyPolicySpecsFunc func(ctx context.Context, policies []*fleet.PolicySpec) error
 
@@ -692,6 +692,8 @@ type GetOTAProfileFunc func(ctx context.Context, enrollSecret string, idpSession
 type TriggerCronScheduleFunc func(ctx context.Context, name string) error
 
 type TriggerPolicyMembershipCleanupFunc func(ctx context.Context)
+
+type TriggerAppleMobileConditionalAccessFunc func(ctx context.Context)
 
 type ResetAutomationFunc func(ctx context.Context, teamIDs []uint, policyIDs []uint) error
 
@@ -932,6 +934,8 @@ type ScimDetailsFunc func(ctx context.Context) (fleet.ScimDetails, error)
 type ConditionalAccessMicrosoftCreateIntegrationFunc func(ctx context.Context, tenantID string) (adminConsentURL string, err error)
 
 type ConditionalAccessMicrosoftGetFunc func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error)
+
+type SyncAppleMobileConditionalAccessFunc func(ctx context.Context) error
 
 type ConditionalAccessMicrosoftConfirmFunc func(ctx context.Context) (configurationCompleted bool, setupError string, err error)
 
@@ -2024,6 +2028,9 @@ type Service struct {
 	TriggerPolicyMembershipCleanupFunc        TriggerPolicyMembershipCleanupFunc
 	TriggerPolicyMembershipCleanupFuncInvoked bool
 
+	TriggerAppleMobileConditionalAccessFunc        TriggerAppleMobileConditionalAccessFunc
+	TriggerAppleMobileConditionalAccessFuncInvoked bool
+
 	ResetAutomationFunc        ResetAutomationFunc
 	ResetAutomationFuncInvoked bool
 
@@ -2383,6 +2390,9 @@ type Service struct {
 
 	ConditionalAccessMicrosoftGetFunc        ConditionalAccessMicrosoftGetFunc
 	ConditionalAccessMicrosoftGetFuncInvoked bool
+
+	SyncAppleMobileConditionalAccessFunc        SyncAppleMobileConditionalAccessFunc
+	SyncAppleMobileConditionalAccessFuncInvoked bool
 
 	ConditionalAccessMicrosoftConfirmFunc        ConditionalAccessMicrosoftConfirmFunc
 	ConditionalAccessMicrosoftConfirmFuncInvoked bool
@@ -4092,11 +4102,11 @@ func (s *Service) ResetPolicy(ctx context.Context, policyID uint, hostID *uint) 
 	return s.ResetPolicyFunc(ctx, policyID, hostID)
 }
 
-func (s *Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (s *Service) ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListPolicyAutomationActivitiesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, opts, status)
+	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, opts, status, hostID)
 }
 
 func (s *Service) ApplyPolicySpecs(ctx context.Context, policies []*fleet.PolicySpec) error {
@@ -4860,6 +4870,13 @@ func (s *Service) TriggerPolicyMembershipCleanup(ctx context.Context) {
 	s.TriggerPolicyMembershipCleanupFuncInvoked = true
 	s.mu.Unlock()
 	s.TriggerPolicyMembershipCleanupFunc(ctx)
+}
+
+func (s *Service) TriggerAppleMobileConditionalAccess(ctx context.Context) {
+	s.mu.Lock()
+	s.TriggerAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	s.TriggerAppleMobileConditionalAccessFunc(ctx)
 }
 
 func (s *Service) ResetAutomation(ctx context.Context, teamIDs []uint, policyIDs []uint) error {
@@ -5700,6 +5717,13 @@ func (s *Service) ConditionalAccessMicrosoftGet(ctx context.Context) (*fleet.Con
 	s.ConditionalAccessMicrosoftGetFuncInvoked = true
 	s.mu.Unlock()
 	return s.ConditionalAccessMicrosoftGetFunc(ctx)
+}
+
+func (s *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
+	s.mu.Lock()
+	s.SyncAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.SyncAppleMobileConditionalAccessFunc(ctx)
 }
 
 func (s *Service) ConditionalAccessMicrosoftConfirm(ctx context.Context) (configurationCompleted bool, setupError string, err error) {

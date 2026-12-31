@@ -12,7 +12,6 @@ import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { HostPlatform, isAndroid } from "interfaces/platform";
 import { IHostSoftwareWithUiStatus } from "interfaces/software";
-import EmptySoftwareTable from "pages/SoftwarePage/components/tables/EmptySoftwareTable";
 import { IGetDeviceSoftwareResponse } from "services/entities/device_user";
 import { IGetHostSoftwareResponse } from "services/entities/hosts";
 import { SUPPORT_LINK } from "utilities/constants";
@@ -170,8 +169,13 @@ const HostSoftwareLibraryTable = ({
         />
       );
     }
-    return <EmptySoftwareTable noSearchQuery={searchQuery === ""} />;
-  }, [searchQuery, isTrulyEmpty, canAddSoftware, onAddSoftware]);
+    return (
+      <EmptyState
+        header="No software matches your filters"
+        info="Software added to your library shows up here."
+      />
+    );
+  }, [isTrulyEmpty, canAddSoftware, onAddSoftware]);
 
   if (isAndroid(platform)) {
     return (

@@ -3,6 +3,7 @@
   "slug": "amazon-dcv-client/windows",
   "package_identifier": "NICESoftware.AmazonDCVClient",
   "unique_identifier": "Amazon DCV Client",
+  "open_process_names": ["dcvviewer.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

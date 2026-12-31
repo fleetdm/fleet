@@ -3,6 +3,7 @@
   "slug": "hp-prime-virtual-calculator/windows",
   "package_identifier": "HP.PrimeVirtualCalculator",
   "unique_identifier": "HP Prime Virtual Calculator",
+  "open_process_names": ["hpprime.exe"],
   "exists_query": "SELECT 1 FROM programs WHERE name = 'HP Prime Virtual Calculator';",
   "installer_arch": "x64",
   "installer_type": "exe",

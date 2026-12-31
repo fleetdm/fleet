@@ -38,9 +38,7 @@ const (
 	credentialProviderName       = "Fleet sign-in"
 	// The OOBE account Windows signs in with during setup. Windows disables it when setup finishes.
 	oobeAccountName = "defaultuser0"
-	// Windows doesn't offer a command prompt with Shift+F10 in setup while this file exists.
-	disableCmdRequestTag = `Setup\Scripts\DisableCMDRequest.TAG`
-	imageStateKey        = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
+	imageStateKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
 )
 
 var (
@@ -131,11 +129,24 @@ func (s *WindowsSystem) ResetPending() (bool, error) {
 	if armed, err := s.ResetArmed(); err != nil || !armed {
 		return false, err
 	}
-	exists, err := localAccountExists(SetupAccountName)
+	return s.SetupAccountExists()
+}
+
+func (s *WindowsSystem) SetupAccountExists() (bool, error) {
+	return ownAccountExists(SetupAccountName, SetupAccountDescription)
+}
+
+func (s *WindowsSystem) ViewAccountExists() (bool, error) {
+	return ownAccountExists(ViewAccountName, constant.WindowsSignInViewAccountComment)
+}
+
+// ownAccountExists reports whether a local account with this name exists and has the description Fleet gives it.
+func ownAccountExists(name, comment string) (bool, error) {
+	exists, err := localAccountExists(name)
 	if err != nil || !exists {
 		return false, err
 	}
-	return isOwnAccount(SetupAccountName, SetupAccountDescription)
+	return isOwnAccount(name, comment)
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {

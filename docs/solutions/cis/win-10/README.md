@@ -8,9 +8,9 @@ For requirements and usage details, see the [CIS Benchmarks](https://fleetdm.com
 
 | Folder | Description |
 |--------|-------------|
-| `policies/` | GitOps-compatible policy YAML — import via `fleetctl apply` or reference with `- path:` in `fleet.yml` |
-| `configuration-profiles/` | SyncML XML profiles — upload via Fleet UI or `fleetctl apply` to enforce the settings checked by the policies |
-| `scripts/` | PowerShell scripts — upload via Fleet UI or `fleetctl apply` and link as `run_script` remediation in the corresponding policy |
+| `policies/` | GitOps-compatible policy YAML. Copy into your GitOps repository and reference with `- path:` in `default.yml` or a fleet's YAML file. Not using GitOps? See [Add policies without GitOps](https://fleetdm.com/guides/cis-benchmarks#add-policies-without-gitops) |
+| `configuration-profiles/` | SyncML XML profiles. Add in the Fleet UI or with GitOps to enforce the settings checked by the policies |
+| `scripts/` | PowerShell scripts. Add in the Fleet UI or with GitOps and link as `run_script` remediation in the corresponding policy |
 | `test/` | Pass/fail scripts and profiles used to test the policies (see [CIS-BENCHMARKS.md](../CIS-BENCHMARKS.md)) |
 
 ### Limitations

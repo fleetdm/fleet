@@ -337,7 +337,7 @@ const Controls = ({
         )}
         emptyComponent={() =>
           searchQuery || typeFilter === "self_service" ? (
-            <EmptyState header="No items match the current search criteria" />
+            <EmptyState header="No controls match your filters" />
           ) : (
             <EmptyState
               header="No controls"
