@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -430,7 +431,7 @@ func unloadViewProfile(t windows.Token, profile windows.Handle) {
 // prepareViewAccount creates the account and its profile, so the sign-in screen doesn't wait for Windows to build one.
 func prepareViewAccount() error {
 	enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege")
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	if err != nil {
 		return err
 	}
@@ -489,7 +490,7 @@ func newSetupAccountPassword() (string, bool, error) {
 	if err := hideFromSignInScreen(SetupAccountName); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: hide the setup account")
 	}
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	if err != nil {
 		return "", false, err
 	}

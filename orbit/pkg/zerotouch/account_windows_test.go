@@ -14,6 +14,8 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -27,7 +29,7 @@ func TestSetupAccountWithAnotherDescription(t *testing.T) {
 	if exists {
 		t.Skipf("%s already exists on this machine", SetupAccountName)
 	}
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	require.NoError(t, err)
 	info := userInfo1{
 		name: utf16Ptr(SetupAccountName), password: utf16Ptr(password), priv: userPrivUser,
@@ -97,7 +99,7 @@ func TestSetupAccountHiddenFromSignInScreen(t *testing.T) {
 	if exists {
 		t.Skipf("%s already exists on this machine", SetupAccountName)
 	}
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	require.NoError(t, err)
 	info := userInfo1{
 		name: utf16Ptr(SetupAccountName), password: utf16Ptr(password), priv: userPrivUser,
@@ -142,7 +144,7 @@ func TestLogonSetupAccountWithoutBatchLogonRight(t *testing.T) {
 	if exists {
 		t.Skipf("%s already exists on this machine", SetupAccountName)
 	}
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	require.NoError(t, err)
 	info := userInfo1{
 		name: utf16Ptr(SetupAccountName), password: utf16Ptr(password), priv: userPrivUser,
@@ -190,7 +192,7 @@ func TestViewAccountCanChangePassword(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, deleteViewAccount()) })
-			password, err := newRandomPassword()
+			password, err := unattend.NewPassword()
 			require.NoError(t, err)
 			if c.earlierAccount {
 				info := userInfo1{

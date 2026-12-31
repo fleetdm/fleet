@@ -3,6 +3,7 @@ package zerotouch
 import (
 	"encoding/xml"
 	"errors"
+	"flag"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,13 +17,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var resetPasswordRegexp = regexp.MustCompile(`<Value>([A-Za-z0-9_!-]+)</Value>`)
+var (
+	resetPasswordRegexp = regexp.MustCompile(`<Value>([A-Za-z0-9_!-]+)</Value>`)
+	updateGolden        = flag.Bool("update", false, "update the golden files of this package's tests")
+)
 
 func TestResetAnswerFile(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			b, err := resetAnswerFile(arch, "c2VjcmV0_-aA1!")
 			require.NoError(t, err)
+			golden := filepath.Join("testdata", "reset-unattend-"+arch+".xml")
+			if *updateGolden {
+				require.NoError(t, os.WriteFile(golden, b, 0o644))
+			}
+			want, err := os.ReadFile(golden)
+			require.NoError(t, err)
+			require.Equal(t, string(want), string(b))
 			s := string(b)
 			require.Contains(t, s, resetMarker)
 			require.NotContains(t, s, "{{")
