@@ -42,6 +42,7 @@ try {
     while ($entry = Get-AppEntry) {
 
         $command = $entry.UninstallString
+        $uninstaller = $null
         if ($command -match '(?i)msiexec') {
             $exe = "msiexec.exe"
             $argList = "/x $($entry.PSChildName) /qn /norestart"
@@ -58,6 +59,15 @@ try {
                 if ($a -and $argList -notmatch "(?i)(^|\s)$([regex]::Escape($a))(\s|$)") { $argList = "$argList $a" }
             }
             $argList = $argList.Trim()
+            $uninstaller = $exe
+
+            # Updating from 3.24.0 can leave its entry behind in the 32-bit registry
+            # view, pointing to an uninstaller that is already gone.
+            if (-not (Test-Path $uninstaller)) {
+                Write-Host "Removing the leftover entry for version $($entry.DisplayVersion)."
+                Remove-Item -Path $entry.PSPath -Recurse -Force -ErrorAction Stop
+                continue
+            }
         }
 
         Write-Host "Removing '$($entry.DisplayName)': $exe $argList"
@@ -74,10 +84,12 @@ try {
 
         # The uninstaller can copy itself to a temp folder and return early, so
         # the entry disappearing is the real completion signal.
+        # A leftover entry stays, but its uninstaller doesn't.
         while ((Test-Path $entry.PSPath) -and ((Get-RemainingMs) -gt 0)) {
             Start-Sleep -Seconds 5
+            if ($uninstaller -and -not (Test-Path $uninstaller)) { break }
         }
-        if (Test-Path $entry.PSPath) {
+        if ((Test-Path $entry.PSPath) -and (-not $uninstaller -or (Test-Path $uninstaller))) {
             Write-Host "'$($entry.DisplayName)' is still registered after ${removalTimeoutSeconds}s."
             Exit 1
         }
