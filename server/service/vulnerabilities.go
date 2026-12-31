@@ -37,6 +37,9 @@ func (p cveNotFoundError) IsClientError() bool {
 
 type listVulnerabilitiesRequest struct {
 	fleet.VulnListOptions
+	// PerPage records whether per_page was sent, because the list options parser
+	// fills in a page size of 20 when only page is set.
+	PerPage *uint `query:"per_page,optional"`
 }
 
 type listVulnerabilitiesResponse struct {
@@ -57,7 +60,7 @@ func listVulnerabilitiesEndpoint(ctx context.Context, req interface{}, svc fleet
 
 	// fleet.DefaultPerPage is effectively unbounded, and loading every
 	// vulnerability at once can exhaust the server's memory on large inventories.
-	if request.VulnListOptions.ListOptions.PerPage == 0 {
+	if request.PerPage == nil {
 		request.VulnListOptions.ListOptions.PerPage = platform_http.MaxPerPage
 	}
 

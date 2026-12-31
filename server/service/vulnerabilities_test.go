@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -75,6 +76,7 @@ func TestListVulnerabilitiesEndpointPerPage(t *testing.T) {
 
 	resp, err = listVulnerabilitiesEndpoint(ctx, &listVulnerabilitiesRequest{
 		VulnListOptions: fleet.VulnListOptions{ListOptions: fleet.ListOptions{PerPage: 25}},
+		PerPage:         ptr.Uint(25),
 	}, svc)
 	require.NoError(t, err)
 	require.NoError(t, resp.Error())
@@ -208,5 +210,24 @@ func TestVulnerabilitesAuth(t *testing.T) {
 			_, _, err = svc.Vulnerability(ctx, "CVE-2019-1234", ptr.Uint(1), false)
 			checkAuthErr(t, tc.shouldFailTeamRead, err)
 		})
+	}
+}
+
+func TestListVulnerabilitiesRequestDecodePerPage(t *testing.T) {
+	decode := makeDecoder(listVulnerabilitiesRequest{}, 1<<20)
+
+	for _, tc := range []struct {
+		query   string
+		omitted bool
+	}{
+		{"", true},
+		{"?page=1", true},
+		{"?per_page=25", false},
+		{"?page=1&per_page=25", false},
+	} {
+		r := httptest.NewRequest("GET", "/api/latest/fleet/vulnerabilities"+tc.query, nil)
+		req, err := decode(t.Context(), r)
+		require.NoError(t, err, tc.query)
+		require.Equal(t, tc.omitted, req.(*listVulnerabilitiesRequest).PerPage == nil, tc.query)
 	}
 }
