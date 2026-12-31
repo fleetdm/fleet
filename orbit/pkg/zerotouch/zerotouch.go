@@ -917,6 +917,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
+		// The device token in the page's URL expires, and the view loads the page again after a restart.
+		if err := r.writeSetupPage(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: write setup page")
+		}
 		// On every step: the notice of a refused Ctrl+Shift+X (due to lack of accounts that can sign in) takes the status's place for a while.
 		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
 			return false, errors.Join(err, r.keepBroker())
