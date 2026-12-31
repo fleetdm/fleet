@@ -284,7 +284,7 @@ func (svc *Service) GetDeviceCertificateTemplate(ctx context.Context, id uint) (
 	if !ok {
 		return certificate, nil
 	}
-	certificate.SubjectName = subjectName
+	certificate.SubjectName = unescapeQuotedEquals(subjectName)
 
 	if certificate.SubjectAlternativeName != "" {
 		san, ok, err := svc.expandCertVar(ctx, certificate, certificate.SubjectAlternativeName,

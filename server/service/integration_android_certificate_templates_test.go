@@ -682,7 +682,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 
 	require.NotNil(t, getCertResp.Certificate)
 	require.Equal(t, fleet.CertificateTemplateDelivered, getCertResp.Certificate.Status)
-	subjectUsername := strings.NewReplacer("+", `\+`, ",", `\,`).Replace(idpUsername)
+	subjectUsername := strings.NewReplacer("+", `\+`, ",", `\,`, "=", `\=`).Replace(idpUsername)
 	sanUsername := strings.ReplaceAll(idpUsername, ",", "%2C")
 	require.Equal(t, fmt.Sprintf("CN=%s", subjectUsername), getCertResp.Certificate.SubjectName)
 	require.Equal(t,

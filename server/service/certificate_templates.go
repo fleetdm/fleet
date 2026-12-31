@@ -42,6 +42,27 @@ func escapeDNValue(s string) string {
 	return b.String()
 }
 
+// unescapeQuotedEquals removes the backslash escapeDNValue puts before '=' wherever the template has the variable inside
+// double quotes. There the agent's parser accepts a bare '=' and would keep the backslash as part of the value.
+func unescapeQuotedEquals(dn string) string {
+	var b strings.Builder
+	b.Grow(len(dn))
+	quoted := false
+	for i := 0; i < len(dn); i++ {
+		switch {
+		case quoted && strings.HasPrefix(dn[i:], `\=`):
+			i++
+		case !quoted && dn[i] == '\\' && i+1 < len(dn):
+			b.WriteByte(dn[i])
+			i++
+		case dn[i] == '"':
+			quoted = !quoted
+		}
+		b.WriteByte(dn[i])
+	}
+	return b.String()
+}
+
 // Fleet variables supported in certificate template subject names and SANs.
 var fleetVarsSupportedInCertificateTemplates = []fleet.FleetVarName{
 	fleet.FleetVarHostUUID,
