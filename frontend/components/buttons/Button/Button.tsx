@@ -105,6 +105,25 @@ class Button extends React.Component<IButtonProps, IButtonState> {
 
   state: IButtonState = { pressed: false };
 
+  componentDidMount(): void {
+    const { autofocus } = this.props;
+    const {
+      inputs: { button },
+    } = this;
+
+    if (autofocus && button) {
+      button.focus();
+    }
+  }
+
+  setRef = (button: HTMLButtonElement): boolean => {
+    this.inputs.button = button;
+
+    return false;
+  };
+
+  inputs: Inputs = {};
+
   clearPressed = (): void => {
     this.setState({ pressed: false });
   };
@@ -137,25 +156,6 @@ class Button extends React.Component<IButtonProps, IButtonState> {
       this.setState({ pressed: true });
     }
   };
-
-  componentDidMount(): void {
-    const { autofocus } = this.props;
-    const {
-      inputs: { button },
-    } = this;
-
-    if (autofocus && button) {
-      button.focus();
-    }
-  }
-
-  setRef = (button: HTMLButtonElement): boolean => {
-    this.inputs.button = button;
-
-    return false;
-  };
-
-  inputs: Inputs = {};
 
   handleClick = (evt: React.MouseEvent<HTMLButtonElement>): void => {
     const { disabled, onClick } = this.props;

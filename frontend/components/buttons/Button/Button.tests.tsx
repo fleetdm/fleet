@@ -120,7 +120,7 @@ describe("Button component", () => {
       );
       const button = screen.getByRole("button");
       button.focus();
-      await user.keyboard("[Space>]" + interrupt + "[/Space]");
+      await user.keyboard(`[Space>]${interrupt}[/Space]`);
       expect(button).not.toHaveClass("button--pressed");
       expect(onClick).not.toHaveBeenCalled();
     }
