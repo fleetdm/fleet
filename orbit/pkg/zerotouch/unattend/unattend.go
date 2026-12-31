@@ -30,8 +30,6 @@ type File struct {
 	Arch string
 	// Password is the setup account's. It goes in unescaped, so it may hold only letters, digits, -, _ and !.
 	Password string
-	// Group is the setup account's local group.
-	Group string
 	// Comment is a line after the XML declaration.
 	Comment string
 	// Specialize holds settings for passes before oobeSystem.
@@ -46,9 +44,6 @@ func (f File) Bytes() ([]byte, error) {
 	if !passwordCharacters.MatchString(f.Password) {
 		return nil, errors.New("the setup account's password may hold only letters, digits, -, _ and !")
 	}
-	if f.Group == "" || strings.ContainsAny(f.Group, `<>&"'`) {
-		return nil, fmt.Errorf("invalid setup account group %q", f.Group)
-	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n")
 	if f.Comment != "" {
@@ -58,10 +53,10 @@ func (f File) Bytes() ([]byte, error) {
 	b.WriteString(f.Specialize)
 	b.WriteString(oobeSystem)
 	b.WriteString("</unattend>\n")
-	return []byte(strings.NewReplacer("{{arch}}", f.Arch, "{{group}}", f.Group, "{{password}}", f.Password).Replace(b.String())), nil
+	return []byte(strings.NewReplacer("{{arch}}", f.Arch, "{{password}}", f.Password).Replace(b.String())), nil
 }
 
-// oobeSystem is the zero-touch guide's answer file, apart from the setup account's group and password.
+// oobeSystem is the zero-touch guide's answer file, apart from the setup account's password.
 const oobeSystem = `  <settings pass="oobeSystem">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="{{arch}}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
@@ -73,7 +68,7 @@ const oobeSystem = `  <settings pass="oobeSystem">
       </OOBE>
       <UserAccounts>
         <LocalAccounts>
-          <LocalAccount wcm:action="add"><Name>` + constant.WindowsZeroTouchSetupAccountName + `</Name><Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description><Group>{{group}}</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
+          <LocalAccount wcm:action="add"><Name>` + constant.WindowsZeroTouchSetupAccountName + `</Name><Description>` + constant.WindowsZeroTouchSetupAccountDescription + `</Description><Group>Administrators</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
         </LocalAccounts>
       </UserAccounts>
     </component>
