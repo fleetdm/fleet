@@ -4,6 +4,7 @@ import { ISideNavItem } from "../components/SideNav/SideNav";
 import GlobalHostStatusWebhook from "../IntegrationsPage/cards/GlobalHostStatusWebhook";
 
 import AccountProvisioning from "./cards/AccountProvisioning";
+import AssetManagement from "./cards/AssetManagement";
 import Calendars from "./cards/Calendars";
 import CertificateAuthorities from "./cards/CertificateAuthorities";
 import ChangeManagement from "./cards/ChangeManagement";
@@ -26,6 +27,12 @@ const getIntegrationSettingsNavItems = (): ISideNavItem<any>[] => {
       urlSection: "mdm",
       path: PATHS.ADMIN_INTEGRATIONS_MDM,
       Card: MdmSettings,
+    },
+    {
+      title: "Asset management",
+      urlSection: "asset-management",
+      path: PATHS.ADMIN_INTEGRATIONS_ASSET_MANAGEMENT,
+      Card: AssetManagement,
     },
     {
       title: "Calendar events",

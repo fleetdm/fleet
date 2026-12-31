@@ -4084,3 +4084,72 @@ describe("viewed_host_unlock_pin activity", () => {
     );
   });
 });
+
+describe("ServiceNow integration activities", () => {
+  it.each([
+    [ActivityType.AddedServiceNowIntegration, "added"],
+    [ActivityType.EditedServiceNowIntegration, "edited"],
+    [ActivityType.DeletedServiceNowIntegration, "deleted"],
+  ])("renders %s with the instance URL without its scheme", (type, verb) => {
+    const activity = createMockActivity({
+      type,
+      actor_full_name: "Test User",
+      details: { url: "https://example.service-now.com" },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      `Test User ${verb} the ServiceNow integration (example.service-now.com).`
+    );
+  });
+
+  it("renders without the URL when the activity has none", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DeletedServiceNowIntegration,
+      actor_full_name: "Test User",
+      details: {},
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      "Test User deleted the ServiceNow integration."
+    );
+  });
+
+  it("renders a failed sync from Fleet with details", async () => {
+    const error =
+      "ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys";
+    const onDetailsClick = jest.fn();
+    const activity = createMockActivity({
+      type: ActivityType.FailedServiceNowSync,
+      fleet_initiated: true,
+      created_at: "2026-01-01T00:00:00Z",
+      details: { error },
+    });
+    const { container } = render(
+      <GlobalActivityItem
+        activity={activity}
+        isPremiumTier
+        onDetailsClick={onDetailsClick}
+      />
+    );
+
+    expect(container).toHaveTextContent(
+      "Fleet failed to sync hosts to ServiceNow."
+    );
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /show info/i }));
+    expect(onDetailsClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: ActivityType.FailedServiceNowSync,
+        created_at: "2026-01-01T00:00:00Z",
+        details: expect.objectContaining({ error }),
+      })
+    );
+  });
+});

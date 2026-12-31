@@ -64,6 +64,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.FailedServiceNowSync,
   ActivityType.EditedMSEntraConditionalAccess,
 ]);
 
@@ -2834,6 +2835,18 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  serviceNowIntegration: (verb: string, activity: IActivity) => {
+    const url = activity.details?.url?.replace(/^https:\/\//, "");
+    return (
+      <>
+        {" "}
+        {verb} the ServiceNow integration{url ? ` (${url})` : ""}.
+      </>
+    );
+  },
+  failedServiceNowSync: () => {
+    return <>failed to sync hosts to ServiceNow.</>;
+  },
 };
 
 const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
@@ -3471,6 +3484,18 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.AddedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("added", activity);
+    }
+    case ActivityType.EditedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("edited", activity);
+    }
+    case ActivityType.DeletedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("deleted", activity);
+    }
+    case ActivityType.FailedServiceNowSync: {
+      return TAGGED_TEMPLATES.failedServiceNowSync();
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);

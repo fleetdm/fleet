@@ -11093,6 +11093,9 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
 	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, "", windowsMDMOwnerClaimedByLink))
 
+	// Insert into servicenow_hosts table (no host FK, cleaned up via hostRefs).
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, "0a41a4ad6385531034fb1ed848488c2a", nil, time.Now()))
+
 	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
 	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)
 	require.NoError(t, err)

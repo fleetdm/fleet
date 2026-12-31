@@ -19,6 +19,7 @@ import (
 	"slices"
 	strconv "strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
@@ -34,6 +35,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
 	"github.com/fleetdm/fleet/v4/server/version"
 	"golang.org/x/text/unicode/norm"
 )
@@ -966,6 +968,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, ctxerr.Wrap(ctx, invalid)
 	}
 
+	oldServiceNow := oldAppConfig.Integrations.ServiceNow.Copy()
+	serviceNowClient, err := svc.mergeServiceNowIntegration(ctx, lic, appConfig, oldServiceNow, newAppConfig.Integrations.ServiceNow, invalid)
+	if err != nil {
+		return nil, err
+	}
+
 	// Handle Google Workspace API key preservation/replacement (same masking
 	// semantics as Google Calendar): a masked or omitted api_key_json means
 	// "keep the existing service account credentials".
@@ -1439,6 +1447,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return obfuscatedAppConfig, nil
 	}
 
+	// Tested before the steps below, which delete integrations from fleets ahead of the save.
+	if err := testServiceNowConnection(ctx, serviceNowClient); err != nil {
+		return nil, err
+	}
+
 	// Perform validation of the applied SMTP settings.
 	if newAppConfig.SMTPSettings != nil {
 		// Ignore the values for SMTPEnabled and SMTPConfigured.
@@ -1581,6 +1594,13 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	dropGoogleConditionalAccessStatus(appConfig)
 
+	// Before the app config: the other order could leave a new URL paired with
+	// the old key, or the key of a removed connection behind with no way to retry.
+	newServiceNow, err := svc.takeServiceNowKey(ctx, appConfig, oldServiceNow)
+	if err != nil {
+		return nil, err
+	}
+
 	// Written last before the save, so no other failure can leave the key and the saved settings mismatched.
 	if err := svc.persistAIProviderAPIKey(ctx, mergedAIProvider.Configured(), oldAIProvider.Configured(), aiProviderKeyChanged, aiProviderKey); err != nil {
 		return nil, err
@@ -1621,30 +1641,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		}
 	}
 
-	// Best-effort: drop orphan blobs whose URL was just replaced with an
-	// external or empty value. Mirrors the explicit DELETE /logo endpoint's
-	// audit signal by emitting a deleted_org_logo activity per mode that
-	// actually had a blob removed.
-	if svc.orgLogoStore != nil {
-		for _, m := range []fleet.OrgLogoMode{fleet.OrgLogoModeLight, fleet.OrgLogoModeDark} {
-			oldURL := getOrgLogoURL(&oldAppConfig.OrgInfo, m)
-			newURL := getOrgLogoURL(&appConfig.OrgInfo, m)
-			if !fleet.IsFleetHostedLogoURL(oldURL) || fleet.IsFleetHostedLogoURL(newURL) {
-				continue
-			}
-			if err := svc.orgLogoStore.Delete(ctx, m); err != nil {
-				svc.logger.WarnContext(ctx, "failed to delete orphan org logo blob",
-					"mode", string(m), "err", err.Error())
-				continue
-			}
-			if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeDeletedOrgLogo{
-				Mode: string(m),
-			}); err != nil {
-				svc.logger.WarnContext(ctx, "failed to create deleted_org_logo activity for auto-cleanup",
-					"mode", string(m), "err", err.Error())
-			}
-		}
-	}
+	svc.deleteOrphanOrgLogos(ctx, &oldAppConfig.OrgInfo, &appConfig.OrgInfo)
 
 	oldExceptions := oldAppConfig.GitOpsConfig.Exceptions
 	newExceptions := appConfig.GitOpsConfig.Exceptions
@@ -1712,6 +1709,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "create activity for google workspace integration change")
 		}
+	}
+
+	if err := svc.newServiceNowActivity(ctx, oldServiceNow, newServiceNow); err != nil {
+		return nil, err
 	}
 
 	addedEntraClientIDs, removedEntraClientIDs := diffStringSlices(oldAppConfig.MDM.WindowsEntraClientIDs.Value, appConfig.MDM.WindowsEntraClientIDs.Value)
@@ -2327,6 +2328,34 @@ func validateFleetDesktopSSOIdP(
 		"Couldn't enable single sign-on for Fleet Desktop because no IdP is configured. Please configure it and try again.")
 }
 
+// Best-effort: drop orphan blobs whose URL was just replaced with an
+// external or empty value. Mirrors the explicit DELETE /logo endpoint's
+// audit signal by emitting a deleted_org_logo activity per mode that
+// actually had a blob removed.
+func (svc *Service) deleteOrphanOrgLogos(ctx context.Context, old, current *fleet.OrgInfo) {
+	if svc.orgLogoStore == nil {
+		return
+	}
+	for _, m := range []fleet.OrgLogoMode{fleet.OrgLogoModeLight, fleet.OrgLogoModeDark} {
+		oldURL := getOrgLogoURL(old, m)
+		newURL := getOrgLogoURL(current, m)
+		if !fleet.IsFleetHostedLogoURL(oldURL) || fleet.IsFleetHostedLogoURL(newURL) {
+			continue
+		}
+		if err := svc.orgLogoStore.Delete(ctx, m); err != nil {
+			svc.logger.WarnContext(ctx, "failed to delete orphan org logo blob",
+				"mode", string(m), "err", err.Error())
+			continue
+		}
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeDeletedOrgLogo{
+			Mode: string(m),
+		}); err != nil {
+			svc.logger.WarnContext(ctx, "failed to create deleted_org_logo activity for auto-cleanup",
+				"mode", string(m), "err", err.Error())
+		}
+	}
+}
+
 // newFleetDesktopSSOActivity records a fleet_desktop.sso_enabled toggle, and
 // nothing when the value is re-asserted unchanged.
 func (svc *Service) newFleetDesktopSSOActivity(ctx context.Context, oldFleetDesktop, fleetDesktop fleet.FleetDesktopSettings) error {
@@ -2359,6 +2388,135 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
 		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
+}
+
+// A hung instance must fail the request before the server's 40-second write
+// timeout drops the connection. A var so tests can shorten it.
+var serviceNowConnectionTestTimeout = 30 * time.Second
+
+// Returns a client only when the URL or key changed, so an unchanged connection isn't tested again.
+func (svc *Service) mergeServiceNowIntegration(
+	ctx context.Context, lic *fleet.LicenseInfo, appConfig *fleet.AppConfig, old, given *fleet.ServiceNowIntegration,
+	invalid *fleet.InvalidArgumentError,
+) (*externalsvc.ServiceNow, error) {
+	// The decode already kept the stored connection for an absent key and removed it for a null one.
+	if given == nil {
+		return nil, nil
+	}
+	if !lic.IsPremium() {
+		invalid.Append("integrations.servicenow", ErrMissingLicense.Error())
+		return nil, ctxerr.Wrap(ctx, invalid)
+	}
+	if err := svc.loadServiceNowKey(ctx, old); err != nil {
+		return nil, err
+	}
+
+	merged := fleet.ServiceNowIntegration{
+		URL:    strings.TrimRight(strings.TrimSpace(given.URL), "/"),
+		APIKey: strings.TrimSpace(given.APIKey),
+	}
+	if merged.URL == "" {
+		invalid.Append("integrations.servicenow", "ServiceNow URL is required")
+		return nil, nil
+	}
+	if merged.APIKey == "" || merged.APIKey == fleet.MaskedPassword {
+		switch {
+		case old == nil || old.APIKey == "":
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required")
+			return nil, nil
+		case merged.URL != old.URL:
+			// The connection test would send the stored key to a host picked by someone who doesn't know it.
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required when the URL changes")
+			return nil, nil
+		}
+		merged.APIKey = old.APIKey
+	}
+	appConfig.Integrations.ServiceNow = &merged
+	if old != nil && *old == merged {
+		return nil, nil
+	}
+
+	client, err := externalsvc.NewServiceNowClient(merged.URL, merged.APIKey)
+	if err != nil {
+		invalid.Append("integrations.servicenow", err.Error())
+		return nil, nil
+	}
+	return client, nil
+}
+
+// The app config holds the URL only. Without the stored key, a request that
+// sends the same key again would count as a change.
+func (svc *Service) loadServiceNowKey(ctx context.Context, stored *fleet.ServiceNowIntegration) error {
+	if stored == nil {
+		return nil
+	}
+	apiKey, err := svc.ds.ServiceNowAPIKey(ctx)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "get ServiceNow API key")
+	}
+	stored.APIKey = apiKey
+	return nil
+}
+
+// takeServiceNowKey clears the key from the app config, since it is stored encrypted in
+// servicenow_integrations and never with the app config. It saves the key when it changed
+// and deletes it when the connection was removed. It returns the connection with its key.
+func (svc *Service) takeServiceNowKey(ctx context.Context, appConfig *fleet.AppConfig, old *fleet.ServiceNowIntegration) (*fleet.ServiceNowIntegration, error) {
+	current := appConfig.Integrations.ServiceNow.Copy()
+	if current == nil {
+		if old == nil {
+			return nil, nil
+		}
+		return nil, ctxerr.Wrap(ctx, svc.ds.DeleteServiceNowIntegration(ctx), "delete ServiceNow integration")
+	}
+	appConfig.Integrations.ServiceNow.APIKey = ""
+	if current.APIKey != "" && (old == nil || current.APIKey != old.APIKey) {
+		if err := svc.ds.SaveServiceNowAPIKey(ctx, current.APIKey); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "save ServiceNow API key")
+		}
+	}
+	return current, nil
+}
+
+// A new key counts as an edit, so a key rotation shows up in the audit log.
+func serviceNowActivity(old, current *fleet.ServiceNowIntegration) fleet.ActivityDetails {
+	switch {
+	case old == nil && current != nil:
+		return fleet.ActivityTypeAddedServiceNowIntegration{URL: current.URL}
+	case old != nil && current == nil:
+		return fleet.ActivityTypeDeletedServiceNowIntegration{URL: old.URL}
+	case old != nil && current != nil && *old != *current:
+		return fleet.ActivityTypeEditedServiceNowIntegration{URL: current.URL}
+	}
+	return nil
+}
+
+func (svc *Service) newServiceNowActivity(ctx context.Context, old, current *fleet.ServiceNowIntegration) error {
+	act := serviceNowActivity(old, current)
+	if act == nil {
+		return nil
+	}
+	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+		return ctxerr.Wrap(ctx, err, "create activity for ServiceNow integration change")
+	}
+	return nil
+}
+
+func testServiceNowConnection(ctx context.Context, client *externalsvc.ServiceNow) error {
+	if client == nil {
+		return nil
+	}
+	testCtx, cancel := context.WithTimeout(ctx, serviceNowConnectionTestTimeout)
+	defer cancel()
+	err := client.TestConnection(testCtx)
+	if err == nil {
+		return nil
+	}
+	reason := err.Error()
+	if testCtx.Err() != nil && ctx.Err() == nil {
+		reason = "ServiceNow didn't respond in time. Check the URL, and that Fleet can reach the instance"
+	}
+	return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("integrations.servicenow", reason))
 }
 
 // validateCertificateRequestIdentityControlsLicense premium-gates the request_certificate IdP

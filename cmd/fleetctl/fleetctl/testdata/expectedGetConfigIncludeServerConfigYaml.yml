@@ -42,6 +42,7 @@ spec:
       require_additional_checks: false
     google_calendar: null
     jira: null
+    servicenow: null
     zendesk: null
   mdm:
     android_enabled_and_configured: false

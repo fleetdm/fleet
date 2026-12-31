@@ -1218,6 +1218,7 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 			delete(result, "google_workspace")
 			delete(result, "google_conditional_access")
 			delete(result, "entra_conditional_access")
+			delete(result, "servicenow")
 		}
 	} else {
 		result = result["team_integrations"].(map[string]interface{})
@@ -1282,6 +1283,13 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 				Key:      "integrations.google_conditional_access.api_key_json",
 			})
 		}
+	}
+	if serviceNow, ok := result["servicenow"].(map[string]any); ok {
+		serviceNow["api_key"] = cmd.AddComment(filePath, "TODO: Add your ServiceNow API key here")
+		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+			Filename: "default.yml",
+			Key:      "integrations.servicenow.api_key",
+		})
 	}
 
 	return result, nil

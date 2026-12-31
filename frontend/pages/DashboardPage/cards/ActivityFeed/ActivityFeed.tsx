@@ -67,6 +67,7 @@ import AppStoreDetailsModal from "./components/AppStoreDetailsModal/AppStoreDeta
 import EntraConditionalAccessDetailsModal from "./components/EntraConditionalAccessDetailsModal";
 import SoftwareDetailsModal from "./components/LibrarySoftwareDetailsModal";
 import RunScriptDetailsModal from "./components/RunScriptDetailsModal/RunScriptDetailsModal";
+import ServiceNowSyncFailedDetailsModal from "./components/ServiceNowSyncFailedDetailsModal";
 import GlobalActivityItem from "./GlobalActivityItem";
 
 const baseClass = "activity-feed";
@@ -209,6 +210,10 @@ const ActivityFeed = ({
     hostDisplayName: string;
     createdAt?: string;
   } | null>(null);
+  const [
+    serviceNowSyncFailedDetails,
+    setServiceNowSyncFailedDetails,
+  ] = useState<{ error: string; createdAt?: string } | null>(null);
 
   const [
     entraConditionalAccessDetails,
@@ -483,6 +488,12 @@ const ActivityFeed = ({
           createdAt: created_at,
         });
         break;
+      case ActivityType.FailedServiceNowSync:
+        setServiceNowSyncFailedDetails({
+          error: details?.error || "",
+          createdAt: created_at,
+        });
+        break;
       case ActivityType.EditedMSEntraConditionalAccess:
         setEntraConditionalAccessDetails({
           ...details,
@@ -698,6 +709,13 @@ const ActivityFeed = ({
           }
           createdAt={diskEncryptionKeyRotationFailedDetails.createdAt}
           onCancel={() => setDiskEncryptionKeyRotationFailedDetails(null)}
+        />
+      )}
+      {serviceNowSyncFailedDetails && (
+        <ServiceNowSyncFailedDetailsModal
+          error={serviceNowSyncFailedDetails.error}
+          createdAt={serviceNowSyncFailedDetails.createdAt}
+          onCancel={() => setServiceNowSyncFailedDetails(null)}
         />
       )}
       {entraConditionalAccessDetails && (

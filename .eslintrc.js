@@ -113,6 +113,7 @@ module.exports = {
       // When a file in this list migrates, delete its entry.
       files: [
         "frontend/components/TargetsInput/TargetsInput.tsx",
+        "frontend/pages/admin/IntegrationsPage/cards/AssetManagement/AssetManagement.tsx",
         "frontend/pages/admin/IntegrationsPage/cards/Integrations/TicketDestinations.tsx",
         "frontend/pages/admin/IntegrationsPage/cards/MdmSettings/AppleBusinessManagerPage/components/AppleBusinessManagerTable/AppleBusinessManagerTable.tsx",
         "frontend/pages/admin/IntegrationsPage/cards/MdmSettings/VppPage/components/VppTable/VppTable.tsx",
