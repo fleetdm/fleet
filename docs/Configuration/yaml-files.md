@@ -1138,7 +1138,7 @@ org_settings:
     high_model: us.anthropic.claude-sonnet-4-6
 ```
 
-Supply the key through your GitOps secret environment on every run. Fleet encrypts the key and masks it on reads. Changing the provider or URL requires a new key. Omitting `ai_provider` in GitOps restores Fleet's native AI.
+Supply the key through your GitOps secret environment on every run. Fleet encrypts the key and masks it on reads. Changing the provider or URL requires a new key. For a direct Anthropic or OpenAI connection, `fleetctl generate-gitops` exports `base_url: ""`. Omitting `ai_provider` in GitOps restores Fleet's native AI.
 
 | Regional origin | Provider | Example model ID |
 | --- | --- | --- |
@@ -1146,7 +1146,9 @@ Supply the key through your GitOps secret environment on every run. Fleet encryp
 | `https://bedrock-mantle.us-east-1.api.aws` | `anthropic` | `anthropic.claude-haiku-4-5` |
 | `https://bedrock-mantle.us-east-1.api.aws` | `openai` | `openai.gpt-5.4` or `openai.gpt-oss-20b` |
 
-Use a [model](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) that supports Anthropic Messages or OpenAI Responses on the selected endpoint. Use IDs, not ARNs. A geographic or global inference profile can route data across regions. Fleet sends policy SQL or profile requests to the configured service, and generation incurs inference charges.
+Use a [model](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) that supports Anthropic Messages or OpenAI Responses on the selected endpoint. Enter the full model or inference profile ID, including the `us-gov.` prefix for GovCloud profiles. Fleet doesn't accept ARNs. A geographic or global inference profile can route data across regions.
+
+Fleet sends policy SQL or profile requests to the configured service, and generation incurs inference charges. Claude models that [require adaptive thinking](https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html) can take longer and use additional output tokens.
 
 Saving a change or running a GitOps dry run checks model metadata without generating text. Model access for generation is checked when you use the feature. Fleet requires a completed assistant answer and rejects a token-limited reply even if it contains valid JSON. The key needs [bearer token permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) for the chosen service.
 

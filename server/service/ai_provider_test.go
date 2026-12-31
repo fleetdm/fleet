@@ -54,6 +54,14 @@ func TestAIProviderKeyForDestination(t *testing.T) {
 	require.Empty(t, aiProviderKeyForDestination(bedrock, bound))
 }
 
+func TestVerifyChangedAIProviderRejectsInvalidDestination(t *testing.T) {
+	// Even without a test factory, a bad origin must fail before the metadata lookup.
+	svc := &Service{}
+	settings := fleet.AIProviderSettings{Provider: fleet.AIProviderAnthropic, BaseURL: "https://example.com"}
+	err := svc.verifyChangedAIProvider(t.Context(), settings, true, "test-key")
+	require.ErrorContains(t, err, "invalid AI provider base URL")
+}
+
 func TestModifyAppConfigAIProvider(t *testing.T) {
 	const (
 		storedKey = "stored-key" //nolint:gosec // G101: test value, not a real credential

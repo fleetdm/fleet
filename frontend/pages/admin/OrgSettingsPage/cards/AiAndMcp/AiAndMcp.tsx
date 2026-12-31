@@ -13,6 +13,7 @@ import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import { AIProviderName, IConfig } from "interfaces/config";
+import { getErrorReason } from "interfaces/errors";
 import SettingsSection from "pages/admin/components/SettingsSection";
 import configAPI from "services/entities/config";
 
@@ -92,6 +93,8 @@ const AiAndMcp = ({
   const {
     formData,
     setField,
+    setFieldError,
+    clearFieldError,
     commitFields,
     getTextFieldProps,
     handleSubmit: onSubmit,
@@ -133,6 +136,12 @@ const AiAndMcp = ({
       queryClient.setQueryData(["config"], updatedConfig);
       setConfig(updatedConfig);
     } catch (response) {
+      const urlError = getErrorReason(response, {
+        nameEquals: "ai_provider.base_url",
+      });
+      if (urlError) {
+        setFieldError("baseUrl", urlError, { fromServer: true });
+      }
       notify.error(getSaveErrorMessage(response, data), { response });
     }
   };
@@ -211,17 +220,18 @@ const AiAndMcp = ({
           isDisabled={disabled}
           // A key or model for one provider doesn't work with the other, so
           // switching clears them.
-          onChange={(option) =>
-            option &&
-            option.value !== formData.provider &&
-            commitFields({
-              provider: option.value as CustomProvider,
-              baseUrl: "",
-              apiKey: "",
-              lowModel: "",
-              highModel: "",
-            })
-          }
+          onChange={(option) => {
+            if (option && option.value !== formData.provider) {
+              clearFieldError("baseUrl");
+              commitFields({
+                provider: option.value as CustomProvider,
+                baseUrl: "",
+                apiKey: "",
+                lowModel: "",
+                highModel: "",
+              });
+            }
+          }}
         />
       ))}
       {renderGitOpsField((disabled) => (

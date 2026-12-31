@@ -1062,16 +1062,13 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 
 	if aiProvider := cmd.AppConfig.AIProvider; aiProvider.Configured() {
 		aiT := reflect.TypeFor[fleet.AIProviderSettings]()
-		settings := map[string]any{
+		orgSettings[jsonFieldName(t, "AIProvider")] = map[string]any{
 			jsonFieldName(aiT, "Provider"):  aiProvider.Provider,
+			jsonFieldName(aiT, "BaseURL"):   aiProvider.BaseURL,
 			jsonFieldName(aiT, "APIKey"):    cmd.AddComment("default.yml", "TODO: Add your AI provider API key here"),
 			jsonFieldName(aiT, "LowModel"):  aiProvider.LowModel,
 			jsonFieldName(aiT, "HighModel"): aiProvider.HighModel,
 		}
-		if aiProvider.BaseURL != "" {
-			settings[jsonFieldName(aiT, "BaseURL")] = aiProvider.BaseURL
-		}
-		orgSettings[jsonFieldName(t, "AIProvider")] = settings
 		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
 			Filename: "default.yml",
 			Key:      "ai_provider.api_key",

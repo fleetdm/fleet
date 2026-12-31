@@ -275,15 +275,19 @@ func anthropicSupportsEffort(model, effort string, info *anthropicModelInfo) boo
 	return false
 }
 
-// anthropicThinkingOff is how to turn thinking off for the model, or empty when there's nothing to turn off. Claude
-// Sonnet 5.5 rejects "disabled" and turns thinking off with "between_tools", and Claude Haiku 4.5 only thinks when
-// asked to.
+// anthropicThinkingOff returns the lowest supported thinking mode, or empty to use the model's default.
 func anthropicThinkingOff(model string, info *anthropicModelInfo) string {
 	if info == nil || info.Capabilities == nil {
-		switch {
-		case model == "claude-sonnet-5-5":
+		if strings.HasPrefix(model, "claude-haiku-4-5") {
+			return "" // Haiku 4.5 only thinks when asked to.
+		}
+		switch model {
+		case "claude-sonnet-5-5":
 			return "between_tools"
-		case strings.HasPrefix(model, "claude-haiku-4-5"):
+		case "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6",
+			"claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+			"claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2":
+			// These models require adaptive thinking and reject "disabled".
 			return ""
 		}
 		return "disabled"

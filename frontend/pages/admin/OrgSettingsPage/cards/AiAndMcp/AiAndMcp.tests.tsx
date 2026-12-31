@@ -360,6 +360,33 @@ describe("AI and MCP settings — AI models", () => {
     });
   });
 
+  it("shows a rejected Bedrock URL inline and in the save toast", async () => {
+    const reason =
+      "Enter the regional HTTPS URL of Amazon Bedrock Runtime or Mantle without a path.";
+    const response = {
+      status: 422,
+      data: {
+        message: "Validation Failed",
+        errors: [{ name: "ai_provider.base_url", reason }],
+      },
+    };
+    updateMock.mockRejectedValueOnce(response);
+    const { user } = renderAiAndMcp({ aiProvider: savedAnthropic });
+    const url = screen.getByLabelText(/Bedrock base URL/);
+    fireEvent.change(url, {
+      target: { value: "http://bedrock-runtime.us-east-1.amazonaws.com" },
+    });
+    await user.type(screen.getByLabelText("API key"), "fresh-key");
+    await user.click(saveButton());
+
+    const message = `Couldn't update AI model settings. ${reason}`;
+    expect(notify.error).toHaveBeenCalledWith(message, { response });
+    await user.click(screen.getByLabelText("High"));
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    await user.clear(url);
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
   it("shows the failed save as a toast naming the model", async () => {
     const response = {
       status: 422,

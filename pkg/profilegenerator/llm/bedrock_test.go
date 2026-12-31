@@ -26,12 +26,15 @@ func (f bedrockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestBedrockModelRoutes(t *testing.T) {
+	const govURL = "https://bedrock-runtime.us-gov-west-1.amazonaws.com"
+	const govClaude = "us-gov.anthropic.claude-sonnet-5-5"
 	for _, tc := range []struct {
 		name                                   string
 		provider                               Provider
 		baseURL, model, lookup, invoke, effort string
 	}{
 		{"Claude profile", ProviderAnthropic, runtimeURL, testClaude, "https://bedrock.us-east-1.amazonaws.com/inference-profiles/" + testClaude, runtimeURL + "/anthropic/v1/messages", ""},
+		{"GovCloud Claude profile", ProviderAnthropic, govURL, govClaude, "https://bedrock.us-gov-west-1.amazonaws.com/inference-profiles/" + govClaude, govURL + "/anthropic/v1/messages", ""},
 		{"Claude direct", ProviderAnthropic, runtimeURL, "anthropic.claude-test", "https://bedrock.us-east-1.amazonaws.com/foundation-models/anthropic.claude-test", runtimeURL + "/anthropic/v1/messages", ""},
 		{"Mantle Claude", ProviderAnthropic, mantleURL, "anthropic.claude-haiku-4-5", mantleURL + "/v1/models/anthropic.claude-haiku-4-5", mantleURL + "/anthropic/v1/messages", ""},
 		{"GPT profile", ProviderOpenAI, runtimeURL, "us.openai.gpt-5.4", "https://bedrock.us-east-1.amazonaws.com/inference-profiles/us.openai.gpt-5.4", runtimeURL + "/openai/v1/responses", "none"},
@@ -65,6 +68,10 @@ func TestBedrockModelRoutes(t *testing.T) {
 						assert.Empty(t, r.Header.Get("Authorization"))
 						if strings.Contains(tc.model, "haiku-4-5") {
 							assert.NotContains(t, body, "output_config")
+							assert.NotContains(t, body, "thinking")
+						}
+						if tc.model == govClaude {
+							assert.Equal(t, map[string]any{"type": "between_tools"}, body["thinking"])
 						}
 						reply = `{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":55,"output_tokens":2}}`
 					} else {
@@ -105,6 +112,27 @@ func TestBedrockModelRoutes(t *testing.T) {
 	}
 }
 
+func TestBedrockRequiredThinking(t *testing.T) {
+	for _, model := range []string{
+		"global.anthropic.claude-opus-5-5", "anthropic.claude-opus-5-6", "anthropic.claude-sonnet-5-6",
+		"anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+		"anthropic.claude-mythos-5", "anthropic.claude-mythos-5-1", "anthropic.claude-mythos-5-2",
+	} {
+		t.Run(model, func(t *testing.T) {
+			const reply = `{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"{}"}]}`
+			fake, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: reply})
+			client := bedrockClient{provider: ProviderAnthropic, baseURL: srv.URL, httpClient: srv.Client()}
+			_, err := client.Prompt(t.Context(), Request{Model: model, Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+			require.NoError(t, err)
+			posts := fake.posts()
+			require.Len(t, posts, 1)
+			assert.Equal(t, model, posts[0].body["model"])
+			assert.NotContains(t, posts[0].body, "thinking")
+			assert.Equal(t, map[string]any{"effort": EffortLow}, posts[0].body["output_config"])
+		})
+	}
+}
+
 func TestBedrockProfileRequired(t *testing.T) {
 	client, err := NewWithBaseURL(ProviderAnthropic, testAPIKey, runtimeURL)
 	require.NoError(t, err)
@@ -120,6 +148,45 @@ func TestBedrockProfileRequired(t *testing.T) {
 	problems, err := client.CheckSettings(t.Context(), bare, testClaude)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]Category{bare: CategoryModelNotFound}, problems)
+}
+
+func TestBedrockMetadataFailures(t *testing.T) {
+	const model = "anthropic.claude-test"
+	for _, tc := range []struct {
+		name, baseURL, model string
+		status               int
+		body                 string
+		problem, failure     Category
+	}{
+		{"unknown model", mantleURL, model, 404, "", CategoryModelNotFound, ""},
+		{"unavailable model", mantleURL, model, 200, `{"id":"anthropic.claude-test","status":"unavailable"}`, CategoryModelNotFound, ""},
+		{"inactive profile", runtimeURL, testClaude, 200, `{"inferenceProfileId":"` + testClaude + `","status":"INACTIVE"}`, CategoryModelNotFound, ""},
+		{"image only", runtimeURL, model, 200, `{"modelDetails":{"modelId":"anthropic.claude-test","inferenceTypesSupported":["ON_DEMAND"],"outputModalities":["IMAGE"]}}`, CategoryNotTextModel, ""},
+		{"wrong model", mantleURL, model, 200, `{"id":"other","status":"available"}`, "", CategoryUnreadable},
+		{"invalid JSON", runtimeURL, model, 200, "{", "", CategoryUnreadable},
+		{"no access", runtimeURL, model, 403, "", "", CategoryNoAccess},
+		{"connection failed", runtimeURL, model, 0, "", "", CategoryUnreachable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := NewWithBaseURL(ProviderAnthropic, testAPIKey, tc.baseURL)
+			require.NoError(t, err)
+			client.(*bedrockClient).httpClient.Transport = bedrockTransport(func(r *http.Request) (*http.Response, error) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				if tc.status == 0 {
+					return nil, errors.New("offline")
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body)), Request: r}, nil
+			})
+			problems, err := client.CheckSettings(t.Context(), tc.model)
+			if tc.failure != "" {
+				requireCategory(t, err, tc.failure)
+				assert.Empty(t, problems)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, map[string]Category{tc.model: tc.problem}, problems)
+		})
+	}
 }
 
 func TestBedrockRejectsIncompleteResponse(t *testing.T) {
@@ -179,6 +246,12 @@ func TestBedrockAnswerBoundaries(t *testing.T) {
 }
 
 func TestBedrockDestinations(t *testing.T) {
+	direct, err := NewWithBaseURL(ProviderAnthropic, testAPIKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, anthropicBaseURL, direct.(*anthropicClient).baseURL)
+	_, err = NewWithBaseURL("unknown", testAPIKey, runtimeURL)
+	require.Error(t, err)
+
 	for _, base := range []string{
 		"http://bedrock-runtime.us-east-1.amazonaws.com",
 		"https://bedrock-runtime.us-east-1.amazonaws.com.example.com",

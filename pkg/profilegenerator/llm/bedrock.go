@@ -55,7 +55,7 @@ func (c *bedrockClient) route(model string) (string, bool, error) {
 		return "", false, err
 	}
 	id, profile := model, false
-	if prefix, rest, ok := strings.Cut(model, "."); ok && slices.Contains([]string{"us", "eu", "apac", "global", "au", "jp", "ca", "in"}, prefix) {
+	if prefix, rest, ok := strings.Cut(model, "."); ok && slices.Contains([]string{"us", "us-gov", "eu", "apac", "global", "au", "jp", "ca", "in"}, prefix) {
 		id, profile = rest, true
 	}
 	if !c.mantle || !profile {
