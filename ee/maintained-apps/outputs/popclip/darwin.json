@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.11",
+      "version": "2026.12",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.pilotmoon.popclip';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pilotmoon.popclip' AND version_compare(bundle_short_version, '2026.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pilotmoon.popclip' AND version_compare(bundle_short_version, '2026.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.pilotmoon.popclip' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://pilotmoon.com/downloads/PopClip-2026.11.zip",
+      "installer_url": "https://pilotmoon.com/downloads/PopClip-2026.12.zip",
       "install_script_ref": "04ec0cd9",
       "uninstall_script_ref": "62386d23",
-      "sha256": "dd8e039dd1048a81048ecaa4eafeae1b4ae08b9546ae4912c93b078da9629eaf",
+      "sha256": "670d42ea2e74753386c5593ceda855cba9a42ebea65a348334d9005b841c92e1",
       "default_categories": [
         "Productivity"
       ]
