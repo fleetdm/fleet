@@ -1000,6 +1000,75 @@ func (s *integrationEnterpriseTestSuite) TestOrbitReEnrollSkipsEndUserAuth() {
 	})
 }
 
+func (s *integrationEnterpriseTestSuite) TestOrbitEnrollLinksIdPAccountToHostStoredUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name(), Description: t.Name()})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, s.ds.DeleteTeam(context.Background(), team.ID))
+	})
+	team.Config.MDM.MacOSSetup.EnableEndUserAuthentication = true
+	_, err = s.ds.SaveTeam(ctx, team)
+	require.NoError(t, err)
+	enrollSecret := t.Name() + "-secret"
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: enrollSecret}}))
+
+	// osquery enrolled this Linux host under its hardware UUID, before fleetd reported the instance ID as its UUID.
+	hardwareUUID, instanceID := uuid.NewString(), uuid.NewString()
+	osqueryOnlyHost, err := s.ds.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   &instanceID,
+		NodeKey:         new(uuid.NewString()),
+		UUID:            hardwareUUID,
+		HardwareSerial:  uuid.NewString(),
+		Hostname:        "linux-instance-identifier.local",
+		Platform:        "ubuntu",
+		TeamID:          &team.ID,
+	})
+	require.NoError(t, err)
+
+	// The end user signed in from the URL fleetd opened, which carries the UUID fleetd sends.
+	email := "linux-instance-identifier@example.com"
+	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{Username: email, Fullname: "Linux User", Email: email}))
+	idpAccount, err := s.ds.GetMDMIdPAccountByEmail(ctx, email)
+	require.NoError(t, err)
+	_, err = s.ds.AssociateHostMDMIdPAccountFromSSO(ctx, instanceID, idpAccount.UUID, true)
+	require.NoError(t, err)
+
+	var caps fleet.CapabilityMap
+	caps.PopulateFromString(string(fleet.CapabilityEndUserAuth))
+	enrollBody, err := json.Marshal(fleet.EnrollOrbitRequest{
+		EnrollSecret:      enrollSecret,
+		HardwareUUID:      instanceID,
+		HardwareSerial:    osqueryOnlyHost.HardwareSerial,
+		Hostname:          osqueryOnlyHost.Hostname,
+		Platform:          "ubuntu",
+		PlatformLike:      "debian",
+		OsqueryIdentifier: instanceID,
+	})
+	require.NoError(t, err)
+	res := s.DoRawWithHeaders("POST", "/api/fleet/orbit/enroll", enrollBody, http.StatusOK,
+		map[string]string{fleet.CapabilitiesHeader: caps.String()})
+	var orbitResp enrollOrbitResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&orbitResp))
+	res.Body.Close()
+
+	enrolledHost, err := s.ds.LoadHostByOrbitNodeKey(ctx, orbitResp.OrbitNodeKey)
+	require.NoError(t, err)
+	require.Equal(t, osqueryOnlyHost.ID, enrolledHost.ID)
+	require.Equal(t, hardwareUUID, enrolledHost.UUID)
+
+	linkedAccount, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, hardwareUUID)
+	require.NoError(t, err)
+	require.NotNil(t, linkedAccount)
+	require.Equal(t, idpAccount.UUID, linkedAccount.UUID)
+}
+
 // TestOrbitEnrollWithEUAToken covers the Windows MSI EUA-token branch in
 // EnrollOrbit (the `case platform == "windows" && euaToken != ""` arm of the
 // End User Auth switch in server/service/orbit.go). This is the flow Fleet
