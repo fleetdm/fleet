@@ -151,24 +151,6 @@ func isProtectorExists(err error) bool {
 	return ok && encErr.Code() == ErrorCodeProtectorExists
 }
 
-// recoveryPasswordReader is the part of a volume that reads its recovery passwords.
-type recoveryPasswordReader interface {
-	protectorLister
-	getNumericalPassword(protectorID string) (string, error)
-}
-
-// soleRecoveryPassword returns the volume's recovery password, or an empty string when it doesn't have exactly one.
-func soleRecoveryPassword(vol recoveryPasswordReader) (string, error) {
-	ids, err := vol.getKeyProtectorIDs(KeyProtectorTypeNumericalPassword)
-	if err != nil {
-		return "", fmt.Errorf("listing recovery password protectors: %w", err)
-	}
-	if len(ids) != 1 {
-		return "", nil
-	}
-	return vol.getNumericalPassword(ids[0])
-}
-
 // ensureBootUnsealProtector adds a TPM-only protector when, and only when, the volume has nothing that can already
 // release the volume master key at boot.
 func ensureBootUnsealProtector(hasBootProtector func() (bool, error), addTPMProtector func() error) error {

@@ -12232,12 +12232,14 @@ func testHostsLoadHostByOrbitNodeKey(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Nil(t, returned.DiskEncryptionEnabled)
 		require.Nil(t, returned.BitLockerProtectionStatus)
+		require.Nil(t, returned.DisksUpdatedAt)
 		require.False(t, returned.TPMPINSet)
 
 		require.NoError(t, ds.SetOrUpdateHostDisksEncryption(ctx, h.ID, true, new(fleet.BitLockerProtectionStatusOff)))
 
 		returned, err = ds.LoadHostByOrbitNodeKey(ctx, orbitKey)
 		require.NoError(t, err)
+		require.NotNil(t, returned.DisksUpdatedAt)
 		require.NotNil(t, returned.DiskEncryptionEnabled)
 		require.True(t, *returned.DiskEncryptionEnabled)
 		require.NotNil(t, returned.BitLockerProtectionStatus)

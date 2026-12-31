@@ -184,17 +184,10 @@ func (v *Volume) protectWithNumericalPassword() (string, error) {
 		return "", fmt.Errorf("ProtectKeyWithNumericalPassword(%s): %w", v.letter, encryptErrHandler(val))
 	}
 
-	return v.getNumericalPassword(volumeKeyProtectorID.ToString())
-}
-
-// getNumericalPassword returns the 48-digit recovery password of a numerical password protector.
-// https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectornumericalpassword-win32-encryptablevolume
-func (v *Volume) getNumericalPassword(protectorID string) (string, error) {
 	var recoveryKey ole.VARIANT
 	_ = ole.VariantInit(&recoveryKey)
-	defer ole.VariantClear(&recoveryKey) //nolint:errcheck
+	resultRaw, err = oleutil.CallMethod(v.handle, "GetKeyProtectorNumericalPassword", volumeKeyProtectorID.ToString(), &recoveryKey)
 
-	resultRaw, err := oleutil.CallMethod(v.handle, "GetKeyProtectorNumericalPassword", protectorID, &recoveryKey)
 	if err != nil {
 		return "", fmt.Errorf("GetKeyProtectorNumericalPassword(%s): %w", v.letter, err)
 	} else if val, ok := resultRaw.Value().(int32); val != 0 || !ok {
@@ -665,17 +658,6 @@ func hasRecoveryPasswordOnCOMThread(targetVolume string) (bool, error) {
 		return false, fmt.Errorf("listing recovery password protectors: %w", err)
 	}
 	return len(ids) > 0, nil
-}
-
-// getRecoveryKeyOnCOMThread returns the volume's recovery password, or an empty string when it doesn't have exactly one.
-func getRecoveryKeyOnCOMThread(targetVolume string) (string, error) {
-	vol, err := bitlockerConnect(targetVolume)
-	if err != nil {
-		return "", fmt.Errorf("connecting to the volume: %w", err)
-	}
-	defer vol.bitlockerClose()
-
-	return soleRecoveryPassword(&vol)
 }
 
 // addTPMProtectorOnCOMThread adds a TPM-only protector. ErrorCodeProtectorExists means the desired state is already

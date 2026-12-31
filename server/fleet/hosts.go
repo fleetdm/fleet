@@ -463,6 +463,9 @@ type Host struct {
 	// encryption information yet.
 	DiskEncryptionEnabled *bool `json:"disk_encryption_enabled,omitempty" db:"disk_encryption_enabled" csv:"-"`
 
+	// DisksUpdatedAt is when the host_disks row behind DiskEncryptionEnabled last changed. Only the orbit loader populates it.
+	DisksUpdatedAt *time.Time `json:"-" db:"disks_updated_at" csv:"-"`
+
 	// BitLockerProtectionStatus and TPMPINSet come from the same host_disks join as DiskEncryptionEnabled and are only
 	// populated by loaders that perform it.
 	// BitLockerProtectionStatus is 0 off, 1 on, nil for unknown or never reported.

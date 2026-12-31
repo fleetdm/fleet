@@ -3616,6 +3616,7 @@ func (ds *Datastore) LoadHostByOrbitNodeKey(ctx context.Context, nodeKey string)
       h.timezone,
       IF(hdep.host_id AND ISNULL(hdep.deleted_at), true, false) AS dep_assigned_to_fleet,
       hd.encrypted as disk_encryption_enabled,
+      hd.updated_at as disks_updated_at,
       hd.bitlocker_protection_status,
       hd.bitlocker_boot_protector_set,
       COALESCE(hd.tpm_pin_set, false) as tpm_pin_set,

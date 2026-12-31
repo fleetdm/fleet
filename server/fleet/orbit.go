@@ -49,10 +49,6 @@ type OrbitConfigNotifications struct {
 	// enabled and the device should encrypt its disk volumes with BitLocker.
 	EnforceBitLockerEncryption bool `json:"enforce_bitlocker_encryption,omitempty"`
 
-	// BitLockerKeyEscrowed is sent with EnforceBitLockerEncryption when Fleet already holds a working recovery key for the
-	// host. Orbit then sends the key of a fully encrypted volume instead of rotating it.
-	BitLockerKeyEscrowed bool `json:"bitlocker_key_escrowed,omitempty"`
-
 	// EnableBitLockerProtection tells Orbit that the volume is encrypted but its protection is off, and that it should
 	// turn protection back on.
 	EnableBitLockerProtection bool `json:"enable_bitlocker_protection,omitempty"`
