@@ -30,7 +30,6 @@
         <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
         <HideLocalAccountScreen>true</HideLocalAccountScreen>
-        <ProtectYourPC>3</ProtectYourPC>
       </OOBE>
       <UserAccounts>
         <LocalAccounts>

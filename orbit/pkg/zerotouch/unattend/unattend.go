@@ -56,6 +56,7 @@ func (f File) Bytes() ([]byte, error) {
 	}
 	b.WriteString(`<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">` + "\n")
 	b.WriteString(f.Specialize)
+	// It has no ProtectYourPC on purpose: that hides Windows' privacy page, where the end user chooses whether to allow location.
 	b.WriteString(oobeSystem)
 	b.WriteString("</unattend>\n")
 	return []byte(strings.NewReplacer("{{arch}}", f.Arch, "{{group}}", f.Group, "{{password}}", f.Password).Replace(b.String())), nil
@@ -69,7 +70,6 @@ const oobeSystem = `  <settings pass="oobeSystem">
         <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
         <HideLocalAccountScreen>true</HideLocalAccountScreen>
-        <ProtectYourPC>3</ProtectYourPC>
       </OOBE>
       <UserAccounts>
         <LocalAccounts>
