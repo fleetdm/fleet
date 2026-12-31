@@ -1,0 +1,1 @@
+- Fixed the certificate details modal showing **Certificate authority: No** for every certificate on a Windows host. Windows hosts don't report whether a certificate is a certificate authority, so the modal no longer shows **Basic constraints** for them.

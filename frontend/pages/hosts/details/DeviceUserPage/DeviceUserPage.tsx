@@ -1159,6 +1159,7 @@ const DeviceUserPage = ({
         {selectedCertificate && (
           <CertificateDetailsModal
             certificate={selectedCertificate}
+            hostPlatform={host.platform}
             onExit={() => setSelectedCertificate(null)}
           />
         )}
