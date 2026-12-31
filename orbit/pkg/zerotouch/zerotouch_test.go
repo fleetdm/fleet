@@ -101,6 +101,15 @@ type fakeSystem struct {
 	reloads int
 	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
 	reloadResults []reloadResult
+
+	// awake is set while the runner keeps the computer awake, and awakeLimits are the limits it asked for.
+	awake       bool
+	awakeLimits []time.Duration
+}
+
+func (s *fakeSystem) KeepAwake(limit time.Duration) func() {
+	s.awake, s.awakeLimits = true, append(s.awakeLimits, limit)
+	return func() { s.awake = false }
 }
 
 func (s *fakeSystem) SetupInProgress() (bool, error) {
@@ -2816,6 +2825,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 		RequireAllSoftware: true,
 		Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning}},
 	}
+	require.False(t, h.sys.awake, "the computer may sleep at the sign-in page")
 	h.step()
 	h.step()
 	require.Equal(t, 1, h.client.initCalls)
@@ -2831,11 +2841,14 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 	h.now = h.now.Add(10 * time.Hour)
 	h.step()
 	require.Equal(t, PhaseSetup, h.phase())
+	// Asked once per run, with a limit: a setup that can't end doesn't keep the computer awake for good.
+	require.Equal(t, []time.Duration{keepAwakeLimit, keepAwakeLimit}, h.sys.awakeLimits)
 
 	// The time limit counts the time before the restart too.
 	h.now = h.now.Add(time.Hour)
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
+	require.False(t, h.sys.awake)
 }
 
 func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
