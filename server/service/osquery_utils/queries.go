@@ -425,7 +425,12 @@ var hostDetailQueries = map[string]DetailQuery{
 			case host.UUID == "":
 				host.UUID = reported
 			case !strings.EqualFold(host.UUID, reported):
-				logger.WarnContext(ctx, "ignoring a different UUID reported by the host",
+				// A Linux host identified by its osquery instance ID is known by that ID, so its hardware UUID always differs.
+				level := slog.LevelWarn
+				if fleet.IsLinux(host.Platform) && host.OsqueryHostID != nil && strings.EqualFold(*host.OsqueryHostID, host.UUID) {
+					level = slog.LevelDebug
+				}
+				logger.Log(ctx, level, "ignoring a different UUID reported by the host",
 					"component", "service", "method", "IngestFunc", "host_id", host.ID, "uuid", host.UUID, "reported_uuid", reported)
 			}
 			host.CPUType = rows[0]["cpu_type"]

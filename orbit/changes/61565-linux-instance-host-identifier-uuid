@@ -1,0 +1,1 @@
+- Changed fleetd on Linux to report osquery's instance ID as the host's UUID when it runs with `--host-identifier=instance`, so each operating system on a dual-boot computer, and each VM cloned with the same hardware UUID, enrolls as its own host.

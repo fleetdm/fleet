@@ -247,6 +247,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 	if r, ok := hostDetails["os_version"]; ok {
 		hostPlatform = r["platform"]
 	}
+	hardwareUUID = osqueryEnrollHostUUID(svc.config.Osquery.HostIdentifier, hostIdentifier, hostPlatform, hardwareUUID, hostDetails)
 	attempt := enrollmentAttempt{
 		plane:          fleet.EnrollmentPlaneOsquery,
 		platform:       hostPlatform,
@@ -456,6 +457,23 @@ func (svc *Service) serialUpdateHost(ctx context.Context, host *fleet.Host) erro
 		svc.logger.ErrorContext(ctx, "serial update host background error", "err", err)
 	}
 	return err
+}
+
+// osqueryEnrollHostUUID returns the UUID Fleet knows an enrolling host by. A Linux host that identifies itself by its osquery instance
+// ID is known by that ID alone, as fleetd reports it with --host-identifier=instance, so that installations sharing hardware (dual
+// boot, cloned VMs) are unrelated hosts. osquery still reports the hardware UUID, which would tie them together.
+func osqueryEnrollHostUUID(
+	identifierOption, providedIdentifier, hostPlatform, reportedUUID string, details map[string](map[string]string),
+) string {
+	// Under the other options the host isn't enrolled under the identifier it provided.
+	if identifierOption != "provided" && identifierOption != "instance" {
+		return reportedUUID
+	}
+	instanceID := details["osquery_info"]["instance_id"]
+	if instanceID == "" || providedIdentifier != instanceID || !fleet.IsLinux(hostPlatform) {
+		return reportedUUID
+	}
+	return instanceID
 }
 
 func getHostIdentifier(ctx context.Context, logger *slog.Logger, identifierOption, providedIdentifier string, details map[string](map[string]string)) string {
