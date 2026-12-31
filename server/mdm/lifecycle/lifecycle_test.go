@@ -139,7 +139,7 @@ func TestReconcileHostNameEnforcementOnEnrollment(t *testing.T) {
 			mdmHost.ID = hostID
 			return nil
 		}
-		ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool) error { return nil }
+		ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool, platform string) error { return nil }
 		var gotIDs []uint
 		ds.ReconcileHostDeviceNamesForHostsFunc = func(ctx context.Context, hostIDs []uint) error {
 			gotIDs = hostIDs
@@ -188,7 +188,7 @@ func TestReconcileHostNameEnforcementOnEnrollment(t *testing.T) {
 					mdmHost.ID = hostID
 					return nil
 				}
-				ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool) error { return nil }
+				ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool, platform string) error { return nil }
 				ds.ReconcileHostDeviceNamesForHostsFunc = func(ctx context.Context, hostIDs []uint) error { return nil }
 
 				tc.opts.Action = HostActionReset
@@ -201,7 +201,7 @@ func TestReconcileHostNameEnforcementOnEnrollment(t *testing.T) {
 
 	t.Run("reset skips reconcile during SCEP renewal", func(t *testing.T) {
 		ds := new(mock.Store)
-		ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool) error { return nil }
+		ds.MDMResetEnrollmentFunc = func(ctx context.Context, uuid string, scepRenewalInProgress bool, platform string) error { return nil }
 		ds.ReconcileHostDeviceNamesForHostsFunc = func(ctx context.Context, hostIDs []uint) error { return nil }
 
 		lc := New(ds, slog.New(slog.DiscardHandler), nopNewActivity)

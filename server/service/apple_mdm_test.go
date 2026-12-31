@@ -2795,7 +2795,7 @@ func TestMDMAuthenticateManualEnrollment(t *testing.T) {
 		}, nil
 	}
 
-	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 		require.Equal(t, uuid, hostUUID)
 		return nil
 	}
@@ -2870,7 +2870,9 @@ func TestMDMAuthenticatePersonalEnrollmentFlag(t *testing.T) {
 				require.Equal(t, wantType, personalType)
 				return nil
 			}
-			ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error { return nil }
+			ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
+				return nil
+			}
 			ds.SetHostMDMAppleEnrollmentPermissionsFunc = func(ctx context.Context, hostUUID string, accessRights int) error {
 				require.Equal(t, wantRights, accessRights)
 				return nil
@@ -2918,7 +2920,7 @@ func TestMDMAuthenticateAccountDrivenUserEnrollment(t *testing.T) {
 		require.Equal(t, enrollID, hostUUID)
 		return &fleet.HostMDMCheckinInfo{}, nil
 	}
-	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 		require.Equal(t, enrollID, hostUUID)
 		return nil
 	}
@@ -2970,7 +2972,7 @@ func TestMDMAuthenticateADE(t *testing.T) {
 		}, nil
 	}
 
-	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 		require.Equal(t, uuid, hostUUID)
 		return nil
 	}
@@ -3021,7 +3023,7 @@ func TestMDMAuthenticateSCEPRenewal(t *testing.T) {
 		}, nil
 	}
 
-	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 		require.Equal(t, uuid, hostUUID)
 		require.True(t, scepRenewalInProgress)
 		return nil
@@ -3089,7 +3091,7 @@ func TestMDMAuthenticateSCEPRenewalWithNewEnrollmentCert(t *testing.T) {
 	}
 	// The new-enrollment cert marker overrides the stale renewal, so the reset runs as a fresh
 	// enrollment (scepRenewalInProgress == false) and the host is upserted.
-	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+	ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 		require.Equal(t, uuid, hostUUID)
 		require.False(t, scepRenewalInProgress)
 		return nil
@@ -3489,7 +3491,7 @@ func TestMDMTokenUpdateResetOnReenrollment(t *testing.T) {
 		ds.ClearHostEnrolledFromMigrationFunc = func(context.Context, string) error { return nil }
 		ds.SetHostMDMMigrationCompletedFunc = func(context.Context, uint) error { return nil }
 		ds.CleanSCEPRenewRefsFunc = func(context.Context, string) error { return nil }
-		ds.MDMResetEnrollmentFunc = func(context.Context, string, bool) error { return nil }
+		ds.MDMResetEnrollmentFunc = func(context.Context, string, bool, string) error { return nil }
 		ds.EnqueueSetupExperienceItemsFunc = func(context.Context, string, string, string, uint) (bool, error) {
 			return false, nil
 		}
@@ -10610,7 +10612,7 @@ func TestMDMTokenUpdateSCEPRenewal(t *testing.T) {
 		ds.NewJobFunc = func(ctx context.Context, j *fleet.Job) (*fleet.Job, error) {
 			return j, nil
 		}
-		ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+		ds.MDMResetEnrollmentFunc = func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 			return nil
 		}
 		ds.ClearHostEnrolledFromMigrationFunc = func(ctx context.Context, hostUUID string) error {

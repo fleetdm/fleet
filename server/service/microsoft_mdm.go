@@ -4046,20 +4046,18 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 
 		// Get the host in order to get the correct display name and serial number for the activity, and to sync the
 		// post-enrollment host state below.
-		adminTeamFilter := fleet.TeamFilter{
-			User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
-		}
-
-		hosts, err := svc.ds.ListHostsLiteByUUIDs(ctx, adminTeamFilter, []string{hostUUID})
+		// Load the enrolling host by id. Looking it up by UUID breaks on dual-boot machines, where the Linux
+		// side can share the UUID and the lookup returns both hosts.
+		host, err := svc.ds.HostLite(ctx, hostID)
 		if err != nil {
 			// Do not abort: the device is enrolled either way, and the enrollment is already linked, so the next
 			// management session records the activity and osquery reconciles the host state.
 			svc.logger.WarnContext(ctx, "failed to get host data for windows MDM enrollment activity",
-				"err", err, "host_uuid", hostUUID)
+				"err", err, "host_uuid", hostUUID, "host_id", hostID)
 			ctxerr.Handle(ctx, err)
 		}
 
-		if len(hosts) == 1 {
+		if host != nil {
 			// Flip host_mdm.enrolled = 1 immediately so the Windows profile reconciler selects this host. This covers
 			// fresh enrollment, ESP/OOBE, and the post-disable re-enable cycle. The values written here are the same
 			// shape directIngestMDMWindows writes: discovery URL as server_url, fleet.WellKnownMDMFleet as the name.
@@ -4076,7 +4074,7 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 					svc.logger.WarnContext(ctx, "resolving Windows MDM discovery URL after enrollment", "err", dErr)
 					ctxerr.Handle(ctx, dErr)
 				} else {
-					if err := svc.ds.SetOrUpdateMDMData(ctx, hosts[0].ID,
+					if err := svc.ds.SetOrUpdateMDMData(ctx, host.ID,
 						false, // is_server: osquery corrects later from installation_type
 						true,  // enrolled
 						discoveryURL,
@@ -4101,7 +4099,7 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 
 			// The host is known, so the activity carries its id and serial from the outset. Enrollments that miss this
 			// (the lookup above failed) still get one, from maybeCreateWindowsMDMEnrolledActivity on the next session.
-			svc.createWindowsMDMEnrolledActivity(ctx, reqHWDevID, hosts[0], installedFromDEP)
+			svc.createWindowsMDMEnrolledActivity(ctx, reqHWDevID, host, installedFromDEP)
 		}
 
 	}
@@ -4141,15 +4139,47 @@ func (svc *Service) maybeCreateWindowsMDMEnrolledActivity(ctx context.Context, d
 		logLookupFailure(err)
 		return
 	}
-	if len(hosts) != 1 {
+	linkedHostID := device.LinkedHostID
+	if len(hosts) != 1 || linkedHostID != nil {
 		// Confirm against the primary before acting on "no host" as final: suppressing on a lagging replica would drop
-		// a legitimate activity for good.
+		// a legitimate activity for good. Also confirm when the enrollment is linked to a host: a lagging replica can
+		// return only the other side of a dual-boot machine, and taking that one host would put the activity on the
+		// wrong host and spend the claim.
 		if hosts, err = lookupHost(ctxdb.RequirePrimary(ctx, true)); err != nil {
 			logLookupFailure(err)
 			return
 		}
 	}
-	if len(hosts) != 1 {
+	if len(hosts) > 1 && linkedHostID == nil {
+		// An enrollment linked earlier in this same request (by DevDetail serial, EUA token, or one-time secret) has
+		// its HostUUID updated in memory, but LinkedHostID is only filled when the enrollment is loaded. Reload it
+		// from the primary so a dual-boot UUID is not mistaken for a deleted host.
+		reloaded, err := svc.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctxdb.RequirePrimary(ctx, true), device.MDMDeviceID)
+		if err != nil && !fleet.IsNotFound(err) {
+			logLookupFailure(err)
+			return
+		}
+		if reloaded != nil {
+			linkedHostID = reloaded.LinkedHostID
+		}
+	}
+	var host *fleet.Host
+	switch {
+	case linkedHostID != nil:
+		// The enrollment is linked to its Windows host, so use that one. Several hosts can share the UUID, for
+		// example the Linux and Windows sides of a dual-boot machine, and even a single result can be the Linux
+		// side. Taking the wrong host would put the activity there and spend the claim. Pick the linked host from
+		// the list above, which came from the primary, rather than reading it again from a replica that may lag.
+		for _, h := range hosts {
+			if h.ID == *linkedHostID {
+				host = h
+				break
+			}
+		}
+	case len(hosts) == 1:
+		host = hosts[0]
+	}
+	if host == nil {
 		// The host was deleted while its enrollment lingered, so there is nothing to attribute the activity to and
 		// never will be. Spend the claim with the zero-time marker ("resolved, nothing recorded") so this stops being retried
 		if _, err := svc.ds.MDMWindowsClaimEnrolledActivity(ctx, device.MDMHardwareID, common_mysql.GetDefaultNonZeroTime()); err != nil {
@@ -4160,8 +4190,8 @@ func (svc *Service) maybeCreateWindowsMDMEnrolledActivity(ctx context.Context, d
 		return
 	}
 
-	installedFromDEP := windowsMDMEnrollmentInstalledFromDEP(device) || svc.hostSetUpWithWindowsZeroTouch(ctx, hosts[0].ID)
-	svc.createWindowsMDMEnrolledActivity(ctx, device.MDMHardwareID, hosts[0], installedFromDEP)
+	installedFromDEP := windowsMDMEnrollmentInstalledFromDEP(device) || svc.hostSetUpWithWindowsZeroTouch(ctx, host.ID)
+	svc.createWindowsMDMEnrolledActivity(ctx, device.MDMHardwareID, host, installedFromDEP)
 }
 
 // hostSetUpWithWindowsZeroTouch is osquery_utils.HostSetUpWithWindowsZeroTouch for the enrollment paths. An error is logged instead of

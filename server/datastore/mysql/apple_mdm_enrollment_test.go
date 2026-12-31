@@ -520,7 +520,7 @@ func testMDMAppleResetEnrollment(t *testing.T, ds *Datastore) {
 
 	// try with a host that doesn't have a matching entry
 	// in nano_enrollments
-	err = ds.MDMResetEnrollment(ctx, host.UUID, false)
+	err = ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin")
 	require.NoError(t, err)
 
 	// add a matching entry in the nano table
@@ -609,7 +609,7 @@ func testMDMAppleResetEnrollment(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// reset the enrollment
-	err = ds.MDMResetEnrollment(ctx, host.UUID, false)
+	err = ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin")
 	require.NoError(t, err)
 
 	gotProfs, err = ds.GetHostMDMAppleProfiles(ctx, host.UUID)
@@ -2161,7 +2161,7 @@ func testMDMAppleResetEnrollmentScimLink(t *testing.T, ds *Datastore) {
 			requireLinkedTo(t, host, scimUserID)
 			requireNoIdPAccount(t, host)
 
-			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal))
+			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal, "darwin"))
 			requireLinkedTo(t, host, scimUserID)
 		})
 
@@ -2174,7 +2174,7 @@ func testMDMAppleResetEnrollmentScimLink(t *testing.T, ds *Datastore) {
 			require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, host.ID))
 			requireLinkedTo(t, host, scimUserID)
 
-			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal))
+			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal, "darwin"))
 			requireLinkedTo(t, host, scimUserID)
 		})
 	}
@@ -2191,7 +2191,7 @@ func testMDMAppleResetEnrollmentScimLink(t *testing.T, ds *Datastore) {
 		_, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM host_mdm_idp_accounts WHERE host_uuid = ?`, host.UUID)
 		require.NoError(t, err)
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 		_, err = ds.ScimUserByHostID(ctx, host.ID)
 		require.True(t, fleet.IsNotFound(err), "no IdP account and no manual mapping: link must not survive")
 	})
@@ -2204,7 +2204,7 @@ func testMDMAppleResetEnrollmentScimLink(t *testing.T, ds *Datastore) {
 			_, err := ds.SetOrUpdateIDPHostDeviceMapping(ctx, host.ID, realUser)
 			require.NoError(t, err)
 
-			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal))
+			require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, scepRenewal, "darwin"))
 
 			var emails []fleet.HostDeviceMapping
 			require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &emails,
@@ -2232,7 +2232,7 @@ func testMDMAppleResetEnrollmentScimLink(t *testing.T, ds *Datastore) {
 		requireLinkedTo(t, host, firstUserID)
 
 		associateIdPAccount(t, host, "second@example.com")
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 		requireLinkedTo(t, host, secondUserID)
 	})
 }

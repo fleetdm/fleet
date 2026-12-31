@@ -7000,6 +7000,164 @@ func TestWindowsMDMDeferredEnrolledActivity(t *testing.T) {
 		assert.Equal(t, testHostID, act.HostID)
 	})
 
+	t.Run("dual-boot Linux host shares the UUID: the activity goes to the linked Windows host", func(t *testing.T) {
+		e := newSvc(t)
+		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			return []*fleet.Host{
+				{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"},
+				{ID: testHostID, UUID: testHostUUID, Platform: "windows", HardwareSerial: testSerial, Hostname: testHostname},
+			}, nil
+		}
+		e.ds.HostLiteFunc = func(_ context.Context, id uint) (*fleet.Host, error) {
+			assert.Equal(t, testHostID, id)
+			return &fleet.Host{ID: id, UUID: testHostUUID, Platform: "windows", HardwareSerial: testSerial, Hostname: testHostname}, nil
+		}
+		var claimedWith time.Time
+		e.ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, _ string, at time.Time) (bool, error) {
+			claimedWith = at
+			return true, nil
+		}
+		device := entraEnrollment()
+		device.LinkedHostID = new(testHostID)
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, device)
+
+		require.Len(t, e.recorded, 1, "a Linux host sharing the UUID must not cost the Windows host its activity")
+		act := e.recorded[0].(*fleet.ActivityTypeMDMEnrolled)
+		assert.Equal(t, testHostID, act.HostID)
+		assert.NotEqual(t, common_mysql.GetDefaultNonZeroTime(), claimedWith, "the claim must not be spent as if the host was deleted")
+	})
+
+	t.Run("dual-boot host linked earlier in the same request: the linked host is reloaded and the activity recorded", func(t *testing.T) {
+		e := newSvc(t)
+		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			return []*fleet.Host{
+				{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"},
+				{ID: testHostID, UUID: testHostUUID, Platform: "windows", HardwareSerial: testSerial, Hostname: testHostname},
+			}, nil
+		}
+		// The link paths only set HostUUID on the in-memory enrollment, so LinkedHostID is still nil here.
+		e.ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, mdmDeviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+			assert.Equal(t, testDeviceID, mdmDeviceID)
+			require.True(t, ctxdb.IsPrimaryRequired(ctx), "the reload must go to the primary, the link was just written there")
+			reloaded := entraEnrollment()
+			reloaded.LinkedHostID = new(testHostID)
+			return reloaded, nil
+		}
+		var claimedWith time.Time
+		e.ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, _ string, at time.Time) (bool, error) {
+			claimedWith = at
+			return true, nil
+		}
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, entraEnrollment())
+
+		require.True(t, e.ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+		require.Len(t, e.recorded, 1, "an enrollment linked in this request must still get its activity on a shared UUID")
+		act := e.recorded[0].(*fleet.ActivityTypeMDMEnrolled)
+		assert.Equal(t, testHostID, act.HostID)
+		assert.NotEqual(t, common_mysql.GetDefaultNonZeroTime(), claimedWith, "the claim must not be spent as if the host was deleted")
+	})
+
+	t.Run("dual-boot host: the linked host is taken from the primary list, not read again", func(t *testing.T) {
+		e := newSvc(t)
+		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			return []*fleet.Host{
+				{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"},
+				{ID: testHostID, UUID: testHostUUID, Platform: "windows", HardwareSerial: testSerial, Hostname: testHostname},
+			}, nil
+		}
+		// A replica read here could miss the Windows host and drop the activity.
+		e.ds.HostLiteFunc = func(_ context.Context, _ uint) (*fleet.Host, error) {
+			return nil, newNotFoundError()
+		}
+		device := entraEnrollment()
+		device.LinkedHostID = new(testHostID)
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, device)
+
+		assert.False(t, e.ds.HostLiteFuncInvoked, "the linked host should come from the list already loaded")
+		assert.False(t, e.ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked, "LinkedHostID is already known, no reload needed")
+		require.Len(t, e.recorded, 1)
+		act := e.recorded[0].(*fleet.ActivityTypeMDMEnrolled)
+		assert.Equal(t, testHostID, act.HostID)
+	})
+
+	t.Run("hosts share the UUID and the Windows host is gone: the claim is spent", func(t *testing.T) {
+		e := newSvc(t)
+		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			return []*fleet.Host{
+				{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"},
+				{ID: testHostID + 2, UUID: testHostUUID, Platform: "ubuntu"},
+			}, nil
+		}
+		e.ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(_ context.Context, _ string) (*fleet.MDMWindowsEnrolledDevice, error) {
+			return entraEnrollment(), nil // still no linked Windows host
+		}
+		var claimedWith time.Time
+		e.ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, _ string, at time.Time) (bool, error) {
+			claimedWith = at
+			return true, nil
+		}
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, entraEnrollment())
+
+		assert.True(t, e.ds.MDMWindowsClaimEnrolledActivityFuncInvoked)
+		assert.Equal(t, common_mysql.GetDefaultNonZeroTime(), claimedWith)
+		assert.Empty(t, e.recorded)
+	})
+
+	t.Run("replica returns only the Linux host: the linked Windows host is confirmed on the primary", func(t *testing.T) {
+		e := newSvc(t)
+		var calls int
+		e.ds.ListHostsLiteByUUIDsFunc = func(ctx context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			calls++
+			if !ctxdb.IsPrimaryRequired(ctx) {
+				// replica lag: the Windows host has not replicated yet, only the Linux side sharing the UUID is there
+				return []*fleet.Host{{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"}}, nil
+			}
+			return []*fleet.Host{
+				{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"},
+				{ID: testHostID, UUID: testHostUUID, Platform: "windows", HardwareSerial: testSerial, Hostname: testHostname},
+			}, nil
+		}
+		var claimedWith time.Time
+		e.ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, _ string, at time.Time) (bool, error) {
+			claimedWith = at
+			return true, nil
+		}
+		device := entraEnrollment()
+		device.LinkedHostID = new(testHostID)
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, device)
+
+		assert.Equal(t, 2, calls, "a linked enrollment must confirm the host list on the primary even when one host came back")
+		require.Len(t, e.recorded, 1, "the Linux host must not get the Windows enrollment activity")
+		act := e.recorded[0].(*fleet.ActivityTypeMDMEnrolled)
+		assert.Equal(t, testHostID, act.HostID)
+		assert.NotEqual(t, common_mysql.GetDefaultNonZeroTime(), claimedWith)
+	})
+
+	t.Run("only the Linux host is left and the enrollment is linked to the Windows host: the Linux host does not take it", func(t *testing.T) {
+		e := newSvc(t)
+		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
+			return []*fleet.Host{{ID: testHostID + 1, UUID: testHostUUID, Platform: "ubuntu"}}, nil
+		}
+		var claimedWith time.Time
+		e.ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, _ string, at time.Time) (bool, error) {
+			claimedWith = at
+			return true, nil
+		}
+		device := entraEnrollment()
+		device.LinkedHostID = new(testHostID)
+
+		e.svc.maybeCreateWindowsMDMEnrolledActivity(e.ctx, device)
+
+		assert.Empty(t, e.recorded, "a single host that is not the linked one must not get the activity")
+		require.True(t, e.ds.MDMWindowsClaimEnrolledActivityFuncInvoked)
+		assert.Equal(t, common_mysql.GetDefaultNonZeroTime(), claimedWith, "the linked Windows host is gone, so the claim is spent")
+	})
+
 	t.Run("host lookup fails: non-fatal, claim untouched", func(t *testing.T) {
 		e := newSvc(t)
 		e.ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, _ []string) ([]*fleet.Host, error) {
