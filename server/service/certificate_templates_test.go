@@ -792,6 +792,15 @@ func TestReplaceCertificateVariables(t *testing.T) {
 		require.Equal(t, `OU=group\<A\>\,group\"B\"`, result)
 	})
 
+	t.Run("equals signs in values are escaped", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com", Department: new("Sales,DNS=dept.example.com")}, nil
+		}
+		result, err := svc.replaceCertificateVariables(t.Context(), "CN=test,OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", host, nil, escapeDNValue)
+		require.NoError(t, err)
+		require.Equal(t, `CN=test,OU=Sales\,DNS\=dept.example.com`, result)
+	})
+
 	t.Run("subject alternative name values stay in their entry", func(t *testing.T) {
 		cases := []struct {
 			name     string

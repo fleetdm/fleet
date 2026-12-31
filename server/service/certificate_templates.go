@@ -19,13 +19,14 @@ func escapeSANValue(s string) string {
 }
 
 // escapeDNValue escapes special characters in a string value being substituted
-// into an X.500 Distinguished Name, per RFC 4514 §2.4.
+// into an X.500 Distinguished Name, per RFC 4514 §2.4. The RFC allows an unescaped '=' in a
+// value, but the Android agent's parser (BouncyCastle) rejects the whole subject over one.
 func escapeDNValue(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i, r := range s {
 		switch {
-		case r == ',' || r == '+' || r == '"' || r == '\\' || r == '<' || r == '>' || r == ';':
+		case r == ',' || r == '+' || r == '"' || r == '\\' || r == '<' || r == '>' || r == ';' || r == '=':
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		case r == '#' && i == 0:
