@@ -294,7 +294,7 @@ func run(cfg *Config) error {
 		}
 
 		// This only warns for now, because some shipped open queries still have wrong names.
-		if err := checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore); err != nil {
+		if err := checkOpenProcesses(ctx, appLogger, ac.OpenQuery, ac.InstallScript, programsBefore); err != nil {
 			appLogger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
 			if errors.Is(err, errOpenQueryNoMatch) {
 				appLogger.WarnContext(ctx, openQueryFixHint)
