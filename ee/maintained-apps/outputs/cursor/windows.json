@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.37.7",
+      "version": "3.37.9",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere' AND version_compare(version, '3.37.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere' AND version_compare(version, '3.37.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cursor.exe');"
       },
-      "installer_url": "https://downloads.cursor.com/production/be9b735cfbfa6dbd3e7a13d4dc8ec8b7f98e3d6e/win32/x64/system-setup/CursorSetup-x64-3.37.7.exe",
+      "installer_url": "https://downloads.cursor.com/production/7dd8d6c50e5b31703f6680c0f888041fe403ee92/win32/x64/system-setup/CursorSetup-x64-3.37.9.exe",
       "install_script_ref": "0bc662a4",
       "uninstall_script_ref": "03b61efd",
-      "sha256": "cec7160d80d04eab7aaf6dd4661e6dbe4ec754e8b0e93994b50854b811fe893d",
+      "sha256": "9492ee2e4d6eaec4fc1a028f50b2f32f2cc1571b6e5647db8f26e0af1860dd37",
       "default_categories": [
         "Developer tools"
       ]
