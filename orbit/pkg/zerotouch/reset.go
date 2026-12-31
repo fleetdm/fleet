@@ -356,7 +356,7 @@ func writeIfChanged(path string, data []byte, sys ResetSystem) error {
 // resetAnswerFile returns the answer file for a device of this architecture. It's fixed, apart from the password: the guide's
 // answer file without IT's changes, plus specialize commands that make an encrypted C: boot after a reset and install fleetd.
 func resetAnswerFile(arch, password string) ([]byte, error) {
-	return unattend.File{Arch: arch, Password: password, Group: "Administrators", Comment: resetMarker, Specialize: resetSpecialize}.Bytes()
+	return unattend.File{Arch: arch, Password: password, Comment: resetMarker, Specialize: resetSpecialize}.Bytes()
 }
 
 const resetSpecialize = `  <settings pass="specialize">
