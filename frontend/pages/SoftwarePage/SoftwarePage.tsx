@@ -400,11 +400,11 @@ const SoftwarePage = ({ children, router, location }: ISoftwarePageProps) => {
   const onApplyFilters = (filters: ISoftwareFilters) => {
     const newQueryParams = {
       query,
-      teamId: currentTeamId,
       orderDirection: sortDirection,
       orderKey: sortHeader,
       page: 0, // resets page index
       ...buildSoftwareFiltersQueryParams(filters),
+      fleet_id: location?.query.fleet_id,
     };
 
     router.replace(
