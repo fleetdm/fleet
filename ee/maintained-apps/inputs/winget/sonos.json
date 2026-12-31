@@ -11,5 +11,6 @@
   "default_categories": [
     "Productivity"
   ],
-  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/sonos_install.ps1"
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/sonos_install.ps1",
+  "close_and_reopen_paths": ["%ProgramFiles(x86)%\\SonosV2\\Sonos.exe"]
 }
