@@ -179,16 +179,23 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 		DeviceID          string `db:"device_id"`
 		UserPrincipalName string `db:"user_principal_name"`
 		Verified          bool   `db:"verified"`
+		// Reenrolled is true for an iPhone or iPad that enrolled again after this sign-in.
+		// GetAppleMobileConditionalAccessState asks for another until created_at moves.
+		Reenrolled bool `db:"reenrolled"`
 	}
 	err := sqlx.GetContext(ctx,
 		ds.reader(ctx),
 		&current,
-		`SELECT device_id, user_principal_name, verified FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`,
+		`SELECT s.device_id, s.user_principal_name, s.verified,
+			COALESCE(h.platform IN ('ios', 'ipados') AND s.created_at < h.last_enrolled_at, 0) AS reenrolled
+		FROM microsoft_compliance_partner_host_statuses s
+		LEFT JOIN hosts h ON h.id = s.host_id
+		WHERE s.host_id = ?`,
 		hostID,
 	)
 	switch {
 	case err == nil:
-		if deviceID == current.DeviceID && userPrincipalName == current.UserPrincipalName && verified == current.Verified {
+		if deviceID == current.DeviceID && userPrincipalName == current.UserPrincipalName && verified == current.Verified && !current.Reenrolled {
 			// Nothing to do, the Entra account on the device is still the same.
 			return false, nil
 		}
@@ -257,7 +264,8 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 			user_principal_name = VALUES(user_principal_name),
 			verified = VALUES(verified),
 			managed = NULL,
-			compliant = NULL`,
+			compliant = NULL,
+			created_at = NOW(6)`,
 			hostID, deviceID, userPrincipalName, verified,
 		); err != nil {
 			return ctxerr.Wrap(ctx, err, "create host conditional access status")
@@ -330,7 +338,8 @@ func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, h
 	var state fleet.AppleMobileConditionalAccessState
 	err := sqlx.GetContext(ctx, ds.reader(ctx), &state, `
 		SELECT (`+appleMobileEnrolled+`) AS enrolled,
-			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s WHERE s.host_id = h.id AND s.verified = 1) AS registered
+			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s
+				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at) AS registered
 		FROM hosts h
 		`+appleMobileEnrollmentJoins+`
 		WHERE h.id = ?`, fleet.MDMAppleStatusAcknowledged, hostID)

@@ -284,6 +284,51 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipTw
 	require.Nil(t, m.status(third))
 }
 
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipReenrollment() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	phone, other := m.newHost("ios", true), m.newHost("ios", true)
+	signInAs := func(host *fleet.Host, deviceID string) {
+		regToken := m.signIn(host)
+		require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, deviceID)))
+	}
+	// Ages the sign-in and then the new enrollment, which last_enrolled_at rounds to the second.
+	reenroll := func(host *fleet.Host) {
+		m.execSQL(`UPDATE microsoft_compliance_partner_host_statuses SET created_at = NOW(6) - INTERVAL 2 HOUR WHERE host_id = ?`, host.ID)
+		hostID := host.ID
+		host.HardwareSerial = "serial-" + host.UUID
+		m.execSQL(`UPDATE hosts SET hardware_serial = ?, osquery_host_id = uuid WHERE id = ?`, host.HardwareSerial, host.ID)
+		require.NoError(t, s.ds.MDMAppleUpsertHost(t.Context(), host, fleet.PersonalEnrollmentTypeNone))
+		require.Equal(t, hostID, host.ID)
+		m.execSQL(`UPDATE hosts SET last_enrolled_at = last_enrolled_at - INTERVAL 1 HOUR WHERE id = ?`, host.ID)
+	}
+
+	oldID, otherID := uuid.NewString(), uuid.NewString()
+	signInAs(phone, oldID)
+	signInAs(other, otherID)
+	require.False(t, m.signInRequired(phone))
+
+	// The end user is asked again, and the old device ID stays until they sign in.
+	reenroll(phone)
+	require.True(t, m.signInRequired(phone))
+	require.False(t, m.signInRequired(other))
+	require.Equal(t, oldID, m.deviceID(phone))
+
+	// A phone that wasn't wiped keeps its device ID.
+	signInAs(phone, oldID)
+	require.False(t, m.signInRequired(phone))
+	require.Equal(t, oldID, m.deviceID(phone))
+
+	// A wiped one gets another.
+	reenroll(phone)
+	require.True(t, m.signInRequired(phone))
+	newID := uuid.NewString()
+	signInAs(phone, newID)
+	require.False(t, m.signInRequired(phone))
+	require.Equal(t, newID, m.deviceID(phone))
+	require.Equal(t, otherID, m.deviceID(other))
+}
+
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRetryCap() {
 	t := s.T()
 	m := s.newMicrosoftDeviceTest()

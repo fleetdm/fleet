@@ -4502,7 +4502,8 @@ type Datastore interface {
 	// that one that is never confirmed is sent again. It returns false if the registration has changed.
 	ClearAppleMobileConditionalAccessReport(ctx context.Context, status *HostConditionalAccessStatus) (bool, error)
 	// GetAppleMobileConditionalAccessState returns whether an iOS or iPadOS host is
-	// enrolled, by the sync's check, and whether it has a verified Entra device ID.
+	// enrolled, by the sync's check, and whether it has a verified Entra device ID from its
+	// current enrollment.
 	GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*AppleMobileConditionalAccessState, error)
 	// StartMicrosoftConditionalAccessRegistration counts a web clip sign-in attempt and
 	// stores the hash of its one-time token, which expires after tokenTTL. It stores
@@ -4524,8 +4525,9 @@ type Datastore interface {
 	LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*HostConditionalAccessStatus, error)
 	// CreateHostConditionalAccessStatus creates the entry for the host on the datastore.
 	// This does not set the "managed" or "compliant" status yet, this just creates the entry needed with Entra information.
-	// If the host already has a different deviceID/userPrincipalName it will override them.
-	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
+	// If the host already has a different deviceID/userPrincipalName it will override them. The entry of an
+	// iPhone or iPad that enrolled again since is renewed even when they're the same.
+	// It returns whether the entry was created, changed or renewed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
 	// It returns a NotFoundError error if the host no longer exists.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)

@@ -726,6 +726,53 @@ func testAppleMobileConditionalAccessState(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
 	require.Equal(t, fleet.AppleMobileConditionalAccessState{Registered: true}, state(phone))
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 1 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+
+	// A certificate renewal keeps the registration current.
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE microsoft_compliance_partner_host_statuses
+		SET created_at = NOW(6) - INTERVAL 1 HOUR WHERE host_id = ?`, phone.ID)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = NOW() - INTERVAL 2 HOUR WHERE id = ?", phone.ID)
+	require.NoError(t, err)
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, true))
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+
+	// Enrolling again without a checkout doesn't, but the sync still reports the old device ID.
+	phoneID := phone.ID
+	phone.HardwareSerial = "serial-" + phone.UUID
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET hardware_serial = ?, osquery_host_id = uuid WHERE id = ?", phone.HardwareSerial, phone.ID)
+	require.NoError(t, err)
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, phone, fleet.PersonalEnrollmentTypeNone))
+	require.Equal(t, phoneID, phone.ID)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+	hosts, err := ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1)
+	require.Equal(t, "device-1", hosts[0].DeviceID)
+	require.True(t, hosts[0].ConnectedToFleet)
+
+	// Another sign-in makes it current again, even with the same device ID.
+	// last_enrolled_at is rounded to the second, so it can be ahead of an immediate sign-in.
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = last_enrolled_at - INTERVAL 1 MINUTE WHERE id = ?", phone.ID)
+	require.NoError(t, err)
+	changed, err := ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.False(t, changed)
+
+	// A Mac reports its device ID on its own, so enrolling again doesn't renew it.
+	mac := newTestHostWithPlatform(t, ds, "mac", "darwin", nil)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, mac.ID, "device-2", "user@example.com", true)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = NOW() + INTERVAL 1 HOUR WHERE id = ?", mac.ID)
+	require.NoError(t, err)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, mac.ID, "device-2", "user@example.com", true)
+	require.NoError(t, err)
+	require.False(t, changed)
 
 	_, err = ds.GetAppleMobileConditionalAccessState(ctx, phone.ID+1000)
 	require.True(t, fleet.IsNotFound(err))

@@ -84,7 +84,9 @@ const (
 type AppleMobileConditionalAccessState struct {
 	// Enrolled uses the same enrollment check as the iOS/iPadOS sync.
 	Enrolled bool `db:"enrolled"`
-	// Registered is true when the host has a verified Entra device ID.
+	// Registered is true when the host has a verified Entra device ID from a sign-in made
+	// since it last enrolled. A wipe usually changes the ID, so an older one can't be trusted
+	// to be current.
 	Registered bool `db:"registered"`
 }
 
