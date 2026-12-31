@@ -119,6 +119,41 @@ describe("HostReportsTab", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("renders filtered empty state when a search has no matches", async () => {
+    mockServer.use(createHostReportsHandler(emptyReportsResponse));
+    const render = createCustomRenderer({ withBackendMock: true });
+
+    render(
+      <HostReportsTab
+        {...baseProps}
+        location={{ pathname: "/hosts/1", query: { query: "zzz" } }}
+      />
+    );
+
+    expect(
+      await screen.findByText("No reports match your filters")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Reports scheduled for this host show up here.")
+    ).toBeInTheDocument();
+  });
+
+  it("renders the enrollment pending empty state", async () => {
+    mockServer.use(createHostReportsHandler(populatedReportsResponse));
+    const render = createCustomRenderer({ withBackendMock: true });
+
+    render(<HostReportsTab {...baseProps} showReportsEmptyState />);
+
+    expect(
+      await screen.findByText("No reports for this host")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Reports will appear after this host finishes enrolling."
+      )
+    ).toBeInTheDocument();
+  });
+
   it("renders populated state with enabled controls", async () => {
     mockServer.use(createHostReportsHandler(populatedReportsResponse));
     const render = createCustomRenderer({
