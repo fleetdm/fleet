@@ -293,18 +293,26 @@ func run(cfg *Config) error {
 			appLogger.InfoContext(ctx, "Patched query check passed")
 		}
 
-		// This only warns for now, because some shipped open queries still have wrong names.
+		openQueryFailed := false
 		if err := checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore); err != nil {
-			appLogger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
-			if errors.Is(err, errOpenQueryNoMatch) {
-				appLogger.WarnContext(ctx, openQueryFixHint)
+			switch {
+			case isOpenQueryException(ac.Slug, err):
+				appLogger.InfoContext(ctx, fmt.Sprintf("Open query check: expected for this app: %v", err))
+			case errors.Is(err, errOpenQueryNotChecked):
+				appLogger.WarnContext(ctx, fmt.Sprintf("Open query check: %v", err))
+				warnApp()
+			default:
+				appLogger.ErrorContext(ctx, fmt.Sprintf("Open query check failed: %v", err))
+				if errors.Is(err, errOpenQueryNoMatch) || errors.Is(err, errOpenQueryNotOpened) {
+					appLogger.ErrorContext(ctx, openQueryFixHint)
+				}
+				openQueryFailed = true
 			}
-			warnApp()
 		}
 
 		// Uninstall
 		uninstalled := ac.uninstallApp(ctx)
-		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil {
+		if !uninstalled || existsQueryFailed || patchedQueryFailed || openQueryFailed || gatekeeperErr != nil {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue

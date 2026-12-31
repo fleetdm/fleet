@@ -207,7 +207,7 @@ Add a test in `ingesters/homebrew/ingester_test.go`.
 
 The default query checks for a running `<app name>.exe`.
 
-When CI installs the app, the validator compares the query with the programs that the installer added. Look for `Open query` warnings in its log: a name that matches no program means Fleet treats the app as closed while it's open.
+When CI installs the app, the validator compares the query with the programs that the installer added. An app in the Start menu fails validation if the query matches none of them, or matches one that the Start menu doesn't open. If the query is right anyway, such as when a launcher starts another program and exits, add the app to `openQueryExceptions` in `cmd/maintained-apps/validate/open_query.go`.
 
 To match other process names, set `open_process_names` in the app's input manifest. Fleet lowercases and escapes the names and generates `LOWER(name) = '...'` (one name) or `LOWER(name) IN (...)` (several):
 

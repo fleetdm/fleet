@@ -13,9 +13,44 @@ import (
 	"time"
 )
 
-var errOpenQueryNoMatch = errors.New("the open query doesn't match any program the installer added, so Fleet would treat the app as closed while it's open")
+var (
+	errOpenQueryNoMatch    = errors.New("the open query doesn't match any program the installer added, so Fleet would treat the app as closed while it's open")
+	errOpenQueryNotOpened  = errors.New("the open query matches a program the installer added, but not one the Start menu opens")
+	errOpenQueryNotChecked = errors.New("not checked")
+)
 
-const openQueryFixHint = "Set open_process_names in the app's winget input to the process that runs while the app is open. It's usually the program that the Start menu opens, but some launchers start another program and exit."
+const openQueryFixHint = "Set open_process_names in the app's winget input to the process that runs while the app is open. It's usually the program that the Start menu opens. If the query is already right, because a launcher starts another program and exits, add the app to openQueryExceptions."
+
+// openQueryExceptions are the apps whose open query is meant to differ from what the check
+// expects, with the one error that is expected. Any other error still fails the app.
+var openQueryExceptions = map[string]error{
+	// Remote access hosts that run all the time. Matching them would hold back every update.
+	"splashtop-streamer/windows": errOpenQueryNoMatch,
+	"teamviewer-host/windows":    errOpenQueryNoMatch,
+	"vnc-server/windows":         errOpenQueryNoMatch,
+	// Unpacks its program the first time it's opened.
+	"synology-drive-client/windows": errOpenQueryNoMatch,
+
+	// The Start menu opens a launcher that starts the program in the query.
+	"blender/windows":           errOpenQueryNotOpened,
+	"blender-arm64/windows":     errOpenQueryNotOpened,
+	"google-ads-editor/windows": errOpenQueryNotOpened,
+	"preform/windows":           errOpenQueryNotOpened,
+	"protonvpn/windows":         errOpenQueryNotOpened,
+	// The Start menu opens a program that stays running in the background, so the query looks
+	// for the app's windows instead.
+	"citrix-workspace/windows":      errOpenQueryNotOpened,
+	"citrix-workspace-ltsr/windows": errOpenQueryNotOpened,
+	"druva-insync/windows":          errOpenQueryNotOpened,
+	// A command-line tool. The Start menu only opens its shells and Git GUI.
+	"git/windows":       errOpenQueryNotOpened,
+	"git-arm64/windows": errOpenQueryNotOpened,
+}
+
+func isOpenQueryException(slug string, err error) bool {
+	expected, ok := openQueryExceptions[slug]
+	return ok && errors.Is(err, expected)
+}
 
 // maxStandInTableLength keeps the osqueryi command under Windows' 32,767 character limit.
 const maxStandInTableLength = 15_000
@@ -30,7 +65,7 @@ func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, 
 		return errors.New("manifest has no open query")
 	}
 	if len(added) == 0 {
-		return errors.New("not checked, because the installer didn't add any programs")
+		return fmt.Errorf("%w, because the installer didn't add any programs", errOpenQueryNotChecked)
 	}
 
 	var opened []string
@@ -57,7 +92,7 @@ func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, 
 			return err
 		}
 		if wasInstalled {
-			return fmt.Errorf("not checked, because the open query matches a program that was there before the install: %s", openQuery)
+			return fmt.Errorf("%w, because the open query matches a program that was there before the install: %s", errOpenQueryNotChecked, openQuery)
 		}
 		return fmt.Errorf("%w: the Start menu opens %s: %s", errOpenQueryNoMatch, strings.Join(opened, ", "), openQuery)
 	}
@@ -68,7 +103,7 @@ func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, 
 			return err
 		}
 		if !matches {
-			return fmt.Errorf("the open query matches a program the installer added, but not one the Start menu opens (%s): %s", strings.Join(opened, ", "), openQuery)
+			return fmt.Errorf("%w (%s): %s", errOpenQueryNotOpened, strings.Join(opened, ", "), openQuery)
 		}
 	}
 	logger.InfoContext(ctx, "Open query check passed")
