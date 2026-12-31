@@ -157,6 +157,15 @@ func oobeAccount(name string) bool {
 	return err == nil && digits[0] != '0' && n >= 100000
 }
 
+// oobeAccountSignedIn reports whether a session's signed-in user, which may be DOMAIN\name and is "" when nobody is signed in, is
+// one of the accounts Windows setup runs as.
+func oobeAccountSignedIn(signedIn string) bool {
+	if i := strings.LastIndex(signedIn, `\`); i >= 0 {
+		signedIn = signedIn[i+1:]
+	}
+	return oobeAccount(signedIn)
+}
+
 // sameAccount compares a signed-in user name, which may be DOMAIN\name, with a local account name.
 func sameAccount(signedIn, username string) bool {
 	if i := strings.LastIndex(signedIn, `\`); i >= 0 {

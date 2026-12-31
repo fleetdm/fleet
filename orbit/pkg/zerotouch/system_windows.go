@@ -199,6 +199,12 @@ func (s *WindowsSystem) ConsoleUser() string {
 	return sessionUser(activeConsoleSession())
 }
 
+// OOBEAccountAtConsole reports whether the console is signed in as one of the accounts Windows setup runs as. Windows setup covers
+// that session's whole screen, so a window opened there stays hidden behind it.
+func OOBEAccountAtConsole() bool {
+	return oobeAccountSignedIn(sessionUser(activeConsoleSession()))
+}
+
 func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) error {
 	if err := secureDir(dir, nil); err != nil {
 		return fmt.Errorf("secure %s: %w", dir, err)

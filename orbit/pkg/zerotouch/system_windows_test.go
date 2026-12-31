@@ -35,6 +35,11 @@ func TestProcessAndModuleLists(t *testing.T) {
 	require.False(t, loaded)
 }
 
+// A false yes would keep fleetd from ever opening a browser on the device.
+func TestOOBEAccountAtConsoleAfterSetup(t *testing.T) {
+	require.False(t, OOBEAccountAtConsole())
+}
+
 func TestProtectedDirs(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("making Administrators the owner needs an elevated process")

@@ -1,0 +1,1 @@
+- Fixed fleetd opening a web browser during Windows setup, which showed a "Get an app to open this 'https' link" dialog or left the browser hidden behind Autopilot's "Setting up for work or school" screen.
