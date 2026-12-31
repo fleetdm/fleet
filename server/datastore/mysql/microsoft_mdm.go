@@ -1314,6 +1314,32 @@ func (ds *Datastore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, ho
 	})
 }
 
+// MDMWindowsInsertCommandForHostUnlessPending queues cmd for the host's latest enrollment, unless that enrollment still has an
+// unacknowledged command with the same target.
+func (ds *Datastore) MDMWindowsInsertCommandForHostUnlessPending(ctx context.Context, hostUUID string, cmd *fleet.MDMWindowsCommand) error {
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, tx, []string{hostUUID})
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "fetching enrollment IDs by host UUID")
+		}
+		if len(enrollmentIDs) == 0 {
+			return nil
+		}
+		const pendingStmt = `SELECT EXISTS (
+			SELECT 1 FROM windows_mdm_command_queue wmcq
+			JOIN windows_mdm_commands wmc ON wmc.command_uuid = wmcq.command_uuid
+			WHERE wmcq.enrollment_id = ? AND wmcq.acked_at IS NULL AND wmc.target_loc_uri = ?)`
+		var pending bool
+		if err := sqlx.GetContext(ctx, tx, &pending, pendingStmt, enrollmentIDs[0], cmd.TargetLocURI); err != nil {
+			return ctxerr.Wrap(ctx, err, "checking for a pending command with the same target")
+		}
+		if pending {
+			return nil
+		}
+		return ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, enrollmentIDs, cmd)
+	})
+}
+
 // MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment: either every row is
 // committed or none, so a partial write followed by a fresh-UUID retry can't leave orphan rows in the queue. A missing enrollment
 // fails the queue insert's foreign key and rolls back the batch.
@@ -1344,6 +1370,11 @@ func (ds *Datastore) mdmWindowsInsertCommandForHostUUIDsDB(ctx context.Context, 
 // mdmWindowsInsertCommandForEnrollmentIDsDB inserts the command and queues it
 // for the given enrollment IDs.
 func (ds *Datastore) mdmWindowsInsertCommandForEnrollmentIDsDB(ctx context.Context, tx sqlx.ExtContext, enrollmentIDs []uint, cmd *fleet.MDMWindowsCommand) error {
+	// A command with no enrollment to queue it for would never be delivered.
+	if len(enrollmentIDs) == 0 {
+		return nil
+	}
+
 	// Create the command entry.
 	stmt := `INSERT INTO windows_mdm_commands (command_uuid, raw_command, target_loc_uri) VALUES (?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, stmt, cmd.CommandUUID, cmd.RawCommand, cmd.TargetLocURI); err != nil {
@@ -1351,10 +1382,6 @@ func (ds *Datastore) mdmWindowsInsertCommandForEnrollmentIDsDB(ctx context.Conte
 			return ctxerr.Wrap(ctx, alreadyExists("MDMWindowsCommand", cmd.CommandUUID))
 		}
 		return ctxerr.Wrap(ctx, err, "inserting MDMWindowsCommand")
-	}
-
-	if len(enrollmentIDs) == 0 {
-		return nil
 	}
 
 	// Batch insert into command queue.

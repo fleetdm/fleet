@@ -940,9 +940,9 @@ func TestBitLockerProtectorGatedQueries(t *testing.T) {
 				require.NoError(t, sqlRows.Err())
 
 				ds := new(mock.Store)
-				ds.MDMWindowsInsertCommandForHostsFunc = func(context.Context, []string, *fleet.MDMWindowsCommand) error { return nil }
+				ds.MDMWindowsInsertCommandForHostUnlessPendingFunc = func(context.Context, string, *fleet.MDMWindowsCommand) error { return nil }
 				require.NoError(t, q.DirectIngestFunc(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{ID: 1, UUID: "test-uuid"}, ds, rows))
-				return ds.MDMWindowsInsertCommandForHostsFuncInvoked
+				return ds.MDMWindowsInsertCommandForHostUnlessPendingFuncInvoked
 			}
 			require.Equal(t, tt.wantRelax, sendsCommand(relax))
 			require.Equal(t, tt.wantTPMPIN, sendsCommand(tpmPIN))
@@ -5671,12 +5671,12 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 
 			var inserted []*fleet.MDMWindowsCommand
 			if tt.wantCmd {
-				ds.MDMWindowsInsertCommandForHostsFunc = func(
+				ds.MDMWindowsInsertCommandForHostUnlessPendingFunc = func(
 					ctx context.Context,
-					hostUUIDs []string,
+					hostUUID string,
 					cmd *fleet.MDMWindowsCommand,
 				) error {
-					require.Equal(t, []string{tt.host.UUID}, hostUUIDs)
+					require.Equal(t, tt.host.UUID, hostUUID)
 					require.NotNil(t, cmd)
 					inserted = append(inserted, cmd)
 					return nil
@@ -5706,7 +5706,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 
 	t.Run("a failed insert is returned", func(t *testing.T) {
 		ds := new(mock.Store)
-		ds.MDMWindowsInsertCommandForHostsFunc = func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
+		ds.MDMWindowsInsertCommandForHostUnlessPendingFunc = func(ctx context.Context, hostUUID string, cmd *fleet.MDMWindowsCommand) error {
 			return errors.New("insert failed")
 		}
 		ingestFunc := tpmPINQueries["tpm_pin_config_verify"].DirectIngestFunc
@@ -5777,13 +5777,13 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 
 			cmdInserted := false
 			if tt.wantCmd {
-				ds.MDMWindowsInsertCommandForHostsFunc = func(
+				ds.MDMWindowsInsertCommandForHostUnlessPendingFunc = func(
 					ctx context.Context,
-					hostUUIDs []string,
+					hostUUID string,
 					cmd *fleet.MDMWindowsCommand,
 				) error {
 					cmdInserted = true
-					require.Equal(t, []string{tt.host.UUID}, hostUUIDs)
+					require.Equal(t, tt.host.UUID, hostUUID)
 					require.NotNil(t, cmd)
 					// The command has to permit a TPM-only protector, otherwise it does not unblock the agent.
 					require.Contains(t, string(cmd.RawCommand),

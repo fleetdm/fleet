@@ -1606,6 +1606,8 @@ type MDMWindowsDeleteEnrolledDeviceWithDeviceIDFunc func(ctx context.Context, md
 
 type MDMWindowsInsertCommandForHostsFunc func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error
 
+type MDMWindowsInsertCommandForHostUnlessPendingFunc func(ctx context.Context, hostUUID string, cmd *fleet.MDMWindowsCommand) error
+
 type MDMWindowsInsertCommandForHostUUIDsFunc func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error
 
 type MDMWindowsInsertCommandsForEnrollmentFunc func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error
@@ -5085,6 +5087,9 @@ type DataStore struct {
 
 	MDMWindowsInsertCommandForHostsFunc        MDMWindowsInsertCommandForHostsFunc
 	MDMWindowsInsertCommandForHostsFuncInvoked bool
+
+	MDMWindowsInsertCommandForHostUnlessPendingFunc        MDMWindowsInsertCommandForHostUnlessPendingFunc
+	MDMWindowsInsertCommandForHostUnlessPendingFuncInvoked bool
 
 	MDMWindowsInsertCommandForHostUUIDsFunc        MDMWindowsInsertCommandForHostUUIDsFunc
 	MDMWindowsInsertCommandForHostUUIDsFuncInvoked bool
@@ -12283,6 +12288,13 @@ func (s *DataStore) MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUI
 	s.MDMWindowsInsertCommandForHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.MDMWindowsInsertCommandForHostsFunc(ctx, hostUUIDs, cmd)
+}
+
+func (s *DataStore) MDMWindowsInsertCommandForHostUnlessPending(ctx context.Context, hostUUID string, cmd *fleet.MDMWindowsCommand) error {
+	s.mu.Lock()
+	s.MDMWindowsInsertCommandForHostUnlessPendingFuncInvoked = true
+	s.mu.Unlock()
+	return s.MDMWindowsInsertCommandForHostUnlessPendingFunc(ctx, hostUUID, cmd)
 }
 
 func (s *DataStore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {

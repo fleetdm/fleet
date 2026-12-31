@@ -1881,6 +1881,28 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d1ID)
 	require.NoError(t, err)
 	require.Len(t, cmds, 3)
+
+	// a host with no enrollment gets no command row
+	unenrolledCmd := newCmd()
+	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{uuid.NewString()}, unenrolledCmd))
+	assert.False(t, commandExists(unenrolledCmd.CommandUUID))
+
+	// MDMWindowsInsertCommandForHostUnlessPending also skips a host whose latest enrollment has the same target unacknowledged
+	queuedUnlessPending := func(hostUUID, targetLocURI string) bool {
+		pendingCmd := &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: targetLocURI}
+		require.NoError(t, ds.MDMWindowsInsertCommandForHostUnlessPending(ctx, hostUUID, pendingCmd))
+		return commandExists(pendingCmd.CommandUUID)
+	}
+	assert.False(t, queuedUnlessPending(uuid.NewString(), "./other/uri"), "no enrollment")
+	assert.False(t, queuedUnlessPending(d2.HostUUID, "./test/uri"), "same target pending")
+	assert.True(t, queuedUnlessPending(d2.HostUUID, "./other/uri"), "only another target pending")
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE windows_mdm_command_queue SET acked_at = NOW(6) WHERE enrollment_id IN (?, ?)`, d2ID, d3ID)
+		return err
+	})
+	assert.True(t, queuedUnlessPending(d2.HostUUID, "./other/uri"), "previous one acknowledged")
+	assert.True(t, queuedUnlessPending(d1.HostUUID, "./test/uri"), "pending only on an older enrollment")
+	requirePendingCounts([]pendingCount{{"d1", d1ID, 3}, {"d2", d2ID, 1}, {"d3", d3ID, 1}})
 }
 
 // insertWindowsMDMCommandForEnrollments creates cmd and queues it for each of the given enrollments.
