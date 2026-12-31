@@ -26,9 +26,6 @@ const (
 	windowsZeroTouchScriptFile  = "easy-install.cmd"
 )
 
-// windowsZeroTouchSetupGroup is the setup account's group in the first-boot answer file, as in the zero-touch guide.
-const windowsZeroTouchSetupGroup = "Administrators"
-
 // BuildWindowsZeroTouch writes the zero-touch folder: a provisioning package that installs fleetd, the answer file for Windows
 // setup, and a script that copies both onto a device from WinPE. It returns the folder's path. Files already in the folder are
 // kept, apart from the ones it writes.
@@ -125,7 +122,7 @@ func writeWindowsZeroTouchFolder(folder string, msi []byte, arch string) error {
 	if err != nil {
 		return fmt.Errorf("generate setup account password: %w", err)
 	}
-	answerFile, err := unattend.File{Arch: arch, Password: password, Group: windowsZeroTouchSetupGroup}.Bytes()
+	answerFile, err := unattend.File{Arch: arch, Password: password}.Bytes()
 	if err != nil {
 		return err
 	}
