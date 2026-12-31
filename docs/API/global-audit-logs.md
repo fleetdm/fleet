@@ -1875,6 +1875,7 @@ This activity contains the following fields:
 - [edited_ios_min_version](#edited-ios-min-version)
 - [edited_ipados_min_version](#edited-ipados-min-version)
 - [edited_windows_updates](#edited-windows-updates)
+- [edited_android_updates](#edited-android-updates)
 - [edited_patch_deadline_settings](#edited-patch-deadline-settings)
 - [enabled_macos_update_new_hosts](#enabled-macos-update-new-hosts)
 - [disabled_macos_update_new_hosts](#disabled-macos-update-new-hosts)
@@ -1983,6 +1984,29 @@ This activity contains the following fields:
   "fleet_name": "Workstations",
   "deadline_days": 5,
   "grace_period_days": 2
+}
+```
+
+### edited_android_updates
+
+Generated when the Android OS updates settings are modified.
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that the Android OS updates settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the Android OS updates settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "type": How hosts install OS updates: "automatic" (as soon as an update is available) or "windowed" (during a daily maintenance window). Empty if updates are no longer enforced.
+- "update_window_start": Start of the maintenance window in `HH:MM` host local time, empty unless "type" is "windowed".
+- "update_window_end": End of the maintenance window in `HH:MM` host local time, empty unless "type" is "windowed".
+
+#### Example
+
+```json
+{
+  "fleet_id": 3,
+  "fleet_name": "Android phones",
+  "type": "windowed",
+  "update_window_start": "21:00",
+  "update_window_end": "05:00"
 }
 ```
 
