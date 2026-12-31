@@ -107,6 +107,12 @@ High-priority updates can use cellular data and battery during the day. Use them
 - `AUTO_UPDATE_DEFAULT`: Google Play updates the app when the host is charging, on an unmetered network (like Wi-Fi), and not in use.
 - `AUTO_UPDATE_POSTPONED`: Google Play doesn't update the app for up to 90 days after a new version is released.
 
+#### Update apps during a maintenance window
+
+To update apps on company-owned hosts only at certain times, set a maintenance window in **Controls > OS updates > Android**. The window applies to both OS and app updates. Learn more in the [Enforce OS updates guide](https://fleetdm.com/guides/enforce-os-updates#android).
+
+Apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY` ignore the window and update as soon as possible.
+
 #### Update built-in apps after setup
 
 Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them as soon as the host finishes setup:
