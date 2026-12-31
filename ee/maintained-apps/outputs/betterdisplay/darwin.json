@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.4.2",
+      "version": "5.4.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'pro.betterdisplay.BetterDisplay';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'pro.betterdisplay.BetterDisplay' AND version_compare(bundle_short_version, '5.4.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'pro.betterdisplay.BetterDisplay' AND version_compare(bundle_short_version, '5.4.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'pro.betterdisplay.BetterDisplay' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/waydabber/BetterDisplay/releases/download/v5.4.2/BetterDisplay-v5.4.2.dmg",
+      "installer_url": "https://github.com/waydabber/BetterDisplay/releases/download/v5.4.3/BetterDisplay-v5.4.3.dmg",
       "install_script_ref": "2d116a7b",
       "uninstall_script_ref": "cebd1405",
-      "sha256": "b2589315a2d38751ec26c68cdc1ffec919c9fd0e3dc4ff5ee5de18f3594d34ba",
+      "sha256": "ebe1a0106aeb6cd78ad3ceeccdb76db1f0cfeb3e90f5153afa866a24e29a71e4",
       "default_categories": [
         "Productivity"
       ]
