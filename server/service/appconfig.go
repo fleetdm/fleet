@@ -603,6 +603,20 @@ func (svc *Service) verifyChangedAppleAccountProvisioning(ctx context.Context, o
 	return nil
 }
 
+// prepareAIProvider separates the key stored in mdm_config_assets from the settings saved in AppConfig.
+func prepareAIProvider(settings fleet.AIProviderSettings) (fleet.AIProviderSettings, string) {
+	if !settings.Configured() {
+		return fleet.AIProviderSettings{}, settings.APIKey
+	}
+	key := settings.APIKey
+	settings.APIKey = ""
+	// Leave invalid URLs intact for validation. Trimming first would accept a double slash.
+	if llm.ValidBaseURL(settings.BaseURL) {
+		settings.BaseURL = strings.TrimSuffix(settings.BaseURL, "/")
+	}
+	return settings, key
+}
+
 // validateAIProvider validates ai_provider when it's in the request and configured. It returns the API key to use,
 // the new one or the stored one, and whether the key changed.
 func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.InvalidArgumentError, payload []byte, old, merged fleet.AIProviderSettings, newKey string, overwrite bool) (key string, keyChanged bool, err error) {
@@ -1115,20 +1129,13 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			"oauth_idp_token_url, oauth_idp_client_id, and oauth_idp_client_secret must all be set together, or all be empty")
 	}
 
-	// The AI provider's API key is stored encrypted in mdm_config_assets, never in the AppConfig JSON.  Capture the
-	// key the caller sent, then strip it from the config that gets saved.  Omitting ai_provider in GitOps clears it.
+	// Omitting ai_provider in GitOps clears it.
 	oldAIProvider := oldAppConfig.AIProvider
 	if applyOpts.Overwrite {
 		appConfig.AIProvider = newAppConfig.AIProvider
 	}
-	newAIProviderKey := appConfig.AIProvider.APIKey
-	appConfig.AIProvider.APIKey = ""
-	if !appConfig.AIProvider.Configured() {
-		appConfig.AIProvider = fleet.AIProviderSettings{}
-	} else if llm.ValidBaseURL(appConfig.AIProvider.BaseURL) {
-		appConfig.AIProvider.BaseURL = strings.TrimSuffix(appConfig.AIProvider.BaseURL, "/")
-	}
-	mergedAIProvider := appConfig.AIProvider
+	mergedAIProvider, newAIProviderKey := prepareAIProvider(appConfig.AIProvider)
+	appConfig.AIProvider = mergedAIProvider
 
 	aiProviderKey, aiProviderKeyChanged, err := svc.validateAIProvider(ctx, invalid, p, oldAIProvider, mergedAIProvider, newAIProviderKey, applyOpts.Overwrite)
 	if err != nil {

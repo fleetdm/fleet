@@ -112,6 +112,12 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			want: want{checkedKey: newKey, checkedURL: baseURL, insertedKey: "anthropic " + baseURL + "\n" + newKey, activity: fleet.ActivityTypeChangedAIProvider{Provider: "anthropic"}, saved: &bedrock},
 		},
 		{
+			name:   "a second trailing slash is rejected before URL normalization",
+			stored: storedState{settings: anthropic},
+			body:   fmt.Sprintf(`{"ai_provider":{"base_url":"%s//","api_key":%q}}`, baseURL, newKey),
+			want:   want{errs: map[string]string{"ai_provider.base_url": aiProviderReasonInvalidURL}},
+		},
+		{
 			name:   "switching hosts cannot reuse a masked provider key",
 			stored: storedState{settings: anthropic},
 			body:   fmt.Sprintf(`{"ai_provider":{"base_url":"%s","api_key":%q}}`, baseURL, fleet.MaskedPassword),

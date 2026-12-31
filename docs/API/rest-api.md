@@ -2930,7 +2930,7 @@ Configure a custom provider for profile generation and policy autofill. Send an 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | provider | string | `anthropic`, `openai`, or an empty string for Fleet's native AI. |
-| base_url | string | Optional Amazon Bedrock regional origin. Omit the path. An empty string selects the provider's own API. |
+| base_url | string | Optional Amazon Bedrock regional HTTPS origin. Fleet removes a single trailing slash and rejects other paths. An empty string selects the provider's own API. |
 | api_key | string | Write-only key. Supply a new key when changing the provider or base URL. Reads mask the stored value. |
 | low_model | string | Model ID for lookups, profile naming and policy autofill. |
 | high_model | string | Model ID for profile routing and generation. |
