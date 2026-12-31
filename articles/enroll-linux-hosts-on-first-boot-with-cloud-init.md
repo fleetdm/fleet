@@ -156,7 +156,7 @@ Reduce the risk:
 Fleet identifies a host by its hardware UUID. Two problems follow:
 
 - **Images that already contain an enrolled fleetd.** Clones share the node key, so Fleet shows several machines as one host, and that host's name and details flip between them. There's no error. Install fleetd at first boot instead. If you must bake it into an image, stop `orbit` and delete `/opt/orbit/secret-orbit-node-key.txt`, `/opt/orbit/osquery.db`, `/opt/orbit/identifier`, and `/opt/orbit/setup_experience.json` before you capture the image.
-- **Hypervisors that give several VMs the same hardware UUID.** With the default identifier, these VMs keep overwriting each other and only one host stays in Fleet. Add `ORBIT_HOST_IDENTIFIER=instance` to `enroll.env` so each install gets its own identity. The trade-off is that reinstalling fleetd creates a new host record.
+- **Hypervisors that give several VMs the same hardware UUID.** With the default identifier, these VMs keep overwriting each other and only one host stays in Fleet. Add `ORBIT_HOST_IDENTIFIER=instance` to `enroll.env` so each install gets its own identity. With fleetd 1.67.0 or later, Fleet then shows the host's osquery instance ID as its UUID instead of the hardware UUID. The trade-off is that reinstalling fleetd creates a new host record.
 
 Cloud instances that are destroyed leave offline hosts behind. Turn on [host expiry](https://fleetdm.com/docs/configuration/yaml-files) to remove them. The shortest window is one day.
 

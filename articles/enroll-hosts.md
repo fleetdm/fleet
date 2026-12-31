@@ -218,7 +218,7 @@ If a host fails to enroll or re-enroll, check its activities for `host_enrollmen
 - `one_time_secret_spent`: the secret was already used. Resend the "Fleetd configuration" profile from the host's **Controls** tab to issue a new one, then restart fleetd.
 - `one_time_secret_identifier_mismatch`: the secret was presented by different hardware than it was issued for.
 - `shared_secret_for_mdm_managed_host`: a global or fleet-level enroll secret was used for a host that has MDM turned on or is assigned to Fleet in AB.
-- `uuid_of_another_mdm_host`: a host tried to enroll with the hardware UUID of a host that has MDM turned on. This happens when the same device enrolls again with a different osquery identifier, for example with `--host-identifier=instance`. Delete the existing host and the device re-enrolls.
+- `uuid_of_another_mdm_host`: a host tried to enroll with the hardware UUID of a host that has MDM turned on. This happens when the same device enrolls again with a different osquery identifier, for example with `--host-identifier=instance`. Delete the existing host and the device re-enrolls. It also happens when another macOS or Windows installation on a dual-boot computer, or a macOS or Windows VM with the same hardware UUID, enrolls. Deleting the existing host doesn't fix that. See the [best practice for dual-boot workstations](#best-practice-for-dual-boot-workstations-or-vms-with-duplicate-hardware-identifiers).
 
 For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 
@@ -399,6 +399,15 @@ Fleet supports the [latest version of osquery](https://github.com/osquery/osquer
 ### Best practice for dual-boot workstations or VMs with duplicate hardware identifiers
 
 When end users want to have a dual-boot environment (e.g. Windows and Linux on one computer) or have VMs that share hardware identifiers (UUIDs), the best practice is to install fleetd, that uses `--host-identifier=instance`, on both operating systems. This enrolls two hosts, one per operating system, in Fleet.
+
+On Linux, a host that uses `--host-identifier=instance` is identified by its osquery instance ID instead of its hardware UUID:
+
+- The host's UUID in Fleet is the osquery instance ID. Fleet doesn't use the host's hardware UUID for anything. To see it, run a report with `SELECT uuid FROM system_info;`.
+- The serial number doesn't change, so you can use it to find both hosts of a dual-boot computer.
+- A Linux host can share a computer with a Windows or macOS host that has MDM turned on.
+- This requires fleetd 1.67.0 or later. A Linux host that enrolled with an earlier version keeps its hardware UUID. To switch it to the instance ID, update fleetd and then delete the host in Fleet. The host enrolls again on its own.
+
+On macOS and Windows, hosts that use `--host-identifier=instance` keep their hardware UUID, because MDM identifies a device by it. Only one host per hardware UUID can have MDM turned on. If a macOS or Windows host has MDM turned on, Fleet refuses another macOS or Windows host that enrolls with the same hardware UUID, like a second Windows installation or a cloned VM. The host that has MDM turned on gets a `host_enrollment_rejected` activity with the reason `uuid_of_another_mdm_host`.
 
 ### fleetd components
 
