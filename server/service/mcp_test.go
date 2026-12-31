@@ -88,7 +88,7 @@ func TestNewEmbeddedFleetClient(t *testing.T) {
 	root := http.NewServeMux()
 	root.Handle("/fleet/", http.StripPrefix("/fleet", api))
 
-	conn := NewMCPConn()
+	conn := NewInternalConn()
 	conn.Start(t.Context(), root)
 	t.Cleanup(func() { _ = conn.Shutdown(context.Background()) })
 

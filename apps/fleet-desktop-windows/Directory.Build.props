@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- Shared by the app, its tests and the installer. -->
+  <PropertyGroup>
+    <!-- Pinned rather than "latest", so an SDK update can't add rules and break the build. -->
+    <AnalysisLevel>10.0-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- GitHub Actions sets CI=true. Locally, warnings stay warnings and restore may update the lock files. -->
+    <TreatWarningsAsErrors Condition="'$(CI)' == 'true'">true</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+
+</Project>
