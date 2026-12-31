@@ -1,4 +1,5 @@
 import { render, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
 
 import Icon from "components/Icon";
@@ -33,6 +34,106 @@ describe("Button component", () => {
     render(<Button onClick={handleClick}>Press enter</Button>);
     fireEvent.keyDown(screen.getByText("Press enter"), { key: "Enter" });
     expect(handleClick).not.toHaveBeenCalled();
+  });
+  it.each([" ", "Enter"])("clears the pressed style on %s release", (key) => {
+    const onClick = jest.fn();
+    render(<Button onClick={onClick}>Press</Button>);
+    const button = screen.getByRole("button");
+    fireEvent.keyDown(button, { key });
+    expect(button).toHaveClass("button--pressed");
+    fireEvent.keyUp(button, { key });
+    expect(button).not.toHaveClass("button--pressed");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+  it.each(["Tab", "Escape"])("cancels a Space press on %s", (key) => {
+    const onClick = jest.fn();
+    render(<Button onClick={onClick}>Press</Button>);
+    const button = screen.getByRole("button");
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.keyDown(button, { key });
+    expect(button).not.toHaveClass("button--pressed");
+    fireEvent.keyDown(button, { key: " ", repeat: true });
+    expect(button).not.toHaveClass("button--pressed");
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(false);
+    expect(onClick).not.toHaveBeenCalled();
+    fireEvent.keyDown(button, { key: " " });
+    expect(button).toHaveClass("button--pressed");
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(true);
+  });
+  it("clears a Space press when focus moves away", () => {
+    render(
+      <>
+        <Button>Press</Button>
+        <input aria-label="Next" />
+      </>
+    );
+    const button = screen.getByRole("button");
+    button.focus();
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.blur(button);
+    expect(button).not.toHaveClass("button--pressed");
+    fireEvent.mouseOver(button);
+    expect(button).not.toHaveClass("button--pressed");
+  });
+  it("preserves custom key handling and respects preventDefault", () => {
+    const customOnKeyDown = jest.fn((evt) => evt.preventDefault());
+    render(<Button customOnKeyDown={customOnKeyDown}>Press</Button>);
+    const button = screen.getByRole("button");
+    fireEvent.keyDown(button, { key: " " });
+    expect(customOnKeyDown).toHaveBeenCalledTimes(1);
+    expect(button).not.toHaveClass("button--pressed");
+  });
+  it.each(["pointerup", "pointerleave", "pointercancel"])(
+    "clears a pointer press on %s",
+    (event) => {
+      render(<Button>Press</Button>);
+      const button = screen.getByRole("button");
+      fireEvent(
+        button,
+        new MouseEvent("pointerdown", { bubbles: true, button: 2 })
+      );
+      expect(button).not.toHaveClass("button--pressed");
+      fireEvent(
+        button,
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 })
+      );
+      expect(button).toHaveClass("button--pressed");
+      fireEvent(
+        button,
+        new MouseEvent(event === "pointerleave" ? "pointerout" : event, {
+          bubbles: true,
+        })
+      );
+      expect(button).not.toHaveClass("button--pressed");
+    }
+  );
+  it.each(["{Escape}", "{Tab}"])(
+    "does not activate after Space is interrupted by %s",
+    async (interrupt) => {
+      const user = userEvent.setup();
+      const onClick = jest.fn();
+      render(
+        <>
+          <Button onClick={onClick}>Press</Button>
+          <input aria-label="Next" />
+        </>
+      );
+      const button = screen.getByRole("button");
+      button.focus();
+      await user.keyboard("[Space>]" + interrupt + "[/Space]");
+      expect(button).not.toHaveClass("button--pressed");
+      expect(onClick).not.toHaveBeenCalled();
+    }
+  );
+  it("preserves native Space and Enter activation exactly once each", async () => {
+    const user = userEvent.setup();
+    const onClick = jest.fn();
+    render(<Button onClick={onClick}>Press</Button>);
+    screen.getByRole("button").focus();
+    await user.keyboard(" ");
+    expect(onClick).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Enter}");
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
   it("does not call onClick when disabled", () => {
     const handleClick = jest.fn();

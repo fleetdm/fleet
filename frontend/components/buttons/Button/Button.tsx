@@ -88,8 +88,9 @@ export interface IButtonProps {
   iconPosition?: "left" | "right";
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-interface IButtonState {}
+interface IButtonState {
+  pressed: boolean;
+}
 
 interface Inputs {
   button?: HTMLButtonElement;
@@ -100,6 +101,41 @@ class Button extends React.Component<IButtonProps, IButtonState> {
     type: "button",
     variant: "default",
     iconPosition: "left",
+  };
+
+  state: IButtonState = { pressed: false };
+
+  clearPressed = (): void => {
+    this.setState({ pressed: false });
+  };
+
+  handleKeyDown = (evt: React.KeyboardEvent<HTMLButtonElement>): void => {
+    this.props.customOnKeyDown?.(evt);
+    if (evt.key === "Escape" || evt.key === "Tab") {
+      this.clearPressed();
+    } else if (
+      !evt.defaultPrevented &&
+      !evt.repeat &&
+      (evt.key === " " || evt.key === "Enter")
+    ) {
+      this.setState({ pressed: true });
+    }
+  };
+
+  handleKeyUp = (evt: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (evt.key === " " || evt.key === "Enter") {
+      // Cancel native Space activation after Escape interrupted the press.
+      if (evt.key === " " && !this.state.pressed) {
+        evt.preventDefault();
+      }
+      this.clearPressed();
+    }
+  };
+
+  handlePointerDown = (evt: React.PointerEvent<HTMLButtonElement>): void => {
+    if (evt.button === 0) {
+      this.setState({ pressed: true });
+    }
   };
 
   componentDidMount(): void {
@@ -152,7 +188,6 @@ class Button extends React.Component<IButtonProps, IButtonState> {
       variant,
       isLoading,
       loadingText,
-      customOnKeyDown,
       ariaHasPopup,
       ariaExpanded,
       ariaControls,
@@ -188,6 +223,7 @@ class Button extends React.Component<IButtonProps, IButtonState> {
         [`${baseClass}--${variant}__small`]: size === "small",
         [`${baseClass}__wide`]: size === "wide",
         [`${baseClass}--disabled`]: disabled,
+        [`${baseClass}--pressed`]: this.state.pressed && !disabled,
         [`${baseClass}--icon-only`]: isIconOnly,
         [`${baseClass}--with-icon`]: hasIconWithLabel,
       }
@@ -232,7 +268,13 @@ class Button extends React.Component<IButtonProps, IButtonState> {
         className={fullClassName}
         disabled={disabled}
         onClick={handleClick}
-        onKeyDown={customOnKeyDown}
+        onKeyDown={this.handleKeyDown}
+        onKeyUp={this.handleKeyUp}
+        onBlur={this.clearPressed}
+        onPointerDown={this.handlePointerDown}
+        onPointerUp={this.clearPressed}
+        onPointerCancel={this.clearPressed}
+        onPointerLeave={this.clearPressed}
         tabIndex={tabIndex}
         type={type}
         form={formId}
