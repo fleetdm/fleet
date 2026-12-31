@@ -9,16 +9,28 @@ $serviceName = "LenovoVantageService"
 $taskName = "fleet-install-lenovo-commercial-vantage"
 $installTimeoutSeconds = 2400
 $registerTimeoutSeconds = 120
+$repositoryPath = "Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
 $workDir = Join-Path $env:TEMP ("fleet-lcv-" + [guid]::NewGuid().ToString("N"))
 $exitCode = 0
 
 function Register-ForUser($userAccount, $version) {
+  $sid = (New-Object System.Security.Principal.NTAccount($userAccount)).Translate(
+    [System.Security.Principal.SecurityIdentifier]).Value
+  # Windows lists the package a few seconds before it writes the user's registry entry,
+  # which is what software inventory reads. Wait for both.
   $registered = {
     @(Get-AppxPackage -User $userAccount -Name $packageName -ErrorAction SilentlyContinue |
-      Where-Object { [version]$_.Version -ge $version }).Count -gt 0
+      Where-Object {
+        [version]$_.Version -ge $version -and
+        (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid\$repositoryPath\$($_.PackageFullName)")
+      }).Count -gt 0
   }
+
+  # Windows usually registers a newly provisioned package for signed-in users by itself.
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $registered) -and $timer.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Seconds 2 }
   if (& $registered) {
-    Write-Host "Commercial Vantage is already registered for '$userAccount'."
+    Write-Host "Commercial Vantage is registered for '$userAccount'."
     return
   }
 
@@ -30,7 +42,7 @@ function Register-ForUser($userAccount, $version) {
   Register-ScheduledTask -TaskName $taskName -InputObject $task -Force -ErrorAction Stop | Out-Null
   Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
 
-  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $timer.Restart()
   while (-not (& $registered)) {
     if ($timer.Elapsed.TotalSeconds -gt $registerTimeoutSeconds) {
       Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
