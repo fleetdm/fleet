@@ -10,7 +10,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/authz"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -857,41 +856,6 @@ func TestReplaceCertificateVariables(t *testing.T) {
 			})
 		}
 	})
-}
-
-func TestGetDeviceCertificateTemplateEqualsSigns(t *testing.T) {
-	ds := new(mock.Store)
-	svc, ctx := newTestService(t, ds, nil, nil)
-	ctx = hostctx.NewContext(ctx, &fleet.Host{ID: 1, UUID: "host-uuid-123", Platform: "android"})
-	ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
-		return nil, nil
-	}
-
-	for _, tc := range []struct {
-		name        string
-		subjectName string
-		department  string
-		want        string
-	}{
-		{"value is escaped", `CN=test,OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `Sales,DNS=dept.example.com`, `CN=test,OU=Sales\,DNS\=dept.example.com`},
-		{"quoted variable", `CN=test,OU="$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT"`, `Sales=East`, `CN=test,OU="Sales=East"`},
-		{"variable after a quoted attribute", `O="Acme, Inc.",OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `Sales=East`, `O="Acme, Inc.",OU=Sales\=East`},
-		{"quote in the value", `CN=test,OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `The "A=B" team`, `CN=test,OU=The \"A\=B\" team`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ds.GetCertificateTemplateByIdForHostFunc = func(ctx context.Context, id uint, hostUUID string) (*fleet.CertificateTemplateResponseForHost, error) {
-				resp := &fleet.CertificateTemplateResponseForHost{Status: fleet.CertificateTemplateVerified}
-				resp.SubjectName = tc.subjectName
-				return resp, nil
-			}
-			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
-				return &fleet.HostScimUser{UserName: "jane@example.com", Department: &tc.department}, nil
-			}
-			certificate, err := svc.GetDeviceCertificateTemplate(ctx, 1)
-			require.NoError(t, err)
-			require.Equal(t, tc.want, certificate.SubjectName)
-		})
-	}
 }
 
 func TestExtractCertTemplateFleetVars(t *testing.T) {

@@ -276,15 +276,23 @@ func (svc *Service) GetDeviceCertificateTemplate(ctx context.Context, id uint) (
 	// expansion so we don't double-fetch when both reference $FLEET_VAR_HOST_END_USER_IDP_USERNAME.
 	var endUsersMemo []fleet.HostEndUser
 
-	subjectName, ok, err := svc.expandCertVar(ctx, certificate, certificate.SubjectName,
-		"Could not replace certificate variables", host, &endUsersMemo, escapeDNValue)
-	if err != nil {
-		return nil, err
+	var subjectName strings.Builder
+	for _, run := range subjectNameRunRegex.FindAllString(certificate.SubjectName, -1) {
+		escape := escapeUnquotedDNValue
+		if run[0] == '"' {
+			escape = escapeDNValue
+		}
+		expanded, ok, err := svc.expandCertVar(ctx, certificate, run,
+			"Could not replace certificate variables", host, &endUsersMemo, escape)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return certificate, nil
+		}
+		subjectName.WriteString(expanded)
 	}
-	if !ok {
-		return certificate, nil
-	}
-	certificate.SubjectName = unescapeQuotedEquals(subjectName)
+	certificate.SubjectName = subjectName.String()
 
 	if certificate.SubjectAlternativeName != "" {
 		san, ok, err := svc.expandCertVar(ctx, certificate, certificate.SubjectAlternativeName,

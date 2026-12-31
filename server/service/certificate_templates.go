@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,14 +20,13 @@ func escapeSANValue(s string) string {
 }
 
 // escapeDNValue escapes special characters in a string value being substituted
-// into an X.500 Distinguished Name, per RFC 4514 §2.4. The RFC allows an unescaped '=' in a
-// value, but the Android agent's parser (BouncyCastle) rejects the whole subject over one.
+// into an X.500 Distinguished Name, per RFC 4514 §2.4.
 func escapeDNValue(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i, r := range s {
 		switch {
-		case r == ',' || r == '+' || r == '"' || r == '\\' || r == '<' || r == '>' || r == ';' || r == '=':
+		case r == ',' || r == '+' || r == '"' || r == '\\' || r == '<' || r == '>' || r == ';':
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		case r == '#' && i == 0:
@@ -42,26 +42,14 @@ func escapeDNValue(s string) string {
 	return b.String()
 }
 
-// unescapeQuotedEquals removes the backslash escapeDNValue puts before '=' wherever the template has the variable inside
-// double quotes. There the agent's parser accepts a bare '=' and would keep the backslash as part of the value.
-func unescapeQuotedEquals(dn string) string {
-	var b strings.Builder
-	b.Grow(len(dn))
-	quoted := false
-	for i := 0; i < len(dn); i++ {
-		switch {
-		case quoted && strings.HasPrefix(dn[i:], `\=`):
-			i++
-		case !quoted && dn[i] == '\\' && i+1 < len(dn):
-			b.WriteByte(dn[i])
-			i++
-		case dn[i] == '"':
-			quoted = !quoted
-		}
-		b.WriteByte(dn[i])
-	}
-	return b.String()
+// escapeUnquotedDNValue is escapeDNValue for a variable outside double quotes. RFC 4514 allows a bare '=' in a value, but the
+// Android agent's parser (BouncyCastle) rejects the whole subject over one. Inside quotes it accepts '=' and keeps backslashes.
+func escapeUnquotedDNValue(s string) string {
+	return strings.ReplaceAll(escapeDNValue(s), "=", `\=`)
 }
+
+// subjectNameRunRegex splits a subject name into its double-quoted and unquoted runs, the way the agent's parser reads them.
+var subjectNameRunRegex = regexp.MustCompile(`"[^"]*"?|(\\.|[^"])+`)
 
 // Fleet variables supported in certificate template subject names and SANs.
 var fleetVarsSupportedInCertificateTemplates = []fleet.FleetVarName{
@@ -182,7 +170,8 @@ func validateCertificateTemplateSubjectAlternativeName(san, certName string) err
 // same host to avoid re-fetching from the datastore. The IDP related variable is the only one
 // that triggers a DB round-trip; UUID and hardware serial come from the in-memory host struct.
 // escape is applied to every substituted value and must match the grammar of the field input
-// belongs to: escapeDNValue for subject_name, escapeSANValue for subject_alternative_name.
+// belongs to: escapeDNValue or escapeUnquotedDNValue for subject_name, escapeSANValue for
+// subject_alternative_name.
 func (svc *Service) replaceCertificateVariables(ctx context.Context, input string, host *fleet.Host, endUsersMemo *[]fleet.HostEndUser,
 	escape func(string) string,
 ) (string, error) {
