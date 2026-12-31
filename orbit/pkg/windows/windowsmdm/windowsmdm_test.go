@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,4 +246,89 @@ func TestEnrollError(t *testing.T) {
 			assert.Equal(t, apiErr.Error(), err.Error(), "the text IT searches logs for stays")
 		})
 	}
+}
+
+func TestUnenrollCallReturnsItsResult(t *testing.T) {
+	var calls unenrollCalls
+	wantErr := errors.New("unenroll failed")
+
+	require.NoError(t, calls.run(func() error { return nil }, time.Second))
+	require.ErrorIs(t, calls.run(func() error { return wantErr }, time.Second), wantErr)
+	// The failed call is over, so the next attempt makes a new call.
+	require.NoError(t, calls.run(func() error { return nil }, time.Second))
+}
+
+func TestUnenrollCallThatNeverReturnsTimesOut(t *testing.T) {
+	var calls unenrollCalls
+	release := make(chan struct{})
+	defer close(release)
+	var started atomic.Int32
+
+	hung := func() error {
+		started.Add(1)
+		<-release
+		return nil
+	}
+
+	start := time.Now()
+	err := calls.run(hung, 50*time.Millisecond)
+	require.ErrorContains(t, err, "did not return within")
+	assert.Less(t, time.Since(start), 5*time.Second)
+
+	// Later attempts don't start more calls, and they don't wait for the timeout again either.
+	for range 3 {
+		start = time.Now()
+		require.ErrorContains(t, calls.run(hung, 5*time.Second), "still running")
+		assert.Less(t, time.Since(start), time.Second)
+	}
+	assert.Equal(t, int32(1), started.Load())
+}
+
+func TestUnenrollCallThatReturnsLateIsPickedUpByTheNextAttempt(t *testing.T) {
+	var calls unenrollCalls
+	release := make(chan struct{})
+	var started atomic.Int32
+
+	require.ErrorContains(t, calls.run(func() error {
+		started.Add(1)
+		<-release
+		return nil
+	}, 50*time.Millisecond), "did not return within")
+
+	// Windows returns from the stuck call after fleetd stopped waiting for it.
+	close(release)
+	require.Eventually(t, func() bool {
+		calls.mu.Lock()
+		defer calls.mu.Unlock()
+		return calls.current == nil
+	}, 5*time.Second, 10*time.Millisecond)
+
+	var nextStarted atomic.Bool
+	require.NoError(t, calls.run(func() error {
+		nextStarted.Store(true)
+		return nil
+	}, 5*time.Second))
+	assert.True(t, nextStarted.Load(), "the next attempt should make a new call once the stuck one returned")
+	assert.Equal(t, int32(1), started.Load())
+}
+
+func TestUnenrollCallPendingWhileStuck(t *testing.T) {
+	var calls unenrollCalls
+	assert.False(t, calls.pending())
+
+	release := make(chan struct{})
+	require.ErrorContains(t, calls.run(func() error {
+		<-release
+		return nil
+	}, 50*time.Millisecond), "did not return within")
+	assert.True(t, calls.pending(), "a call that timed out is still running")
+
+	close(release)
+	require.Eventually(t, func() bool { return !calls.pending() }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestUnenrollTimeoutIsABackstop(t *testing.T) {
+	// Long enough that a slow but working call isn't cut off, short enough that fleetd doesn't look stuck.
+	assert.GreaterOrEqual(t, unenrollTimeout, time.Minute)
+	assert.LessOrEqual(t, unenrollTimeout, 5*time.Minute)
 }

@@ -59,6 +59,10 @@ func Enroll(args EnrollmentArgs) error {
 	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
 		return err
 	}
+	// An earlier unenroll call that fleetd stopped waiting for may still be running, and it could undo this enrollment.
+	if pendingUnenrolls.pending() {
+		return errors.New("a Windows MDM unenroll call is still running, not enrolling until it returns")
+	}
 	if args.AttemptRecordPath == "" {
 		return enrollHostToMDM(args)
 	}
@@ -265,6 +269,8 @@ func enrollHostToMDM(args EnrollmentArgs) error {
 	return nil
 }
 
+var pendingUnenrolls unenrollCalls
+
 // Perform the host MDM unenrollment process using MS-MDE protocol:
 // https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-mde/5c841535-042e-489e-913c-9d783d741267
 func unenrollHostFromMDM() error {
@@ -278,6 +284,10 @@ func unenrollHostFromMDM() error {
 		return fmt.Errorf("find MDM UnregisterDeviceWithManagement procedure: %w", err)
 	}
 
+	return pendingUnenrolls.run(unregisterDeviceWithManagement, unenrollTimeout)
+}
+
+func unregisterDeviceWithManagement() error {
 	// must explicitly pass 0 here, see for details:
 	// https://github.com/fleetdm/fleet/issues/12342#issuecomment-1608190367
 	code, _, err := procUnregisterDeviceWithManagement.Call(0)

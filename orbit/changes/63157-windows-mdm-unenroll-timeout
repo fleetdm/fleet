@@ -1,0 +1,1 @@
+- Fixed fleetd on Windows getting stuck until the device is restarted when Windows never returns from the MDM unenroll call. fleetd now stops waiting after 2 minutes, logs it and tries again later.
