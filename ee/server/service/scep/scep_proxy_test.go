@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep/sceptest"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1073,20 +1075,39 @@ func TestValidateIdentifier(t *testing.T) {
 		assert.Contains(t, err.Error(), "invalid Android certificate template ID")
 	})
 
+	t.Run("identifier with an invalid escape", func(t *testing.T) {
+		ds := new(mock.DataStore)
+		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+			return &fleet.GroupedCertificateAuthorities{}, nil
+		}
+		svc := newTestService(ds)
+
+		// A double-encoded "%" reaches the service as "%zz" after the router decodes the path once
+		_, err := svc.validateIdentifier(ctx, "host-uuid,g8,x,x%zz", false)
+		var badRequest *scepserver.BadRequestError
+		require.ErrorAs(t, err, &badRequest)
+		assert.Equal(t, "invalid identifier in URL path", badRequest.Message)
+		assert.False(t, ds.GetCertificateTemplateForHostFuncInvoked)
+	})
+
 	t.Run("Android certificate template not found", func(t *testing.T) {
 		ds := new(mock.DataStore)
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{}, nil
 		}
 		ds.GetCertificateTemplateForHostFunc = func(ctx context.Context, hostUUID string, certificateTemplateID uint) (*fleet.CertificateTemplateForHost, error) {
-			return nil, sql.ErrNoRows // Not found
+			// What the datastore returns for an unknown host or template
+			return nil, ctxerr.Wrap(ctx, common_mysql.NotFound("CertificateTemplateForHost"))
 		}
 		svc := newTestService(ds)
 
+		// The proxy route is unauthenticated, so this is a bad request, not a server error
 		identifier := makeIdentifier("host-uuid", "g1", "custom_scep_proxy", "test-challenge")
 		_, err := svc.validateIdentifier(ctx, identifier, false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "getting Android certificate template")
+		var badRequest *scepserver.BadRequestError
+		require.ErrorAs(t, err, &badRequest)
+		assert.Equal(t, "unknown identifier in URL path", badRequest.Message)
+		assert.Equal(t, http.StatusBadRequest, badRequest.StatusCode())
 	})
 
 	t.Run("Android status not pending", func(t *testing.T) {

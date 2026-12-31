@@ -389,8 +389,9 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 
 	parsedIDs, err := scepserver.SplitIdentifier(identifier)
 	if err != nil {
-		// Should never happen since the identifier comes in as a path variable
-		return "", ctxerr.Wrap(ctx, err, "unescaping identifier in URL path")
+		// The router decodes the path variable once, so a double-encoded "%" (e.g. "%25zz") still gets here
+		// Return error that implements kithttp.StatusCoder interface
+		return "", &scepserver.BadRequestError{Message: "invalid identifier in URL path"}
 	}
 	if len(parsedIDs) < 2 || parsedIDs[0] == "" || parsedIDs[1] == "" {
 		// Return error that implements kithttp.StatusCoder interface
@@ -450,12 +451,16 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 		}
 
 		template, err := svc.ds.GetCertificateTemplateForHost(ctx, hostUUID, uint(certTemplateID))
-		if err != nil {
+		switch {
+		case fleet.IsNotFound(err):
+			// Leave certReq nil so an unknown host or template is answered like an unknown Apple or Windows profile
+		case err != nil:
 			return "", ctxerr.Wrap(ctx, err, "getting Android certificate template")
-		}
-		certReq = &certificateTemplateForHostAdapter{
-			template:    template,
-			profileUUID: profileUUID,
+		default:
+			certReq = &certificateTemplateForHostAdapter{
+				template:    template,
+				profileUUID: profileUUID,
+			}
 		}
 		// The third field of an Android identifier is the CA type, and the template already determines the CA.
 		challengeScope.CAName = ""
