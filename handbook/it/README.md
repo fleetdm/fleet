@@ -55,6 +55,44 @@ As soon as an offer is accepted, Fleet provides laptops for core team members to
 On the morning of a new team member's first day, IT sends them the Google Logins PDF sheet via email before their onboarding calls begin. This ensures they can access Gmail, Google Calendar, and other Google Workspace tools needed during onboarding.
 
 
+### Set up your Windows laptop
+
+Follow these steps to set up your company-issued Windows laptop and enroll it in Fleet. If you get stuck, ask in the [#help-it](https://fleetdm.slack.com/archives/C09861YJUJ2) Slack channel.
+
+You'll need:
+
+- Your Fleet laptop with the latest version of Windows 11 Pro
+- An empty USB drive for the Fleet provisioning package
+- Another laptop that can copy files to a USB drive (Fleet-managed laptops [can't write to USB drives](https://fleetdm.com/handbook/it/security#read-only-external-storage) by default)
+- A second USB drive with at least 8 GB of space, only if Windows isn't preinstalled
+
+
+#### Prepare the USB drive
+
+Do this before you turn on your Fleet laptop.
+
+1. Plug the empty USB drive into the other laptop.
+2. Download [`fleetd-workstations.ppkg`](https://drive.google.com/file/d/10Ftx0Xe2cly_nvqBANL5qgYGNclRpPyt/view?usp=sharing) from Google Drive.
+3. Copy the file to the USB drive. Make sure it's the only file on the drive.
+4. Safely eject the USB drive and keep it for the next section.
+
+
+#### Set up the laptop
+
+1. If Windows isn't preinstalled, use the second USB drive to [create Windows installation media](https://support.microsoft.com/en-us/windows/create-installation-media-for-windows-99a58364-8c02-206f-aa6f-40c3b507420d), then install Windows. This erases everything on that drive.
+2. Turn on your Fleet laptop and wait for the country or region screen.
+3. Plug in the USB drive with `fleetd-workstations.ppkg`. Windows detects the drive and installs Fleet.
+   - If nothing happens, press the Windows key 5 times, then select **Install provisioning package**.
+4. Remove the USB drive when Windows prompts you.
+5. Continue through setup until you reach the account creation screen.
+6. Press **Shift+F10** to open a command prompt. Type `start ms-cxh:localonly`, then press **Enter**.
+7. Create a username and password. Windows finishes setup and may restart a few times.
+8. When you reach the desktop, Fleet prompts you to sign in. Use your work credentials.
+9. On the other laptop, delete `fleetd-workstations.ppkg` from the USB drive and from your downloads.
+
+Your laptop is now enrolled in Fleet.
+
+
 ### Process incoming equipment
 
 Upon receiving any device, follow these steps to process incoming equipment.
