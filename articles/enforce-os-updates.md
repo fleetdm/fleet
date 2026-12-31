@@ -6,7 +6,7 @@ In Fleet, you can enforce OS updates on your macOS, Windows, iOS, iPadOS, Androi
 
 For Apple (macOS, iOS, and iPadOS) hosts, Apple requires that the OS version is one from the [list of available OS versions](https://sofa.macadmins.io/). The update will only be enforced if you use a version in that list.
 
-For Android hosts, you can enforce OS updates using a configuration profile. See [Android](#android) below for which management types support this.
+For Android, you can enforce OS updates on company-owned hosts only. See [Android](#android) below.
 
 For Linux hosts, you can enforce OS updates using a policy and a script. See [Linux](#linux) below.
 
@@ -14,9 +14,9 @@ For Linux hosts, you can enforce OS updates using a policy and a script. See [Li
 
 Fleet provides two approaches to enforce OS updates:
 
-1. **Fleet-managed settings** — Use the Fleet UI, API, or GitOps YAML to set a minimum version and deadline. Fleet generates and deploys the appropriate enforcement profile automatically.
+1. **Fleet-managed settings** — Use the Fleet UI, API, or GitOps YAML to set a minimum version and deadline (or, for Android, when updates install). Fleet generates and deploys the appropriate enforcement profile automatically.
 
-2. **Custom profiles** — Upload your own [Apple DDM declaration](https://developer.apple.com/documentation/devicemanagement/softwareupdateenforcementspecific) or [Windows Update CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update) profile for full control over enforcement parameters (e.g., custom enforcement time).
+2. **Custom profiles** — Upload your own [Apple DDM declaration](https://developer.apple.com/documentation/devicemanagement/softwareupdateenforcementspecific), [Windows Update CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update) profile, or [Android `systemUpdate`](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#SystemUpdate) profile for full control over enforcement parameters (e.g., custom enforcement time).
 
 These two approaches are **mutually exclusive** per platform. If Fleet-managed OS update settings are configured, you cannot upload a custom OS update profile (and vice versa). You must remove one before configuring the other.
 
@@ -35,7 +35,13 @@ You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://f
 
 3. For Windows, select **Windows** and set **Days after release** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
 
-4. *macOS only*: To update new hosts to the latest macOS version during automatic (ADE) enrollment, check **Update new hosts to latest**. Which hosts update depends on what you chose in step 2:
+4. For Android, select **Android** and choose an option:
+
+   - **No updates enforced**: End users choose when to install updates.
+   - **Latest** > **As soon as available**: Updates install as soon as they're available.
+   - **Latest** > **Maintenance window**: Updates install during a daily window. Set **Window start** and **Window end** in the host's local time, at least 30 minutes apart. The window can span midnight (e.g., `21:00` to `05:00`).
+
+5. *macOS only*: To update new hosts to the latest macOS version during automatic (ADE) enrollment, check **Update new hosts to latest**. Which hosts update depends on what you chose in step 2:
 
    - **No updates enforced**: All new hosts.
    - **Custom version**: Only new hosts below the **Minimum version**.
@@ -46,6 +52,7 @@ Use the [update fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#updat
 + `ios_updates`
 + `ipados_updates`
 + `windows_updates`
++ `android_updates`
 
 ## GitOps
 
@@ -54,6 +61,7 @@ OS version enforcement options are declared within the [controls](https://fleetd
 + [ios_updates](https://fleetdm.com/docs/configuration/yaml-files#ios-updates)
 + [ipados_updates](https://fleetdm.com/docs/configuration/yaml-files#ipados-updates)
 + [windows_updates](https://fleetdm.com/docs/configuration/yaml-files#windows-updates)
++ [android_updates](https://fleetdm.com/docs/configuration/yaml-files#android-updates)
 
 ### Apple (macOS, iOS, and iPadOS) examples
 _Examples also work with ios_updates and ipados_updates._
@@ -75,6 +83,24 @@ controls:
 ```
 
 > `deadline` (a date) is used with a specific version number. `deadline_days` (an integer) is used with automatic option (`latest`). These cannot be mixed.
+
+### Android examples
+
+Install updates as soon as they're available:
+```yaml
+controls:
+  android_updates:
+    type: "automatic"
+```
+
+Install updates during a daily maintenance window:
+```yaml
+controls:
+  android_updates:
+    type: "windowed"
+    update_window_start: "21:00"
+    update_window_end: "05:00"
+```
 
 ## Custom OS update profiles
 
@@ -156,17 +182,24 @@ Upload a custom Windows XML profile targeting the [Update CSP](https://learn.mic
 
 See Microsoft's [Update CSP documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update) for all available settings.
 
-### Android
+### Android custom profile
 
 Upload a custom Android configuration profile using the [`systemUpdate`](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#SystemUpdate) setting. Learn how to create a configuration profile in the [custom OS settings guide](https://fleetdm.com/guides/custom-os-settings).
 
-Support depends on how the Android host is managed:
+For example, use a custom profile to block updates on specific dates, such as a holiday freeze:
 
-- **Company-owned (fully-managed) hosts**: supported. `systemUpdate` controls the whole device, and Android only exposes it on fully-managed hosts.
-- **Personal (BYOD) hosts**: not supported. Android has no work profile equivalent of `systemUpdate`, since the setting applies to the whole device rather than just the work profile.
-- **OEMConfig hosts (Knox Service Plugin, Zebra, etc.)**: not supported. Fleet doesn't support [OEMConfig](https://support.google.com/work/android/answer/9388447?hl=en).
-- **[Android Open Source (AOSP)](https://source.android.com/) hosts**: not supported. Fleet's Android MDM runs on the [Android Management API](https://developers.google.com/android/management), which requires Google Mobile Services. Hosts without Google Mobile Services, like Huawei devices and other China-market Android, can't enroll in Fleet at all.
+1. In Fleet, go to **Controls > OS updates > Android**, select **No updates enforced**, and click **Save**.
 
+2. Download [os-updates-maintenance-window-and-freeze-period.json](https://github.com/fleetdm/fleet/blob/main/docs/solutions/android/configuration-profiles/os-updates-maintenance-window-and-freeze-period.json). It installs updates between 9 PM and 5 AM, and blocks them from December 15 to January 5 every year.
+
+3. Edit these values:
+
+   - `startMinutes` and `endMinutes`: The maintenance window, in minutes after midnight in the host's local time. For example, `1260` is 9 PM.
+   - `startDate` and `endDate`: The first and last day of the freeze period. A freeze period can be up to 90 days. If you add more than one, leave at least 60 days between them.
+
+4. Go to **Controls > OS settings > Configuration profiles** and add the profile.
+
+> **Warning:** During a freeze period, Android blocks all system updates, including security patches.
 
 ## Linux
 
@@ -273,6 +306,28 @@ When you enforce Windows updates with Fleet-managed settings, Fleet deploys a pr
 | `ConfigureDeadlineNoAutoReboot` | `1` | Doesn't restart the host automatically until both the deadline and the grace period have passed. |
 
 Fleet sets all of these on every Windows host that gets the profile. To change any setting other than the deadline and grace period, use a [custom Windows profile](#custom-os-update-profiles) instead of Fleet-managed settings.
+
+
+## Android
+
+What end users see depends on the option you choose in **Controls > OS updates > Android**:
+
+| Option | End user experience |
+| ------ | ------------------- |
+| **No updates enforced** | End users are notified when an update is available and choose when to install it. |
+| **As soon as available** | Updates install without asking the end user. This can happen during work hours. |
+| **Maintenance window** | Updates install during the window, without asking the end user. |
+
+The maintenance window also applies to Google Play app updates. Apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY` ignore the window and update as soon as possible. Learn more about [updating Android apps](https://fleetdm.com/guides/install-app-store-apps#update-apps).
+
+To block updates on specific dates, use an [Android custom profile](#android-custom-profile).
+
+Support depends on how the Android host is managed:
+
+- **Company-owned (fully-managed) hosts**: supported. `systemUpdate` controls the whole device, and Android only exposes it on fully-managed hosts.
+- **Personal (BYOD) hosts**: not supported. Android has no work profile equivalent of `systemUpdate`, since the setting applies to the whole device rather than just the work profile.
+- **OEMConfig hosts (Knox Service Plugin, Zebra, etc.)**: not supported. Fleet doesn't support [OEMConfig](https://support.google.com/work/android/answer/9388447?hl=en).
+- **[Android Open Source (AOSP)](https://source.android.com/) hosts**: not supported. Fleet's Android MDM runs on the [Android Management API](https://developers.google.com/android/management), which requires Google Mobile Services. Hosts without Google Mobile Services, like Huawei devices and other China-market Android, can't enroll in Fleet at all.
 
 
 <meta name="category" value="guides">

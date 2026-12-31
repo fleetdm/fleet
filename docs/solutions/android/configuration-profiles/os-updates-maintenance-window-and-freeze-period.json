@@ -1,0 +1,13 @@
+{
+  "systemUpdate": {
+    "type": "WINDOWED",
+    "startMinutes": 1260,
+    "endMinutes": 300,
+    "freezePeriods": [
+      {
+        "startDate": { "month": 12, "day": 15 },
+        "endDate": { "month": 1, "day": 5 }
+      }
+    ]
+  }
+}
