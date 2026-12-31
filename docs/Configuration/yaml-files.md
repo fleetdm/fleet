@@ -496,7 +496,7 @@ controls:
     deadline_days: 5
     grace_period_days: 2
   android_updates:
-    enabled: true
+    type: "windowed"
     update_window_start: "21:00"
     update_window_end: "05:00"
   apple_settings:
@@ -598,9 +598,12 @@ _Available in Fleet Premium._
 
 Only applies to company-owned Android hosts.
 
-- `enabled` specifies whether hosts automatically install the latest OS version. If `false`, end users choose when to install updates (default: `false`).
-- `update_window_start` is the start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. Must be wrapped in quotes so it is processed as a string.
-- `update_window_end` is the end of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If the end time is earlier than the start time, the window wraps to the next day. Must be wrapped in quotes so it is processed as a string.
+- `type` specifies how hosts install OS updates (default: `""`):
+  - `"automatic"` installs updates as soon as they're available.
+  - `"windowed"` installs updates during a daily maintenance window.
+  - `""` means no updates are enforced. End users choose when to install updates.
+- `update_window_start` is the start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Required when `type` is `"windowed"`. Can't be used with other types. Must be wrapped in quotes so it is processed as a string.
+- `update_window_end` is the end of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Required when `type` is `"windowed"`. Can't be used with other types. Must be at least 30 minutes after `update_window_start`. If the end time is earlier than the start time, the window wraps to the next day. Must be wrapped in quotes so it is processed as a string.
 
 The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
 

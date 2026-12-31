@@ -2368,7 +2368,7 @@ None.
       "grace_period_days": 1
     },
     "android_updates": {
-      "enabled": true,
+      "type": "windowed",
       "update_window_start": "21:00",
       "update_window_end": "05:00"
     },
@@ -2748,7 +2748,7 @@ Modifies the Fleet's configuration with the supplied information.
       "grace_period_days": 1
     },
     "android_updates": {
-      "enabled": true,
+      "type": "windowed",
       "update_window_start": "21:00",
       "update_window_end": "05:00"
     },
@@ -3511,9 +3511,9 @@ _Available in Fleet Premium._
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | ------------- |
-| enabled                           | boolean | If `true`, company-owned Android hosts that are "Unassigned" automatically install the latest OS version. If `false`, end users choose when to install updates. (Default: `false`) |
-| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. |
-| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
+| type                              | string  | How company-owned Android hosts that are "Unassigned" install OS updates. Options: `"automatic"` (install as soon as an update is available), `"windowed"` (install during a daily maintenance window), or `""` (no updates enforced, end users choose when to install). (Default: `""`) |
+| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Required when `type` is `"windowed"`. Can't be used with other types. |
+| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Required when `type` is `"windowed"`. Can't be used with other types. Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
 
 The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
 
@@ -3625,7 +3625,7 @@ _Available in Fleet Premium._
       "grace_period_days": 1
     },
     "android_updates": {
-      "enabled": true,
+      "type": "windowed",
       "update_window_start": "21:00",
       "update_window_end": "05:00"
     },
@@ -17683,7 +17683,7 @@ _Available in Fleet Premium_
         "grace_period_days": 1
       },
       "android_updates": {
-        "enabled": true,
+        "type": "windowed",
         "update_window_start": "21:00",
         "update_window_end": "05:00"
       },
@@ -18157,9 +18157,9 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | ------------- |
-| enabled                           | boolean | If `true`, company-owned Android hosts that belong to this fleet automatically install the latest OS version. If `false`, end users choose when to install updates. (Default: `false`) |
-| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. |
-| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
+| type                              | string  | How company-owned Android hosts that belong to this fleet install OS updates. Options: `"automatic"` (install as soon as an update is available), `"windowed"` (install during a daily maintenance window), or `""` (no updates enforced, end users choose when to install). (Default: `""`) |
+| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Required when `type` is `"windowed"`. Can't be used with other types. |
+| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Required when `type` is `"windowed"`. Can't be used with other types. Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
 
 The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
 
@@ -18231,7 +18231,7 @@ The maintenance window also applies to Google Play app updates, except apps with
       "grace_period_days": 1
     },
     "android_updates": {
-      "enabled": true,
+      "type": "windowed",
       "update_window_start": "21:00",
       "update_window_end": "05:00"
     },
@@ -18413,7 +18413,7 @@ To remove users from a fleet, use [Remove users from fleet](#remove-users-from-f
         "grace_period_days": 1
       },
       "android_updates": {
-        "enabled": true,
+        "type": "windowed",
         "update_window_start": "21:00",
         "update_window_end": "05:00"
       },
