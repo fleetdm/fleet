@@ -106,7 +106,7 @@ Windows reads `Unattend.xml` before the first setup screen, so copy both files t
    reg add HKLM\OfflineSystem\ControlSet001\Control\CI\Policy /v VerifiedAndReputablePolicyState /t REG_DWORD /d 0 /f
    reg unload HKLM\OfflineSystem
    ```
-   > **Note:** A clean install of Windows 11 starts Smart App Control in evaluation mode, which can stop fleetd from installing the first time the computer turns on. Smart App Control stays off after you reset the computer from Fleet.
+   > **Note:** A clean install of Windows 11 starts Smart App Control in evaluation mode, which can stop fleetd from installing the first time the computer turns on. Windows puts Smart App Control back in evaluation mode when you reset the computer from Fleet. In Fleet's testing, fleetd still installed after a reset.
 7. Shut down the computer by running `wpeutil shutdown`.
 
 > **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.

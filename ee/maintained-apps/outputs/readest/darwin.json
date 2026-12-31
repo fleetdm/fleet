@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.12.26",
+      "version": "0.12.36",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bilingify.readest';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bilingify.readest' AND version_compare(bundle_short_version, '0.12.26') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bilingify.readest' AND version_compare(bundle_short_version, '0.12.36') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bilingify.readest' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/readest/readest/releases/download/v0.12.26/Readest_0.12.26_universal.dmg",
+      "installer_url": "https://github.com/readest/readest/releases/download/v0.12.36/Readest_0.12.36_universal.dmg",
       "install_script_ref": "d0fad0e5",
       "uninstall_script_ref": "b00e3fc9",
-      "sha256": "18057053f5f4c243ad4dc1417536a4dce840e1ac71119f7f36f468b564c36437",
+      "sha256": "57f31344839b3934af7abcda9b7ad558c493dfe3a005ab848992860630019880",
       "default_categories": [
         "Productivity"
       ]

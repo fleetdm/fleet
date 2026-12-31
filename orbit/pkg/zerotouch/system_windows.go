@@ -38,9 +38,7 @@ const (
 	credentialProviderName       = "Fleet sign-in"
 	// The OOBE account Windows signs in with during setup. Windows disables it when setup finishes.
 	oobeAccountName = "defaultuser0"
-	// Windows doesn't offer a command prompt with Shift+F10 in setup while this file exists.
-	disableCmdRequestTag = `Setup\Scripts\DisableCMDRequest.TAG`
-	imageStateKey        = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
+	imageStateKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
 )
 
 var (

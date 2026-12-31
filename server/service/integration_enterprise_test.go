@@ -494,13 +494,15 @@ type mockedConditionalAccessMicrosoftProxy struct {
 	deleteErr      error
 	deleteResponse *conditional_access_microsoft_proxy.DeleteResponse
 
+	createCompliancePolicyFunc func(ctx context.Context, tenantID, secret, platform string) error
+
 	setComplianceStatusFunc func(
 		ctx context.Context,
 		tenantID string, secret string,
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
@@ -528,17 +530,24 @@ func (m *mockedConditionalAccessMicrosoftProxy) Delete(ctx context.Context, tena
 	return m.deleteResponse, nil
 }
 
+func (m *mockedConditionalAccessMicrosoftProxy) CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error {
+	if m.createCompliancePolicyFunc == nil {
+		return nil
+	}
+	return m.createCompliancePolicyFunc(ctx, tenantID, secret, platform)
+}
+
 func (m *mockedConditionalAccessMicrosoftProxy) SetComplianceStatus(
 	ctx context.Context,
 	tenantID string, secret string,
 	deviceID string,
 	userPrincipalName string,
 	mdmEnrolled bool,
-	deviceName, osName, osVersion string,
+	deviceName, osName, osVersion, deviceType string,
 	compliant bool,
 	lastCheckInTime time.Time,
 ) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
-	return m.setComplianceStatusFunc(ctx, tenantID, secret, deviceID, userPrincipalName, mdmEnrolled, deviceName, osName, osVersion, compliant, lastCheckInTime)
+	return m.setComplianceStatusFunc(ctx, tenantID, secret, deviceID, userPrincipalName, mdmEnrolled, deviceName, osName, osVersion, deviceType, compliant, lastCheckInTime)
 }
 
 func (m *mockedConditionalAccessMicrosoftProxy) GetMessageStatus(

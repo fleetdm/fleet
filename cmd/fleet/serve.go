@@ -867,7 +867,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	cspEV := os.Getenv("FLEET_SERVER_ENABLE_CSP")
 	serveCSP := cspEV == "1" || cspEV == "true"
 
-	mcpConn := service.NewMCPConn()
+	internalConn := service.NewInternalConn()
 	var apiHandler, frontendHandler, endUserEnrollOTAHandler, endUserEnrollNextStepsHandler http.Handler
 	{
 		frontendHandler = service.PrometheusMetricsHandler(
@@ -888,7 +888,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if agentWSHub != nil {
 			extra = append(extra, service.WithAgentWSHub(agentWSHub))
 		}
-		extra = append(extra, service.WithMCPConn(mcpConn))
+		extra = append(extra, service.WithInternalConn(internalConn))
 
 		apiHandler, err = service.MakeHandler(svc, config, httpLogger, limiterStore, redisPool, carveStore,
 			service.FeatureRoutes(android_service.GetRoutes(svc, eeAndroidSvc), activityRoutes, notificationsRoutes, acmeRoutes, chartRoutes), extra...)
@@ -919,16 +919,22 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// Pass in a closure to run the fleetctl command, so that the service layer
 			// doesn't need to import the CLI package.
 			// When Primo mode is enabled, skip the starter library.
-			var applyStarterLibrary func(ctx context.Context, serverURL, token string) error
+			var applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error
 			if config.Partnerships.EnablePrimo {
-				applyStarterLibrary = func(ctx context.Context, _, _ string) error {
+				applyStarterLibrary = func(ctx context.Context, _, _, _ string) error {
 					logger.DebugContext(ctx, "Skipping starter library application in Primo mode")
 					return nil
 				}
 			} else {
-				applyStarterLibrary = func(ctx context.Context, serverURL, token string) error {
-					return service.ApplyStarterLibrary(ctx, serverURL, token, logger, func(args []string) error {
-						_, err := fleetctl.RunApp(args)
+				applyStarterLibrary = func(ctx context.Context, orgName, serverURL, token string) error {
+					return service.ApplyStarterLibrary(ctx, service.StarterLibraryOptions{
+						Address:   service.InternalBaseURL + config.Server.URLPrefix,
+						Token:     token,
+						ServerURL: serverURL,
+						OrgName:   orgName,
+						Premium:   license.IsPremium(),
+					}, logger, func(args []string) error {
+						_, err := fleetctl.RunApp(args, service.WithDialContext(internalConn.DialContext))
 						return err
 					})
 				}
@@ -1180,7 +1186,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	if liveQueryRestPeriod > srv.WriteTimeout {
 		srv.WriteTimeout = liveQueryRestPeriod
 	}
-	mcpConn.Start(ctx, rootMux)
+	internalConn.Start(ctx, rootMux)
 	srv.SetKeepAlivesEnabled(config.Server.Keepalive)
 	errs := make(chan error, 2)
 	go func() {
@@ -1239,8 +1245,8 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 				agentWSHub.Shutdown()
 			}
 			err := srv.Shutdown(ctx)
-			if mcpErr := mcpConn.Shutdown(ctx); mcpErr != nil {
-				logger.ErrorContext(ctx, "failed to shut down the embedded MCP connection", "err", mcpErr)
+			if connErr := internalConn.Shutdown(ctx); connErr != nil {
+				logger.ErrorContext(ctx, "failed to shut down the internal API connection", "err", connErr)
 			}
 			return err
 		}()
