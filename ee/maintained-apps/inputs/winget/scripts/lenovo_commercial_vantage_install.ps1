@@ -110,29 +110,4 @@ try {
   Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-
-# TEMPORARY CI DIAGNOSTICS - removed before review.
-Write-Host "DIAG script result: $exitCode; users: $($users -join ', '); console: $((Get-CimInstance Win32_ComputerSystem).UserName); me: $(whoami)"
-$q = "SELECT name, version, publisher, install_location FROM programs WHERE name LIKE '%vantage%' OR install_location LIKE '%LenovoSettings%'"
-foreach ($wait in @(0, 5, 20)) {
-  Start-Sleep -Seconds $wait
-  Write-Host "DIAG +${wait}s"
-  Get-AppxPackage -AllUsers -Name $packageName -PackageTypeFilter Main, Bundle, Resource | ForEach-Object {
-    $u = ($_.PackageUserInformation | ForEach-Object { "$($_.UserSecurityId.Sid)=$($_.InstallState)" }) -join '; '
-    Write-Host "DIAG pkg $($_.PackageFullName) status=$($_.Status) users: $u"
-  }
-  foreach ($h in (Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
-    foreach ($k in @("Registry::$($h.Name)\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages", "Registry::$($h.Name)\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) {
-      Get-ChildItem $k -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like "*LenovoSettings*" } | ForEach-Object {
-        Write-Host "DIAG reg $($_.Name) DisplayName=$($_.GetValue('DisplayName')) Root=$($_.GetValue('PackageRootFolder'))"
-      }
-    }
-  }
-  Write-Host "DIAG osquery: $((& osqueryi --json $q 2>&1 | Out-String).Trim())"
-}
-Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-  Where-Object { $_.DisplayName -like '*Vantage*' } | Format-List DisplayName, DisplayVersion, Publisher, UninstallString, QuietUninstallString | Out-String | Write-Host
-Get-WinEvent -LogName 'Microsoft-Windows-AppXDeploymentServer/Operational' -MaxEvents 400 -ErrorAction SilentlyContinue |
-  Where-Object { $_.Message -like '*LenovoSettings*' -and $_.Level -le 3 } | Select-Object -First 12 |
-  ForEach-Object { Write-Host "DIAG evt $($_.TimeCreated) $($_.Id) $($_.Message)" }
-Exit 1
+Exit $exitCode
