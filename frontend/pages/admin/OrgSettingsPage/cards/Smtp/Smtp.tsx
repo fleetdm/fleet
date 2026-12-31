@@ -156,6 +156,7 @@ const Smtp = ({
           disabled={isSubmitting}
         />
         <Dropdown
+          className="smtp-auth-method"
           label="Auth method"
           options={authMethodOptions}
           placeholder=""
