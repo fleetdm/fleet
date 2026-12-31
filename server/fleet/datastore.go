@@ -84,7 +84,6 @@ type Datastore interface {
 	UserByID(ctx context.Context, id uint) (*User, error)
 	UserOrDeletedUserByID(ctx context.Context, id uint) (*User, error)
 	SaveUser(ctx context.Context, user *User) error
-	SaveUsers(ctx context.Context, users []*User) error
 	SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error
 	// DeleteUser permanently deletes the user identified by the provided ID.
 	DeleteUser(ctx context.Context, id uint) error
@@ -166,9 +165,6 @@ type Datastore interface {
 	// applying the same scoping ListScheduledQueriesForAgents uses to build the host's schedule.
 	// Both global and team queries are returned; teamID is the host's team, nil if it has none.
 	QueriesPerHost(ctx context.Context, hostID uint, teamID *uint) ([]uint, error)
-	// ObserverCanRunQuery returns whether a user with an observer role is permitted to run the
-	// identified query
-	ObserverCanRunQuery(ctx context.Context, queryID uint) (bool, error)
 	// CleanupGlobalDiscardQueryResults deletes all cached query results. Used in cleanups_then_aggregation cron.
 	CleanupGlobalDiscardQueryResults(ctx context.Context) error
 	// IsSavedQuery returns true if the given query is a saved query.
@@ -357,9 +353,6 @@ type Datastore interface {
 	// Empty and whitespace-only identifiers are ignored.
 	HostIDsByLabelIdentifier(ctx context.Context, filter TeamFilter, hostIdentifiers []string) ([]uint, error)
 
-	// HostIDsByOSID retrieves the IDs of all host for the given OS ID
-	HostIDsByOSID(ctx context.Context, osID uint, offset int, limit int) ([]uint, error)
-
 	// HostMembershipForLabels returns the set of label names (from the provided list) that the host is a member of.
 	// Labels that do not exist are not included in the result. The returned map is keyed by the
 	// requested label names (preserving the caller's casing), not the DB-stored names.
@@ -386,11 +379,6 @@ type Datastore interface {
 	HostLiteByID(ctx context.Context, id uint) (*HostLite, error)
 	// AddHostsToTeam adds hosts to an existing team, clearing their team settings if params.TeamID is nil.
 	AddHostsToTeam(ctx context.Context, params *AddHostsToTeamParams) error
-	// HostnamesByIdentifiers returns the hostnames corresponding to the provided identifiers,
-	// as understood by HostByIdentifier.
-	HostnamesByIdentifiers(ctx context.Context, identifiers []string) ([]string, error)
-	// UpdateHostIssuesFailingPolicies updates the failing policies count in host_issues table for the provided hosts.
-	UpdateHostIssuesFailingPolicies(ctx context.Context, hostIDs []uint) error
 	// UpdateHostIssuesFailingPoliciesForSingleHost updates the failing policies count in host_issues table for a single host.
 	UpdateHostIssuesFailingPoliciesForSingleHost(ctx context.Context, hostID uint) error
 	// GetHostIssuesLastUpdated gets the last time the host's row in `host_issues` was updated, or the zero time if it has none. It returns
@@ -752,7 +740,6 @@ type Datastore interface {
 	// UpdateQueryResultsLastFetched sets last_fetched of the query_results rows with the given IDs to
 	// lastFetched, unless it is already more recent. IDs that no longer exist are ignored.
 	UpdateQueryResultsLastFetched(ctx context.Context, ids []uint, lastFetched time.Time) error
-	ResultCountForQueryAndHost(ctx context.Context, queryID, hostID uint) (int, error)
 	// ResultCountsForQueries returns the number of stored rows with data per query. Queries with
 	// no rows are absent from the result.
 	ResultCountsForQueries(ctx context.Context, queryIDs []uint) (map[uint]int, error)
@@ -909,6 +896,9 @@ type Datastore interface {
 	// DeletePatchNotificationApps drops apps from a notification, so the reminder
 	// stops naming an app the end user already updated.
 	DeletePatchNotificationApps(ctx context.Context, notificationUUID string, softwareTitleIDs []uint) error
+	// FailPatchNotificationWithNoApps fails a pending or dispatched notification as nothing_to_show
+	// unless it has an app to show. It also replaces url_unresolved on one that already failed.
+	FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error
 	// GetPatchNotification returns a notification's patch row, or nil when it has none.
 	GetPatchNotification(ctx context.Context, notificationUUID string) (*PatchNotification, error)
 	// SetPatchNotificationInstallAt moves when the patch is forced out to installAt,
@@ -1166,7 +1156,7 @@ type Datastore interface {
 	NewGlobalPolicy(ctx context.Context, authorID *uint, args PolicyPayload) (*Policy, error)
 	Policy(ctx context.Context, id uint) (*Policy, error)
 	PolicyLite(ctx context.Context, id uint) (*PolicyLite, error)
-	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
+	ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter TeamFilter, opts ListOptions, status string, hostID *uint) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
 
 	// SavePolicy updates some fields of the given policy on the datastore.
 	//
@@ -1186,8 +1176,6 @@ type Datastore interface {
 	// DeleteGlobalPolicies deletes the policies from every read at once; CleanupPendingPolicyMembership removes their
 	// rows later.
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
-	CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
-	CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
 	UpdateHostPolicyCounts(ctx context.Context) error
 
 	PolicyQueriesForHost(ctx context.Context, host *Host) (map[string]string, error)
@@ -1203,9 +1191,6 @@ type Datastore interface {
 	// ClearHostPolicyMembershipForPolicies deletes the host's policy_membership rows for the given policies, so the next report
 	// writes a fresh row and advances updated_at. Used at setup-experience enqueue time for the gating policies.
 	ClearHostPolicyMembershipForPolicies(ctx context.Context, hostID uint, policyIDs []uint) error
-
-	// StalePolicyIDsForHost returns the policies the host has a policy_membership row for but no result in reported.
-	StalePolicyIDsForHost(ctx context.Context, hostID uint, reported map[uint]*bool) ([]uint, error)
 
 	// ClearHostPolicyUpdatedAt resets the host's policy_updated_at to a stale sentinel so its full policy set re-runs promptly.
 	// Used after a setup-experience gating policy result is consumed (setup reports only the gated subset).
@@ -2013,6 +1998,10 @@ type Datastore interface {
 	// GetNanoMDMEnrollment returns the nano enrollment information for the device id.
 	GetNanoMDMEnrollment(ctx context.Context, id string) (*NanoEnrollment, error)
 
+	// GetAppleStoredAuthenticate returns the enrollment type and serial number of the Authenticate last stored for id,
+	// or zero values if there's none.
+	GetAppleStoredAuthenticate(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error)
+
 	// GetNanoMDMUserEnrollment returns the active nano user channel enrollment information for the device
 	// id. Right now only one user channel enrollment is supported per device
 	GetNanoMDMUserEnrollment(ctx context.Context, id string) (*NanoEnrollment, error)
@@ -2799,6 +2788,9 @@ type Datastore interface {
 	SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (signedIn bool, previousAcctUUID string,
 		err error)
 
+	// CleanupWindowsZeroTouchDeletedHosts forgets hosts deleted during Windows zero-touch setup that fleetd didn't enroll again in time.
+	CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 
@@ -2931,6 +2923,10 @@ type Datastore interface {
 
 	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.
 	GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error)
+
+	// GetWindowsMDMUUIDOwnerHardwareID returns the MDM hardware ID of the enrollment last linked to the host, if the host owns the
+	// Windows MDM state of hostUUID, or "" otherwise. It survives that enrollment being replaced or deleted, as after a wipe.
+	GetWindowsMDMUUIDOwnerHardwareID(ctx context.Context, hostID uint, hostUUID string) (string, error)
 
 	// MDMWindowsClearDeletedHostTeam clears the deleted host marker of the device's enrollments.
 	MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error
@@ -3490,7 +3486,8 @@ type Datastore interface {
 	// UpdateHostLockWipeStatusFromAppleMDMResult updates the host_mdm_actions
 	// table to reflect the result of the corresponding lock/wipe MDM command for
 	// Apple hosts. It is optimized to update using only the information
-	// available in the Apple MDM protocol.
+	// available in the Apple MDM protocol. It also records in the device vitals
+	// whether Lost Mode is on when a command that changes it succeeds.
 	UpdateHostLockWipeStatusFromAppleMDMResult(ctx context.Context, hostUUID, cmdUUID, requestType string, succeeded bool) error
 
 	///////////////////////////////////////////////////////////////////////////////
@@ -4497,6 +4494,16 @@ type Datastore interface {
 	// that found no DeviceUser. Recording a registration resets the count.
 	CountGoogleConditionalAccessResolutionAttempt(ctx context.Context, hostUUID, customerID string) error
 
+	// ListAppleMobileConditionalAccessHosts returns verified iPhones and iPads
+	// with MDM evidence and the last confirmed report, ordered by host ID. It includes
+	// hosts deleted while compliant or with no confirmed report until a report that they are no longer managed is confirmed.
+	ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]AppleMobileConditionalAccessHost, error)
+	// ClearAppleMobileConditionalAccessReport forgets the last confirmed report before another is sent, so
+	// that one that is never confirmed is sent again. It returns false if the registration has changed.
+	ClearAppleMobileConditionalAccessReport(ctx context.Context, status *HostConditionalAccessStatus) (bool, error)
+	// ConfirmAppleMobileConditionalAccess records a completed upload only for the registration that was sent.
+	// It removes the registration of a deleted host reported as neither managed nor compliant.
+	ConfirmAppleMobileConditionalAccess(ctx context.Context, status *HostConditionalAccessStatus, managed, compliant bool) error
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.
 	// The status holds Entra's "Device ID", "User Principal Name", and last reported "managed" and "compliant" status.
 	// Returns a NotFoundError error if there's no entry for the host, or its device ID isn't verified.
@@ -4506,6 +4513,7 @@ type Datastore interface {
 	// If the host already has a different deviceID/userPrincipalName it will override them.
 	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
+	// It returns a NotFoundError error if the host no longer exists.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
 	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last reported to Entra,
 	// including a report Entra rejected because the user wasn't found.
@@ -4580,8 +4588,6 @@ type Datastore interface {
 	GetCertificateTemplatesByIdsAndTeam(ctx context.Context, ids []uint, teamID uint) ([]*CertificateTemplateResponse, error)
 	// GetCertificateTemplateByTeamIDAndName gets a certificate template by team ID and name.
 	GetCertificateTemplateByTeamIDAndName(ctx context.Context, teamID uint, name string) (*CertificateTemplateResponse, error)
-	// ListAndroidHostUUIDsWithDeliverableCertificateTemplates returns a paginated list of Android host UUIDs that have certificate templates.
-	ListAndroidHostUUIDsWithDeliverableCertificateTemplates(ctx context.Context, offset int, limit int) ([]string, error)
 	// ListCertificateTemplatesForHosts returns ALL certificate templates for the given host UUIDs.
 	ListCertificateTemplatesForHosts(ctx context.Context, hostUUIDs []string) ([]CertificateTemplateForHost, error)
 	// GetCertificateTemplateForHost returns a certificate template for the given host UUID and certificate template ID.
@@ -4723,6 +4729,10 @@ type Datastore interface {
 	// HasWindowsUpdateConfigProfileConfigured checks if a profile for the team already exists in the update_settings table.
 	HasWindowsUpdateConfigProfileConfigured(ctx context.Context, teamID uint) (bool, error)
 
+	// GetCustomDiskEncryptionProfiles returns the disk encryption flags of the user profiles of a fleet, or Unassigned
+	// (fleetID 0), with the SyncML of its Windows profiles that target the BitLocker CSP.
+	GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*CustomDiskEncryptionProfiles, error)
+
 	///////////////////////////////////////////////////////////////////////////////
 	// TraceSamplerStore
 
@@ -4836,11 +4846,6 @@ type Datastore interface {
 
 type AndroidDatastore interface {
 	android.Datastore
-	// GetAndroidDeviceLastTeamID returns the last-known team_id from the
-	// android_devices row for the given enterprise_specific_id. Returns the
-	// team_id (may be nil for "no team") and a bool indicating whether a row
-	// was found.
-	GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error)
 	UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs []string, teamID *uint) error
 	AndroidHostLite(ctx context.Context, enterpriseSpecificID string) (*AndroidHost, error)
 	AndroidHostLiteByHostUUID(ctx context.Context, hostUUID string) (*AndroidHost, error)
@@ -5180,6 +5185,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.Name, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "setup_experience_script" {
+		return fmt.Sprintf(
+			"%s is used by the %q setup experience script in the %q fleet. Please edit or delete the setup experience script and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5189,7 +5200,8 @@ func (c *SecretUsedError) Error() string {
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
 	// Type is the entity type, "script", "apple_profile", "apple_declaration",
-	// "windows_profile", "software_package", or "host_name_template".
+	// "windows_profile", "software_package", "setup_experience_script", or
+	// "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

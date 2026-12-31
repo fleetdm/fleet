@@ -40,7 +40,6 @@ module.exports.announcementBanner = {
     '/connect-vanta',
     '/vanta-authorization',
     '/query-generator',
-    '/configuration-generator',
   ],
 
 };

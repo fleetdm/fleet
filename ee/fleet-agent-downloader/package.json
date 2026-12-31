@@ -43,6 +43,18 @@
     "node": "^22.23.4"
   },
   "overrides": {
+    "sails": {
+      "semver": "7.8.6"
+    },
+    "captains-log": {
+      "semver": "7.8.6"
+    },
+    "sails-hook-sockets": {
+      "semver": "7.8.6"
+    },
+    "skipper": {
+      "semver": "7.8.6"
+    },
     "grunt": {
       "js-yaml": "3.15.1"
     },

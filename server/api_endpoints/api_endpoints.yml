@@ -679,6 +679,10 @@
 - method: "GET"
   path: "/api/v1/fleet/software/titles/:id/package"
   display_name: "Download software"
+  deprecated: true
+- method: "GET"
+  path: "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"
+  display_name: "Download software"
 - method: "POST"
   path: "/api/v1/fleet/hosts/:id/software/:software_title_id/uninstall"
   display_name: "Uninstall software"

@@ -19,6 +19,9 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/govulndb"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cpedict"
+	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
+	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
+	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -66,6 +69,101 @@ func TestGhostExtensionDoesNotMatchCMS(t *testing.T) {
 	}, translations, newRegexpCache(), nil)
 	require.NoError(t, err)
 	require.Equal(t, "cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*", cpe)
+}
+
+func TestPrusaSlicerVersionRange(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, []cpedict.CPEItem{{
+		CPE23: cpedict.CPE23Item{Name: cpedict.NamePattern{Part: "a", Vendor: "prusa3d", Product: "prusaslicer", Version: "2.6.1"}},
+	}}))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+
+	rule := func(id, start, end string) *feednvd.Vuln {
+		match := &schema.NVDCVEFeedJSON10DefCPEMatch{
+			Vulnerable:            true,
+			Cpe23Uri:              "cpe:2.3:a:prusa3d:prusaslicer:*:*:*:*:*:*:*:*",
+			VersionStartIncluding: start,
+			VersionEndIncluding:   end,
+		}
+		return feednvd.ToVuln(&schema.NVDCVEFeedJSON10DefCVEItem{
+			CVE: &schema.CVEJSON40{CVEDataMeta: &schema.CVEJSON40CVEDataMeta{ID: id}},
+			Configurations: &schema.NVDCVEFeedJSON10DefConfigurations{
+				Nodes: []*schema.NVDCVEFeedJSON10DefNode{{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{match}}},
+			},
+		})
+	}
+	// NVD match criteria D2E1112B-142F-42E3-8235-FD5E37319549.
+	cve := rule("CVE-2023-47268", "", "2.6.1")
+	laterRange := rule("CVE-0000-0001", "2.9.8", "2.9.9")
+	logger := slog.New(slog.DiscardHandler)
+	reCache := newRegexpCache()
+
+	for _, tc := range []struct {
+		version  string
+		affected bool
+		later    bool
+	}{
+		{"2.6.0", true, false},
+		{"2.6.1", true, false},
+		{"2.6.2", false, false},
+		{"2.9.7", false, false},
+		{"2.9.8", false, true},
+		{"2.10.0", false, false},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			software := fleet.Software{
+				Name: "PrusaSlicer", Source: "apps", BundleIdentifier: "com.prusa3d.slic3r/",
+				Version: "PrusaSlicer PrusaSlicer-" + tc.version,
+			}
+			cpe, err := CPEFromSoftware(t.Context(), logger, db, &software, translations, reCache, nil)
+			require.NoError(t, err)
+			assert.Equal(t, "cpe:2.3:a:prusa3d:prusaslicer:"+tc.version+":*:*:*:*:macos:*:*", cpe)
+			attr, err := wfn.Parse(cpe)
+			require.NoError(t, err)
+			attrs := []*wfn.Attributes{attr}
+			assert.Equal(t, tc.affected, len(cve.Match(attrs, true)) > 0, cve.ID())
+			assert.Equal(t, tc.later, len(laterRange.Match(attrs, true)) > 0, "synthetic later range")
+		})
+	}
+}
+
+// NVD has no CPE for ONLYOFFICE Desktop Editors. A name search maps the macOS app to
+// onlyoffice:onlyoffice, whose CVEs are filed per server edition through sw_edition
+// (for example CVE-2023-34939 for community_server before 12.5.2). The search leaves
+// sw_edition unset, so it matches any edition and the desktop app inherits the
+// server CVEs.
+func TestONLYOFFICEDesktopEditorsDoesNotMatchServerEditions(t *testing.T) {
+	const onlyofficeEntries = `
+  <cpe-item name="cpe:/a:onlyoffice:onlyoffice:12.5.1:~~community_server~~~">
+    <title xml:lang="en-US">ONLYOFFICE Community Server 12.5.1</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:onlyoffice:onlyoffice:12.5.1:*:*:*:community_server:*:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", onlyofficeEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, version := range []string{"9.3.0", "10.0.0"} {
+		t.Run(version, func(t *testing.T) {
+			cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+				Name: "ONLYOFFICE.app", BundleIdentifier: "asc.onlyoffice.ONLYOFFICE",
+				Source: "apps", Version: version,
+			}, translations, newRegexpCache(), nil)
+			require.NoError(t, err)
+			require.Empty(t, cpe, "Desktop Editors must not inherit ONLYOFFICE server CVEs")
+		})
+	}
 }
 
 func TestCPEFromSoftware(t *testing.T) {
@@ -1063,6 +1161,13 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Vendor:           "",
 				BundleIdentifier: "",
 			}, cpe: "cpe:2.3:a:duckduckgo:duckduckgo:1.1:*:*:*:*:firefox:*:*",
+		},
+		{ // skipped because the extension is named after the browser, as AdGuard Mini's popup extension is
+			software: fleet.Software{
+				Name:    "Safari",
+				Source:  "safari_extensions",
+				Version: "3.0.1",
+			}, cpe: "",
 		},
 		{
 			software: fleet.Software{
@@ -2617,6 +2722,10 @@ func TestContainsNonASCII(t *testing.T) {
 }
 
 func TestMutateSoftware(t *testing.T) {
+	prusaSlicer := func(version string) *fleet.Software {
+		return &fleet.Software{Name: "PrusaSlicer", Source: "apps", BundleIdentifier: "com.prusa3d.slic3r/", Version: version}
+	}
+
 	for _, tc := range []struct {
 		name      string
 		s         *fleet.Software
@@ -2941,6 +3050,41 @@ func TestMutateSoftware(t *testing.T) {
 				Version: "3.14.0rc2",
 				Source:  "programs",
 			},
+		},
+		{
+			name:      "PrusaSlicer short version",
+			s:         prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer bundle version",
+			s:         prusaSlicer("PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer numeric version",
+			s:         prusaSlicer("2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer prerelease",
+			s:         prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8-rc1"),
+			sanitized: prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8-rc1"),
+		},
+		{
+			name:      "PrusaSlicer malformed version",
+			s:         prusaSlicer("extra PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("extra PrusaSlicer-2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer prefix in another app",
+			s:         &fleet.Software{Name: "Other", Source: "apps", BundleIdentifier: "com.example.other", Version: "PrusaSlicer-2.9.8"},
+			sanitized: &fleet.Software{Name: "Other", Source: "apps", BundleIdentifier: "com.example.other", Version: "PrusaSlicer-2.9.8"},
+		},
+		{
+			name:      "PrusaSlicer outside macOS apps",
+			s:         &fleet.Software{Name: "PrusaSlicer", Source: "programs", BundleIdentifier: "com.prusa3d.slic3r/", Version: "PrusaSlicer-2.9.8"},
+			sanitized: &fleet.Software{Name: "PrusaSlicer", Source: "programs", BundleIdentifier: "com.prusa3d.slic3r/", Version: "PrusaSlicer-2.9.8"},
 		},
 		{
 			name: "MacVim with known Vim version (9.0.1897 -> 178)",

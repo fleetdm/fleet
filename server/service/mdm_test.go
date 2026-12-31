@@ -1628,6 +1628,9 @@ func TestUploadWindowsMDMConfigProfileValidations(t *testing.T) {
 	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 		return &fleet.GroupedCertificateAuthorities{}, nil
 	}
+	ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+		return fleet.DiskEncryptionConfig{}, nil
+	}
 
 	cases := []struct {
 		desc          string
@@ -1938,6 +1941,9 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 			return fleet.MDMProfilesUpdates{}, nil
 		}
 		ds.ValidateEmbeddedSecretsFunc = func(ctx context.Context, documents []string) error { return nil }
+		ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+			return fleet.DiskEncryptionConfig{}, nil
+		}
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{}, nil
 		}
@@ -1990,6 +1996,27 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 			nil, fleet.LabelsIncludeAll, nil, "", false, false)
 		require.NoError(t, err)
 		require.True(t, storedTargetsBitLocker)
+	})
+
+	t.Run("Free never runs the disk encryption conflict check", func(t *testing.T) {
+		ds := newDS()
+		ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
+			return strings.ReplaceAll(document, "$FLEET_SECRET_BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), nil
+		}
+		ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+			return fleet.DiskEncryptionConfig{WindowsEnabled: true}, nil
+		}
+		opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}, SkipCreateTestUsers: true}
+		svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, opts)
+		ctx = test.UserContext(ctx, test.UserAdmin)
+
+		// A secret-supplied target slips past Free's license check (#61979); either way it's never a conflict.
+		_, err := svc.NewMDMWindowsConfigProfile(ctx, 0, "secret", []byte(`<Replace><Item><Target><LocURI>$FLEET_SECRET_BL_NODE</LocURI></Target></Item></Replace>`),
+			nil, fleet.LabelsIncludeAll, nil, "", false, false)
+		if err != nil {
+			require.ErrorIs(t, err, fleet.ErrMissingLicense)
+		}
+		require.False(t, ds.GetConfigEnableDiskEncryptionFuncInvoked)
 	})
 }
 
@@ -2155,6 +2182,9 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 	}
 	ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
 		return nil, nil
+	}
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
 	}
 
 	testCases := []struct {
@@ -2837,7 +2867,7 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 			}
 			ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: tier})
 
-			err := svc.BatchSetMDMProfiles(ctx, tt.teamID, tt.teamName, tt.profiles, tt.dryRun, false, nil, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, tt.teamID, tt.teamName, tt.profiles, tt.dryRun, false, nil, nil, false, false)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				require.True(t, ds.BatchSetMDMProfilesFuncInvoked)
@@ -2890,12 +2920,12 @@ func TestMDMBatchSetProfilesAppleConfigProfileScopeValidation(t *testing.T) {
 	}
 
 	// Test dry-run
-	err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false)
+	err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "conflicting scopes")
 
 	// Test actual run
-	err = svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false)
+	err = svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "conflicting scopes")
 }
@@ -2924,7 +2954,7 @@ func TestMDMBatchSetProfilesDiskEncryptionFree(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			profiles := []fleet.MDMProfileBatchPayload{{Name: "N1", Contents: mobileconfigForTest("N1", "I1")}, c.profile}
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false, false)
 			require.ErrorIs(t, err, fleet.ErrMissingLicense)
 			require.ErrorContains(t, err, fmt.Sprintf("Profile %q requires Fleet Premium license", c.profile.Name))
 		})
@@ -2936,8 +2966,12 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
+	var enforced bool
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}, nil
+		ac := &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}
+		ac.MDM.MacOSSettings.EnableDiskEncryption = optjson.SetBool(enforced)
+		ac.MDM.WindowsSettings.EnableDiskEncryption = optjson.SetBool(enforced)
+		return ac, nil
 	}
 	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
 		return document, nil, nil
@@ -2967,6 +3001,9 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string) (fleet.MDMProfilesUpdates, error) {
 		return fleet.MDMProfilesUpdates{}, nil
 	}
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
+	}
 
 	profiles := []fleet.MDMProfileBatchPayload{
 		{Name: "N1", Contents: mobileconfigForTest("N1", "I1")},
@@ -2974,12 +3011,22 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 		{Name: "Disk W", Contents: syncMLForTest("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")},
 		{Name: "Other W", Contents: syncMLForTest("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera")},
 	}
-	require.NoError(t, svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false))
+	require.NoError(t, svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false, false))
 	require.Equal(t, map[string]bool{
 		"N1": false, "N1 escrow": false,
 		"Disk A": true, "Disk A escrow": true,
 		"Disk W": true, "Other W": false,
 	}, stored)
+
+	// Free accepts dontAllowFDEEnable and never runs the conflict check, even with enforcement saved before a downgrade.
+	freeSvc, freeCtx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}, SkipCreateTestUsers: true})
+	freeCtx = viewer.NewContext(freeCtx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	enforced = true
+	dontAllowFDEEnable := strings.Replace(string(mobileconfigForTestWithContent("MCX", "I5", "II5", mobileconfig.FleetCustomSettingsPayloadType, "")),
+		"<key>ShowRecoveryKey</key>", "<key>dontAllowFDEEnable</key><true/><key>ShowRecoveryKey</key>", 1)
+	require.NoError(t, freeSvc.BatchSetMDMProfiles(freeCtx, nil, nil, []fleet.MDMProfileBatchPayload{{Name: "MCX", Contents: []byte(dontAllowFDEEnable)}},
+		false, false, nil, nil, false, false))
+	require.True(t, stored["MCX"])
 }
 
 // TestMDMBatchSetProfilesWindowsAssumeEnabled is a regression test ensuring the assume_enabled flag is only honored on dry runs
@@ -3063,7 +3110,7 @@ func TestMDMBatchSetProfilesWindowsAssumeEnabled(t *testing.T) {
 			windowsEnabled = tc.windowsEnabled
 			ds.BatchSetMDMProfilesFuncInvoked = false
 
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, windowsProfiles, tc.dryRun, false, tc.assumeEnabled, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, windowsProfiles, tc.dryRun, false, tc.assumeEnabled, nil, false, false)
 			if tc.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, tc.wantErr)
@@ -3952,7 +3999,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 
 	authCtx := test.UserContext(ctx, test.UserAdmin)
 
-	err := svc.BatchSetMDMProfiles(authCtx, new(uint(1)), nil, profiles, false, false, new(true), nil, false)
+	err := svc.BatchSetMDMProfiles(authCtx, new(uint(1)), nil, profiles, false, false, new(true), nil, false, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, ProfileLabels{IncludeAll: true}, *profileLabels["MIncAll"])
@@ -3976,7 +4023,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 		Name:             "Baddy",
 		Contents:         declarationForTest("Baddy"),
 		LabelsExcludeAny: []string{"baddy"},
-	}}, false, false, new(true), nil, false)
+	}}, false, false, new(true), nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `Label "baddy" doesn't exist. Please remove the label from the configuration profile.`)
 
@@ -3985,7 +4032,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 		Name:             "Baddy",
 		Contents:         declarationForTest("Baddy"),
 		LabelsExcludeAny: []string{"baddy"},
-	}}, true, false, new(true), nil, false)
+	}}, true, false, new(true), nil, false, false)
 	require.NoError(t, err)
 }
 
@@ -4193,7 +4240,7 @@ func TestBatchSetMDMProfilesOSUpdates(t *testing.T) {
 			}
 
 			ctx = test.UserContext(ctx, test.UserAdmin)
-			err := svc.BatchSetMDMProfiles(ctx, teamID, nil, c.profiles, c.dryRun, false, new(true), nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, teamID, nil, c.profiles, c.dryRun, false, new(true), nil, false, false)
 
 			if c.wantErr != "" {
 				require.Error(t, err)
@@ -4249,7 +4296,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 			gotDocs = documents
 			return nil
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.NoError(t, err)
 		found := false
 		for _, doc := range gotDocs {
@@ -4265,7 +4312,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 		ds.ValidateReferencedCustomHostVitalsFunc = func(ctx context.Context, documents []string) error {
 			return &fleet.MissingCustomHostVitalsError{MissingIDs: []uint{9}}
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "is not defined")
 		var invalidArgErr *fleet.InvalidArgumentError
@@ -4278,7 +4325,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 		ds.ValidateReferencedCustomHostVitalsFunc = func(ctx context.Context, documents []string) error {
 			return ctxerr.Wrap(ctx, errors.New("connection refused"), "validating custom host vitals")
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "connection refused")
 		var invalidArgErr *fleet.InvalidArgumentError
@@ -4339,7 +4386,7 @@ func TestBatchSetMDMProfilesAndroidPasscodeVariables(t *testing.T) {
 				contents = androidConfigProfileForTest(t, c.value, passcode).RawJSON
 			}
 			profiles := []fleet.MDMProfileBatchPayload{{Name: "passcode", Contents: contents}}
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, c.dryRun, false, new(true), nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, c.dryRun, false, new(true), nil, false, false)
 			if c.errSubstr == "" {
 				require.NoError(t, err)
 				require.True(t, ds.BatchSetMDMProfilesFuncInvoked)
@@ -5771,6 +5818,12 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			assert.Equal(t, testHostID, hostID)
 			return false, nil
 		}
+		// The host was last linked to an enrollment from this hardware, as when its device enrolls again after a wipe.
+		ds.GetWindowsMDMUUIDOwnerHardwareIDFunc = func(_ context.Context, hostID uint, hostUUID string) (string, error) {
+			assert.Equal(t, testHostID, hostID)
+			assert.Equal(t, testHostUUID, hostUUID)
+			return testHardwareID, nil
+		}
 	}
 
 	t.Run("unlinked enrollment: Get for DevDetail SMBIOSSerialNumber is injected", func(t *testing.T) {
@@ -5860,6 +5913,8 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			agentEnrolled        bool
 			agentErr             error
 			staleEnrollment      bool // enrolled longer ago than the refetch window
+			ownerUnknown         bool // no hardware ID is recorded for the host
+			ownerErr             error
 			wantConflictCheck    bool
 			wantLinked           bool
 		}{
@@ -5890,6 +5945,10 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 				agentErr: errors.New("db is down"), wantConflictCheck: true,
 			},
 			{
+				// An enrollment can carry an empty hardware ID, which must not match an empty recorded one.
+				name: "serial, no hardware ID recorded for the host: refused", ownerUnknown: true, wantConflictCheck: true,
+			},
+			{
 				name: "ZTDID, host not held by other hardware: linked", ztdID: testZTDID, hardwareID: testHardwareID,
 				wantConflictCheck: true, wantLinked: true,
 			},
@@ -5904,6 +5963,10 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			{
 				name: "ZTDID, host an agent enrolled as: refused", ztdID: testZTDID, hardwareID: testHardwareID,
 				agentEnrolled: true, wantConflictCheck: true,
+			},
+			{
+				name: "ZTDID, hardware ID lookup fails: refused", ztdID: testZTDID, hardwareID: testHardwareID,
+				ownerErr: errors.New("db is down"), wantConflictCheck: true,
 			},
 			{
 				name: "ZTDID, pending autopilot host without uuid: deferred before the conflict check", ztdID: testZTDID,
@@ -5949,6 +6012,11 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 				ds.HostAgentEnrolledFunc = func(_ context.Context, hostID uint) (bool, error) {
 					assert.Equal(t, testHostID, hostID)
 					return tc.agentEnrolled, tc.agentErr
+				}
+				if tc.ownerUnknown || tc.ownerErr != nil {
+					ds.GetWindowsMDMUUIDOwnerHardwareIDFunc = func(_ context.Context, _ uint, _ string) (string, error) {
+						return "", tc.ownerErr
+					}
 				}
 
 				// Every device reports a serial, so a refused or deferred ZTDID link must not fall through to the serial branch.
@@ -6955,4 +7023,65 @@ func TestValidateProfileDeployFlags(t *testing.T) {
 	require.NoError(t, validateProfileDeployFlags(premium, false, true, false, ""), "hidden on premium tier should succeed")
 	require.ErrorContains(t, validateProfileDeployFlags(premium, true, false, false, ""), "only supported for .mobileconfig", "self service for non-apple profile should fail")
 	require.ErrorContains(t, validateProfileDeployFlags(premium, true, true, true, "Couldn't edit. "), "Couldn't edit. hidden requires self_service to be false", "self service and hidden both true should fail")
+}
+
+func TestMDMBatchSetProfilesDryRunCertificateAuthorityNames(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+	}
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	ds.VerifyAppleConfigProfileScopesDoNotConflictFunc = func(ctx context.Context, cps []*fleet.MDMAppleConfigProfile) error {
+		return nil
+	}
+
+	// fleetctl's endpoint, whose dry run leaves the CA names to fleetctl, and the public endpoint.
+	fleetctlEndpoint := func(dryRun bool, contents []byte) (fleet.Errorer, error) {
+		return batchSetMDMProfilesEndpoint(ctx, &batchSetMDMProfilesRequest{
+			DryRun: dryRun, Profiles: backwardsCompatProfilesParam{{Name: "SCEP", Contents: contents}},
+		}, svc)
+	}
+	publicEndpoint := func(dryRun bool, contents []byte) (fleet.Errorer, error) {
+		return batchModifyMDMConfigProfilesEndpoint(ctx, &batchModifyMDMConfigProfilesRequest{
+			DryRun: dryRun, ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{{Name: "SCEP", Profile: contents}},
+		}, svc)
+	}
+	const notExist = "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist."
+
+	testCases := []struct {
+		name        string
+		endpoint    func(dryRun bool, contents []byte) (fleet.Errorer, error)
+		dryRun      bool
+		challengeCA string
+		urlCA       string
+		wantErr     string
+	}{
+		{name: "fleetctl dry run accepts an unsaved CA", endpoint: fleetctlEndpoint, dryRun: true, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP"},
+		{
+			name: "fleetctl dry run still checks the variables name the same CA", endpoint: fleetctlEndpoint, dryRun: true,
+			challengeCA: "NEW_SCEP", urlCA: "OTHER_SCEP", wantErr: "Missing $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_NEW_SCEP in the profile",
+		},
+		{name: "fleetctl real run rejects an unsaved CA", endpoint: fleetctlEndpoint, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", wantErr: notExist},
+		{name: "public dry run rejects an unsaved CA", endpoint: publicEndpoint, dryRun: true, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", wantErr: notExist},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			contents := fmt.Sprintf(customSCEPMobileconfig, tc.challengeCA, tc.urlCA, "SCEP", "com.example.scep", uuid.New().String())
+			resp, err := tc.endpoint(tc.dryRun, []byte(contents))
+			require.NoError(t, err)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, resp.Error(), tc.wantErr)
+			} else {
+				require.NoError(t, resp.Error())
+			}
+		})
+	}
 }

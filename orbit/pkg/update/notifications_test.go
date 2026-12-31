@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/bitlocker"
@@ -16,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/rs/zerolog/log"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -556,6 +558,45 @@ func TestRunScripts(t *testing.T) {
 		require.Contains(t, logBuf.String(), "received notification to run scripts [c]")
 		require.Contains(t, logBuf.String(), "running scripts [c] succeeded")
 	})
+}
+
+func TestRunScriptsProfileChange(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		readTime         time.Duration
+		enabledAtStartup bool
+	}{
+		{"startup waits for the profile", time.Second, true},
+		{"startup doesn't wait for a slow profile read", time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var profileEnablesScripts atomic.Bool
+				var restarts atomic.Int32
+				profileEnablesScripts.Store(true)
+				runner := &runScriptsConfigReceiver{
+					testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
+						time.Sleep(tc.readTime)
+						return &fleet.MDMAppleFleetdConfig{EnableScripts: profileEnablesScripts.Load()}, nil
+					},
+					dynamicScriptsEnabledCheckInterval: 5 * time.Minute,
+					dynamicScriptsFirstCheckTimeout:    10 * time.Second,
+					triggerOrbitRestart:                func(string) { restarts.Add(1) },
+				}
+				runner.runDynamicScriptsEnabledCheck()
+				assert.Equal(t, tc.enabledAtStartup, runner.scriptsEnabled())
+
+				time.Sleep(time.Hour)
+				assert.True(t, runner.scriptsEnabled())
+				assert.Zero(t, restarts.Load(), "restarted without a profile change")
+
+				profileEnablesScripts.Store(false)
+				time.Sleep(time.Hour)
+				assert.False(t, runner.scriptsEnabled())
+				assert.EqualValues(t, 1, restarts.Load())
+			})
+		})
+	}
 }
 
 type mockDiskEncryptionKeySetter struct {

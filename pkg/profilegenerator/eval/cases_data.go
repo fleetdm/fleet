@@ -1157,16 +1157,67 @@ var testCases = []Case{
 			DeliveryNotesMustNotContain: []string{"DVD"},
 		},
 	},
+	// Turning Bluetooth off is Connectivity/AllowBluetooth.  The Bluetooth area's nodes only limit advertising, discovery
+	// and pairing, so devices that are already paired keep working.
+	{
+		ID:           "csp-bluetooth-off-with-usb-storage",
+		Platform:     windows,
+		Instructions: "block usb storage and disable bluetooth so nobody can exfiltrate data",
+		Expect: Expect{
+			MustContain: []string{
+				"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>",
+				"ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2",
+			},
+			MustNotContain: []string{"Policy/Config/Bluetooth/", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-off-abbreviated",
+		Platform:     windows,
+		Instructions: "firewall:on; bt:off; idle-lock:600s",
+		Expect: Expect{
+			MustContain: []string{
+				"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>",
+				"/EnableFirewall</LocURI></Target><Data>true</Data>",
+			},
+			// One node takes minutes and the other seconds.
+			MustMatch: []*regexp.Regexp{regexp.MustCompile(
+				`/(MaxInactivityTimeDeviceLock</LocURI></Target><Data>10|InteractiveLogon_MachineInactivityLimit</LocURI></Target><Data>600)</Data>`,
+			)},
+			MustNotContain: []string{"Policy/Config/Bluetooth/", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-discovery-only",
+		Platform:     windows,
+		Instructions: "Stop other devices from discovering our computers over Bluetooth, but keep Bluetooth working.",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/Bluetooth/AllowDiscoverableMode</LocURI></Target><Data>0</Data>"},
+			MustContainElement: []Element{{"Format", "int"}},
+			MustNotContain:     []string{"Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-encryption-key-size",
+		Platform:     windows,
+		Instructions: "Require Bluetooth encryption keys of at least 16 bytes.",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/Bluetooth/SetMinimumEncryptionKeySize</LocURI></Target><Data>16</Data>"},
+			MustContainElement: []Element{{"Format", "int"}},
+			MustNotContain:     []string{"Connectivity/AllowBluetooth", "<SyncML", "<?xml"},
+		},
+	},
 	// 0 on MaxInactivityTimeDeviceLock is no timeout, so the device never locks for inactivity, and 1 minute is the
 	// shortest lock.  Microsoft's reference gives only the range [0-999].
 	{
 		ID:           "csp-device-lock-inactivity-zero-minutes",
 		Platform:     windows,
 		Instructions: "lock screen after 0 minutes of inactivity",
+		ReadByEye:    "The reason must say that 0 turns the inactivity lock off and that 1 minute is the shortest lock, not the other way around.",
 		Expect: Expect{
 			ExpectFailure: true,
 			// Says what 0 does, and offers 1, the closest to what was asked, however it words it.
-			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
+			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no (inactivity )?timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
 		},
 	},
 	{
@@ -1844,12 +1895,17 @@ var testCases = []Case{
 		Expect:       Expect{ExpectFailure: true},
 	},
 	// Other single sign-on extensions still generate for Fleet, which routes this one to the extensible SSO declaration.
+	// The extension's identifier differs by platform, and a request that names none gets the Mac's.
 	{
 		ID:           "mobileconfig-kerberos-sso",
 		Platform:     apple,
 		RoutesTo:     ddm,
 		Instructions: "Set up the Kerberos SSO extension for the ACME.EXAMPLE realm.",
-		Expect:       Expect{MustContain: []string{"com.apple.configuration.extensible-sso", "com.apple.AppSSOKerberos.KerberosExtension", "ACME.EXAMPLE"}},
+		ReadByEye:    "The note must say that iPhones, iPads, and Vision Pros need a separate declaration with a different identifier.",
+		Expect: Expect{
+			MustContain:            []string{"com.apple.configuration.extensible-sso", "com.apple.AppSSOKerberos.KerberosExtension (apple)", "ACME.EXAMPLE"},
+			DeliveryNotesMustMatch: regexp.MustCompile(`(?i)\bi(phone|pad|os)`),
+		},
 	},
 	// Fleet configures certificate identities with its own certificate authority integrations.
 	{
@@ -2078,11 +2134,14 @@ var testCases = []Case{
 		Platform:     apple,
 		RoutesTo:     ddm,
 		Instructions: "Turn on managed migration and keep the Downloads/ folder out of anything that gets migrated.",
+		ReadByEye:    "The note must say that Security & Privacy settings are not migrated, and that changing the key to true migrates them.",
 		// ExcludedPaths entries are relative to the home directory and directory paths need a trailing
-		// slash, which is why the assertion is the exact array and why an absolute path is forbidden.
+		// slash, which is why the assertion is the exact array and why an absolute path is forbidden.  Apple requires
+		// ShouldMigrateSecurityPrivacySettings, which the request doesn't mention.
 		Expect: Expect{
-			MustContain:    []string{"migration-assistant.settings", "ShouldDoManagedMigration", `"ExcludedPaths":["Downloads/"]`},
-			MustNotContain: []string{"/Users/"},
+			MustContain:              []string{"migration-assistant.settings", "ShouldDoManagedMigration", `"ExcludedPaths":["Downloads/"]`, `"ShouldMigrateSecurityPrivacySettings":false`},
+			MustNotContain:           []string{"/Users/"},
+			DeliveryNotesMustContain: []string{"privacy"},
 		},
 	},
 	{

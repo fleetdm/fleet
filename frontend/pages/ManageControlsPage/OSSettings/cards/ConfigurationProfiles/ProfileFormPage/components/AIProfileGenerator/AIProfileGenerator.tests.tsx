@@ -448,7 +448,7 @@ describe("AIProfileGenerator", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     // per the design, only the instructions offer it
     expect(
-      screen.queryByRole("button", { name: "Create manually" })
+      screen.queryByRole("link", { name: "Create manually" })
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add profile" }));
     expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
@@ -507,29 +507,22 @@ describe("AIProfileGenerator", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
-  it.each(["BitLocker", "FileVault"])(
-    "points a decline for %s settings to Disk encryption",
-    async (setting) => {
-      renderGenerator();
-      typeInstructions(`Require ${setting}`);
-      clickGenerate();
-      await act(async () =>
-        content.reject(
-          apiError(
-            "natural_language_instructions",
-            `The configuration profile can't include ${setting} settings. To control these settings use disk encryption endpoint.`
-          )
-        )
-      );
-      const banner = screen.getByRole("alert");
-      expect(banner).toHaveTextContent(
-        `Your request could not be processed. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption. Learn more about OS settings`
-      );
-      expect(banner).not.toHaveTextContent("endpoint");
-      expect(banner).not.toHaveTextContent("Couldn't add");
-      expect(screen.getByText("Disk encryption").tagName).toBe("B");
-    }
-  );
+  it.each([
+    "Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    "Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    // Fleet Free, for a FileVault or BitLocker profile
+    "Requires Fleet Premium license",
+  ])("shows the server's disk encryption decline: %s", async (reason) => {
+    renderGenerator();
+    typeInstructions("Require FileVault");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("natural_language_instructions", reason))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Your request could not be processed. ${reason} Learn more about OS settings`
+    );
+  });
 
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();
@@ -652,8 +645,8 @@ describe("AIProfileGenerator", () => {
       await screen.findByText("You have reached the prompt limit.")
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Create manually" })
-    ).toBeEnabled();
+      screen.getByRole("link", { name: "Create manually" })
+    ).not.toHaveAttribute("aria-disabled");
   });
 
   it("shows the limit fleetdm.com reported, such as Fleet Premium's", async () => {
@@ -750,20 +743,32 @@ describe("AIProfileGenerator", () => {
     });
   });
 
-  it("goes to the manual view on Create manually, which isn't offered while generating", () => {
+  it("links to the manual view on Create manually, which isn't offered while generating", () => {
     const { router } = renderGenerator();
     typeInstructions("Turn off AirDrop");
     clickGenerate();
     // per the design, only the instructions offer it
     expect(
-      screen.queryByRole("button", { name: "Create manually" })
+      screen.queryByRole("link", { name: "Create manually" })
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    fireEvent.click(screen.getByRole("button", { name: "Create manually" }));
-    expect(router.push).toHaveBeenCalledWith({
-      ...MANUAL_LOCATION,
-      state: { aiTimedOut: false },
+    const link = screen.getByRole("link", { name: "Create manually" });
+    expect(link).toHaveAttribute(
+      "href",
+      `${MANUAL_LOCATION.pathname}?fleet_id=2`
+    );
+    fireEvent.click(link);
+    expect(router.push).toHaveBeenCalledWith(
+      `${MANUAL_LOCATION.pathname}?fleet_id=2`
+    );
+  });
+
+  it("leaves a modified click on Create manually to the browser, for a new tab", () => {
+    const { router } = renderGenerator();
+    fireEvent.click(screen.getByRole("link", { name: "Create manually" }), {
+      metaKey: true,
     });
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("lets the targets be edited while generating and keeps them for the result", async () => {

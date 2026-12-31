@@ -106,6 +106,9 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"global gitops no team", test.UserGitOps, nil, true, false},
 		{"global gitops team 0", test.UserGitOps, ptr.Uint(0), false, false},
 		{"global gitops team", test.UserGitOps, ptr.Uint(1), false, false},
+		{"global technician no team", test.UserTechnician, nil, false, true},
+		{"global technician team 0", test.UserTechnician, new(uint(0)), false, true},
+		{"global technician team", test.UserTechnician, new(uint(1)), false, true},
 		{"team admin no team", test.UserTeamAdminTeam1, nil, true, true},
 		{"team admin team 0", test.UserTeamAdminTeam1, ptr.Uint(0), true, true},
 		{"team admin team", test.UserTeamAdminTeam1, ptr.Uint(1), false, false},
@@ -126,6 +129,10 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"team gitops team 0", test.UserTeamGitOpsTeam1, ptr.Uint(0), true, true},
 		{"team gitops team", test.UserTeamGitOpsTeam1, ptr.Uint(1), false, false},
 		{"team gitops other team", test.UserTeamGitOpsTeam2, ptr.Uint(1), true, true},
+		{"team technician no team", test.UserTeamTechnicianTeam1, nil, true, true},
+		{"team technician team 0", test.UserTeamTechnicianTeam1, new(uint(0)), true, true},
+		{"team technician team", test.UserTeamTechnicianTeam1, new(uint(1)), false, true},
+		{"team technician other team", test.UserTeamTechnicianTeam2, new(uint(1)), true, true},
 	}
 
 	for _, tt := range testCases {
@@ -195,6 +202,27 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 				require.Error(t, err)
 			} else {
 				checkAuthErr(t, tt.shouldFailRead, err)
+			}
+
+			// Download and request a token for a package id that doesn't exist, users without read access
+			// should get a permission error and the others a not found error.
+			_, err = svc.DownloadSoftwareInstaller(ctx, false, "media", 1, tt.teamID, new(uint(2)))
+			switch {
+			case tt.teamID == nil:
+				require.Error(t, err)
+			case tt.shouldFailRead:
+				checkAuthErr(t, true, err)
+			default:
+				require.True(t, fleet.IsNotFound(err))
+			}
+			_, err = svc.GenerateSoftwareInstallerToken(ctx, "media", 1, tt.teamID, new(uint(2)))
+			switch {
+			case tt.teamID == nil:
+				require.Error(t, err)
+			case tt.shouldFailRead:
+				checkAuthErr(t, true, err)
+			default:
+				require.True(t, fleet.IsNotFound(err))
 			}
 
 			err = svc.DeleteSoftwareInstaller(ctx, 1, tt.teamID, nil, nil)
@@ -954,6 +982,17 @@ func (s *softwareItemService) DeleteSoftwareInstaller(_ context.Context, _ uint,
 	return errSoftwareItemRecorded
 }
 
+func (s *softwareItemService) DownloadSoftwareInstaller(_ context.Context, _ bool, _ string, _ uint, _ *uint,
+	installerID *uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
+	s.installerID = installerID
+	return nil, errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) GenerateSoftwareInstallerToken(_ context.Context, _ string, _ uint, _ *uint, installerID *uint) (string, error) {
+	s.installerID = installerID
+	return "", errSoftwareItemRecorded
+}
+
 func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 	warning := func(deprecated, path string) []any {
 		return []any{
@@ -962,12 +1001,16 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 		}
 	}
 	const (
-		oldPatchPackage  = "PATCH /software/titles/:id/package"
-		newPatchPackage  = "PATCH /software/titles/:software_title_id/packages/:package_id"
-		oldPatchAppStore = "PATCH /software/titles/:title_id/app_store_app"
-		newPatchAppStore = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
-		oldDelete        = "DELETE /software/titles/:software_title_id/available_for_install"
-		newDeleteVersion = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldPatchPackage    = "PATCH /software/titles/:id/package"
+		newPatchPackage    = "PATCH /software/titles/:software_title_id/packages/:package_id"
+		oldPatchAppStore   = "PATCH /software/titles/:title_id/app_store_app"
+		newPatchAppStore   = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDelete          = "DELETE /software/titles/:software_title_id/available_for_install"
+		newDeleteVersion   = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDownloadPackage = "GET /software/titles/:id/package"
+		newDownloadPackage = "GET /software/titles/:software_title_id/packages/:package_id"
+		oldPackageToken    = "POST /software/titles/:software_title_id/package/token"              //nolint:gosec // G101: endpoint path, not a credential
+		newPackageToken    = "POST /software/titles/:software_title_id/packages/:package_id/token" //nolint:gosec // G101: endpoint path, not a credential
 	)
 
 	for _, tc := range []struct {
@@ -1040,6 +1083,36 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 					`Use "DELETE /software/titles/:software_title_id/packages/:package_id" for Fleet-maintained apps, custom packages, and in-house apps, ` +
 					`or "DELETE /software/titles/:software_title_id/app_store_apps/:version_id" for App Store apps.`,
 			},
+		},
+		{
+			name: "package download URL",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwarePackageEndpoint(ctx, &getSoftwarePackageRequest{PackageID: 10}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package download with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldDownloadPackage, newDownloadPackage),
+		},
+		{
+			name: "package token URL",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwarePackageTokenEndpoint(ctx, &getSoftwarePackageRequest{PackageID: 10}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package token with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerTokenEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldPackageToken, newPackageToken),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

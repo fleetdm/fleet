@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.5.3",
+      "version": "7.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Telegram Desktop' AND publisher = 'Telegram FZ-LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Telegram Desktop' AND publisher = 'Telegram FZ-LLC' AND version_compare(version, '7.5.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Telegram Desktop' AND publisher = 'Telegram FZ-LLC' AND version_compare(version, '7.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'telegram.exe');"
       },
-      "installer_url": "https://github.com/telegramdesktop/tdesktop/releases/download/v7.5.3/td-setup-win-x64-7.5.3.exe",
+      "installer_url": "https://github.com/telegramdesktop/tdesktop/releases/download/v7.6.0/td-setup-win-x64-7.6.0.exe",
       "install_script_ref": "d6ba0e3c",
       "uninstall_script_ref": "8c8b5486",
-      "sha256": "3df4528ec476a548120be47b2162107e28ad15401f7d0b758252b640a5973c6c",
+      "sha256": "d5ab9a27e8d1a144e7b1c5b83b366e94ee933e8d2906f1a5c075c628cd525870",
       "default_categories": [
         "Communication"
       ]

@@ -3,6 +3,7 @@
   "slug": "irfanview/windows",
   "package_identifier": "IrfanSkiljan.IrfanView",
   "unique_identifier": "IrfanView",
+  "open_process_names": ["i_view64.exe"],
   "fuzzy_match_name": "IrfanView%",
   "program_publisher": "Irfan Skiljan",
   "installer_arch": "x64",

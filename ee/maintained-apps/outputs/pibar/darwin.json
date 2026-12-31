@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.2.1",
+      "version": "1.2.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.amiantos.PiBar';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.amiantos.PiBar' AND version_compare(bundle_short_version, '1.2.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.amiantos.PiBar' AND version_compare(bundle_short_version, '1.2.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.amiantos.PiBar' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://amiantos.s3.amazonaws.com/PiBar-1.2.1.zip",
+      "installer_url": "https://amiantos.s3.amazonaws.com/PiBar-1.2.3.zip",
       "install_script_ref": "0b8daf9a",
       "uninstall_script_ref": "5ceb7db1",
-      "sha256": "a36a898bc4f933c700e9d42d4a589b4253b504d460bbbd63929b492f44f5c6f3",
+      "sha256": "1a07f43fa9409c47dd252563c70d4e810e4332ca1981d5b6172cdfa14759047c",
       "default_categories": [
         "Utilities"
       ]

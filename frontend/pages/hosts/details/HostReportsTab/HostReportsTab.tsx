@@ -207,7 +207,7 @@ const HostReportsTab = ({
     return (
       <EmptyState
         header="No reports for this host"
-        info="Expecting to see reports? Check back later."
+        info="Reports will appear after this host finishes enrolling."
       />
     );
   }
@@ -274,8 +274,8 @@ const HostReportsTab = ({
       )}
       {!isTrulyEmpty && reports.length === 0 && searchQuery && (
         <EmptyState
-          header="No reports match the current search criteria"
-          info="Expecting to see reports? Check back later."
+          header="No reports match your filters"
+          info="Reports scheduled for this host show up here."
         />
       )}
       {!isTrulyEmpty && reports.length > 0 && (

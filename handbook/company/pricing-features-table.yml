@@ -331,7 +331,7 @@
 #  ╚═╝╚═╝╚═╝╩╚═  ╩ ╩╚═╝╚═╝╚═╝╚═╝╝╚╝ ╩   ╚═╝ ╩ ╝╚╝╚═╝
 - industryName: User account sync
   description: Sync macOS local user accounts via Okta, AD, or any IdP. 
-  documentationUrl: https://fleetdm.com/guides/setup-experience#require-idp-authentication
+  documentationUrl: https://fleetdm.com/guides/setup-experience#end-user-authentication
   productCategories: [Endpoint operations,Device management,Vulnerability management]
   pricingTableCategories: [Device management]
   usualDepartment: IT
@@ -527,9 +527,8 @@
   pricingTableCategories: [Device management]
   waysToUse:
     - description: Enforce OS updates on macOS, iOS/iPadOS, Windows, and Android (coming soon).
-    - description: Enforce macOS updates via Nudge.
-    - description: Progressively enhance from Nudge to DDM-based OS updates.
-      moreInfoUrl: https://github.com/fleetdm/fleet/issues/17295
+    - description: Remind end users to update macOS with Nudge.
+      moreInfoUrl: https://fleetdm.com/guides/enforce-os-updates-on-macos-with-nudge
     - description: Automatically update Windows after the end user reaches a deadline.
 #  
 #  ╔═╗╔╗╔╔═╗╔═╗╦═╗╔═╗╔═╗  ╔═╗╔═╗  ╔═╗╔═╗╔╦╗╔╦╗╦╔╗╔╔═╗╔═╗

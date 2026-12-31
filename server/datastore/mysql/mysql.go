@@ -36,7 +36,7 @@ import (
 	"github.com/hashicorp/go-multierror"
 	"github.com/jmoiron/sqlx"
 	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -87,6 +87,8 @@ type Datastore struct {
 	testUpsertMDMDesiredProfilesBatchSize int
 	// for tests, set to override the default page size of ReconcileWindowsProfilesStatus.
 	testWindowsProfilesStatusReconcileBatchSize int
+	// for tests, set to override the default page size of bulkSetPendingMDMAndroidHostProfilesDB.
+	testBulkSetPendingAndroidHostsPageSize int
 	// for tests, run dispatchWindowsProfilesStatusRollupRefresh synchronously so tests can assert
 	// rollup state immediately after bulk operations.
 	testSynchronousWindowsRollupDispatch bool

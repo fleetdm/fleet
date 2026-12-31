@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.1.4",
+      "version": "5.1.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'test-companion.bitfocus.no';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'test-companion.bitfocus.no' AND version_compare(bundle_short_version, '5.1.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'test-companion.bitfocus.no' AND version_compare(bundle_short_version, '5.1.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'test-companion.bitfocus.no' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cf-pub.bitfocus.io/companion/companion/companion-mac-arm64-5.1.4-10065-stable-6b1f1ee943.dmg",
+      "installer_url": "https://cf-pub.bitfocus.io/companion/companion/companion-mac-arm64-5.1.5-10077-stable-16804076de.dmg",
       "install_script_ref": "6dfd1bf1",
       "uninstall_script_ref": "8c6572c5",
-      "sha256": "127b4399ef865f87d4726f60d4a6dc94aa30c10486ddd3c584ef982b4be98c44",
+      "sha256": "fc8b908a7add4fbfa8a8b1a594f0becb3187c191311df42799de63926e9871cd",
       "default_categories": [
         "Productivity"
       ]

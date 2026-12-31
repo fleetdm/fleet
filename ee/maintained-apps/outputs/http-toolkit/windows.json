@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.27.4",
+      "version": "1.28.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'HTTP Toolkit %';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HTTP Toolkit %' AND version_compare(version, '1.27.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HTTP Toolkit %' AND version_compare(version, '1.28.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'http toolkit.exe');"
       },
-      "installer_url": "https://github.com/httptoolkit/httptoolkit-desktop/releases/download/v1.27.4/HttpToolkit-1.27.4.exe",
+      "installer_url": "https://github.com/httptoolkit/httptoolkit-desktop/releases/download/v1.28.0/HttpToolkit-1.28.0.exe",
       "install_script_ref": "6730de40",
       "uninstall_script_ref": "534601e1",
-      "sha256": "52b6e853216781c3b85c8b0e97a2f56762e0f862d2f43eb57b30c8e2e250c0f6",
+      "sha256": "2b56fc2b31c3b8d86149b7df88e50ec44b15bf8feee79ab9fb85c371c7f3fa15",
       "default_categories": [
         "Developer tools"
       ]

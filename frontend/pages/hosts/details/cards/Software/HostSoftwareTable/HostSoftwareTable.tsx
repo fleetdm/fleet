@@ -247,7 +247,7 @@ const HostSoftwareTable = ({
           showNoSoftwareFound ? (
             <EmptyState
               header="No software found"
-              info="Expecting to see software? Check back later."
+              info="Recently installed software will appear after the next scheduled check-in."
             />
           ) : (
             <EmptyComponent

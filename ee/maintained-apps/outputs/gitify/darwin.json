@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.3.0",
+      "version": "8.4.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.gitify';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.gitify' AND version_compare(bundle_short_version, '8.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.gitify' AND version_compare(bundle_short_version, '8.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.gitify' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/gitify-app/gitify/releases/download/v8.3.0/Gitify-8.3.0-universal-mac.zip",
+      "installer_url": "https://github.com/gitify-app/gitify/releases/download/v8.4.0/Gitify-8.4.0-universal-mac.zip",
       "install_script_ref": "88efa0fd",
       "uninstall_script_ref": "8856ef41",
-      "sha256": "e6d6dd6cdbf09050a414e108658b067cdf42dfacaad774d9625599fb03e8aead",
+      "sha256": "8638d60eefc0e4a280cc7452adc83045d1b3155ad2fb37cd0226ea00dbae376d",
       "default_categories": [
         "Utilities"
       ]

@@ -1,11 +1,11 @@
 # Windows zero touch without Entra or Autopilot
 
-Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. Watch a [preview](https://www.youtube.com/watch?v=dhcDhM1-Vbg) of what end users see.
+Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. The video below shows what end users see.
 
 You prepare each computer with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
 
 <div purpose="embedded-content">
-   <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
+   <iframe src="https://www.youtube.com/embed/pir9jn_gBxQ" allowfullscreen></iframe>
 </div>
 
 ## What's new
@@ -24,6 +24,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**. If you haven't connected an IdP, end users see an error during setup.
 - Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
+
+> **Note:** If you use Okta, make sure the [app sign-in policy](https://help.okta.com/oie/en-us/content/topics/identity-engine/policies/about-app-sign-on-policies.htm) on your Fleet SAML app allows an Okta Verify code or push. A policy that only allows phishing-resistant factors can't be completed during setup, because Okta Verify isn't installed on the computer yet, so Okta Verify FastPass isn't available.
 
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 
@@ -98,11 +100,18 @@ Windows reads `Unattend.xml` before the first setup screen, so copy both files t
 5. Copy the files to these locations on that drive:
    - The `.ppkg` file to `\ProgramData\Microsoft\Provisioning\`.
    - `Unattend.xml` to `\Windows\Panther\Unattend\`.
-6. Shut down the computer by running `wpeutil shutdown`.
+6. Turn off Smart App Control. Replace `W:` with the drive letter from point 4:
+   ```
+   reg load HKLM\OfflineSystem W:\Windows\System32\config\SYSTEM
+   reg add HKLM\OfflineSystem\ControlSet001\Control\CI\Policy /v VerifiedAndReputablePolicyState /t REG_DWORD /d 0 /f
+   reg unload HKLM\OfflineSystem
+   ```
+   > **Note:** A clean install of Windows 11 starts Smart App Control in evaluation mode, which can stop fleetd from installing the first time the computer turns on. Windows puts Smart App Control back in evaluation mode when you reset the computer from Fleet. In Fleet's testing, fleetd still installed after a reset.
+7. Shut down the computer by running `wpeutil shutdown`.
 
 > **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.
 
-If your OEM or partner prepares the computers, give them both files and these locations.
+If your OEM or partner prepares the computers, give them both files, these locations, and the commands that turn off Smart App Control.
 
 ## Optional: Make an image
 
@@ -119,6 +128,24 @@ After you place the files on a computer, you can capture it as an image to keep 
 > **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
 
 Setup takes a few minutes, depending on how much software you add.
+
+## Set up a computer again
+
+To set up a computer that's already a host in Fleet again, for example for a new end user, go to the host's page and select **Actions > Reset**. Reset wipes the computer and keeps the zero-touch files in place. The next person who turns it on signs in with your IdP.
+
+If you reimage the computer instead, delete its host in Fleet first.
+
+> **Note:** Fleet doesn't start zero-touch setup on a computer that's already a host in Fleet unless you reset it from Fleet. This prevents another computer from taking over a host by copying its hardware UUID.
+
+## Troubleshoot
+
+**Windows stays on "Getting ready" before the first setup page**
+
+Smart App Control is probably still in evaluation mode, so Windows never finishes installing fleetd. Reinstall Windows, then follow [Step 4](#step-4-put-the-files-on-the-computers) again, including the commands that turn off Smart App Control.
+
+**The sign-in screen stays on "Getting this computer ready"**
+
+Check that the computer is connected to the internet. If it is, the computer is probably already a host in Fleet, for example because it was reimaged without a reset. Delete the host in Fleet. The computer enrolls again and shows Fleet's **Authentication required** page within a few minutes.
 
 ## Further reading
 
