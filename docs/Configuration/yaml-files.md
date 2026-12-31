@@ -1135,7 +1135,7 @@ org_settings:
     base_url: https://bedrock-runtime.us-east-1.amazonaws.com
     api_key: $BEDROCK_API_KEY
     low_model: us.anthropic.claude-haiku-4-5-20251001-v1:0
-    high_model: us.anthropic.claude-sonnet-4-6
+    high_model: us.anthropic.claude-sonnet-5-5
 ```
 
 Supply the key through your GitOps secret environment on every run. Fleet encrypts the key and masks it on reads. Changing the provider or URL requires a new key. For a direct Anthropic or OpenAI connection, `fleetctl generate-gitops` exports `base_url: ""`. Omitting `ai_provider` in GitOps restores Fleet's native AI.

@@ -28,6 +28,8 @@ func (f bedrockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestBedrockModelRoutes(t *testing.T) {
 	const govURL = "https://bedrock-runtime.us-gov-west-1.amazonaws.com"
 	const govClaude = "us-gov.anthropic.claude-sonnet-5-5"
+	const sonnet45 = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	const sonnet46 = "us.anthropic.claude-sonnet-4-6"
 	for _, tc := range []struct {
 		name                                   string
 		provider                               Provider
@@ -35,6 +37,8 @@ func TestBedrockModelRoutes(t *testing.T) {
 	}{
 		{"Claude profile", ProviderAnthropic, runtimeURL, testClaude, "https://bedrock.us-east-1.amazonaws.com/inference-profiles/" + testClaude, runtimeURL + "/anthropic/v1/messages", ""},
 		{"GovCloud Claude profile", ProviderAnthropic, govURL, govClaude, "https://bedrock.us-gov-west-1.amazonaws.com/inference-profiles/" + govClaude, govURL + "/anthropic/v1/messages", ""},
+		{"Sonnet 4.5", ProviderAnthropic, runtimeURL, sonnet45, "https://bedrock.us-east-1.amazonaws.com/inference-profiles/" + sonnet45, runtimeURL + "/anthropic/v1/messages", ""},
+		{"Sonnet 4.6", ProviderAnthropic, runtimeURL, sonnet46, "https://bedrock.us-east-1.amazonaws.com/inference-profiles/" + sonnet46, runtimeURL + "/anthropic/v1/messages", "low"},
 		{"Claude direct", ProviderAnthropic, runtimeURL, "anthropic.claude-test", "https://bedrock.us-east-1.amazonaws.com/foundation-models/anthropic.claude-test", runtimeURL + "/anthropic/v1/messages", ""},
 		{"Mantle Claude", ProviderAnthropic, mantleURL, "anthropic.claude-haiku-4-5", mantleURL + "/v1/models/anthropic.claude-haiku-4-5", mantleURL + "/anthropic/v1/messages", ""},
 		{"GPT profile", ProviderOpenAI, runtimeURL, "us.openai.gpt-5.4", "https://bedrock.us-east-1.amazonaws.com/inference-profiles/us.openai.gpt-5.4", runtimeURL + "/openai/v1/responses", "none"},
@@ -70,7 +74,12 @@ func TestBedrockModelRoutes(t *testing.T) {
 							assert.NotContains(t, body, "output_config")
 							assert.NotContains(t, body, "thinking")
 						}
-						if tc.model == govClaude {
+						switch tc.model {
+						case sonnet45:
+							assert.NotContains(t, body, "output_config")
+						case sonnet46:
+							assert.Equal(t, map[string]any{"effort": tc.effort}, body["output_config"])
+						case govClaude:
 							assert.Equal(t, map[string]any{"type": "between_tools"}, body["thinking"])
 						}
 						reply = `{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":55,"output_tokens":2}}`
@@ -193,7 +202,7 @@ func TestBedrockRejectsIncompleteResponse(t *testing.T) {
 	client, err := NewWithBaseURL(ProviderOpenAI, testAPIKey, mantleURL)
 	require.NoError(t, err)
 	client.(*bedrockClient).httpClient.Transport = bedrockTransport(func(r *http.Request) (*http.Response, error) {
-		reply := `{"status":"failed","output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}`
+		reply := `{"status":"failed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{}"}]}]}`
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
 	})
 	answer, err := client.Prompt(t.Context(), Request{Model: "openai.gpt-oss-20b", Prompt: testPrompt})

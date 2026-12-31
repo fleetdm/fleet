@@ -1,6 +1,6 @@
 {
   "name": "@fleetdm/fleet",
-  "version": "0.100.4",
+  "version": "0.100.5",
   "description": "The premier osquery fleet manager.",
   "engines": {
     "node": "^24.10.0",
