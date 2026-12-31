@@ -84,8 +84,6 @@ type UserOrDeletedUserByIDFunc func(ctx context.Context, id uint) (*fleet.User, 
 
 type SaveUserFunc func(ctx context.Context, user *fleet.User) error
 
-type SaveUsersFunc func(ctx context.Context, users []*fleet.User) error
-
 type SetUserAdminForcedPasswordResetFunc func(ctx context.Context, userID uint, required bool) error
 
 type DeleteUserFunc func(ctx context.Context, id uint) error
@@ -129,8 +127,6 @@ type QueryByNameFunc func(ctx context.Context, teamID *uint, name string) (*flee
 type QueriesByNameFunc func(ctx context.Context, names []fleet.TeamScopedQueryName) (map[string]*fleet.Query, error)
 
 type QueriesPerHostFunc func(ctx context.Context, hostID uint, teamID *uint) ([]uint, error)
-
-type ObserverCanRunQueryFunc func(ctx context.Context, queryID uint) (bool, error)
 
 type CleanupGlobalDiscardQueryResultsFunc func(ctx context.Context) error
 
@@ -248,8 +244,6 @@ type HostIDsByIdentifierFunc func(ctx context.Context, filter fleet.TeamFilter, 
 
 type HostIDsByLabelIdentifierFunc func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error)
 
-type HostIDsByOSIDFunc func(ctx context.Context, osID uint, offset int, limit int) ([]uint, error)
-
 type HostMembershipForLabelsFunc func(ctx context.Context, hostID uint, labelNames []string) (map[string]struct{}, error)
 
 type HostIDsByOSVersionFunc func(ctx context.Context, osVersion fleet.OSVersion, offset int, limit int) ([]uint, error)
@@ -265,10 +259,6 @@ type HostLiteByIdentifierFunc func(ctx context.Context, identifier string) (*fle
 type HostLiteByIDFunc func(ctx context.Context, id uint) (*fleet.HostLite, error)
 
 type AddHostsToTeamFunc func(ctx context.Context, params *fleet.AddHostsToTeamParams) error
-
-type HostnamesByIdentifiersFunc func(ctx context.Context, identifiers []string) ([]string, error)
-
-type UpdateHostIssuesFailingPoliciesFunc func(ctx context.Context, hostIDs []uint) error
 
 type UpdateHostIssuesFailingPoliciesForSingleHostFunc func(ctx context.Context, hostID uint) error
 
@@ -487,8 +477,6 @@ type QueryResultRowsForHostFunc func(ctx context.Context, queryID uint, hostID u
 type QueryResultRowsForHostByQueryFunc func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error)
 
 type UpdateQueryResultsLastFetchedFunc func(ctx context.Context, ids []uint, lastFetched time.Time) error
-
-type ResultCountForQueryAndHostFunc func(ctx context.Context, queryID uint, hostID uint) (int, error)
 
 type ResultCountsForQueriesFunc func(ctx context.Context, queryIDs []uint) (map[uint]int, error)
 
@@ -760,7 +748,7 @@ type PolicyFunc func(ctx context.Context, id uint) (*fleet.Policy, error)
 
 type PolicyLiteFunc func(ctx context.Context, id uint) (*fleet.PolicyLite, error)
 
-type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
+type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
 
 type SavePolicyFunc func(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error
 
@@ -774,10 +762,6 @@ type PoliciesByIDFunc func(ctx context.Context, ids []uint) (map[uint]*fleet.Pol
 
 type DeleteGlobalPoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
 
-type CountPoliciesFunc func(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error)
-
-type CountMergedTeamPoliciesFunc func(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error)
-
 type UpdateHostPolicyCountsFunc func(ctx context.Context) error
 
 type PolicyQueriesForHostFunc func(ctx context.Context, host *fleet.Host) (map[string]string, error)
@@ -787,8 +771,6 @@ type PolicyQueriesForHostFilteredFunc func(ctx context.Context, host *fleet.Host
 type GetSetupExperiencePolicyResultFunc func(ctx context.Context, hostID uint, policyID uint, since time.Time) (*bool, error)
 
 type ClearHostPolicyMembershipForPoliciesFunc func(ctx context.Context, hostID uint, policyIDs []uint) error
-
-type StalePolicyIDsForHostFunc func(ctx context.Context, hostID uint, reported map[uint]*bool) ([]uint, error)
 
 type ClearHostPolicyUpdatedAtFunc func(ctx context.Context, hostID uint) error
 
@@ -1234,6 +1216,8 @@ type ReconcileDuplicateDEPHostOnDeleteFunc func(ctx context.Context, serial stri
 
 type GetNanoMDMEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
+type GetAppleStoredAuthenticateFunc func(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error)
+
 type GetNanoMDMUserEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
 type GetNanoMDMUserEnrollmentUsernameAndUUIDFunc func(ctx context.Context, deviceID string) (string, string, error)
@@ -1582,6 +1566,8 @@ type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, st
 
 type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
 
+type CleanupWindowsZeroTouchDeletedHostsFunc func(ctx context.Context) error
+
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
 type SetMDMWindowsEnrollmentFleetdSyncCapableFunc func(ctx context.Context, hostUUID string, capable bool) error
@@ -1647,6 +1633,8 @@ type GetMDMWindowsCommandResultsFunc func(ctx context.Context, commandUUID strin
 type UpdateMDMWindowsEnrollmentsHostUUIDFunc func(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
 
 type GetWindowsMDMUUIDOwnerFunc func(ctx context.Context, hostUUID string) (uint, error)
+
+type GetWindowsMDMUUIDOwnerHardwareIDFunc func(ctx context.Context, hostID uint, hostUUID string) (string, error)
 
 type MDMWindowsClearDeletedHostTeamFunc func(ctx context.Context, mdmDeviceID string) error
 
@@ -2276,8 +2264,6 @@ type ReplaceZeroTouchEnrollmentTokenFunc func(ctx context.Context, oldTokenName 
 
 type DeleteZeroTouchEnrollmentTokensFunc func(ctx context.Context) error
 
-type GetAndroidDeviceLastTeamIDFunc func(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error)
-
 type UpdateTeamIDOnAndroidDevicesFunc func(ctx context.Context, hostUUIDs []string, teamID *uint) error
 
 type AndroidHostLiteFunc func(ctx context.Context, enterpriseSpecificID string) (*fleet.AndroidHost, error)
@@ -2510,6 +2496,12 @@ type ListGoogleConditionalAccessUnresolvedAndroidHostsFunc func(ctx context.Cont
 
 type CountGoogleConditionalAccessResolutionAttemptFunc func(ctx context.Context, hostUUID string, customerID string) error
 
+type ListAppleMobileConditionalAccessHostsFunc func(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error)
+
+type ClearAppleMobileConditionalAccessReportFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error)
+
+type ConfirmAppleMobileConditionalAccessFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error
+
 type LoadHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error)
 
 type CreateHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
@@ -2565,8 +2557,6 @@ type GetCertificateTemplatesByTeamIDFunc func(ctx context.Context, teamID uint, 
 type GetCertificateTemplatesByIdsAndTeamFunc func(ctx context.Context, ids []uint, teamID uint) ([]*fleet.CertificateTemplateResponse, error)
 
 type GetCertificateTemplateByTeamIDAndNameFunc func(ctx context.Context, teamID uint, name string) (*fleet.CertificateTemplateResponse, error)
-
-type ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFunc func(ctx context.Context, offset int, limit int) ([]string, error)
 
 type ListCertificateTemplatesForHostsFunc func(ctx context.Context, hostUUIDs []string) ([]fleet.CertificateTemplateForHost, error)
 
@@ -2813,9 +2803,6 @@ type DataStore struct {
 	SaveUserFunc        SaveUserFunc
 	SaveUserFuncInvoked bool
 
-	SaveUsersFunc        SaveUsersFunc
-	SaveUsersFuncInvoked bool
-
 	SetUserAdminForcedPasswordResetFunc        SetUserAdminForcedPasswordResetFunc
 	SetUserAdminForcedPasswordResetFuncInvoked bool
 
@@ -2881,9 +2868,6 @@ type DataStore struct {
 
 	QueriesPerHostFunc        QueriesPerHostFunc
 	QueriesPerHostFuncInvoked bool
-
-	ObserverCanRunQueryFunc        ObserverCanRunQueryFunc
-	ObserverCanRunQueryFuncInvoked bool
 
 	CleanupGlobalDiscardQueryResultsFunc        CleanupGlobalDiscardQueryResultsFunc
 	CleanupGlobalDiscardQueryResultsFuncInvoked bool
@@ -3059,9 +3043,6 @@ type DataStore struct {
 	HostIDsByLabelIdentifierFunc        HostIDsByLabelIdentifierFunc
 	HostIDsByLabelIdentifierFuncInvoked bool
 
-	HostIDsByOSIDFunc        HostIDsByOSIDFunc
-	HostIDsByOSIDFuncInvoked bool
-
 	HostMembershipForLabelsFunc        HostMembershipForLabelsFunc
 	HostMembershipForLabelsFuncInvoked bool
 
@@ -3085,12 +3066,6 @@ type DataStore struct {
 
 	AddHostsToTeamFunc        AddHostsToTeamFunc
 	AddHostsToTeamFuncInvoked bool
-
-	HostnamesByIdentifiersFunc        HostnamesByIdentifiersFunc
-	HostnamesByIdentifiersFuncInvoked bool
-
-	UpdateHostIssuesFailingPoliciesFunc        UpdateHostIssuesFailingPoliciesFunc
-	UpdateHostIssuesFailingPoliciesFuncInvoked bool
 
 	UpdateHostIssuesFailingPoliciesForSingleHostFunc        UpdateHostIssuesFailingPoliciesForSingleHostFunc
 	UpdateHostIssuesFailingPoliciesForSingleHostFuncInvoked bool
@@ -3418,9 +3393,6 @@ type DataStore struct {
 
 	UpdateQueryResultsLastFetchedFunc        UpdateQueryResultsLastFetchedFunc
 	UpdateQueryResultsLastFetchedFuncInvoked bool
-
-	ResultCountForQueryAndHostFunc        ResultCountForQueryAndHostFunc
-	ResultCountForQueryAndHostFuncInvoked bool
 
 	ResultCountsForQueriesFunc        ResultCountsForQueriesFunc
 	ResultCountsForQueriesFuncInvoked bool
@@ -3848,12 +3820,6 @@ type DataStore struct {
 	DeleteGlobalPoliciesFunc        DeleteGlobalPoliciesFunc
 	DeleteGlobalPoliciesFuncInvoked bool
 
-	CountPoliciesFunc        CountPoliciesFunc
-	CountPoliciesFuncInvoked bool
-
-	CountMergedTeamPoliciesFunc        CountMergedTeamPoliciesFunc
-	CountMergedTeamPoliciesFuncInvoked bool
-
 	UpdateHostPolicyCountsFunc        UpdateHostPolicyCountsFunc
 	UpdateHostPolicyCountsFuncInvoked bool
 
@@ -3868,9 +3834,6 @@ type DataStore struct {
 
 	ClearHostPolicyMembershipForPoliciesFunc        ClearHostPolicyMembershipForPoliciesFunc
 	ClearHostPolicyMembershipForPoliciesFuncInvoked bool
-
-	StalePolicyIDsForHostFunc        StalePolicyIDsForHostFunc
-	StalePolicyIDsForHostFuncInvoked bool
 
 	ClearHostPolicyUpdatedAtFunc        ClearHostPolicyUpdatedAtFunc
 	ClearHostPolicyUpdatedAtFuncInvoked bool
@@ -4538,6 +4501,9 @@ type DataStore struct {
 	GetNanoMDMEnrollmentFunc        GetNanoMDMEnrollmentFunc
 	GetNanoMDMEnrollmentFuncInvoked bool
 
+	GetAppleStoredAuthenticateFunc        GetAppleStoredAuthenticateFunc
+	GetAppleStoredAuthenticateFuncInvoked bool
+
 	GetNanoMDMUserEnrollmentFunc        GetNanoMDMUserEnrollmentFunc
 	GetNanoMDMUserEnrollmentFuncInvoked bool
 
@@ -5060,6 +5026,9 @@ type DataStore struct {
 	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
 	SignInWindowsZeroTouchHostFuncInvoked bool
 
+	CleanupWindowsZeroTouchDeletedHostsFunc        CleanupWindowsZeroTouchDeletedHostsFunc
+	CleanupWindowsZeroTouchDeletedHostsFuncInvoked bool
+
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
 
@@ -5158,6 +5127,9 @@ type DataStore struct {
 
 	GetWindowsMDMUUIDOwnerFunc        GetWindowsMDMUUIDOwnerFunc
 	GetWindowsMDMUUIDOwnerFuncInvoked bool
+
+	GetWindowsMDMUUIDOwnerHardwareIDFunc        GetWindowsMDMUUIDOwnerHardwareIDFunc
+	GetWindowsMDMUUIDOwnerHardwareIDFuncInvoked bool
 
 	MDMWindowsClearDeletedHostTeamFunc        MDMWindowsClearDeletedHostTeamFunc
 	MDMWindowsClearDeletedHostTeamFuncInvoked bool
@@ -6101,9 +6073,6 @@ type DataStore struct {
 	DeleteZeroTouchEnrollmentTokensFunc        DeleteZeroTouchEnrollmentTokensFunc
 	DeleteZeroTouchEnrollmentTokensFuncInvoked bool
 
-	GetAndroidDeviceLastTeamIDFunc        GetAndroidDeviceLastTeamIDFunc
-	GetAndroidDeviceLastTeamIDFuncInvoked bool
-
 	UpdateTeamIDOnAndroidDevicesFunc        UpdateTeamIDOnAndroidDevicesFunc
 	UpdateTeamIDOnAndroidDevicesFuncInvoked bool
 
@@ -6452,6 +6421,15 @@ type DataStore struct {
 	CountGoogleConditionalAccessResolutionAttemptFunc        CountGoogleConditionalAccessResolutionAttemptFunc
 	CountGoogleConditionalAccessResolutionAttemptFuncInvoked bool
 
+	ListAppleMobileConditionalAccessHostsFunc        ListAppleMobileConditionalAccessHostsFunc
+	ListAppleMobileConditionalAccessHostsFuncInvoked bool
+
+	ClearAppleMobileConditionalAccessReportFunc        ClearAppleMobileConditionalAccessReportFunc
+	ClearAppleMobileConditionalAccessReportFuncInvoked bool
+
+	ConfirmAppleMobileConditionalAccessFunc        ConfirmAppleMobileConditionalAccessFunc
+	ConfirmAppleMobileConditionalAccessFuncInvoked bool
+
 	LoadHostConditionalAccessStatusFunc        LoadHostConditionalAccessStatusFunc
 	LoadHostConditionalAccessStatusFuncInvoked bool
 
@@ -6535,9 +6513,6 @@ type DataStore struct {
 
 	GetCertificateTemplateByTeamIDAndNameFunc        GetCertificateTemplateByTeamIDAndNameFunc
 	GetCertificateTemplateByTeamIDAndNameFuncInvoked bool
-
-	ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFunc        ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFunc
-	ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFuncInvoked bool
 
 	ListCertificateTemplatesForHostsFunc        ListCertificateTemplatesForHostsFunc
 	ListCertificateTemplatesForHostsFuncInvoked bool
@@ -6983,13 +6958,6 @@ func (s *DataStore) SaveUser(ctx context.Context, user *fleet.User) error {
 	return s.SaveUserFunc(ctx, user)
 }
 
-func (s *DataStore) SaveUsers(ctx context.Context, users []*fleet.User) error {
-	s.mu.Lock()
-	s.SaveUsersFuncInvoked = true
-	s.mu.Unlock()
-	return s.SaveUsersFunc(ctx, users)
-}
-
 func (s *DataStore) SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error {
 	s.mu.Lock()
 	s.SetUserAdminForcedPasswordResetFuncInvoked = true
@@ -7142,13 +7110,6 @@ func (s *DataStore) QueriesPerHost(ctx context.Context, hostID uint, teamID *uin
 	s.QueriesPerHostFuncInvoked = true
 	s.mu.Unlock()
 	return s.QueriesPerHostFunc(ctx, hostID, teamID)
-}
-
-func (s *DataStore) ObserverCanRunQuery(ctx context.Context, queryID uint) (bool, error) {
-	s.mu.Lock()
-	s.ObserverCanRunQueryFuncInvoked = true
-	s.mu.Unlock()
-	return s.ObserverCanRunQueryFunc(ctx, queryID)
 }
 
 func (s *DataStore) CleanupGlobalDiscardQueryResults(ctx context.Context) error {
@@ -7557,13 +7518,6 @@ func (s *DataStore) HostIDsByLabelIdentifier(ctx context.Context, filter fleet.T
 	return s.HostIDsByLabelIdentifierFunc(ctx, filter, hostIdentifiers)
 }
 
-func (s *DataStore) HostIDsByOSID(ctx context.Context, osID uint, offset int, limit int) ([]uint, error) {
-	s.mu.Lock()
-	s.HostIDsByOSIDFuncInvoked = true
-	s.mu.Unlock()
-	return s.HostIDsByOSIDFunc(ctx, osID, offset, limit)
-}
-
 func (s *DataStore) HostMembershipForLabels(ctx context.Context, hostID uint, labelNames []string) (map[string]struct{}, error) {
 	s.mu.Lock()
 	s.HostMembershipForLabelsFuncInvoked = true
@@ -7618,20 +7572,6 @@ func (s *DataStore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsTo
 	s.AddHostsToTeamFuncInvoked = true
 	s.mu.Unlock()
 	return s.AddHostsToTeamFunc(ctx, params)
-}
-
-func (s *DataStore) HostnamesByIdentifiers(ctx context.Context, identifiers []string) ([]string, error) {
-	s.mu.Lock()
-	s.HostnamesByIdentifiersFuncInvoked = true
-	s.mu.Unlock()
-	return s.HostnamesByIdentifiersFunc(ctx, identifiers)
-}
-
-func (s *DataStore) UpdateHostIssuesFailingPolicies(ctx context.Context, hostIDs []uint) error {
-	s.mu.Lock()
-	s.UpdateHostIssuesFailingPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.UpdateHostIssuesFailingPoliciesFunc(ctx, hostIDs)
 }
 
 func (s *DataStore) UpdateHostIssuesFailingPoliciesForSingleHost(ctx context.Context, hostID uint) error {
@@ -8395,13 +8335,6 @@ func (s *DataStore) UpdateQueryResultsLastFetched(ctx context.Context, ids []uin
 	s.UpdateQueryResultsLastFetchedFuncInvoked = true
 	s.mu.Unlock()
 	return s.UpdateQueryResultsLastFetchedFunc(ctx, ids, lastFetched)
-}
-
-func (s *DataStore) ResultCountForQueryAndHost(ctx context.Context, queryID uint, hostID uint) (int, error) {
-	s.mu.Lock()
-	s.ResultCountForQueryAndHostFuncInvoked = true
-	s.mu.Unlock()
-	return s.ResultCountForQueryAndHostFunc(ctx, queryID, hostID)
 }
 
 func (s *DataStore) ResultCountsForQueries(ctx context.Context, queryIDs []uint) (map[uint]int, error) {
@@ -9349,11 +9282,11 @@ func (s *DataStore) PolicyLite(ctx context.Context, id uint) (*fleet.PolicyLite,
 	return s.PolicyLiteFunc(ctx, id)
 }
 
-func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListPolicyAutomationActivitiesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status)
+	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status, hostID)
 }
 
 func (s *DataStore) SavePolicy(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error {
@@ -9398,20 +9331,6 @@ func (s *DataStore) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uin
 	return s.DeleteGlobalPoliciesFunc(ctx, ids)
 }
 
-func (s *DataStore) CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	s.mu.Lock()
-	s.CountPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountPoliciesFunc(ctx, teamID, matchQuery, automationType, platform)
-}
-
-func (s *DataStore) CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	s.mu.Lock()
-	s.CountMergedTeamPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountMergedTeamPoliciesFunc(ctx, teamID, matchQuery, automationType, platform)
-}
-
 func (s *DataStore) UpdateHostPolicyCounts(ctx context.Context) error {
 	s.mu.Lock()
 	s.UpdateHostPolicyCountsFuncInvoked = true
@@ -9445,13 +9364,6 @@ func (s *DataStore) ClearHostPolicyMembershipForPolicies(ctx context.Context, ho
 	s.ClearHostPolicyMembershipForPoliciesFuncInvoked = true
 	s.mu.Unlock()
 	return s.ClearHostPolicyMembershipForPoliciesFunc(ctx, hostID, policyIDs)
-}
-
-func (s *DataStore) StalePolicyIDsForHost(ctx context.Context, hostID uint, reported map[uint]*bool) ([]uint, error) {
-	s.mu.Lock()
-	s.StalePolicyIDsForHostFuncInvoked = true
-	s.mu.Unlock()
-	return s.StalePolicyIDsForHostFunc(ctx, hostID, reported)
 }
 
 func (s *DataStore) ClearHostPolicyUpdatedAt(ctx context.Context, hostID uint) error {
@@ -11008,6 +10920,13 @@ func (s *DataStore) GetNanoMDMEnrollment(ctx context.Context, id string) (*fleet
 	return s.GetNanoMDMEnrollmentFunc(ctx, id)
 }
 
+func (s *DataStore) GetAppleStoredAuthenticate(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error) {
+	s.mu.Lock()
+	s.GetAppleStoredAuthenticateFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetAppleStoredAuthenticateFunc(ctx, id)
+}
+
 func (s *DataStore) GetNanoMDMUserEnrollment(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
 	s.mu.Lock()
 	s.GetNanoMDMUserEnrollmentFuncInvoked = true
@@ -12226,6 +12145,13 @@ func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint,
 	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
 }
 
+func (s *DataStore) CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupWindowsZeroTouchDeletedHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupWindowsZeroTouchDeletedHostsFunc(ctx)
+}
+
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
 	s.mu.Lock()
 	s.GetMDMWindowsUserContextByHostUUIDFuncInvoked = true
@@ -12455,6 +12381,13 @@ func (s *DataStore) GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string)
 	s.GetWindowsMDMUUIDOwnerFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetWindowsMDMUUIDOwnerFunc(ctx, hostUUID)
+}
+
+func (s *DataStore) GetWindowsMDMUUIDOwnerHardwareID(ctx context.Context, hostID uint, hostUUID string) (string, error) {
+	s.mu.Lock()
+	s.GetWindowsMDMUUIDOwnerHardwareIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsMDMUUIDOwnerHardwareIDFunc(ctx, hostID, hostUUID)
 }
 
 func (s *DataStore) MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error {
@@ -14655,13 +14588,6 @@ func (s *DataStore) DeleteZeroTouchEnrollmentTokens(ctx context.Context) error {
 	return s.DeleteZeroTouchEnrollmentTokensFunc(ctx)
 }
 
-func (s *DataStore) GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error) {
-	s.mu.Lock()
-	s.GetAndroidDeviceLastTeamIDFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetAndroidDeviceLastTeamIDFunc(ctx, enterpriseSpecificID)
-}
-
 func (s *DataStore) UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs []string, teamID *uint) error {
 	s.mu.Lock()
 	s.UpdateTeamIDOnAndroidDevicesFuncInvoked = true
@@ -15474,6 +15400,27 @@ func (s *DataStore) CountGoogleConditionalAccessResolutionAttempt(ctx context.Co
 	return s.CountGoogleConditionalAccessResolutionAttemptFunc(ctx, hostUUID, customerID)
 }
 
+func (s *DataStore) ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+	s.mu.Lock()
+	s.ListAppleMobileConditionalAccessHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListAppleMobileConditionalAccessHostsFunc(ctx, afterHostID, limit)
+}
+
+func (s *DataStore) ClearAppleMobileConditionalAccessReport(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error) {
+	s.mu.Lock()
+	s.ClearAppleMobileConditionalAccessReportFuncInvoked = true
+	s.mu.Unlock()
+	return s.ClearAppleMobileConditionalAccessReportFunc(ctx, status)
+}
+
+func (s *DataStore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error {
+	s.mu.Lock()
+	s.ConfirmAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.ConfirmAppleMobileConditionalAccessFunc(ctx, status, managed, compliant)
+}
+
 func (s *DataStore) LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error) {
 	s.mu.Lock()
 	s.LoadHostConditionalAccessStatusFuncInvoked = true
@@ -15668,13 +15615,6 @@ func (s *DataStore) GetCertificateTemplateByTeamIDAndName(ctx context.Context, t
 	s.GetCertificateTemplateByTeamIDAndNameFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetCertificateTemplateByTeamIDAndNameFunc(ctx, teamID, name)
-}
-
-func (s *DataStore) ListAndroidHostUUIDsWithDeliverableCertificateTemplates(ctx context.Context, offset int, limit int) ([]string, error) {
-	s.mu.Lock()
-	s.ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListAndroidHostUUIDsWithDeliverableCertificateTemplatesFunc(ctx, offset, limit)
 }
 
 func (s *DataStore) ListCertificateTemplatesForHosts(ctx context.Context, hostUUIDs []string) ([]fleet.CertificateTemplateForHost, error) {

@@ -34,6 +34,7 @@ import {
 import SectionCard from "../MdmSettings/components/SectionCard";
 
 import EntraConditionalAccessModal from "./components/EntraConditionalAccessModal";
+import EntraSettingsModal from "./components/EntraSettingsModal";
 import GoogleConditionalAccessModal from "./components/GoogleConditionalAccessModal";
 import OktaConditionalAccessModal from "./components/OktaConditionalAccessModal";
 import OktaProfilesModal from "./components/OktaProfilesModal";
@@ -62,8 +63,8 @@ const PROVIDER_PLATFORMS: Record<
   { icons: IconNames[]; tip: string }
 > = {
   "microsoft-entra": {
-    icons: ["darwin", "windows"],
-    tip: "Supported for macOS and Windows",
+    icons: ["darwin", "windows", "ios", "ipados"],
+    tip: "Supported for macOS, Windows, iOS, and iPadOS",
   },
   okta: {
     icons: ["darwin", "windows"],
@@ -254,6 +255,7 @@ const ConditionalAccess = () => {
 
   // Modal states
   const [showEntraModal, setShowEntraModal] = useState(false);
+  const [showEntraSettings, setShowEntraSettings] = useState(false);
   const [showOktaModal, setShowOktaModal] = useState(false);
   const [showOktaProfilesModal, setShowOktaProfilesModal] = useState(false);
   const [showGoogleModal, setShowGoogleModal] = useState(false);
@@ -567,7 +569,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={oktaConfigured ? undefined : renderCardHeader("okta")}
+        header={renderCardHeader("okta")}
         iconName={oktaConfigured ? "success" : undefined}
         cta={oktaCta}
       >
@@ -628,17 +630,19 @@ const ConditionalAccess = () => {
 
     let entraCta: React.JSX.Element | undefined;
     if (entraIsConfigured) {
-      // Entra setup is DB-backed (POST/DELETE /conditional-access/microsoft),
-      // not AppConfig. GitOps YAML can't manage it, so delete isn't gated.
       entraCta = (
-        <Button
-          variant="subdued"
-          onClick={handleEntraDelete}
-          icon="trash"
-          iconPosition="right"
-        >
-          Delete
-        </Button>
+        <div className={`${baseClass}__card-actions`}>
+          <Button
+            variant="subdued"
+            onClick={() => setShowEntraSettings(true)}
+            icon="settings"
+          >
+            Settings
+          </Button>
+          <Button variant="subdued" onClick={handleEntraDelete} icon="trash">
+            Delete
+          </Button>
+        </div>
       );
     } else if (!entraIsAwaitingOAuth) {
       entraCta = <Button onClick={toggleEntraModal}>Connect</Button>;
@@ -669,11 +673,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={
-          entraIsConfigured || entraIsAwaitingOAuth
-            ? undefined
-            : renderCardHeader("microsoft-entra")
-        }
+        header={renderCardHeader("microsoft-entra")}
         iconName={entraIconName}
         cta={entraCta}
       >
@@ -711,7 +711,6 @@ const ConditionalAccess = () => {
               variant="subdued"
               onClick={handleGoogleDelete}
               icon="trash"
-              iconPosition="right"
               disabled={disableChildren}
             >
               Delete
@@ -723,7 +722,7 @@ const ConditionalAccess = () => {
 
     if (googleConnected) {
       return (
-        <SectionCard iconName="success" cta={googleCta}>
+        <SectionCard header={header} iconName="success" cta={googleCta}>
           <span>
             <TooltipWrapper
               tipContent={
@@ -799,6 +798,9 @@ const ConditionalAccess = () => {
             onCancel={toggleEntraModal}
             onSuccess={handleEntraModalSuccess}
           />
+        )}
+        {showEntraSettings && (
+          <EntraSettingsModal onExit={() => setShowEntraSettings(false)} />
         )}
         {showOktaModal && (
           <OktaConditionalAccessModal

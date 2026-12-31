@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.1.1",
+      "version": "2.1.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.unsignedinteger.Deckset-Paddle';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.unsignedinteger.Deckset-Paddle' AND version_compare(bundle_short_version, '2.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.unsignedinteger.Deckset-Paddle' AND version_compare(bundle_short_version, '2.1.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.unsignedinteger.Deckset-Paddle' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.decksetapp.com/Deckset%2B2.1.1%2B(2836).dmg",
+      "installer_url": "https://dl.decksetapp.com/Deckset%2B2.1.2%2B(2846).dmg",
       "install_script_ref": "6154a11f",
       "uninstall_script_ref": "fcbc4a31",
-      "sha256": "6a2657bc2ba1dd7843c8c93701cfce436a6795283597121c76a006da588af7ff",
+      "sha256": "5e7b018f90eaaafa148ad8f5112fe190b90911a02339ecf8c9bf575b0cecbe7a",
       "default_categories": [
         "Productivity"
       ]

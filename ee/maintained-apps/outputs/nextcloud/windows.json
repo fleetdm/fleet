@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "35.0.6",
+      "version": "35.0.7",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Nextcloud' AND publisher = 'Nextcloud GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Nextcloud' AND publisher = 'Nextcloud GmbH' AND version_compare(version, '35.0.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Nextcloud' AND publisher = 'Nextcloud GmbH' AND version_compare(version, '35.0.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'nextcloud.exe');"
       },
-      "installer_url": "https://github.com/nextcloud-releases/desktop/releases/download/v35.0.6/Nextcloud-35.0.6-x64.msi",
+      "installer_url": "https://github.com/nextcloud-releases/desktop/releases/download/v35.0.7/Nextcloud-35.0.7-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "6924ec5f",
-      "sha256": "5337d13d038b0c2002cd6a5e91e89248d0c4fa516dd2e1b1a25ea9e971b033a8",
+      "sha256": "8d564a7df534fa33912186603dd6e39c94614a1da21a33a125a83b12fcb55f6d",
       "default_categories": [
         "Productivity"
       ],

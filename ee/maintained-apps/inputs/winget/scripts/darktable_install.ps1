@@ -1,27 +1,15 @@
 # Learn more about .exe install scripts:
 # http://fleetdm.com/learn-more-about/exe-install-scripts
 #
-# darktable ships as an Inno Setup installer (NOT NSIS, despite winget's
-# metadata reporting "nullsoft"). Inno ignores the NSIS "/S" switch and launches
-# its GUI wizard, so we pass Inno's silent switches instead.
-#
-# darktable's installer has a postinstall [Run] entry that opens the online user
-# manual via shellexec/runasoriginaluser and is NOT flagged "skipifsilent", so it
-# fires even under /VERYSILENT. On a headless host that step never returns,
-# leaving the Setup process alive indefinitely and holding the installer-file
-# lock -- a plain "Start-Process -Wait" would block until killed even though the
-# files install correctly. So we launch Setup, poll until darktable is registered
-# in Programs and Features, then stop the lingering process to release the lock.
-#
-# The installer defaults to PrivilegesRequired=admin, so it installs machine-wide
-# when run elevated. "/ALLUSERS" is intentionally omitted: darktable's installer
-# sets PrivilegesRequiredOverridesAllowed=dialog (not "commandline"), so the
-# command-line override is not accepted and the admin default already covers all
-# users.
+# darktable uses an Inno Setup installer: it needs /VERYSILENT (/S does nothing)
+# and installs for all users when elevated. Some versions keep running after a
+# silent install, so this script waits for Setup's log to report success, then
+# stops Setup. Setup removes the old version before installing the new one, which
+# breaks darktable if it's open, so this script force-quits darktable first.
 
 $exeFilePath = "${env:INSTALLER_PATH}"
 
-$pollTimeoutSeconds = 300
+$timeoutSeconds = 540
 $pollIntervalSeconds = 5
 
 $registryUninstallPaths = @(
@@ -29,26 +17,37 @@ $registryUninstallPaths = @(
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 
-# The old NSIS installer registered DisplayName "darktable"; the current Inno
-# installer registers a versioned DisplayName (e.g. "darktable 5.6.0") with a
-# darktable publisher. Match both.
-function Test-DarktableInstalled {
-    try {
-        $props = Get-ItemProperty -Path $registryUninstallPaths -ErrorAction SilentlyContinue |
-            Where-Object {
-                $_.DisplayName -and
-                ($_.DisplayName -eq 'darktable' -or $_.DisplayName -like 'darktable *') -and
-                ($_.Publisher -like '*darktable*')
-            } |
-            Select-Object -First 1
-        return [bool]$props
-    } catch {
-        return $false
+function Get-DarktableEntry {
+    Get-ItemProperty -Path $registryUninstallPaths -ErrorAction SilentlyContinue |
+        Where-Object {
+            ($_.DisplayName -eq 'darktable' -or $_.DisplayName -like 'darktable *') -and
+            ($_.Publisher -like '*darktable*')
+        } |
+        Select-Object -First 1
+}
+
+function Test-SetupSucceeded {
+    param([string]$LogPath)
+    # Case-sensitive: a rollback logs "Uninstallation process succeeded."
+    [bool](Select-String -LiteralPath $LogPath -Pattern 'Installation process succeeded.' -SimpleMatch -CaseSensitive -Quiet -ErrorAction SilentlyContinue)
+}
+
+function Get-DarktableProcess {
+    $entry = Get-DarktableEntry
+    $registeredDir = $entry.InstallLocation
+    # Versions before 5.6 only registered the path to Uninstall.exe.
+    if (-not $registeredDir -and $entry.UninstallString -match '^"?([A-Za-z]:\\[^"]+)\\[^"\\]+\.exe') {
+        $registeredDir = Join-Path $matches[1] 'bin'
+    }
+    $installDirs = @($registeredDir, "$env:ProgramFiles\darktable", "${env:ProgramFiles(x86)}\darktable") |
+        Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' }
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $path = $_.Path
+        $path -and ($installDirs | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
     }
 }
 
-# Recursively stop the Setup process and any children (e.g. Inno's setup.tmp
-# helper) so the installer file lock is released.
+# Setup runs in a child process, and both hold a lock on the installer file.
 function Stop-ProcessTree {
     param([int]$ParentId)
     Get-CimInstance Win32_Process -Filter "ParentProcessId = $ParentId" -ErrorAction SilentlyContinue |
@@ -57,54 +56,73 @@ function Stop-ProcessTree {
 }
 
 try {
-    if (-not (Test-Path $exeFilePath)) {
+    if (-not (Test-Path -LiteralPath $exeFilePath)) {
         Write-Host "Error: Installer file not found at: $exeFilePath"
         Exit 1
     }
 
+    $running = @(Get-DarktableProcess)
+    if ($running) {
+        Write-Host "Stopping darktable: $(($running.Name | Select-Object -Unique) -join ', ')"
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+        if (Get-DarktableProcess) {
+            Write-Host "Error: darktable is still running, so it wasn't updated"
+            Exit 1
+        }
+    }
+
+    $logPath = Join-Path (Split-Path -Parent $exeFilePath) "darktable-setup-$([guid]::NewGuid()).log"
+
     $processOptions = @{
         FilePath = "$exeFilePath"
-        ArgumentList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+        ArgumentList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$logPath`""
         PassThru = $true
     }
 
     $process = Start-Process @processOptions
+    # Reading the handle now keeps ExitCode available after Setup exits.
+    $null = $process.Handle
     Write-Host "Launched darktable installer (PID: $($process.Id))"
 
-    $elapsed = 0
-    while ($elapsed -lt $pollTimeoutSeconds) {
-        if (Test-DarktableInstalled) {
-            Write-Host "darktable registered in Programs and Features after ${elapsed}s"
-            if (-not $process.HasExited) {
-                Stop-ProcessTree -ParentId $process.Id
-                Write-Host "Stopped lingering installer process to release file lock"
-            }
-            Exit 0
-        }
-
-        # If Setup exits on its own, trust its exit code (after a final check).
-        if ($process.HasExited) {
-            Start-Sleep -Seconds 2
-            if (Test-DarktableInstalled) { Exit 0 }
-            $exitCode = $process.ExitCode
-            Write-Host "Installer exited with code $exitCode but darktable was not detected"
-            # 3010 = success, reboot required.
-            if ($exitCode -eq 3010) { Exit 0 }
-            Exit $exitCode
-        }
-
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $process.HasExited -and $stopwatch.Elapsed.TotalSeconds -lt $timeoutSeconds) {
+        if (Test-SetupSucceeded $logPath) { break }
         Start-Sleep -Seconds $pollIntervalSeconds
-        $elapsed += $pollIntervalSeconds
+    }
+    $elapsed = [int]$stopwatch.Elapsed.TotalSeconds
+
+    $exitCode = 1
+    if (Test-SetupSucceeded $logPath) {
+        Write-Host "Setup finished installing darktable after ${elapsed}s"
+        # Leave Setup time to exit on its own before stopping it.
+        if (-not $process.WaitForExit(15000)) {
+            Stop-ProcessTree -ParentId $process.Id
+            Write-Host "Stopped the installer process, which was still running"
+        }
+        $entry = Get-DarktableEntry
+        if ($entry) {
+            Write-Host "Registered in Programs and Features: $($entry.DisplayName)"
+            $exitCode = 0
+        } else {
+            Write-Host "Error: darktable isn't registered in Programs and Features"
+        }
+    } elseif ($process.HasExited) {
+        Write-Host "Error: Setup exited with code $($process.ExitCode) after ${elapsed}s without installing darktable"
+        if ($process.ExitCode) { $exitCode = $process.ExitCode }
+    } else {
+        Write-Host "Error: Setup didn't finish within ${timeoutSeconds}s"
+        Stop-ProcessTree -ParentId $process.Id
     }
 
-    if (Test-DarktableInstalled) {
-        if (-not $process.HasExited) { Stop-ProcessTree -ParentId $process.Id }
-        Exit 0
+    if ($exitCode -ne 0) {
+        Get-Content -LiteralPath $logPath -Tail 100 -ErrorAction SilentlyContinue
     }
+    Remove-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
 
-    Write-Host "Timed out after ${pollTimeoutSeconds}s waiting for darktable to register in Programs and Features"
-    if (-not $process.HasExited) { Stop-ProcessTree -ParentId $process.Id }
-    Exit 1
+    # Windows PowerShell exits 0 for codes above Int32.MaxValue.
+    if ($exitCode -gt [int]::MaxValue) { $exitCode = 1 }
+    Exit $exitCode
 
 } catch {
     Write-Host "Error: $_"

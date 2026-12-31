@@ -3091,16 +3091,34 @@ software:
 	}
 }
 
+type mobileSyncCounter struct{ calls atomic.Int32 }
+
+func (*mobileSyncCounter) Name() string { return string(fleet.CronMicrosoftConditionalAccess) }
+func (*mobileSyncCounter) Start()       {}
+func (c *mobileSyncCounter) Trigger(context.Context) (*fleet.CronStats, bool, error) {
+	c.calls.Add(1)
+	return nil, true, nil
+}
+
 func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	syncs := &mobileSyncCounter{}
 	_, ds := testing_utils.RunServerWithMockedDS(
 		t, &service.TestServerOpts{
 			License:       license,
 			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+			StartCronSchedules: []service.TestNewScheduleFunc{
+				func(context.Context, fleet.Datastore) fleet.NewCronScheduleFunc {
+					return func() (fleet.CronSchedule, error) { return syncs, nil }
+				},
+			},
 		},
 	)
 	setupEmptyGitOpsMocks(ds)
+	ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true}, nil
+	}
 
 	// Mock appConfig
 	savedAppConfig := &fleet.AppConfig{}
@@ -3308,6 +3326,10 @@ queries:
 policies:
 agent_options:
 org_settings:
+  integrations:
+    entra_conditional_access:
+      enable_ios_ipados: true
+      require_additional_checks: true
   server_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
@@ -3404,12 +3426,15 @@ software:
 	assert.True(t, ds.ListTeamsFuncInvoked)
 
 	// Real run
+	require.Zero(t, syncs.calls.Load(), "dry runs must not trigger mobile sync")
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name()})
+	require.Equal(t, int32(1), syncs.calls.Load(), "only global settings trigger mobile sync")
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Len(t, enrolledSecrets, 1)
 	require.NotNil(t, savedTeam)
 	assert.Equal(t, teamName, savedTeam.Name)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}, savedAppConfig.Integrations.EntraConditionalAccess)
 	require.Len(t, enrolledTeamSecrets, 1)
 	assert.Equal(t, secret, enrolledTeamSecrets[0].Secret)
 
@@ -3448,6 +3473,7 @@ software:
 	}
 	// Real run, deleting other teams
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name(), "--delete-other-fleets"})
+	require.Equal(t, int32(1), syncs.calls.Load(), "unchanged settings should not trigger a sync")
 	assert.True(t, ds.ListTeamsFuncInvoked)
 	assert.True(t, ds.DeleteTeamFuncInvoked)
 }
@@ -6349,9 +6375,11 @@ func writeGitOpsFile(t *testing.T, dir, cfg string) string {
 }
 
 func TestGitOpsEULASetting(t *testing.T) {
+	fixturesDir := t.TempDir()
+
 	// Create a temporary PDF file
 	pdfContent := []byte("%PDF-1\npdf-test")
-	tmpPDF, err := os.CreateTemp(t.TempDir(), "*.pdf")
+	tmpPDF, err := os.CreateTemp(fixturesDir, "*.pdf")
 	require.NoError(t, err)
 	// Write a minimal valid PDF header so the file is recognized as a PDF.
 	_, err = tmpPDF.Write(pdfContent)
@@ -6360,7 +6388,7 @@ func TestGitOpsEULASetting(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create an invalid temp PDF file
-	tmpInvalidPDF, err := os.CreateTemp(t.TempDir(), "*.txt")
+	tmpInvalidPDF, err := os.CreateTemp(fixturesDir, "*.txt")
 	require.NoError(t, err)
 	_, err = tmpInvalidPDF.Write([]byte("not-a-pdf"))
 	require.NoError(t, err)
@@ -6581,11 +6609,10 @@ func TestGitOpsEULASetting(t *testing.T) {
 				return nil
 			}
 
-			dir := t.TempDir()
-			cfgPath := writeGitOpsFile(t, dir, tt.cfg)
+			cfgPath := writeGitOpsFile(t, fixturesDir, tt.cfg)
 
 			// these mocks are defined in the individual test cases
-			tt.mockSetup(t, ds, dir)
+			tt.mockSetup(t, ds, fixturesDir)
 
 			// Dry run
 			out, err := runAppNoChecks([]string{"gitops", "-f", cfgPath, "--dry-run"})
@@ -7234,6 +7261,21 @@ software: null
 	require.NoError(t, err)
 	_, err = teamFile.WriteString(fmt.Sprintf(teamConfig, teamName, 1, 2))
 	require.NoError(t, err)
+
+	// A dry run checks the certificates of the fleet, which doesn't exist yet, without comparing them with the Unassigned ones.
+	ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions,
+	) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+		var templates []*fleet.CertificateTemplateResponseSummary
+		if teamID == 0 {
+			templates = append(templates, &fleet.CertificateTemplateResponseSummary{ID: 1, Name: "Unassigned", CertificateAuthorityId: 1})
+		}
+		return templates, &fleet.PaginationMetadata{}, nil
+	}
+	out, err := runAppNoChecks([]string{"gitops", "-f", teamFile.Name(), "--dry-run"})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "[+] would've applied 2 Android certificates")
+	require.NotContains(t, out.String(), "would've deleted 1 Android certificate")
+	require.Empty(t, createdCertificates)
 
 	// Run GitOps
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamFile.Name()})
@@ -9284,7 +9326,8 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 	setupDefaultTeamConfigMocks(ds)
 
 	// Create a setup experience script file on disk
-	scriptFile, err := os.CreateTemp(t.TempDir(), "*.sh")
+	dir := t.TempDir()
+	scriptFile, err := os.CreateTemp(dir, "*.sh")
 	require.NoError(t, err)
 	_, err = scriptFile.WriteString(`echo "setup script"`)
 	require.NoError(t, err)
@@ -9302,7 +9345,7 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 			return nil, nil
 		}
 
-		teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		teamFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = teamFile.WriteString(fmt.Sprintf(`
 controls:
@@ -9331,7 +9374,7 @@ software:
 	})
 
 	t.Run("no team", func(t *testing.T) {
-		globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		globalFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = globalFile.WriteString(fmt.Sprintf(`
 agent_options:
@@ -9346,7 +9389,7 @@ reports:
 `, fleetServerURL, orgName))
 		require.NoError(t, err)
 
-		noTeamFilePath := filepath.Join(t.TempDir(), "unassigned.yml")
+		noTeamFilePath := filepath.Join(dir, "unassigned.yml")
 		noTeamFile, err := os.Create(noTeamFilePath)
 		require.NoError(t, err)
 		_, err = noTeamFile.WriteString(fmt.Sprintf(`name: Unassigned
@@ -10786,7 +10829,7 @@ software:
 `)
 		appConfig := &fleet.EnrichedAppConfig{}
 		appConfig.License = license
-		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {})
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {}, spec.GitOpsOptions{RootDir: dir})
 		require.NoError(t, err)
 		require.Len(t, parsed.Software.AppStoreApps, 1)
 		app := parsed.Software.AppStoreApps[0]

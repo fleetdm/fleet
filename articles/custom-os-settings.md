@@ -4,11 +4,13 @@ In Fleet you can use configuration profiles to enforce OS settings like security
 
 ## Create configuration profile
 
-For Apple and Windows hosts, the quickest way to start is to describe the setting you want and let Fleet generate the profile with AI. Learn how in [Enforce](#enforce).
+Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for [Android](https://github.com/fleetdm/fleet/issues/54801) and [BYO AI](https://github.com/fleetdm/fleet/issues/51815) is coming soon.
 
-To build a profile yourself, for macOS, iOS, and iPadOS hosts, Fleet recommends the [iMazing Profile Creator](https://imazing.com/profile-editor) tool for creating and exporting macOS configuration profiles. Fleet signs these profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
+You can also [use your own AI tool](https://fleetdm.com/guides/build-configuration-profiles-with-ai), like Copilot or Claude.
 
-For Windows hosts, copy this [Windows configuration profile template](https://fleetdm.com/example-windows-profile) and update the profile using any [configuration service providers (CSPs)](https://fleetdm.com/guides/creating-windows-csps) from [Microsoft's MDM protocol](https://learn.microsoft.com/en-us/windows/client-management/mdm/). For local testing on Windows, [SyncMLViewer](https://github.com/okieselbach/SyncMLViewer/releases) is a useful GUI tool for inspecting MDM traffic.
+For third-party macOS apps, like Google Chrome or Zoom, use [iMazing Profile Editor](https://imazing.com/profile-editor). Builder support is [coming soon](https://github.com/fleetdm/fleet/issues/57412).
+
+Fleet signs Apple profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
 
 For Android hosts, copy this [Android configuration profile template](https://fleetdm.com/learn-more-about/example-android-profile) and update the profile using the options available in [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#resource:-policy). To learn how, watch [this video](https://youtu.be/Jk4Zcb2sR1w). To learn more about the different settings availabe for fully managed vs. BYOD Android devices, see [Google's documentation](https://support.google.com/work/android/topic/9621435?hl=en&ref_topic=6151012,6090502,6090491,&sjid=13375704519136380831-NA).
 
@@ -94,6 +96,8 @@ Fleet UI:
   - **With AI (Apple and Windows):** choose the **Platform**, describe the setting you want in **Instructions** (for example, "Require a passcode with at least 8 characters"), and select the arrow to generate the profile. Fleet fills in the name, description, and profile contents. You can edit the name and description while the profile generates. To stop, select the stop button. To change your instructions and generate again, edit them below the profile and select **Retry**.
   - **Manually:** select **Create manually**. Then select **Upload a profile** or paste your profile into the editor. Fleet detects the profile type from its contents. You can enter a **Name** and **Description** (optional). If you leave **Name** empty, Fleet uses the profile's `PayloadDisplayName` (.mobileconfig) or file name (.json and .xml).
 
+  > Write your instructions in English. Other languages aren't supported, and the generated profile might not do what you asked.
+  >
   > AI can make mistakes. Review the generated profile before you add it. Fleet checks the profile with the same [profile validation](#create-configuration-profile) it runs on uploads, but it can't confirm the profile does what you asked.
 
 5. Select **Edit targets** to target all hosts or custom labels. Targeting is available in Fleet Premium. You can edit targets while a profile generates.
@@ -196,9 +200,7 @@ How to deliver user-scoped configuration profiles:
 
 For `.mobileconfig` configuration profiles:
 
-1. If you use iMazing Profile Creator, open your configuration profile in iMazing, select the **General** tab and update the **Payoad Scope** to **User**.
-
-2. If you edit your configuration profiles in a text editor, open the configuraiton profile in your text editor, find or add the `PayloadScope` key, and set the value to `User`. Here's an example `.mobileconfig` snippet:
+Open the configuration profile in a text editor, find or add the `PayloadScope` key, and set the value to `User`. If you use iMazing Profile Editor, select the **General** tab and set **Payload Scope** to **User** instead. Here's an example `.mobileconfig` snippet:
 
 ```
 <?xml version="1.0" encoding="UTF-8"?>

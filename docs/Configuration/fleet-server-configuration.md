@@ -1254,7 +1254,7 @@ Setting this to a higher value can reduce baseline load on the Fleet server in l
 This is the log output plugin that should be used for osquery status logs received from clients. Check out the [reference documentation for log destinations](https://fleetdm.com/docs/using-fleet/log-destinations).
 
 
-Options are `filesystem`, `firehose`, `kinesis`, `lambda`, `pubsub`, `kafkarest`, `nats`, `splunk`, and `stdout`.
+Options are `filesystem`, `firehose`, `kinesis`, `lambda`, `pubsub`, `kafkarest`, `nats`, `splunk`, `webhook`, and `stdout`.
 
 - Default value: `filesystem`
 - Environment variable: `FLEET_OSQUERY_STATUS_LOG_PLUGIN`
@@ -1268,7 +1268,7 @@ Options are `filesystem`, `firehose`, `kinesis`, `lambda`, `pubsub`, `kafkarest`
 
 This is the log output plugin that should be used for osquery result logs received from clients. Check out the [reference documentation for log destinations](https://fleetdm.com/docs/using-fleet/log-destinations).
 
-Options are `filesystem`, `firehose`, `kinesis`, `lambda`, `pubsub`, `kafkarest`, `nats`, `splunk`, and `stdout`.
+Options are `filesystem`, `firehose`, `kinesis`, `lambda`, `pubsub`, `kafkarest`, `nats`, `splunk`, `webhook`, and `stdout`.
 
 - Default value: `filesystem`
 - Environment variable: `FLEET_OSQUERY_RESULT_LOG_PLUGIN`
@@ -1539,7 +1539,8 @@ Whether or not to log the welcome banner.
 
 The amount of time to keep an error. Unique instances of errors are stored temporarily to help
 with troubleshooting, this setting controls that duration. Set to 0 to keep them without expiration,
-and a negative value to disable storage of errors in Redis.
+and a negative value to disable storage of errors in Redis. When set to 0, errors reported by `fleetd`
+are still removed after 24 hours.
 
 - Default value: `24h` (1 day)
 - Environment variable: `FLEET_LOGGING_ERROR_RETENTION_PERIOD`
@@ -1727,26 +1728,32 @@ to zero will retain all logs. _Note_ max_age may still cause them to be deleted.
 
 ## Webhook
 
-To use webhook logging for report results, the following two Fleet config values must *both* be set:
+### webhook_status_url
 
-### Set log method to 'webhook' by
-- Command line flag: `--osquery_result_log_plugin="webhook"`,
-- Environment variable: `FLEET_OSQUERY_RESULT_LOG_PLUGIN="webhook"`, or
-- Config file:
-  ```yaml
-  osquery:
-    result_log_plugin: "webhook"
-  ```
+This flag only has effect if `osquery_status_log_plugin` is set to `webhook`.
 
-and
+URL to send osquery status logs received from clients.
 
-### Set the desired result URL by
-- Command line flag: `--webhook_result_url="<target_result_url>"`,
-- Environment variable: `FLEET_WEBHOOK_RESULT_URL="<target_result_url>"`, or
-- Config file:
+- Default value: none
+- Environment variable: `FLEET_WEBHOOK_STATUS_URL`
+- Config file format:
   ```yaml
   webhook:
-    result_url: "<target_result_url>"
+    status_url: https://example.com/osquery/status
+  ```
+
+### webhook_result_url
+
+This flag only has effect if `osquery_result_log_plugin` is set to `webhook`.
+
+URL to send osquery result logs received from clients.
+
+- Default value: none
+- Environment variable: `FLEET_WEBHOOK_RESULT_URL`
+- Config file format:
+  ```yaml
+  webhook:
+    result_url: https://example.com/osquery/result
   ```
 
 ## Firehose

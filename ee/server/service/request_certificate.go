@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
@@ -22,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 )
 
@@ -251,10 +253,10 @@ func (svc *Service) newCertificateIssuer(ca *fleet.CertificateAuthority) (certif
 	}
 }
 
-// issueESTCertificate serves Hydrant and custom EST CAs.
-// The CSR is sent re-encoded from the DER that was parsed and checked, so
-// nothing else in the request payload reaches the CA. It is wrapped because EST bodies use MIME
-// base64 (RFC 7030 via RFC 2045), which limits lines to 76 characters.
+// issueESTCertificate serves Hydrant and custom EST CAs. The CA receives the CSR's DER as the client signed it, base64
+// encoded, so nothing else in the request payload reaches it, and parseCSR has refused the parts of the DER that Go
+// skips and a CA could take certificate contents from. It is wrapped because EST bodies use MIME base64 (RFC 7030 via
+// RFC 2045), which limits lines to 76 characters.
 func issueESTCertificate(ctx context.Context, estService fleet.ESTService, ca fleet.ESTProxyCA, csr *x509.CertificateRequest) ([]byte, error) {
 	certificate, err := estService.GetCertificate(ctx, ca, string(wrapBase64(csr.Raw))) //nolint (staticheck bug)
 	if err != nil {
@@ -454,8 +456,168 @@ func (svc *Service) parseCSR(ctx context.Context, csr string) (*x509.Certificate
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to parse CSR")
 	}
+	// Signature verification cost grows with RSA key size.
+	if key, ok := req.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > cryptoutil.MaxRSAKeyBits {
+		return nil, ctxerr.Errorf(ctx, "CSR RSA public key size is larger than supported: %d", key.N.BitLen())
+	}
+	// Go can't verify every signature a CA can, such as Ed448 or RSA-PSS with a salt longer than the hash. Those are left
+	// to the CA.
+	if err := req.CheckSignature(); err != nil && !errors.Is(err, x509.ErrUnsupportedAlgorithm) {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR signature")
+	}
+	if err := checkCSRAttributes(req); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR attributes")
+	}
+	if err := checkCSRSubjectAltNames(req); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR subject alternative names")
+	}
 
 	return req, nil
+}
+
+var (
+	oidExtensionRequest = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 14}
+	// Microsoft CAs also take requested extensions, and SANs, from these attributes.
+	oidMicrosoftCertExtensions      = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 14}
+	oidMicrosoftEnrollmentNameValue = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 13, 2, 1}
+	// An EST client can ask the CA for another subject and SAN with this attribute (RFC 7030 section 4.2.1).
+	oidCMCChangeSubjectName = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 7, 36}
+)
+
+// checkCSRAttributes refuses the attribute data that Go skips and a CA could take certificate contents from. The CA
+// receives the CSR as the client signed it, while the identity checks read what Go parsed, and Go skips an attribute it
+// can't decode as DER, data after the fields it knows, every value of an extension request but the first, and attributes
+// it doesn't know. A CA that reads any of those could issue a certificate for an identity that was never checked. Of the
+// attributes Go doesn't know, only the ones that ask for certificate contents are refused. The rest, such as a challenge
+// password, must be DER and pass.
+func checkCSRAttributes(req *x509.CertificateRequest) error {
+	tbs, err := unmarshalExactDER[struct {
+		Version    int
+		Subject    asn1.RawValue
+		PublicKey  asn1.RawValue
+		Attributes []asn1.RawValue `asn1:"tag:0"`
+	}](req.RawTBSCertificateRequest)
+	if err != nil {
+		return fmt.Errorf("CSR: %w", err)
+	}
+	extensionRequests := 0
+	for _, raw := range tbs.Attributes {
+		attr, err := unmarshalExactDER[struct {
+			Type   asn1.ObjectIdentifier
+			Values []asn1.RawValue `asn1:"set"`
+		}](raw.FullBytes)
+		if err != nil {
+			return fmt.Errorf("CSR attribute: %w", err)
+		}
+		for _, value := range attr.Values {
+			if err := checkNestedDER(value.FullBytes, 0); err != nil {
+				return fmt.Errorf("CSR attribute %s: %w", attr.Type, err)
+			}
+		}
+		switch {
+		case attr.Type.Equal(oidExtensionRequest):
+			extensionRequests++
+			if extensionRequests > 1 || len(attr.Values) != 1 {
+				return errors.New("CSR must request its extensions in a single extension request attribute, with a single value")
+			}
+			// Go ignores data after an extension's fields, and accepts an explicit non-critical flag that DER leaves out.
+			if canonical, err := asn1.Marshal(req.Extensions); err != nil || !bytes.Equal(canonical, attr.Values[0].FullBytes) {
+				return errors.New("CSR extension request is not DER, or holds data Go doesn't read")
+			}
+		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue),
+			attr.Type.Equal(oidCMCChangeSubjectName):
+			return fmt.Errorf("CSR has an attribute (%s) that can request certificate contents, use the extension request", attr.Type)
+		}
+	}
+	return nil
+}
+
+var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
+
+// checkCSRSubjectAltNames requires each SAN extension to be exact DER, with every name in the form DER gives its
+// GeneralName choice. Go skips a name in another form, such as a constructed rfc822Name, that other parsers read, so it
+// would reach the CA without the identity checks seeing it.
+func checkCSRSubjectAltNames(req *x509.CertificateRequest) error {
+	for _, ext := range req.Extensions {
+		if !ext.Id.Equal(oidSubjectAltName) {
+			continue
+		}
+		names, err := unmarshalExactDER[[]asn1.RawValue](ext.Value)
+		if err != nil {
+			return fmt.Errorf("SAN: %w", err)
+		}
+		if err := checkNestedDER(ext.Value, 0); err != nil {
+			return fmt.Errorf("SAN: %w", err)
+		}
+		for _, name := range names {
+			// otherName [0], x400Address [3], directoryName [4] and ediPartyName [5] are constructed, and the other
+			// choices, up to registeredID [8], primitive.
+			constructed := name.Tag == 0 || name.Tag == 3 || name.Tag == 4 || name.Tag == 5
+			if name.Class != asn1.ClassContextSpecific || name.Tag > 8 || name.IsCompound != constructed {
+				return fmt.Errorf("SAN: name with class %d and tag %d isn't a GeneralName in DER form", name.Class, name.Tag)
+			}
+		}
+	}
+	return nil
+}
+
+// maxNestedDERDepth is well above what any CSR attribute value needs, and bounds the recursion.
+const maxNestedDERDepth = 32
+
+// checkNestedDER requires every element in der, at any depth, to have a DER tag and length, and the form DER gives its
+// type if it is universal. Go checks only the levels it decodes into a type, and attribute values it doesn't know stay raw.
+func checkNestedDER(der []byte, depth int) error {
+	if depth > maxNestedDERDepth {
+		return errors.New("nested too deeply")
+	}
+	for len(der) > 0 {
+		var v asn1.RawValue
+		rest, err := asn1.Unmarshal(der, &v)
+		if err != nil {
+			return fmt.Errorf("not DER: %w", err)
+		}
+		if v.Class == asn1.ClassUniversal && v.Tag == 0 {
+			// End-of-contents only closes an indefinite length, which DER doesn't have.
+			return errors.New("not DER: end-of-contents marker")
+		}
+		if v.Class == asn1.ClassUniversal && v.IsCompound != derConstructedUniversal(v.Tag) {
+			return fmt.Errorf("not DER: universal tag %d in the wrong form", v.Tag)
+		}
+		if v.IsCompound {
+			if err := checkNestedDER(v.Bytes, depth+1); err != nil {
+				return err
+			}
+		}
+		der = rest
+	}
+	return nil
+}
+
+// derConstructedUniversal reports whether DER encodes the universal type with this tag constructed: SEQUENCE, SET,
+// EXTERNAL, EMBEDDED PDV and CHARACTER STRING. Every other universal type is primitive.
+func derConstructedUniversal(tag int) bool {
+	switch tag {
+	case asn1.TagSequence, asn1.TagSet, 8, 11, 29:
+		return true
+	}
+	return false
+}
+
+// unmarshalExactDER decodes der as a T, requiring it to be T's DER encoding exactly: nothing after it, nothing T has no
+// field for, and nothing encoded another way than DER allows.
+func unmarshalExactDER[T any](der []byte) (T, error) {
+	var v T
+	rest, err := asn1.Unmarshal(der, &v)
+	if err != nil {
+		return v, fmt.Errorf("not DER: %w", err)
+	}
+	if len(rest) > 0 {
+		return v, errors.New("data after the DER")
+	}
+	if again, err := asn1.Marshal(v); err != nil || !bytes.Equal(again, der) {
+		return v, errors.New("not DER, or holds data Go doesn't read")
+	}
+	return v, nil
 }
 
 // Extract email and UPN fields from the provided CSR. Requires exactly one email and exactly one

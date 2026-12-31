@@ -8,10 +8,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1817,6 +1819,114 @@ func generateGitopsInto(t *testing.T, client generateGitopsClient, boolFlags ...
 	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
 	require.NoError(t, createGenerateGitopsAction(client)(cliContext), buf.String())
 	return dir, buf.String()
+}
+
+func TestUnescapeUnicodeU8(t *testing.T) {
+	for _, tt := range []struct{ name, in, want string }{
+		{"emoji", `"\U0001F44D"`, `"👍"`},
+		{"adjacent", `"\U0001F44D\U0001F44D"`, `"👍👍"`},
+		{"highest", `"\U0010FFFF"`, "\"\U0010FFFF\""},
+		{"line break", `\U0000000A`, `\U0000000A`},
+		{"space", `\U00000020`, `\U00000020`},
+		{"quote", `\U00000022`, `\U00000022`},
+		{"highest that isn't decoded", `\U0000FFFF`, `\U0000FFFF`},
+		{"above the Unicode range", `\U00110000`, `\U00110000`},
+		{"largest", `\UFFFFFFFF`, `\UFFFFFFFF`},
+		{"escaped backslash", `"\\U0001F44D"`, `"\\U0001F44D"`},
+		{"escaped backslash and emoji", `"\\U0001F44D \U0001F44D"`, `"\\U0001F44D 👍"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, string(unescapeUnicodeU8([]byte(tt.in))))
+		})
+	}
+}
+
+type policyDescriptionMockClient struct {
+	*MockClient
+	description string
+}
+
+func (c policyDescriptionMockClient) GetPolicies(*uint) ([]*fleet.Policy, error) {
+	return []*fleet.Policy{{ID: 1, Name: "Policy", Query: "SELECT 1", Description: c.description}}, nil
+}
+
+func TestGenerateGitopsKeepsText(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	export := func(t *testing.T, description string) (topLevel, policy map[string]any) {
+		dir, _ := generateGitopsInto(t, policyDescriptionMockClient{&MockClient{}, description})
+		b, err := os.ReadFile(filepath.Join(dir, "default.yml"))
+		require.NoError(t, err)
+		require.NoError(t, yaml.Unmarshal(b, &topLevel))
+		policies, ok := topLevel["policies"].([]any)
+		require.True(t, ok)
+		require.Len(t, policies, 1)
+		policy, ok = policies[0].(map[string]any)
+		require.True(t, ok)
+		return topLevel, policy
+	}
+	wantTopLevel, wantPolicy := export(t, "plain")
+
+	for _, description := range []string{
+		`first\U0000000A\U00000020\U00000020second:\U00000020third`,
+		`first\U0000000Asecond:\U0000000A\U00000020\U00000020third:\U00000020fourth`,
+		`first\U0000000Asecond:\U00000020third`,
+		`typed \U0001F44D and 👍`,
+		`👍👍 "q" \ 👍`,
+		`a:null`,
+		`a:""`,
+		`a:[]`,
+		`a:{}`,
+	} {
+		t.Run(description, func(t *testing.T) {
+			topLevel, policy := export(t, description)
+			wantPolicy["description"] = description
+			require.Equal(t, wantPolicy, policy)
+			wantTopLevel["policies"] = []any{wantPolicy}
+			require.Equal(t, wantTopLevel, topLevel)
+		})
+	}
+}
+
+type softwareNameMockClient struct {
+	*MockClient
+	name string
+}
+
+func (c softwareNameMockClient) ListSoftwareTitles(query string) ([]fleet.SoftwareTitleListResult, error) {
+	titles, err := c.MockClient.ListSoftwareTitles(query)
+	for i := range titles {
+		titles[i].Name = c.name
+	}
+	return titles, err
+}
+
+func (c softwareNameMockClient) GetSoftwareTitleByID(id uint, teamID *uint) (*fleet.SoftwareTitle, error) {
+	title, err := c.MockClient.GetSoftwareTitleByID(id, teamID)
+	if title != nil {
+		title.Name = c.name
+	}
+	return title, err
+}
+
+func TestGenerateGitopsKeepsSoftwareNames(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	export := func(name string) (string, map[string]any) {
+		dir, _ := generateGitopsInto(t, softwareNameMockClient{&MockClient{}, name})
+		b, err := os.ReadFile(filepath.Join(dir, "fleets", "team-a-👍.yml"))
+		require.NoError(t, err)
+		var parsed map[string]any
+		require.NoError(t, yaml.Unmarshal(b, &parsed), string(b))
+		return string(b), parsed
+	}
+	_, want := export("plain")
+
+	const name = `first\U0000000Asecond:\U00000020third\U00000020#`
+	contents, got := export(name)
+	require.Contains(t, contents, "# "+name+" (my-software.pkg)")
+	// The names are also part of file paths, so only the keys are the same.
+	require.ElementsMatch(t, slices.Collect(maps.Keys(want)), slices.Collect(maps.Keys(got)))
 }
 
 func TestGenerateGitopsPatchDeadlineSettings(t *testing.T) {
