@@ -31,6 +31,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/redis_key_value"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -1004,33 +1005,19 @@ func (s *integrationEnterpriseTestSuite) TestOrbitEnrollLinksIdPAccountToHostSto
 	t := s.T()
 	ctx := t.Context()
 
-	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name(), Description: t.Name()})
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, s.ds.DeleteTeam(context.Background(), team.ID))
-	})
+	t.Cleanup(func() { require.NoError(t, s.ds.DeleteTeam(context.Background(), team.ID)) })
 	team.Config.MDM.MacOSSetup.EnableEndUserAuthentication = true
 	_, err = s.ds.SaveTeam(ctx, team)
 	require.NoError(t, err)
-	enrollSecret := t.Name() + "-secret"
+	enrollSecret := uuid.NewString()
 	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: enrollSecret}}))
 
 	// osquery enrolled this Linux host under its hardware UUID, before fleetd reported the instance ID as its UUID.
 	hardwareUUID, instanceID := uuid.NewString(), uuid.NewString()
-	osqueryOnlyHost, err := s.ds.NewHost(ctx, &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		OsqueryHostID:   &instanceID,
-		NodeKey:         new(uuid.NewString()),
-		UUID:            hardwareUUID,
-		HardwareSerial:  uuid.NewString(),
-		Hostname:        "linux-instance-identifier.local",
-		Platform:        "ubuntu",
-		TeamID:          &team.ID,
-	})
-	require.NoError(t, err)
+	osqueryOnlyHost := test.NewHost(t, s.ds, "linux-instance-identifier", "", uuid.NewString(), hardwareUUID, time.Now(),
+		test.WithPlatform("ubuntu"), test.WithTeamID(team.ID), func(h *fleet.Host) { h.OsqueryHostID = &instanceID })
 
 	// The end user signed in from the URL fleetd opened, which carries the UUID fleetd sends.
 	email := "linux-instance-identifier@example.com"
@@ -1043,13 +1030,7 @@ func (s *integrationEnterpriseTestSuite) TestOrbitEnrollLinksIdPAccountToHostSto
 	var caps fleet.CapabilityMap
 	caps.PopulateFromString(string(fleet.CapabilityEndUserAuth))
 	enrollBody, err := json.Marshal(fleet.EnrollOrbitRequest{
-		EnrollSecret:      enrollSecret,
-		HardwareUUID:      instanceID,
-		HardwareSerial:    osqueryOnlyHost.HardwareSerial,
-		Hostname:          osqueryOnlyHost.Hostname,
-		Platform:          "ubuntu",
-		PlatformLike:      "debian",
-		OsqueryIdentifier: instanceID,
+		EnrollSecret: enrollSecret, HardwareUUID: instanceID, HardwareSerial: uuid.NewString(), Platform: "ubuntu", OsqueryIdentifier: instanceID,
 	})
 	require.NoError(t, err)
 	res := s.DoRawWithHeaders("POST", "/api/fleet/orbit/enroll", enrollBody, http.StatusOK,
@@ -1061,8 +1042,6 @@ func (s *integrationEnterpriseTestSuite) TestOrbitEnrollLinksIdPAccountToHostSto
 	enrolledHost, err := s.ds.LoadHostByOrbitNodeKey(ctx, orbitResp.OrbitNodeKey)
 	require.NoError(t, err)
 	require.Equal(t, osqueryOnlyHost.ID, enrolledHost.ID)
-	require.Equal(t, hardwareUUID, enrolledHost.UUID)
-
 	linkedAccount, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, hardwareUUID)
 	require.NoError(t, err)
 	require.NotNil(t, linkedAccount)

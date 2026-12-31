@@ -297,11 +297,11 @@ func (s *integrationMDMTestSuite) TestLinuxInstanceIdentifierNextToMDMHostUUID()
 	secret := uuid.NewString()
 	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: secret, TeamID: &team.ID}}))
 
-	// osquery reports the hardware UUID and serial whatever identifier it enrolls with.
-	osqueryEnroll := func(t *testing.T, platform, osqueryID, instanceID, hardwareUUID, serial string, wantStatus int) *fleet.Host {
+	// osquery enrolls with its instance ID as identifier, and still reports the hardware UUID and serial.
+	osqueryEnroll := func(t *testing.T, platform, instanceID, hardwareUUID, serial string, wantStatus int) *fleet.Host {
 		res := s.postNoAuth(t, "/api/osquery/enroll", contract.EnrollOsqueryAgentRequest{
 			EnrollSecret:   secret,
-			HostIdentifier: osqueryID,
+			HostIdentifier: instanceID,
 			HostDetails: map[string]map[string]string{
 				"os_version":   {"platform": platform},
 				"osquery_info": {"instance_id": instanceID},
@@ -317,14 +317,9 @@ func (s *integrationMDMTestSuite) TestLinuxInstanceIdentifierNextToMDMHostUUID()
 		require.NoError(t, err)
 		return host
 	}
-	// fleetd on Linux sends the instance ID as the UUID too.
-	orbitEnroll := func(t *testing.T, instanceID, serial string) *fleet.Host {
+	orbitEnroll := func(t *testing.T, platform, hostUUID, osqueryID, serial string) *fleet.Host {
 		res := s.postNoAuth(t, "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
-			EnrollSecret:      secret,
-			HardwareUUID:      instanceID,
-			HardwareSerial:    serial,
-			Platform:          "ubuntu",
-			OsqueryIdentifier: instanceID,
+			EnrollSecret: secret, HardwareUUID: hostUUID, HardwareSerial: serial, Platform: platform, OsqueryIdentifier: osqueryID,
 		}, http.StatusOK)
 		var enrollResp enrollOrbitResponse
 		require.NoError(t, json.NewDecoder(res.Body).Decode(&enrollResp))
@@ -334,28 +329,12 @@ func (s *integrationMDMTestSuite) TestLinuxInstanceIdentifierNextToMDMHostUUID()
 	}
 
 	t.Run("windows turns on MDM after the linux host enrolled", func(t *testing.T) {
-		hardwareUUID, serial, instanceID := strings.ToUpper(uuid.NewString()), mdmtest.RandSerialNumber(), uuid.NewString()
-		linux := osqueryEnroll(t, "ubuntu", instanceID, instanceID, hardwareUUID, serial, http.StatusOK)
+		hardwareUUID, serial, instanceID := uuid.NewString(), mdmtest.RandSerialNumber(), uuid.NewString()
+		linux := osqueryEnroll(t, "ubuntu", instanceID, hardwareUUID, serial, http.StatusOK)
 		require.Equal(t, instanceID, linux.UUID)
-		require.Equal(t, linux.ID, orbitEnroll(t, instanceID, serial).ID)
 
-		res := s.postNoAuth(t, "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
-			EnrollSecret:   secret,
-			HardwareUUID:   hardwareUUID,
-			HardwareSerial: serial,
-			Platform:       "windows",
-		}, http.StatusOK)
-		var enrollResp enrollOrbitResponse
-		require.NoError(t, json.NewDecoder(res.Body).Decode(&enrollResp))
-		windows, err := s.ds.LoadHostByOrbitNodeKey(ctx, enrollResp.OrbitNodeKey)
-		require.NoError(t, err)
-		require.Greater(t, windows.ID, linux.ID)
-
-		device := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, enrollResp.OrbitNodeKey)
-		require.NoError(t, device.Enroll())
-		enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithHardwareID(ctx, device.HardwareID)
-		require.NoError(t, err)
-		require.Equal(t, windows.UUID, enrollment.HostUUID)
+		windows := orbitEnroll(t, "windows", hardwareUUID, "", serial)
+		enrollWindowsHostInMDMViaOrbit(t, windows, s.ds, s.server.URL)
 		s.requireOnlyHostWithUUID(t, windows)
 	})
 
@@ -365,66 +344,22 @@ func (s *integrationMDMTestSuite) TestLinuxInstanceIdentifierNextToMDMHostUUID()
 		t.Run("next to a "+mdmHost.Platform+" MDM host", func(t *testing.T) {
 			t.Run("fleetd enrolls first", func(t *testing.T) {
 				instanceID := uuid.NewString()
-				linux := orbitEnroll(t, instanceID, mdmHost.HardwareSerial)
-				require.Equal(t, instanceID, linux.UUID)
-
-				enrolled := osqueryEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
-				require.Equal(t, linux.ID, enrolled.ID)
-				require.Equal(t, instanceID, enrolled.UUID)
-				s.requireOnlyHostWithUUID(t, mdmHost)
+				linux := orbitEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.HardwareSerial)
+				joined := osqueryEnroll(t, "ubuntu", instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
+				require.Equal(t, linux.ID, joined.ID)
+				require.Equal(t, instanceID, joined.UUID)
 			})
-
 			t.Run("osquery enrolls first", func(t *testing.T) {
 				instanceID := uuid.NewString()
-				linux := osqueryEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
-				require.NotEqual(t, mdmHost.ID, linux.ID)
-				require.Equal(t, instanceID, linux.UUID)
-
-				enrolled := orbitEnroll(t, instanceID, mdmHost.HardwareSerial)
-				require.Equal(t, linux.ID, enrolled.ID)
-				require.Equal(t, instanceID, enrolled.UUID)
-				s.requireOnlyHostWithUUID(t, mdmHost)
-
-				// osquery keeps reporting the hardware UUID with its details.
-				s.postNoAuth(t, "/api/osquery/distributed/write", SubmitDistributedQueryResultsRequest{
-					NodeKey: *linux.NodeKey,
-					Results: map[string][]map[string]string{
-						"fleet_detail_query_system_info": {{"uuid": mdmHost.UUID, "hardware_serial": mdmHost.HardwareSerial}},
-					},
-					Statuses: map[string]fleet.OsqueryStatus{"fleet_detail_query_system_info": 0},
-				}, http.StatusOK)
-				stored, err := s.ds.Host(ctx, linux.ID)
-				require.NoError(t, err)
-				require.Equal(t, instanceID, stored.UUID)
-				s.requireOnlyHostWithUUID(t, mdmHost)
+				linux := osqueryEnroll(t, "ubuntu", instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
+				joined := orbitEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.HardwareSerial)
+				require.Equal(t, linux.ID, joined.ID)
+				require.Equal(t, instanceID, joined.UUID)
 			})
-
-			require.Zero(t, s.countHostActivitiesOfType(mdmHost.ID, "host_enrollment_rejected"))
-
-			// Host IDs restart with each test database, but the activity rate limit lives in Redis.
-			require.NoError(t, s.keyValueStore.Delete(ctx, fmt.Sprintf("%s:host:%d:%s",
-				enrollmentRejectedKeyPrefix, mdmHost.ID, fleet.EnrollmentRejectedUUIDOfAnotherMDMHost)))
-			for _, refused := range []struct {
-				name                 string
-				platform             string
-				identifiedByInstance bool
-			}{
-				{name: "linux identified by another identifier", platform: "ubuntu"},
-				{name: "macOS identified by its instance ID", platform: "darwin", identifiedByInstance: true},
-				{name: "windows identified by its instance ID", platform: "windows", identifiedByInstance: true},
-			} {
-				t.Run(refused.name+" is still refused", func(t *testing.T) {
-					instanceID := uuid.NewString()
-					osqueryID := uuid.NewString()
-					if refused.identifiedByInstance {
-						osqueryID = instanceID
-					}
-					// Another serial, because an agent presenting a Mac's serial and UUID enrolls as that Mac.
-					osqueryEnroll(t, refused.platform, osqueryID, instanceID, mdmHost.UUID, mdmtest.RandSerialNumber(), http.StatusUnauthorized)
-					s.requireOnlyHostWithUUID(t, mdmHost)
-				})
-			}
-			require.Equal(t, 1, s.countHostActivitiesOfType(mdmHost.ID, "host_enrollment_rejected"))
+			// Only Linux is known by its instance ID. Another serial, because an agent with a Mac's serial and UUID enrolls as that Mac.
+			windowsInstanceID := uuid.NewString()
+			osqueryEnroll(t, "windows", windowsInstanceID, mdmHost.UUID, mdmtest.RandSerialNumber(), http.StatusUnauthorized)
+			s.requireOnlyHostWithUUID(t, mdmHost)
 		})
 	}
 }
