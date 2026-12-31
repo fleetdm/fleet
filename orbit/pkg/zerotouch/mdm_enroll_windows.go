@@ -13,7 +13,6 @@ import (
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
-	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 )
@@ -36,11 +35,6 @@ func (s *WindowsSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err
 		return false, false, fmt.Errorf("look up %s: %w", SetupAccountName, err)
 	}
 	return windowsmdm.FleetEnrollmentAccount(sid)
-}
-
-func (s *WindowsSystem) MDMEnrollmentOnSystem() (bool, error) {
-	_, onSystem, err := windowsmdm.FleetEnrollmentAccount(fleet.WindowsSystemAccountSID)
-	return onSystem, err
 }
 
 // EnrollMDMAsSetupAccount starts fleetd's MDMEnrollCommand as the setup account, logged on as a batch job: no session, no
