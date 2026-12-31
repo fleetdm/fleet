@@ -1887,22 +1887,25 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{uuid.NewString()}, unenrolledCmd))
 	assert.False(t, commandExists(unenrolledCmd.CommandUUID))
 
-	// MDMWindowsInsertCommandForHostUnlessPending also skips a host whose latest enrollment has the same target unacknowledged
-	queuedUnlessPending := func(hostUUID, targetLocURI string) bool {
-		pendingCmd := &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: targetLocURI}
+	// MDMWindowsInsertCommandForHostUnlessPending also skips a host whose latest enrollment has the same command unacknowledged
+	queuedUnlessPending := func(hostUUID, rawCommandFormat string) bool {
+		pendingCmd := newCmd()
+		pendingCmd.RawCommand = fmt.Appendf(nil, rawCommandFormat, pendingCmd.CommandUUID)
 		require.NoError(t, ds.MDMWindowsInsertCommandForHostUnlessPending(ctx, hostUUID, pendingCmd))
 		return commandExists(pendingCmd.CommandUUID)
 	}
-	assert.False(t, queuedUnlessPending(uuid.NewString(), "./other/uri"), "no enrollment")
-	assert.False(t, queuedUnlessPending(d2.HostUUID, "./test/uri"), "same target pending")
-	assert.True(t, queuedUnlessPending(d2.HostUUID, "./other/uri"), "only another target pending")
+	const withCmdID = "<Exec><CmdID>%s</CmdID></Exec>"
+	assert.False(t, queuedUnlessPending(uuid.NewString(), withCmdID), "no enrollment")
+	assert.True(t, queuedUnlessPending(d2.HostUUID, withCmdID), "only other commands pending")
+	assert.False(t, queuedUnlessPending(d2.HostUUID, withCmdID), "same command pending under another UUID")
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE windows_mdm_command_queue SET acked_at = NOW(6) WHERE enrollment_id IN (?, ?)`, d2ID, d3ID)
+		_, err := q.ExecContext(ctx, `UPDATE windows_mdm_command_queue SET acked_at = NOW(6) WHERE enrollment_id = ?`, d2ID)
 		return err
 	})
-	assert.True(t, queuedUnlessPending(d2.HostUUID, "./other/uri"), "previous one acknowledged")
-	assert.True(t, queuedUnlessPending(d1.HostUUID, "./test/uri"), "pending only on an older enrollment")
-	requirePendingCounts([]pendingCount{{"d1", d1ID, 3}, {"d2", d2ID, 1}, {"d3", d3ID, 1}})
+	assert.True(t, queuedUnlessPending(d2.HostUUID, withCmdID), "previous one acknowledged")
+	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, newEnrollment(uuid.NewString(), d2.HostUUID)))
+	assert.True(t, queuedUnlessPending(d2.HostUUID, withCmdID), "pending only on an older enrollment")
+	requirePendingCounts([]pendingCount{{"d2", d2ID, 1}})
 }
 
 // insertWindowsMDMCommandForEnrollments creates cmd and queues it for each of the given enrollments.

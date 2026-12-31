@@ -2866,7 +2866,7 @@ type Datastore interface {
 	// for each device.
 	MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUIDs []string, cmd *MDMWindowsCommand) error
 
-	// MDMWindowsInsertCommandForHostUnlessPending queues a command for the host, unless one with the same target is still unacknowledged.
+	// MDMWindowsInsertCommandForHostUnlessPending queues a command for the host, unless the same command is still unacknowledged.
 	MDMWindowsInsertCommandForHostUnlessPending(ctx context.Context, hostUUID string, cmd *MDMWindowsCommand) error
 
 	// MDMWindowsInsertCommandForHostUUIDs is a fire-and-forget enqueue of a single command to multiple hosts identified by UUID.

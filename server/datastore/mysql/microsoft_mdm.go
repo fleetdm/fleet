@@ -1314,8 +1314,8 @@ func (ds *Datastore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, ho
 	})
 }
 
-// MDMWindowsInsertCommandForHostUnlessPending queues cmd for the host's latest enrollment, unless that enrollment still has an
-// unacknowledged command with the same target.
+// MDMWindowsInsertCommandForHostUnlessPending queues cmd for the host's latest enrollment, unless that enrollment still has the same
+// command unacknowledged. Commands are compared without their UUID, which is new on every send.
 func (ds *Datastore) MDMWindowsInsertCommandForHostUnlessPending(ctx context.Context, hostUUID string, cmd *fleet.MDMWindowsCommand) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, tx, []string{hostUUID})
@@ -1328,10 +1328,11 @@ func (ds *Datastore) MDMWindowsInsertCommandForHostUnlessPending(ctx context.Con
 		const pendingStmt = `SELECT EXISTS (
 			SELECT 1 FROM windows_mdm_command_queue wmcq
 			JOIN windows_mdm_commands wmc ON wmc.command_uuid = wmcq.command_uuid
-			WHERE wmcq.enrollment_id = ? AND wmcq.acked_at IS NULL AND wmc.target_loc_uri = ?)`
+			WHERE wmcq.enrollment_id = ? AND wmcq.acked_at IS NULL
+				AND REPLACE(wmc.raw_command, wmc.command_uuid, '') = REPLACE(?, ?, ''))`
 		var pending bool
-		if err := sqlx.GetContext(ctx, tx, &pending, pendingStmt, enrollmentIDs[0], cmd.TargetLocURI); err != nil {
-			return ctxerr.Wrap(ctx, err, "checking for a pending command with the same target")
+		if err := sqlx.GetContext(ctx, tx, &pending, pendingStmt, enrollmentIDs[0], string(cmd.RawCommand), cmd.CommandUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "checking for the same command pending")
 		}
 		if pending {
 			return nil
