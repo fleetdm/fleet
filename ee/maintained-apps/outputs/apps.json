@@ -5588,6 +5588,13 @@
       "description": "LaunchBar is a productivity tool."
     },
     {
+      "name": "Lenovo Commercial Vantage",
+      "slug": "lenovo-commercial-vantage/windows",
+      "platform": "windows",
+      "unique_identifier": "Lenovo Commercial Vantage",
+      "description": "Lenovo Commercial Vantage is an app for managing hardware settings and installing driver, BIOS, and firmware updates on Lenovo computers."
+    },
+    {
       "name": "Lenovo Dock Manager",
       "slug": "lenovo-dock-manager/windows",
       "platform": "windows",
