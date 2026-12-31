@@ -4,6 +4,8 @@ package dataflatten
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestPlist is testing a very simple plist case. Most of the more complex testing is in the spec files.
@@ -81,4 +83,40 @@ func TestNestedPlists(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlistValueTypes(t *testing.T) {
+	t.Parallel()
+
+	xmlPlist := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+	<key>date</key><date>2026-01-02T03:04:05Z</date>
+	<key>real</key><real>1.5</real>
+	<key>int</key><integer>-5</integer>
+	<key>data</key><data>aGk=</data>
+	<key>bool</key><true/>
+</dict></plist>`)
+	rows, err := Plist(xmlPlist)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.StringPath("/")] = r.Value
+	}
+	require.Equal(t, map[string]string{
+		"date": "1767323045", "real": "1.5", "int": "-5", "data": "hi", "bool": "true",
+	}, got)
+
+	// Binary plist {"a": UID(7)}; UIDs come from NSKeyedArchiver plists.
+	uidPlist := []byte("bplist00" +
+		"\xd1\x01\x02" + // obj 0: dict, key ref 1, value ref 2
+		"\x51a" + // obj 1: "a"
+		"\x80\x07" + // obj 2: UID 7
+		"\x08\x0b\x0d" + // offset table
+		"\x00\x00\x00\x00\x00\x00\x01\x01" + // trailer: offset size 1, ref size 1
+		"\x00\x00\x00\x00\x00\x00\x00\x03" + // 3 objects
+		"\x00\x00\x00\x00\x00\x00\x00\x00" + // root object 0
+		"\x00\x00\x00\x00\x00\x00\x00\x0f") // offset table at 15
+	rows, err = Plist(uidPlist)
+	require.NoError(t, err)
+	require.Equal(t, []Row{{Path: []string{"a"}, Value: "7"}}, rows)
 }

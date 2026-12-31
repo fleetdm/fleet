@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.25.8",
+      "version": "2.26.9",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Windscribe' AND publisher = 'Windscribe Limited';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Windscribe' AND publisher = 'Windscribe Limited' AND version_compare(version, '2.25.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Windscribe' AND publisher = 'Windscribe Limited' AND version_compare(version, '2.26.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'windscribe.exe');"
       },
-      "installer_url": "https://github.com/Windscribe/Desktop-App/releases/download/v2.25.8/Windscribe_2.25.8_amd64.exe",
+      "installer_url": "https://github.com/Windscribe/Desktop-App/releases/download/v2.26.9/Windscribe_2.26.9_amd64.exe",
       "install_script_ref": "826a3851",
       "uninstall_script_ref": "8b1326c5",
-      "sha256": "4326759d453e321cca38aa16aadbddbafa9e18215c29936f7d3ce8d6ae84debc",
+      "sha256": "1acb21f4e458d455fddbefcb2f5eeb7469290d42e2cfe2640a6efa9af09cb362",
       "default_categories": [
         "Security"
       ]

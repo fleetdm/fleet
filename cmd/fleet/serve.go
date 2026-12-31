@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/profilevalidation"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/acl/acmeacl"
@@ -49,12 +50,14 @@ import (
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	activity_bootstrap "github.com/fleetdm/fleet/v4/server/activity/bootstrap"
 	"github.com/fleetdm/fleet/v4/server/agentws"
+	"github.com/fleetdm/fleet/v4/server/aiprofilegenerator"
 	apiendpoints "github.com/fleetdm/fleet/v4/server/api_endpoints"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/chart"
 	chart_api "github.com/fleetdm/fleet/v4/server/chart/api"
 	chart_bootstrap "github.com/fleetdm/fleet/v4/server/chart/bootstrap"
 	configpkg "github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	licensectx "github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/datastore/azure"
@@ -408,21 +411,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	geoIP := initGeoIP(cmd.Context(), config, logger)
 
-	if config.MDM.EnableCustomOSUpdatesAndFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomOSUpdatesAndFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom OS updates and FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomDiskEncryption && !license.IsPremium() {
-		config.MDM.EnableCustomDiskEncryption = false
-		logger.WarnContext(cmd.Context(), "Disabling custom disk encryption management because Fleet Premium license is not present")
-	}
-
 	apple_mdm.SetMachineInfoVerification(config.MDM.AppleMachineInfoVerify)
 	if !apple_mdm.MachineInfoVerificationEnabled() {
 		logger.WarnContext(cmd.Context(), "Apple MDM MachineInfo (deviceinfo) signature verification is disabled via "+
@@ -445,45 +433,47 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	mdmPushService := initAppleMDMPushService(mdmStorage, config.MDM.AppleAPNsPushExpiration, logger)
 	mds.WithPusher(mdmPushService)
 
-	// reconcile Apple MDM and Business Manager configuration with the database
-	reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), config, ds, logger, initFatal)
-	reconcileAppleMDMABMAssets(context.Background(), config, ds, logger, initFatal)
+	// For startup reads whose result is written back: a lagging replica would
+	// make us overwrite newer data on the primary.
+	primaryCtx := ctxdb.RequirePrimary(context.Background(), true)
 
-	appCfg, err := ds.AppConfig(context.Background())
+	// reconcile Apple MDM and Business Manager configuration with the database
+	reconcileAppleMDMAPNsAndSCEPAssets(primaryCtx, config, ds, logger, initFatal)
+	reconcileAppleMDMABMAssets(primaryCtx, config, ds, logger, initFatal)
+
+	appCfg, err := ds.AppConfig(primaryCtx) // nolint:nilaway // serve exits before this when initRedis returns a nil ds
 	if err != nil {
 		initFatal(err, "loading app config")
 	}
 
 	appCfg.MDM.EnabledAndConfigured = false
 	appCfg.MDM.AppleBMEnabledAndConfigured = false
-	if len(config.Server.PrivateKey) > 0 {
-		appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
-			fleet.MDMAssetCACert,
-			fleet.MDMAssetCAKey,
-			fleet.MDMAssetAPNSKey,
-			fleet.MDMAssetAPNSCert,
-		})
-		if err != nil {
-			initFatal(err, "loading MDM assets from database")
-		}
+	appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
+		fleet.MDMAssetCACert,
+		fleet.MDMAssetCAKey,
+		fleet.MDMAssetAPNSKey,
+		fleet.MDMAssetAPNSCert,
+	})
+	if err != nil {
+		initFatal(err, "loading MDM assets from database")
+	}
 
-		var appleBMCerts bool
-		appleBMCerts, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
-			fleet.MDMAssetABMCert,
-			fleet.MDMAssetABMKey,
-		})
+	var appleBMCerts bool
+	appleBMCerts, err = checkMDMAssetsExist(primaryCtx, ds, []fleet.MDMAssetName{
+		fleet.MDMAssetABMCert,
+		fleet.MDMAssetABMKey,
+	})
+	if err != nil {
+		initFatal(err, "loading MDM ABM assets from database")
+	}
+	if appleBMCerts {
+		// the ABM certs are there, check if a token exists and if so, apple
+		// BM is enabled and configured.
+		count, err := ds.GetABMTokenCount(primaryCtx)
 		if err != nil {
-			initFatal(err, "loading MDM ABM assets from database")
+			initFatal(err, "loading MDM ABM token from database")
 		}
-		if appleBMCerts {
-			// the ABM certs are there, check if a token exists and if so, apple
-			// BM is enabled and configured.
-			count, err := ds.GetABMTokenCount(context.Background())
-			if err != nil {
-				initFatal(err, "loading MDM ABM token from database")
-			}
-			appCfg.MDM.AppleBMEnabledAndConfigured = count > 0
-		}
+		appCfg.MDM.AppleBMEnabledAndConfigured = count > 0
 	}
 	if appCfg.MDM.EnabledAndConfigured {
 		logger.InfoContext(cmd.Context(), "Apple MDM enabled")
@@ -568,7 +558,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		logger,
 		ds,
 		config.License.Key,
-		config.Server.PrivateKey,
 		ds,
 		func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
 			return svc.NewActivity(ctx, user, activity)
@@ -748,6 +737,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner)
 	// Inject the ACME service module into the main service
 	svc.SetACMEService(acmeSvc)
+	svc.SetAIProfileGenerator(aiprofilegenerator.New(llm.New, logger.With("component", "ai-profile-generator")))
 
 	// Bootstrap chart bounded context
 	chartSvc, chartRoutes := createChartBoundedContext(dbConns, svc, logger)
@@ -877,7 +867,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	cspEV := os.Getenv("FLEET_SERVER_ENABLE_CSP")
 	serveCSP := cspEV == "1" || cspEV == "true"
 
-	mcpConn := service.NewMCPConn()
+	internalConn := service.NewInternalConn()
 	var apiHandler, frontendHandler, endUserEnrollOTAHandler, endUserEnrollNextStepsHandler http.Handler
 	{
 		frontendHandler = service.PrometheusMetricsHandler(
@@ -898,7 +888,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if agentWSHub != nil {
 			extra = append(extra, service.WithAgentWSHub(agentWSHub))
 		}
-		extra = append(extra, service.WithMCPConn(mcpConn))
+		extra = append(extra, service.WithInternalConn(internalConn))
 
 		apiHandler, err = service.MakeHandler(svc, config, httpLogger, limiterStore, redisPool, carveStore,
 			service.FeatureRoutes(android_service.GetRoutes(svc, eeAndroidSvc), activityRoutes, notificationsRoutes, acmeRoutes, chartRoutes), extra...)
@@ -929,16 +919,22 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// Pass in a closure to run the fleetctl command, so that the service layer
 			// doesn't need to import the CLI package.
 			// When Primo mode is enabled, skip the starter library.
-			var applyStarterLibrary func(ctx context.Context, serverURL, token string) error
+			var applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error
 			if config.Partnerships.EnablePrimo {
-				applyStarterLibrary = func(ctx context.Context, _, _ string) error {
+				applyStarterLibrary = func(ctx context.Context, _, _, _ string) error {
 					logger.DebugContext(ctx, "Skipping starter library application in Primo mode")
 					return nil
 				}
 			} else {
-				applyStarterLibrary = func(ctx context.Context, serverURL, token string) error {
-					return service.ApplyStarterLibrary(ctx, serverURL, token, logger, func(args []string) error {
-						_, err := fleetctl.RunApp(args)
+				applyStarterLibrary = func(ctx context.Context, orgName, serverURL, token string) error {
+					return service.ApplyStarterLibrary(ctx, service.StarterLibraryOptions{
+						Address:   service.InternalBaseURL + config.Server.URLPrefix,
+						Token:     token,
+						ServerURL: serverURL,
+						OrgName:   orgName,
+						Premium:   license.IsPremium(),
+					}, logger, func(args []string) error {
+						_, err := fleetctl.RunApp(args, service.WithDialContext(internalConn.DialContext))
 						return err
 					})
 				}
@@ -1001,77 +997,75 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	rootMux.Handle("/version", service.PrometheusMetricsHandler("version", otelmw.WrapHandler(service.RemovedRootPathHandler("/version", httpLogger), "/version", config)))
 	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP, frontendHandler), config)))
 
-	if len(config.Server.PrivateKey) > 0 {
-		mdmStorage.SetNewActivityFunc(svc.NewActivity)
-		commander := apple_mdm.NewMDMAppleCommander(mdmStorage, mdmPushService)
-		ddmService := service.NewMDMAppleDDMService(ds, logger)
-		getTokenService := service.NewMDMAppleGetTokenService(ds, logger)
-		vppInstaller := svc.(fleet.AppleMDMVPPInstaller)
-		mdmCheckinAndCommandService := service.NewMDMAppleCheckinAndCommandService(
-			ds,
-			commander,
-			vppInstaller,
-			license.IsPremium(),
-			logger,
-			redis_key_value.New(redisPool),
-			svc.NewActivity,
-			config.Activity.FleetInitiatedReleasePerMinute > 0,
-			notificationsSvc,
-			config.MDM.AppleCommandCleanupShortRetention,
-		)
+	mdmStorage.SetNewActivityFunc(svc.NewActivity)
+	commander := apple_mdm.NewMDMAppleCommander(mdmStorage, mdmPushService)
+	ddmService := service.NewMDMAppleDDMService(ds, logger)
+	getTokenService := service.NewMDMAppleGetTokenService(ds, logger)
+	vppInstaller := svc.(fleet.AppleMDMVPPInstaller)
+	mdmCheckinAndCommandService := service.NewMDMAppleCheckinAndCommandService(
+		ds,
+		commander,
+		vppInstaller,
+		license.IsPremium(),
+		logger,
+		redis_key_value.New(redisPool),
+		svc.NewActivity,
+		config.Activity.FleetInitiatedReleasePerMinute > 0,
+		notificationsSvc,
+		config.MDM.AppleCommandCleanupShortRetention,
+	)
 
-		mdmCheckinAndCommandService.RegisterResultsHandler("InstalledApplicationList", service.NewInstalledApplicationListResultsHandler(ds, commander, logger, config.Server.VPPVerifyTimeout, config.Server.VPPVerifyRequestDelay, svc.NewActivity))
-		mdmCheckinAndCommandService.RegisterResultsHandler(fleet.DeviceLocationCmdName, service.NewDeviceLocationResultsHandler(ds, commander, logger))
-		mdmCheckinAndCommandService.RegisterResultsHandler(fleet.SetRecoveryLockCmdName, service.NewSetRecoveryLockResultsHandler(ds, logger, commander))
-		mdmCheckinAndCommandService.RegisterResultsHandler(fleet.VerifyRecoveryLockCmdName, service.NewVerifyRecoveryLockResultsHandler(ds, logger, commander, svc.NewActivity))
+	mdmCheckinAndCommandService.RegisterResultsHandler("InstalledApplicationList", service.NewInstalledApplicationListResultsHandler(ds, commander, logger, config.Server.VPPVerifyTimeout, config.Server.VPPVerifyRequestDelay, svc.NewActivity))
+	mdmCheckinAndCommandService.RegisterResultsHandler(fleet.DeviceLocationCmdName, service.NewDeviceLocationResultsHandler(ds, commander, logger))
+	mdmCheckinAndCommandService.RegisterResultsHandler(fleet.SetRecoveryLockCmdName, service.NewSetRecoveryLockResultsHandler(ds, logger, commander))
+	mdmCheckinAndCommandService.RegisterResultsHandler(fleet.VerifyRecoveryLockCmdName, service.NewVerifyRecoveryLockResultsHandler(ds, logger, commander, svc.NewActivity))
 
-		hasSCEPChallenge, err := checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{fleet.MDMAssetSCEPChallenge})
+	hasSCEPChallenge, err := checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{fleet.MDMAssetSCEPChallenge})
+	if err != nil {
+		initFatal(err, "checking SCEP challenge in database")
+	}
+	if !hasSCEPChallenge {
+		scepChallenge := config.MDM.AppleSCEPChallenge
+		if scepChallenge == "" {
+			scepChallenge = uuid.NewString()
+		}
+
+		err = ds.InsertMDMConfigAssets(context.Background(), []fleet.MDMConfigAsset{
+			{Name: fleet.MDMAssetSCEPChallenge, Value: []byte(scepChallenge)},
+		}, nil)
 		if err != nil {
-			initFatal(err, "checking SCEP challenge in database")
-		}
-		if !hasSCEPChallenge {
-			scepChallenge := config.MDM.AppleSCEPChallenge
-			if scepChallenge == "" {
-				scepChallenge = uuid.NewString()
+			// duplicate key errors mean that we already
+			// have a value for those keys in the
+			// database, fail to initalize on other
+			// cases.
+			if !mysql.IsDuplicate(err) {
+				initFatal(err, "inserting SCEP challenge")
 			}
 
-			err = ds.InsertMDMConfigAssets(context.Background(), []fleet.MDMConfigAsset{
-				{Name: fleet.MDMAssetSCEPChallenge, Value: []byte(scepChallenge)},
-			}, nil)
-			if err != nil {
-				// duplicate key errors mean that we already
-				// have a value for those keys in the
-				// database, fail to initalize on other
-				// cases.
-				if !mysql.IsDuplicate(err) {
-					initFatal(err, "inserting SCEP challenge")
-				}
-
-				logger.WarnContext(ctx,
-					"Your server already has stored a SCEP challenge. Fleet will ignore this value provided via environment variables when this happens.")
-			}
+			logger.WarnContext(ctx,
+				"Your server already has stored a SCEP challenge. Fleet will ignore this value provided via environment variables when this happens.")
 		}
-		if appCfg.MDM.EnabledAndConfigured {
-			// after the SCEP challenge is stored, since legacy migration profiles are checked against it
-			checkSilentMigrationEnrollmentProfile(ctx, ds, logger)
-		}
-		if err := service.RegisterAppleMDMProtocolServices(
-			rootMux,
-			config.MDM,
-			mdmStorage,
-			scepStorage,
-			logger,
-			mdmCheckinAndCommandService,
-			ddmService,
-			commander,
-			getTokenService,
-			appCfg.ServerSettings.ServerURL,
-			config,
-			svc,
-			ds,
-		); err != nil {
-			initFatal(err, "setup mdm apple services")
-		}
+	}
+	if appCfg.MDM.EnabledAndConfigured {
+		// after the SCEP challenge is stored, since legacy migration profiles are checked against it
+		checkSilentMigrationEnrollmentProfile(ctx, ds, logger)
+	}
+	if err := service.RegisterAppleMDMProtocolServices(
+		rootMux,
+		config.MDM,
+		mdmStorage,
+		scepStorage,
+		logger,
+		mdmCheckinAndCommandService,
+		ddmService,
+		commander,
+		getTokenService,
+		appCfg.ServerSettings.ServerURL,
+		config,
+		svc,
+		ds,
+	); err != nil {
+		initFatal(err, "setup mdm apple services")
 	}
 
 	if license.IsPremium() {
@@ -1082,32 +1076,26 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if err = scim.RegisterSCIM(rootMux, ds, svc, logger, &config); err != nil {
 			initFatal(err, "setup SCIM")
 		}
-		// Host identify and conditional access SCEP feature only works if a private key has been set up
-		if len(config.Server.PrivateKey) > 0 {
-			hostIdentitySCEPDepot, err := mds.NewHostIdentitySCEPDepot(logger.With("component", "host-id-scep-depot"), &config)
-			if err != nil {
-				initFatal(err, "setup host identity SCEP depot")
-			}
-			if err = hostidentity.RegisterSCEP(rootMux, hostIdentitySCEPDepot, ds, logger, &config); err != nil {
-				initFatal(err, "setup host identity SCEP")
-			}
+		hostIdentitySCEPDepot, err := mds.NewHostIdentitySCEPDepot(logger.With("component", "host-id-scep-depot"), &config)
+		if err != nil {
+			initFatal(err, "setup host identity SCEP depot")
+		}
+		if err = hostidentity.RegisterSCEP(rootMux, hostIdentitySCEPDepot, ds, logger, &config); err != nil {
+			initFatal(err, "setup host identity SCEP")
+		}
 
-			// Conditional Access SCEP
-			condAccessSCEPDepot, err := mds.NewConditionalAccessSCEPDepot(logger.With("component", "conditional-access-scep-depot"), &config)
-			if err != nil {
-				initFatal(err, "setup conditional access SCEP depot")
-			}
-			if err = condaccess.RegisterSCEP(ctx, rootMux, condAccessSCEPDepot, ds, logger, &config); err != nil {
-				initFatal(err, "setup conditional access SCEP")
-			}
+		// Conditional Access SCEP
+		condAccessSCEPDepot, err := mds.NewConditionalAccessSCEPDepot(logger.With("component", "conditional-access-scep-depot"), &config)
+		if err != nil {
+			initFatal(err, "setup conditional access SCEP depot")
+		}
+		if err = condaccess.RegisterSCEP(ctx, rootMux, condAccessSCEPDepot, ds, logger, &config); err != nil {
+			initFatal(err, "setup conditional access SCEP")
+		}
 
-			// Conditional Access IdP (Okta)
-			if err = condaccess.RegisterIdP(rootMux, ds, logger, &config, limiterStore); err != nil {
-				initFatal(err, "setup conditional access IdP")
-			}
-		} else {
-			logger.WarnContext(ctx,
-				"Host identity and conditional access SCEP is not available because no server private key has been set up.")
+		// Conditional Access IdP (Okta)
+		if err = condaccess.RegisterIdP(rootMux, ds, logger, &config, limiterStore); err != nil {
+			initFatal(err, "setup conditional access IdP")
 		}
 	}
 
@@ -1198,7 +1186,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	if liveQueryRestPeriod > srv.WriteTimeout {
 		srv.WriteTimeout = liveQueryRestPeriod
 	}
-	mcpConn.Start(ctx, rootMux)
+	internalConn.Start(ctx, rootMux)
 	srv.SetKeepAlivesEnabled(config.Server.Keepalive)
 	errs := make(chan error, 2)
 	go func() {
@@ -1257,8 +1245,8 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 				agentWSHub.Shutdown()
 			}
 			err := srv.Shutdown(ctx)
-			if mcpErr := mcpConn.Shutdown(ctx); mcpErr != nil {
-				logger.ErrorContext(ctx, "failed to shut down the embedded MCP connection", "err", mcpErr)
+			if connErr := internalConn.Shutdown(ctx); connErr != nil {
+				logger.ErrorContext(ctx, "failed to shut down the internal API connection", "err", connErr)
 			}
 			return err
 		}()
@@ -1532,7 +1520,7 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 func initLicense(config *configpkg.FleetConfig, devLicense, devExpiredLicense bool) (*fleet.LicenseInfo, error) {
 	if devLicense {
 		// This license key is valid for development only
-		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxNzk4NTk3MDU1LCJzdWIiOiJkZXZlbG9wbWVudCIsImRldmljZXMiOjEwMDAsIm5vdGUiOiJmb3IgZGV2ZWxvcG1lbnQgb25seSIsInRpZXIiOiJwcmVtaXVtIiwiaWF0IjoxNzgyODI5MDU1fQ.SCwrVBV3fIb7JSS5tOLx0EmlyS6m20h34C9WOW1RqlLf009gEldWk2eO3ma8caW5_te4aEbjcvTBDeIkvM7NIA"
+		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxODMwMjk3NjAwLCJzdWIiOiJkZXZlbG9wbWVudCIsImRldmljZXMiOjEwMDAsIm5vdGUiOiJmb3IgZGV2ZWxvcG1lbnQgb25seSIsInRpZXIiOiJwcmVtaXVtIiwibm90ZWwiOmZhbHNlLCJpYXQiOjE3OTg2NTM5MTF9.W7lhG7pTMORkLrEezINBFlvOdwUOu0_-XjEbXuQMc17sibKFdTERrB2oOD-XdqsI6lSEqorzN6OrCPPYfy_X7w" // nolint:nilaway // config is the address of a struct value, never nil
 	} else if devExpiredLicense {
 		// An expired license key
 		config.License.Key = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJGbGVldCBEZXZpY2UgTWFuYWdlbWVudCBJbmMuIiwiZXhwIjoxNjI5NzYzMjAwLCJzdWIiOiJEZXYgbGljZW5zZSAoZXhwaXJlZCkiLCJkZXZpY2VzIjo1MDAwMDAsIm5vdGUiOiJUaGlzIGxpY2Vuc2UgaXMgdXNlZCB0byBmb3IgZGV2ZWxvcG1lbnQgcHVycG9zZXMuIiwidGllciI6ImJhc2ljIiwiaWF0IjoxNjI5OTA0NzMyfQ.AOppRkl1Mlc_dYKH9zwRqaTcL0_bQzs7RM3WSmxd3PeCH9CxJREfXma8gm0Iand6uIWw8gHq5Dn0Ivtv80xKvQ"
@@ -1580,6 +1568,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
@@ -1599,6 +1589,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS12
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,

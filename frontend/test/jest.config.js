@@ -37,6 +37,8 @@ const esModules = [
   "zwitch",
   "longest-streak",
   "uuid",
+  "@tanstack/react-table",
+  "@tanstack/table-core",
 ].join("|");
 
 const config = {

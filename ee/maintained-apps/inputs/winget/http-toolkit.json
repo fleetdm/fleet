@@ -1,0 +1,14 @@
+{
+  "name": "HTTP Toolkit",
+  "slug": "http-toolkit/windows",
+  "package_identifier": "HTTPToolKit.HTTPToolKit",
+  "unique_identifier": "HTTP Toolkit",
+  "fuzzy_match_name": true,
+  "exists_query": "SELECT 1 FROM programs WHERE name LIKE 'HTTP Toolkit %';",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/http-toolkit_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/http-toolkit_uninstall.ps1",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "user",
+  "default_categories": ["Developer tools"]
+}

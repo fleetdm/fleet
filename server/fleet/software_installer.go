@@ -57,6 +57,12 @@ type SoftwareInstallDetails struct {
 	AppOpenQuery string `json:"-" db:"app_open_query"`
 	// OverridePreInstallQuery means the install needs to use AppOpenQuery as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+
+	// VPPAppTeamID is set for a Microsoft Store install, whose scripts need SubstituteStoreVariables with AppStoreID
+	// and PackageFamilyName before delivery.
+	VPPAppTeamID      *uint  `json:"-" db:"vpp_app_team_id"`
+	AppStoreID        string `json:"-" db:"app_store_id"`
+	PackageFamilyName string `json:"-" db:"package_family_name"`
 }
 
 type SoftwareInstallerURL struct {
@@ -602,6 +608,12 @@ type HostSoftwareInstallerResult struct {
 	PatchDeadline bool `json:"-" db:"patch_deadline"`
 	// OverridePreInstallQuery means this install needs to use the app open query as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+	// VPPAppTeamID is the Microsoft Store app version (vpp_apps_teams row) for a Microsoft Store install, else nil.
+	VPPAppTeamID *uint `json:"-" db:"vpp_app_team_id"`
+	// AppStoreID is the Microsoft Store ID of a Microsoft Store install, or nil when not one or the version was deleted.
+	AppStoreID *string `json:"-" db:"app_store_id"`
+	// VersionName is the Microsoft Store app version's name, or nil when not one or the version was deleted.
+	VersionName *string `json:"-" db:"version_name"`
 }
 
 const (
@@ -1056,9 +1068,11 @@ type AutomaticInstallPolicy struct {
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
 	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
 	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
@@ -1164,23 +1178,21 @@ type SoftwarePackageSpec struct {
 	AlwaysDownload bool `json:"always_download"`
 }
 
-func (spec SoftwarePackageSpec) ResolveSoftwarePackagePaths(baseDir string) SoftwarePackageSpec {
-	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
-	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
-	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
-	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
-
-	return spec
+// ResolveSoftwarePackagePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec SoftwarePackageSpec) ResolveSoftwarePackagePaths(resolve func(string) (string, error)) (SoftwarePackageSpec, error) {
+	err := resolveAssetPaths(resolve, &spec.PreInstallQuery, &spec.InstallScript, &spec.PostInstallScript, &spec.UninstallScript,
+		&spec.Icon, &spec.Configuration)
+	return spec, err
 }
 
-func resolveApplyRelativePath(baseDir string, path string) string {
-	if path != "" && baseDir != "" && !filepath.IsAbs(path) {
-		return filepath.Join(baseDir, path)
+func resolveAssetPaths(resolve func(string) (string, error), assets ...*TeamSpecSoftwareAsset) error {
+	for _, asset := range assets {
+		var err error
+		if asset.Path, err = resolve(asset.Path); err != nil {
+			return err
+		}
 	}
-
-	return path
+	return nil
 }
 
 type MaintainedAppSpec struct {
@@ -1221,14 +1233,11 @@ func (spec MaintainedAppSpec) ToSoftwarePackageSpec() SoftwarePackageSpec {
 	}
 }
 
-func (spec MaintainedAppSpec) ResolveSoftwarePackagePaths(baseDir string) MaintainedAppSpec {
-	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
-	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
-	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
-	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-
-	return spec
+// ResolveSoftwarePackagePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec MaintainedAppSpec) ResolveSoftwarePackagePaths(resolve func(string) (string, error)) (MaintainedAppSpec, error) {
+	err := resolveAssetPaths(resolve, &spec.PreInstallQuery, &spec.InstallScript, &spec.PostInstallScript, &spec.UninstallScript,
+		&spec.Icon)
+	return spec, err
 }
 
 type SoftwareSpec struct {
@@ -1269,6 +1278,7 @@ type HostSoftwareInstalledVersion struct {
 	Release          string     `json:"release,omitempty" db:"release"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
+	LastInstalledAt  *time.Time `json:"-" db:"last_installed_at"`
 
 	Vulnerabilities      []string                   `json:"vulnerabilities" db:"vulnerabilities"`
 	InstalledPaths       []string                   `json:"installed_paths"`
@@ -1281,10 +1291,12 @@ func (hsv *HostSoftwareInstalledVersion) MarshalJSON() ([]byte, error) {
 	type Alias HostSoftwareInstalledVersion
 	return json.Marshal(&struct {
 		*Alias
-		LastOpenedAt any `json:"last_opened_at,omitempty"`
+		LastOpenedAt    any `json:"last_opened_at,omitempty"`
+		LastInstalledAt any `json:"last_installed_at"`
 	}{
-		Alias:        (*Alias)(hsv),
-		LastOpenedAt: marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
+		Alias:           (*Alias)(hsv),
+		LastOpenedAt:    marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
+		LastInstalledAt: marshalLastInstalledAt(hsv.LastInstalledAt),
 	})
 }
 
@@ -1294,7 +1306,8 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 	type Alias HostSoftwareInstalledVersion
 	aux := &struct {
 		*Alias
-		LastOpenedAt json.RawMessage `json:"last_opened_at"`
+		LastOpenedAt    json.RawMessage `json:"last_opened_at"`
+		LastInstalledAt json.RawMessage `json:"last_installed_at"`
 	}{
 		Alias: (*Alias)(hsv),
 	}
@@ -1302,7 +1315,10 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	var err error
-	hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt)
+	if hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
+		return err
+	}
+	hsv.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 

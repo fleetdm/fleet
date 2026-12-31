@@ -84,9 +84,6 @@ func (svc *Service) SubmitBitLockerPIN(ctx context.Context, host *fleet.Host, pi
 		return notNeeded
 	}
 
-	if svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "internal error: missing server private key")
-	}
 	encryptedPIN, err := mdm.EncryptAndEncode(pin, svc.config.Server.PrivateKey)
 	if err != nil {
 		// Deliberately not wrapping the underlying error into a user-facing message: it can echo the input.
@@ -138,10 +135,6 @@ func (svc *Service) GetBitLockerPINForHost(ctx context.Context) (string, string,
 	host, ok := hostctx.FromContext(ctx)
 	if !ok {
 		return "", "", ctxerr.Wrap(ctx, fleet.NewAuthRequiredError("internal error: missing host from request context"))
-	}
-
-	if svc.config.Server.PrivateKey == "" {
-		return "", "", ctxerr.New(ctx, "internal error: missing server private key")
 	}
 
 	encryptedPIN, requestUUID, err := svc.ds.TakeBitLockerPINRequest(ctx, host)

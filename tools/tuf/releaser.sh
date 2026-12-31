@@ -7,14 +7,14 @@
 set -e
 
 clean_up () {
+    local status=$?; set +e # Keep the release's status, and attempt every removal even if one fails.
     echo "Cleaning up directories..."
 
     # Make sure (best effort) to remove the keys after we are done.
     rm -rf "$KEYS_DIRECTORY"
     rm -rf "$ARTIFACTS_DOWNLOAD_DIRECTORY"
     rm -rf "$GO_TOOLS_DIRECTORY"
-    ARG=$?
-    exit $ARG
+    exit $status
 }
 
 setup () {
@@ -53,7 +53,7 @@ setup () {
     # Passphrases need to be exported for use by `fleetctl updates` commands.
     #
 
-    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
+    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]] || [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
         FLEET_TARGETS_PASSPHRASE=$(op read "op://$TARGETS_PASSPHRASE_1PASSWORD_PATH")
         export FLEET_TARGETS_PASSPHRASE
         FLEET_SNAPSHOT_PASSPHRASE=$(op read "op://$SNAPSHOT_PASSPHRASE_1PASSWORD_PATH")
@@ -173,8 +173,25 @@ promote_edge_to_stable () {
     fi
 }
 
+# Prints the commit a full ref (refs/tags/... or refs/heads/...) points to, used to pin downloads to that commit's build.
+# Fails if the local ref doesn't match origin's, so that a stale checkout can't select a superseded build.
+resolve_commit () {
+    local ref=$1 local_sha remote_sha
+    if ! local_sha=$(git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify --quiet "$ref"); then
+        echo "$ref isn't in $GIT_REPOSITORY_DIRECTORY, run 'git fetch origin $ref:$ref' first." >&2
+        return 1
+    fi
+    remote_sha=$(git -C "$GIT_REPOSITORY_DIRECTORY" ls-remote origin "$ref" | cut -f1)
+    if [[ "$local_sha" != "$remote_sha" ]]; then
+        echo "$ref is $local_sha in $GIT_REPOSITORY_DIRECTORY but '$remote_sha' in origin, they must match." >&2
+        return 1
+    fi
+    git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify "$ref^{commit}"
+}
+
 release_fleetd_to_edge () {
     echo "Releasing fleetd to edge..."
+    local commit
     ORBIT_TAG="orbit-v$VERSION"
     if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
         prompt "A tag will be pushed to trigger a Github Action to build desktop and orbit."
@@ -183,10 +200,12 @@ release_fleetd_to_edge () {
         git push origin "$ORBIT_TAG"
         popd
     fi
+    commit=$(resolve_commit "refs/tags/$ORBIT_TAG")
     DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY="$ARTIFACTS_DOWNLOAD_DIRECTORY/desktop"
     mkdir -p "$DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" desktop \
         --git-tag "$ORBIT_TAG" \
+        --git-commit "$commit" \
         --output-directory "$DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
         --retry
@@ -194,6 +213,7 @@ release_fleetd_to_edge () {
     mkdir -p "$ORBIT_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" orbit \
         --git-tag "$ORBIT_TAG" \
+        --git-commit "$commit" \
         --output-directory "$ORBIT_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
         --retry
@@ -236,6 +256,7 @@ create_fleetd_release_pr () {
 
 release_osqueryd_to_edge () {
     echo "Releasing osqueryd to edge..."
+    local commit
     BRANCH_NAME=release-osqueryd-v$VERSION
     if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
         prompt "A branch and PR for bumping the osquery version will be created."
@@ -252,10 +273,12 @@ release_osqueryd_to_edge () {
         gh pr create -f -B main -t "Release osqueryd $VERSION"
         popd
     fi
+    commit=$(resolve_commit "refs/heads/$BRANCH_NAME")
     OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY="$ARTIFACTS_DOWNLOAD_DIRECTORY/osqueryd"
     mkdir -p "$OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" osqueryd \
         --git-branch "$BRANCH_NAME" \
+        --git-commit "$commit" \
         --output-directory "$OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" \
         --github-api-token "$GITHUB_TOKEN" \
@@ -408,6 +431,8 @@ print_reminder () {
         :
     elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
         prompt "We don't have/use edge channel for swiftDialog, so (currently) we can only release to stable."
+    elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+        prompt "We don't have/use edge channel for windows-sign-in, so (currently) we can only release to stable."
     else
         echo "Unsupported action: $ACTION"
         exit 1
@@ -424,6 +449,57 @@ release_swiftDialog_to_stable () {
     pushd "$TUF_DIRECTORY"
     "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$SWIFT_DIALOG_PATH" --platform macos --name swiftDialog --version "$VERSION" -t stable
     popd
+}
+
+release_windows_sign_in_to_stable () {
+    echo "Releasing windows-sign-in to stable..."
+    local tag="windows-sign-in-v$VERSION" commit dir amd64_path arm64_path
+    if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
+        prompt "A tag will be pushed to trigger a Github Action to build and sign windows-sign-in."
+        pushd "$GIT_REPOSITORY_DIRECTORY"
+        git tag "$tag"
+        git push origin "$tag"
+        popd
+    fi
+    commit=$(resolve_commit "refs/tags/$tag")
+    dir="$ARTIFACTS_DOWNLOAD_DIRECTORY/windows-sign-in"
+    mkdir -p "$dir"
+    "$GO_TOOLS_DIRECTORY/download-artifacts" windows-sign-in \
+        --git-tag "$tag" \
+        --git-commit "$commit" \
+        --output-directory "$dir" \
+        --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
+        --retry
+    amd64_path="$dir/windows/windows-sign-in.tar.gz"
+    arm64_path="$dir/windows-arm64/windows-sign-in.tar.gz"
+    check_windows_sign_in_arch "$amd64_path" 6486 amd64
+    check_windows_sign_in_arch "$arm64_path" 64aa arm64
+    pushd "$TUF_DIRECTORY"
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$amd64_path" --platform windows --name windows-sign-in --version "$VERSION" -t stable
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$arm64_path" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
+    popd
+}
+
+# Both archives pass the other checks when swapped, so read each binary's PE machine type.
+check_windows_sign_in_arch () {
+    local archive=$1 want=$2 arch=$3 dir file offset bytes
+    dir=$(mktemp -d)
+    if ! tar -xzf "$archive" -C "$dir" windows-sign-in/fleet_credential_provider.dll windows-sign-in/fleet-sign-in-view.exe; then
+        rm -rf "$dir"
+        echo "'$archive' must hold windows-sign-in/fleet_credential_provider.dll and windows-sign-in/fleet-sign-in-view.exe."
+        exit 1
+    fi
+    for file in fleet_credential_provider.dll fleet-sign-in-view.exe; do
+        # PE offset (little-endian) at 0x3C, then "PE\0\0" and the machine type: 64 86 for amd64, 64 aa for arm64.
+        read -r -a bytes <<< "$(od -An -tu1 -j60 -N4 "$dir/windows-sign-in/$file")"
+        offset=$(( ${bytes[0]:-0} + ${bytes[1]:-0} * 256 + ${bytes[2]:-0} * 65536 + ${bytes[3]:-0} * 16777216 ))
+        if [[ $(od -An -tx1 -j"$offset" -N6 "$dir/windows-sign-in/$file" | tr -d ' \n') != "50450000$want" ]]; then
+            rm -rf "$dir"
+            echo "$file in '$archive' isn't a Windows $arch binary."
+            exit 1
+        fi
+    done
+    rm -rf "$dir"
 }
 
 print_reminder
@@ -458,6 +534,20 @@ elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
     fleetctl_version_check
     pull_from_staging
     release_swiftDialog_to_stable
+    push_to_staging
+elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+    for var in VERSION GITHUB_USERNAME GITHUB_TOKEN_1PASSWORD_PATH; do
+        if [[ -z ${!var} ]]; then
+            echo "Missing $var"
+            exit 1
+        fi
+    done
+
+    trap clean_up EXIT
+    setup
+    fleetctl_version_check
+    pull_from_staging
+    release_windows_sign_in_to_stable
     push_to_staging
 elif [[ $ACTION == "update-timestamp" ]]; then
     trap clean_up EXIT

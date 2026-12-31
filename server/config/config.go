@@ -1315,10 +1315,12 @@ type MDMConfig struct {
 
 	SSORateLimitPerMinute    int `yaml:"sso_rate_limit_per_minute"`
 	CertificateProfilesLimit int `yaml:"certificate_profiles_limit"`
-	// Deprecated: Use EnableCustomFileVault instead, as Custom OS updates is now allowed by default, and has no effect.
+	// Deprecated: has no effect. Custom OS updates and disk encryption profiles are always allowed on Fleet Premium.
+	// Still accepted so configs that set it keep starting.
 	EnableCustomOSUpdatesAndFileVault bool `yaml:"enable_custom_os_updates_and_filevault"`
-	EnableCustomFileVault             bool `yaml:"enable_custom_filevault"`
-	// EnableCustomDiskEncryption is a cross-platform alias for EnableCustomFileVault.
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
+	EnableCustomFileVault bool `yaml:"enable_custom_filevault"`
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
 	EnableCustomDiskEncryption bool `yaml:"enable_custom_disk_encryption"`
 	AllowAllDeclarations       bool `yaml:"allow_all_declarations"`
 	// AllowCustomActivations opts in to custom DDM activations. Off by default
@@ -1357,8 +1359,6 @@ type MDMConfig struct {
 	AppleSCEPStaticChallengeEnabled bool `yaml:"apple_scep_static_challenge_enabled"`
 }
 
-// IsCustomDiskEncryptionEnabled reports whether custom disk encryption configuration profiles are allowed. Any of the equivalent
-// (and deprecated) options enables the behavior.
 // OneTimeEnrollSecretsEnabled reports whether any platform mints one-time enroll secrets. An enrolling agent presents a
 // secret without saying which platform minted it, so the lookup has to run whenever any switch is on.
 func (m MDMConfig) OneTimeEnrollSecretsEnabled() bool {
@@ -1374,10 +1374,6 @@ func (m MDMConfig) OneTimeEnrollSecretsEnabledForPlatform(platform string) bool 
 		return m.AndroidOneTimeEnrollSecrets
 	}
 	return m.AppleOneTimeEnrollSecrets
-}
-
-func (m MDMConfig) IsCustomDiskEncryptionEnabled() bool {
-	return m.EnableCustomOSUpdatesAndFileVault || m.EnableCustomFileVault || m.EnableCustomDiskEncryption
 }
 
 // ValidateAndroidBatchSize checks that the configured batch size is non-negative.
@@ -2030,7 +2026,7 @@ func (man Manager) addConfigs() {
 	man.addConfigBool("logging.disable_banner", false,
 		"Disable startup banner")
 	man.addConfigDuration("logging.error_retention_period", 24*time.Hour,
-		"Amount of time to keep errors, 0 means no expiration, < 0 means disable storage of errors")
+		"Amount of time to keep errors, 0 means no expiration (except errors reported by fleetd, which are removed after 24h), < 0 means disable storage of errors")
 	man.addConfigBool("logging.tracing_enabled", false,
 		"Enable Tracing, further configured via standard env variables")
 	man.addConfigString("logging.tracing_type", "",
@@ -2334,9 +2330,9 @@ func (man Manager) addConfigs() {
 	man.addConfigDuration("mdm.windows_command_retention", 30*24*time.Hour, "Minimum time since Windows MDM command history (responses, results, commands) was recorded or last updated before the hourly cleanup deletes it (0 disables the cleanup)")
 	man.addConfigInt("mdm.sso_rate_limit_per_minute", 0, "Number of allowed requests per minute to MDM SSO endpoints (default is sharing login rate limit bucket)")
 	man.addConfigInt("mdm.certificate_profiles_limit", 100, "Maximum number of CA certificate profile installations per batch (0 = unlimited)")
-	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Allows usage of custom Apple MDM profiles for FileVault and custom Windows profiles for BitLocker (Fleet Premium required)")
+	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Deprecated: has no effect")
 	man.addConfigBool("mdm.allow_all_declarations", false, "Allows all MDM declaration types to be sent, bypassing safety checks")
 	man.addConfigBool("mdm.allow_custom_activations", false, "Allows custom activations to be uploaded for Apple declaration (DDM) profiles")
 	man.addConfigBool("mdm.apple_one_time_enroll_secrets", false,

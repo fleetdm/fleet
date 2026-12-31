@@ -12,6 +12,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/bitlocker"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/profiles"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/scripts"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	fleetscripts "github.com/fleetdm/fleet/v4/pkg/scripts"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
@@ -123,7 +124,7 @@ func (h *renewEnrollmentProfileConfigReceiver) Run(config *fleet.OrbitConfig) er
 	return nil
 }
 
-type execWinAPIFunc func(WindowsMDMEnrollmentArgs) error
+type execWinAPIFunc func(windowsmdm.EnrollmentArgs) error
 
 type windowsMDMEnrollmentConfigReceiver struct {
 	// Frequency is the minimum amount of time that must pass between two
@@ -135,8 +136,8 @@ type windowsMDMEnrollmentConfigReceiver struct {
 	// OrbitNodeKey is the current host's orbit node key.
 	nodeKeyGetter OrbitNodeKeyGetter
 
-	// for tests, to be able to mock API commands. If nil, will use
-	// RunWindowsMDMEnrollment and RunWindowsMDMUnenrollment respectively.
+	// to be able to replace API commands, in tests and for Windows zero-touch. If nil,
+	// will use windowsmdm.Enroll and windowsmdm.Unenroll respectively.
 	execEnrollFn   execWinAPIFunc
 	execUnenrollFn execWinAPIFunc
 
@@ -152,19 +153,20 @@ type OrbitNodeKeyGetter interface {
 	GetNodeKey() (string, error)
 }
 
+// ApplyWindowsMDMEnrollmentFetcherMiddleware enrolls with enroll, or with windowsmdm.Enroll if it's nil.
 func ApplyWindowsMDMEnrollmentFetcherMiddleware(
 	frequency time.Duration,
 	hostUUID string,
 	nodeKeyGetter OrbitNodeKeyGetter,
+	enroll func(windowsmdm.EnrollmentArgs) error,
 ) fleet.OrbitConfigReceiver {
 	return &windowsMDMEnrollmentConfigReceiver{
 		Frequency:     frequency,
 		HostUUID:      hostUUID,
 		nodeKeyGetter: nodeKeyGetter,
+		execEnrollFn:  enroll,
 	}
 }
-
-var errIsWindowsServer = errors.New("device is a Windows Server")
 
 // Run checks if the fleet server set the "needs windows {un}enrollment" flag
 // to true, and executes the command to {un}enroll into Windows MDM (or not, if
@@ -214,15 +216,15 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptEnrollment(notifs fleet.Orbi
 
 		fn := w.execEnrollFn
 		if fn == nil {
-			fn = RunWindowsMDMEnrollment
+			fn = windowsmdm.Enroll
 		}
-		args := WindowsMDMEnrollmentArgs{
+		args := windowsmdm.EnrollmentArgs{
 			DiscoveryURL: notifs.WindowsMDMDiscoveryEndpoint,
 			HostUUID:     w.HostUUID,
 			OrbitNodeKey: nodeKey,
 		}
 		if err := fn(args); err != nil {
-			if errors.Is(err, errIsWindowsServer) {
+			if errors.Is(err, windowsmdm.ErrWindowsServer) {
 				w.isWindowsServer = true
 				log.Info().Msg("device is a Windows Server, skipping enrollment")
 			} else {
@@ -253,13 +255,13 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptUnenrollment(actionLabel str
 
 		fn := w.execUnenrollFn
 		if fn == nil {
-			fn = RunWindowsMDMUnenrollment
+			fn = windowsmdm.Unenroll
 		}
 		// NOTE: args is actually unused by unenrollment, it is just for the
 		// function signature consistency.
-		args := WindowsMDMEnrollmentArgs{}
+		args := windowsmdm.EnrollmentArgs{}
 		if err := fn(args); err != nil {
-			if errors.Is(err, errIsWindowsServer) {
+			if errors.Is(err, windowsmdm.ErrWindowsServer) {
 				w.isWindowsServer = true
 				log.Info().Msgf("device is a Windows Server, skipping %s", actionLabel)
 			} else {
@@ -274,7 +276,7 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptUnenrollment(actionLabel str
 }
 
 // execSyncFunc starts an on-demand Windows MDM (OMA-DM) session with the Fleet server. Indirected so tests can mock it; if nil the receiver
-// uses TriggerWindowsMDMSync.
+// uses windowsmdm.TriggerSync.
 type execSyncFunc func() error
 
 // windowsMDMSyncConfigReceiver reacts to the server's WindowsMDMSyncRequest notification by starting an on-demand OMA-DM session, so queued
@@ -286,7 +288,7 @@ type windowsMDMSyncConfigReceiver struct {
 	// not trigger back-to-back sessions.
 	Frequency time.Duration
 
-	// for tests, to mock the sync trigger. If nil, uses TriggerWindowsMDMSync.
+	// for tests, to mock the sync trigger. If nil, uses windowsmdm.TriggerSync.
 	execSyncFn execSyncFunc
 
 	// Held for the duration of the async sync goroutine so only one sync runs at a time; also protects lastRun.
@@ -340,7 +342,7 @@ func (w *windowsMDMSyncConfigReceiver) attemptSync() {
 
 	fn := w.execSyncFn
 	if fn == nil {
-		fn = TriggerWindowsMDMSync
+		fn = windowsmdm.TriggerSync
 	}
 	w.attempts.Add(1)
 
@@ -377,6 +379,10 @@ type runScriptsConfigReceiver struct {
 	// on macos and only if ScriptsExecutionEnabled is false.
 	dynamicScriptsEnabled              atomic.Bool
 	dynamicScriptsEnabledCheckInterval time.Duration
+	// dynamicScriptsFirstCheckTimeout is how long orbit's startup waits for the first check.
+	dynamicScriptsFirstCheckTimeout time.Duration
+	// triggerOrbitRestart is called when a later check finds that the profile's EnableScripts changed.
+	triggerOrbitRestart func(reason string)
 	// for tests, if set will use this instead of profiles.GetFleetdConfig.
 	testGetFleetdConfig func() (*fleet.MDMAppleFleetdConfig, error)
 
@@ -392,12 +398,14 @@ type runScriptsConfigReceiver struct {
 }
 
 func ApplyRunScriptsConfigFetcherMiddleware(
-	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string,
+	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string, triggerOrbitRestart func(reason string),
 ) (fleet.OrbitConfigReceiver, func() bool) {
 	scriptsFetcher := &runScriptsConfigReceiver{
 		ScriptsExecutionEnabled:            scriptsEnabled,
 		ScriptsClient:                      scriptsClient,
 		dynamicScriptsEnabledCheckInterval: 5 * time.Minute,
+		dynamicScriptsFirstCheckTimeout:    10 * time.Second,
+		triggerOrbitRestart:                triggerOrbitRestart,
 		rootDirPath:                        rootDirPath,
 	}
 	// start the dynamic check for scripts enabled if required
@@ -414,29 +422,44 @@ func (h *runScriptsConfigReceiver) runDynamicScriptsEnabledCheck() {
 	// only run on macos and only if scripts are disabled by default for the
 	// agent (but always run if a test get fleetd config function is set).
 	if (runtime.GOOS == "darwin" && !h.ScriptsExecutionEnabled) || (h.testGetFleetdConfig != nil) {
-		go func() {
-			runCheck := func() {
-				cfg, err := getFleetdConfig()
-				if err != nil {
-					if err != profiles.ErrNotImplemented {
-						// note that an unenrolled host will not return an error, it will
-						// return the zero-value struct, so this logging should not be too
-						// noisy unless something goes wrong.
-						log.Info().Err(err).Msg("get fleetd configuration failed")
-					}
-					return
+		runCheck := func() {
+			cfg, err := getFleetdConfig()
+			if err != nil {
+				if err != profiles.ErrNotImplemented {
+					// note that an unenrolled host will not return an error, it will
+					// return the zero-value struct, so this logging should not be too
+					// noisy unless something goes wrong.
+					log.Info().Err(err).Msg("get fleetd configuration failed")
 				}
-				h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+				return
 			}
+			h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+		}
 
+		firstCheckDone := make(chan struct{})
+		go func() {
 			// check immediately at startup, before checking at the interval
 			runCheck()
+			close(firstCheckDone)
 
-			// check every minute
+			// Compare with the first check, not with what orbit started with: if the first check always outlasts the wait below,
+			// orbit would restart on every start.
+			enabledAtFirstCheck := h.dynamicScriptsEnabled.Load()
 			for range time.Tick(h.dynamicScriptsEnabledCheckInterval) {
 				runCheck()
+				if h.triggerOrbitRestart != nil && h.dynamicScriptsEnabled.Load() != enabledAtFirstCheck {
+					h.triggerOrbitRestart("EnableScripts changed in the fleetd configuration profile")
+					return
+				}
 			}
 		}()
+
+		// osqueryd's flags depend on whether scripts are enabled, so orbit has to know before it starts osqueryd.
+		select {
+		case <-firstCheckDone:
+		case <-time.After(h.dynamicScriptsFirstCheckTimeout):
+			log.Info().Msg("reading the fleetd configuration profile is slow, starting with scripts disabled")
+		}
 	}
 }
 
@@ -703,7 +726,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptSetBitLockerPIN() {
 
 func (w *windowsMDMBitlockerConfigReceiver) setBitLockerPIN(pin string) error {
 	// Checking for server here is defense in depth, just in case the flow gets here.
-	isServer, err := IsRunningOnWindowsServer()
+	isServer, err := windowsmdm.IsWindowsServer()
 	if err != nil {
 		return fmt.Errorf("checking if the host is a Windows server: %w", err)
 	}
@@ -786,7 +809,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptEnableBitlockerProtection() {
 		return
 	}
 
-	if isServer, err := IsRunningOnWindowsServer(); isServer || err != nil {
+	if isServer, err := windowsmdm.IsWindowsServer(); isServer || err != nil {
 		if err != nil {
 			log.Error().Err(err).Msg("checking if the host is a Windows server")
 		}
@@ -946,7 +969,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption() {
 	}
 
 	// Windows servers are not supported. Check and skip if that's the case.
-	if isServer, err := IsRunningOnWindowsServer(); isServer || err != nil {
+	if isServer, err := windowsmdm.IsWindowsServer(); isServer || err != nil {
 		if err != nil {
 			log.Error().Err(err).Msg("checking if the host is a Windows server")
 		} else {

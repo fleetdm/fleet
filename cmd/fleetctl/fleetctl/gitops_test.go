@@ -445,6 +445,56 @@ org_settings:
 	}
 }
 
+func TestGitOpsGlobalEntraConditionalAccessDefaults(t *testing.T) {
+	// Cannot run t.Parallel() because it sets environment variables.
+	// A setting that entra_conditional_access leaves out is turned off.
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+	setupEmptyGitOpsMocks(ds)
+
+	var savedAppConfig *fleet.AppConfig
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		cfg := &fleet.AppConfig{}
+		cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{
+			EnableIOSIPadOS: true, RequireAdditionalChecks: true,
+		}
+		return cfg, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		savedAppConfig = config
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+
+	t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	require.NoError(t, err)
+	_, err = tmpFile.WriteString(`
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: $FLEET_SERVER_URL
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps Entra Test
+  integrations:
+    entra_conditional_access:
+      enable_ios_ipados: true
+  secrets:
+`)
+	require.NoError(t, err)
+
+	_ = runAppForTest(t, []string{"gitops", "-f", tmpFile.Name()})
+
+	require.NotNil(t, savedAppConfig)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true}, savedAppConfig.Integrations.EntraConditionalAccess)
+}
+
 func TestGitOpsQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 
@@ -3091,16 +3141,46 @@ software:
 	}
 }
 
+type mobileSyncCounter struct{ calls atomic.Int32 }
+
+func (*mobileSyncCounter) Name() string { return string(fleet.CronMicrosoftConditionalAccess) }
+func (*mobileSyncCounter) Start()       {}
+func (c *mobileSyncCounter) Trigger(context.Context) (*fleet.CronStats, bool, error) {
+	c.calls.Add(1)
+	return nil, true, nil
+}
+
+type compliancePolicyProxy struct {
+	service.ConditionalAccessMicrosoftProxy
+	created atomic.Int32
+}
+
+func (p *compliancePolicyProxy) CreateCompliancePolicy(context.Context, string, string, string) error {
+	p.created.Add(1)
+	return nil
+}
+
 func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	syncs := &mobileSyncCounter{}
+	proxy := &compliancePolicyProxy{}
 	_, ds := testing_utils.RunServerWithMockedDS(
 		t, &service.TestServerOpts{
-			License:       license,
-			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+			License:                         license,
+			KeyValueStore:                   testing_utils.NewMemKeyValueStore(),
+			ConditionalAccessMicrosoftProxy: proxy,
+			StartCronSchedules: []service.TestNewScheduleFunc{
+				func(context.Context, fleet.Datastore) fleet.NewCronScheduleFunc {
+					return func() (fleet.CronSchedule, error) { return syncs, nil }
+				},
+			},
 		},
 	)
 	setupEmptyGitOpsMocks(ds)
+	ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true}, nil
+	}
 
 	// Mock appConfig
 	savedAppConfig := &fleet.AppConfig{}
@@ -3308,6 +3388,10 @@ queries:
 policies:
 agent_options:
 org_settings:
+  integrations:
+    entra_conditional_access:
+      enable_ios_ipados: true
+      require_additional_checks: true
   server_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
@@ -3404,12 +3488,16 @@ software:
 	assert.True(t, ds.ListTeamsFuncInvoked)
 
 	// Real run
+	require.Zero(t, syncs.calls.Load(), "dry runs must not trigger mobile sync")
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name()})
+	require.Equal(t, int32(1), syncs.calls.Load(), "only global settings trigger mobile sync")
+	require.Equal(t, int32(1), proxy.created.Load(), "turning on iOS/iPadOS creates the compliance policy")
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Len(t, enrolledSecrets, 1)
 	require.NotNil(t, savedTeam)
 	assert.Equal(t, teamName, savedTeam.Name)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}, savedAppConfig.Integrations.EntraConditionalAccess)
 	require.Len(t, enrolledTeamSecrets, 1)
 	assert.Equal(t, secret, enrolledTeamSecrets[0].Secret)
 
@@ -3448,6 +3536,7 @@ software:
 	}
 	// Real run, deleting other teams
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name(), "--delete-other-fleets"})
+	require.Equal(t, int32(1), syncs.calls.Load(), "unchanged settings should not trigger a sync")
 	assert.True(t, ds.ListTeamsFuncInvoked)
 	assert.True(t, ds.DeleteTeamFuncInvoked)
 }
@@ -6349,9 +6438,11 @@ func writeGitOpsFile(t *testing.T, dir, cfg string) string {
 }
 
 func TestGitOpsEULASetting(t *testing.T) {
+	fixturesDir := t.TempDir()
+
 	// Create a temporary PDF file
 	pdfContent := []byte("%PDF-1\npdf-test")
-	tmpPDF, err := os.CreateTemp(t.TempDir(), "*.pdf")
+	tmpPDF, err := os.CreateTemp(fixturesDir, "*.pdf")
 	require.NoError(t, err)
 	// Write a minimal valid PDF header so the file is recognized as a PDF.
 	_, err = tmpPDF.Write(pdfContent)
@@ -6360,7 +6451,7 @@ func TestGitOpsEULASetting(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create an invalid temp PDF file
-	tmpInvalidPDF, err := os.CreateTemp(t.TempDir(), "*.txt")
+	tmpInvalidPDF, err := os.CreateTemp(fixturesDir, "*.txt")
 	require.NoError(t, err)
 	_, err = tmpInvalidPDF.Write([]byte("not-a-pdf"))
 	require.NoError(t, err)
@@ -6581,11 +6672,10 @@ func TestGitOpsEULASetting(t *testing.T) {
 				return nil
 			}
 
-			dir := t.TempDir()
-			cfgPath := writeGitOpsFile(t, dir, tt.cfg)
+			cfgPath := writeGitOpsFile(t, fixturesDir, tt.cfg)
 
 			// these mocks are defined in the individual test cases
-			tt.mockSetup(t, ds, dir)
+			tt.mockSetup(t, ds, fixturesDir)
 
 			// Dry run
 			out, err := runAppNoChecks([]string{"gitops", "-f", cfgPath, "--dry-run"})
@@ -7234,6 +7324,21 @@ software: null
 	require.NoError(t, err)
 	_, err = teamFile.WriteString(fmt.Sprintf(teamConfig, teamName, 1, 2))
 	require.NoError(t, err)
+
+	// A dry run checks the certificates of the fleet, which doesn't exist yet, without comparing them with the Unassigned ones.
+	ds.GetCertificateTemplatesByTeamIDFunc = func(ctx context.Context, teamID uint, options fleet.ListOptions,
+	) ([]*fleet.CertificateTemplateResponseSummary, *fleet.PaginationMetadata, error) {
+		var templates []*fleet.CertificateTemplateResponseSummary
+		if teamID == 0 {
+			templates = append(templates, &fleet.CertificateTemplateResponseSummary{ID: 1, Name: "Unassigned", CertificateAuthorityId: 1})
+		}
+		return templates, &fleet.PaginationMetadata{}, nil
+	}
+	out, err := runAppNoChecks([]string{"gitops", "-f", teamFile.Name(), "--dry-run"})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "[+] would've applied 2 Android certificates")
+	require.NotContains(t, out.String(), "would've deleted 1 Android certificate")
+	require.Empty(t, createdCertificates)
 
 	// Run GitOps
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamFile.Name()})
@@ -9284,7 +9389,8 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 	setupDefaultTeamConfigMocks(ds)
 
 	// Create a setup experience script file on disk
-	scriptFile, err := os.CreateTemp(t.TempDir(), "*.sh")
+	dir := t.TempDir()
+	scriptFile, err := os.CreateTemp(dir, "*.sh")
 	require.NoError(t, err)
 	_, err = scriptFile.WriteString(`echo "setup script"`)
 	require.NoError(t, err)
@@ -9302,7 +9408,7 @@ func TestGitOpsMacOSSetupScriptWithManualAgentInstallConflict(t *testing.T) {
 			return nil, nil
 		}
 
-		teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		teamFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = teamFile.WriteString(fmt.Sprintf(`
 controls:
@@ -9331,7 +9437,7 @@ software:
 	})
 
 	t.Run("no team", func(t *testing.T) {
-		globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		globalFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = globalFile.WriteString(fmt.Sprintf(`
 agent_options:
@@ -9346,7 +9452,7 @@ reports:
 `, fleetServerURL, orgName))
 		require.NoError(t, err)
 
-		noTeamFilePath := filepath.Join(t.TempDir(), "unassigned.yml")
+		noTeamFilePath := filepath.Join(dir, "unassigned.yml")
 		noTeamFile, err := os.Create(noTeamFilePath)
 		require.NoError(t, err)
 		_, err = noTeamFile.WriteString(fmt.Sprintf(`name: Unassigned
@@ -10744,6 +10850,149 @@ reports:
 	require.Equal(t, uint(50), softwareTitleIDsByPolicyName["Install software other app policy"])
 	// Set force_patch, the policy should install its own app.
 	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
+}
+
+func TestGitOpsMicrosoftStoreAppScripts(t *testing.T) {
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{License: license})
+	setupEmptyGitOpsMocks(ds)
+
+	writeFleet := func(t *testing.T, apps string) (string, string) {
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "scripts"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "install.ps1"), []byte("Write-Host $FLEET_SECRET_STORE_SCRIPT"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "query.yml"), []byte("- name: pre\n  query: SELECT 1;\n"), 0o644))
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(`
+name: Store apps
+settings:
+  secrets:
+    - secret: "ABC"
+reports:
+policies:
+agent_options:
+controls:
+software:
+  app_store_apps:
+`+apps), 0o644))
+		return path, dir
+	}
+
+	t.Run("windows_scripts_parse_per_version", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_SCRIPT", "value")
+		path, dir := writeFleet(t, `    - app_store_id: "9plm9xgg6vks"
+      platform: windows
+      versions:
+        - name: Production
+          install_script:
+            path: ./scripts/install.ps1
+          pre_install_query:
+            path: ./scripts/query.yml
+        - name: Test
+`)
+		appConfig := &fleet.EnrichedAppConfig{}
+		appConfig.License = license
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {}, spec.GitOpsOptions{RootDir: dir})
+		require.NoError(t, err)
+		require.Len(t, parsed.Software.AppStoreApps, 1)
+		app := parsed.Software.AppStoreApps[0]
+		require.Equal(t, "9plm9xgg6vks", app.AppStoreID)
+		require.Len(t, app.Versions, 2)
+		require.Equal(t, filepath.Join(dir, "scripts", "install.ps1"), app.Versions[0].InstallScript.Path)
+		require.Equal(t, filepath.Join(dir, "scripts", "query.yml"), app.Versions[0].PreInstallQuery.Path)
+		require.Empty(t, app.Versions[1].InstallScript.Path)
+		require.Equal(t, "value", parsed.FleetSecrets["FLEET_SECRET_STORE_SCRIPT"])
+	})
+
+	cases := []struct {
+		name     string
+		apps     string
+		expected string
+	}{
+		{
+			name: "store_id_without_platform",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). platform is required for Microsoft Store apps.`,
+		},
+		{
+			name: "script_on_ios",
+			apps: `    - app_store_id: "1091189122"
+      platform: ios
+      install_script:
+        path: ./scripts/install.ps1
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`,
+		},
+		{
+			name: "query_on_macos_version",
+			apps: `    - app_store_id: "1091189122"
+      platform: darwin
+      versions:
+        - name: Production
+          pre_install_query:
+            path: ./scripts/query.yml
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). pre_install_query isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`,
+		},
+		{
+			name: "configuration_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      configuration:
+        path: ./config.json
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft Store apps don't support configurations.`,
+		},
+		{
+			name: "location_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      location: ca
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). location isn't supported for Microsoft Store apps.`,
+		},
+		{
+			name: "app_level_script_next_to_versions",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      uninstall_script:
+        path: ./scripts/install.ps1
+      versions:
+        - name: Production
+`,
+			expected: `self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`,
+		},
+		{
+			name: "missing_script_file",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      post_install_script:
+        path: ./scripts/missing.ps1
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Unable to read post_install_script file {missing}.`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path, dir := writeFleet(t, c.apps)
+			_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{missing}", filepath.Join(dir, "scripts", "missing.ps1")))
+		})
+	}
+
+	t.Run("scripts_on_tvos_report_each_field", func(t *testing.T) {
+		path, _ := writeFleet(t, `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/install.ps1
+`)
+		_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+	})
 }
 
 func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {

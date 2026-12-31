@@ -52,7 +52,7 @@ type CreateResponse struct {
 // Create creates the integration on the MS proxy and returns the consent URL.
 func (p *Proxy) Create(ctx context.Context, tenantID string) (*CreateResponse, error) {
 	var createResponse CreateResponse
-	if err := p.post(
+	if err := p.post(ctx,
 		"/api/v1/microsoft-compliance-partner",
 		createRequest{TenantID: tenantID},
 		&createResponse,
@@ -73,7 +73,7 @@ type GetResponse struct {
 // Get returns the integration settings.
 func (p *Proxy) Get(ctx context.Context, tenantID string, secret string) (*GetResponse, error) {
 	var getResponse GetResponse
-	if err := p.get(
+	if err := p.get(ctx,
 		"/api/v1/microsoft-compliance-partner/settings",
 		url.Values{"entraTenantId": {tenantID}, "fleetServerSecret": {secret}},
 		&getResponse,
@@ -102,6 +102,27 @@ func (p *Proxy) Delete(ctx context.Context, tenantID string, secret string) (*De
 	return &deleteResponse, nil
 }
 
+type createCompliancePolicyRequest struct {
+	TenantID string `json:"entraTenantId"`
+	Secret   string `json:"fleetServerSecret"`
+	Platform string `json:"platform"`
+}
+
+// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform
+// ("macOS" or "iOS"), assigned to the "Fleet conditional access" group. It is safe to call again.
+// A *StatusError with code 404 means the tenant has no "Fleet conditional access" group.
+func (p *Proxy) CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error {
+	// The response only holds the policy ID, which Fleet doesn't use.
+	if err := p.post(ctx,
+		"/api/v1/microsoft-compliance-partner/compliance-policy",
+		createCompliancePolicyRequest{TenantID: tenantID, Secret: secret, Platform: platform},
+		&struct{}{},
+	); err != nil {
+		return fmt.Errorf("create %s compliance policy failed: %w", platform, err)
+	}
+	return nil
+}
+
 type setComplianceStatusRequest struct {
 	TenantID string `json:"entraTenantId"`
 	Secret   string `json:"fleetServerSecret"`
@@ -113,9 +134,16 @@ type setComplianceStatusRequest struct {
 	DeviceName            string `json:"deviceName"`
 	OS                    string `json:"os"`
 	OSVersion             string `json:"osVersion"`
+	DeviceType            string `json:"deviceType,omitempty"`
 	Compliant             bool   `json:"compliant"`
 	LastCheckInTime       int    `json:"lastCheckInTime"`
 }
+
+// Device types the proxy requires for iOS and iPadOS hosts, which are both reported as "iOS".
+const (
+	DeviceTypeIPhone = "iPhone"
+	DeviceTypeIPad   = "iPad"
+)
 
 // SetComplianceStatusResponse holds the MessageID to query the status of the "compliance set" operation.
 type SetComplianceStatusResponse struct {
@@ -125,18 +153,19 @@ type SetComplianceStatusResponse struct {
 
 // SetComplianceStatus sets the inventory and compliance status of a host.
 // Returns the message ID to query the status of the operation (MS has an asynchronous API).
+// deviceType is DeviceTypeIPhone or DeviceTypeIPad for iOS and iPadOS hosts, and empty for other platforms.
 func (p *Proxy) SetComplianceStatus(
 	ctx context.Context,
 	tenantID string, secret string,
 	deviceID string,
 	userPrincipalName string,
 	mdmEnrolled bool,
-	deviceName, osName, osVersion string,
+	deviceName, osName, osVersion, deviceType string,
 	compliant bool,
 	lastCheckInTime time.Time,
 ) (*SetComplianceStatusResponse, error) {
 	var setComplianceStatusResponse SetComplianceStatusResponse
-	if err := p.post(
+	if err := p.post(ctx,
 		"/api/v1/microsoft-compliance-partner/device",
 		setComplianceStatusRequest{
 			TenantID: tenantID,
@@ -149,6 +178,7 @@ func (p *Proxy) SetComplianceStatus(
 			DeviceName:            deviceName,
 			OS:                    osName,
 			OSVersion:             osVersion,
+			DeviceType:            deviceType,
 			Compliant:             compliant,
 			LastCheckInTime:       int(lastCheckInTime.Unix()),
 		},
@@ -161,6 +191,9 @@ func (p *Proxy) SetComplianceStatus(
 
 // MessageStatusCompleted is the value returned when a "compliance set" operation has been successfully applied.
 const MessageStatusCompleted = "Completed"
+
+// MessageStatusFailed is the value returned when Microsoft rejected a "compliance set" operation. It's final.
+const MessageStatusFailed = "Failed"
 
 // GetMessageStatusResponse returns the status of a "compliance set" operation.
 type GetMessageStatusResponse struct {
@@ -179,7 +212,7 @@ func (p *Proxy) GetMessageStatus(
 	messageID string,
 ) (*GetMessageStatusResponse, error) {
 	var getMessageStatusResponse GetMessageStatusResponse
-	if err := p.get(
+	if err := p.get(ctx,
 		"/api/v1/microsoft-compliance-partner/device/message",
 		url.Values{"entraTenantId": {tenantID}, "fleetServerSecret": {secret}, "messageId": {messageID}},
 		&getMessageStatusResponse,
@@ -189,12 +222,12 @@ func (p *Proxy) GetMessageStatus(
 	return &getMessageStatusResponse, nil
 }
 
-func (p *Proxy) post(path string, request interface{}, response interface{}) error {
+func (p *Proxy) post(ctx context.Context, path string, request any, response any) error {
 	b, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
 	}
-	postRequest, err := http.NewRequest("POST", p.uri+path, nil)
+	postRequest, err := http.NewRequestWithContext(ctx, "POST", p.uri+path, nil)
 	if err != nil {
 		return fmt.Errorf("post create request: %w", err)
 	}
@@ -221,12 +254,12 @@ func (p *Proxy) post(path string, request interface{}, response interface{}) err
 	return nil
 }
 
-func (p *Proxy) get(path string, query url.Values, response any) error {
+func (p *Proxy) get(ctx context.Context, path string, query url.Values, response any) error {
 	getURL := p.uri + path
 	if len(query) > 0 {
 		getURL += "?" + query.Encode()
 	}
-	getRequest, err := http.NewRequest("GET", getURL, nil)
+	getRequest, err := http.NewRequestWithContext(ctx, "GET", getURL, nil)
 	if err != nil {
 		return fmt.Errorf("get create request: %w", platformhttp.MaskURLError(err))
 	}

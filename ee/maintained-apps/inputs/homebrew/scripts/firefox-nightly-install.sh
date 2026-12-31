@@ -245,7 +245,7 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Firefox Nightly.app" "$APPDIR/.Firefox Nightly.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Firefox Nightly.app.fleet-new" || ! cp -R "$TMPDIR/Firefox Nightly.app" "$APPDIR/.Firefox Nightly.app.fleet-new/Firefox Nightly.app"; then
 	rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new"
 	exit 1
 fi
@@ -256,13 +256,16 @@ if [ -d "$APPDIR/Firefox Nightly.app" ] && ! mv "$APPDIR/Firefox Nightly.app" "$
 	rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Firefox Nightly.app.fleet-new" "$APPDIR/Firefox Nightly.app"; then
+if ! mv "$APPDIR/.Firefox Nightly.app.fleet-new/Firefox Nightly.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new"
-	if [ -d "$TMPDIR/Firefox Nightly.app.bkp" ]; then
+	if [ -e "$APPDIR/Firefox Nightly.app" ]; then
+		echo "Firefox Nightly.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Firefox Nightly.app.bkp" ]; then
 		mv "$TMPDIR/Firefox Nightly.app.bkp" "$APPDIR/Firefox Nightly.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Firefox Nightly.app.fleet-new"
 if ! chown -R root:admin "$APPDIR/Firefox Nightly.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox Nightly.app"; then
 	echo "Failed to set ownership and permissions on Firefox Nightly.app; Firefox will prompt for its helper tool before it can update."
 fi

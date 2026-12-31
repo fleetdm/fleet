@@ -165,22 +165,49 @@ the account verification message.)`,
 
 
     if(fleetPremiumTrialType === 'render trial') {
-      // If this user is eligable for a Render POV, we'll
+      // If this user is eligable for a Render POV, we'll assign them an instance from the pool.
       let renderInstancesThatCanBeAssignedToThisUser = await RenderProofOfValue.find({
         where: {status: 'ready for assignment', user: null},
         sort: 'createdAt ASC',
-        limit: 1,
+        limit: 5,
       });
 
-      if(renderInstancesThatCanBeAssignedToThisUser.length < 1){
-        throw new Error(`When a new user (email: ${newEmailAddress}) signed up, no Fleet premium trial instances in Render were available to assign to the user.`);
-      } else {
-        let instanceToAssign = renderInstancesThatCanBeAssignedToThisUser[0];
-
-        await RenderProofOfValue.updateOne({id: instanceToAssign.id}).set({
+      let instanceToAssign;
+      for(let instance of renderInstancesThatCanBeAssignedToThisUser) {
+        // The status and user are included in the criteria so two simultaneous signups can't both claim the same instance. (This will be undefined if another signup claimed it first.)
+        instanceToAssign = await RenderProofOfValue.updateOne({id: instance.id, status: 'ready for assignment', user: null}).set({
           status: 'in use',
           renderTrialEndsAt: thirtyDaysFromNowAt,
           user: newUserRecord.id,
+        });
+        if(instanceToAssign) {
+          break;
+        }
+      }//∞
+
+      if(!instanceToAssign){
+        throw new Error(`When a new user (email: ${newEmailAddress}) signed up, no Fleet premium trial instances in Render were available to assign to the user.`);
+      } else {
+
+        // Unassigned instances are kept in maintenance mode by the manage-fleet-premium-trial-instances script, so disable it to make this instance reachable.
+        // Note: When every retry fails, .retry() throws a UsageError from inside its own handler, so the request is wrapped in build() to tolerate that error here.
+        await sails.helpers.flow.build(async ()=>{
+          await sails.helpers.http.patch.with({
+            url: `https://api.render.com/v1/services/${instanceToAssign.renderFleetServiceId}`,
+            data: {
+              serviceDetails: {
+                maintenanceMode: {
+                  enabled: false,
+                  uri: '',
+                }
+              }
+            },
+            headers: {
+              authorization: `Bearer ${sails.config.custom.renderApiToken}`
+            },
+          }).timeout(5000).retry();
+        }).tolerate((err)=>{
+          sails.log.warn(`p1: When a user (email: ${newEmailAddress}) signed up and was assigned a Render trial instance (slug: ${instanceToAssign.slug}), maintenance mode could not be disabled on the Fleet service (id: ${instanceToAssign.renderFleetServiceId}). It will need to be disabled manually in the Render dashboard. Full error: ${require('util').inspect(err)}`);
         });
 
         await sails.helpers.sendTemplateEmail.with({

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.4.0",
+      "version": "26.7.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Proxyman %' AND publisher = 'Proxyman LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Proxyman %' AND publisher = 'Proxyman LLC' AND version_compare(version, '26.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Proxyman %' AND publisher = 'Proxyman LLC' AND version_compare(version, '26.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'proxyman.exe');"
       },
-      "installer_url": "https://assets.proxyman.com/windows/26.4.0/build/Proxyman%20Setup%2026.4.0.exe",
+      "installer_url": "https://assets.proxyman.com/windows/26.7.0/build/Proxyman%20Setup%2026.7.0.exe",
       "install_script_ref": "d4008c3d",
       "uninstall_script_ref": "1b3f9c6d",
-      "sha256": "c9e3b03dbabb07497f4cdbbc8279a4cc1d430dca7328e1c6c978dda6cd4de09a",
+      "sha256": "12cfc75fd6becb432932421d8ae76c11c1e447ad7778a8ee3d3f9cf655e6644b",
       "default_categories": [
         "Developer tools"
       ]

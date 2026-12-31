@@ -97,6 +97,14 @@
     border-radius: 8px;
     animation: scale-up 150ms ease-out;
 
+    // The dialog receives focus on open so Enter stays with onEnter; the
+    // container is non-interactive, so suppress the browser's default ring.
+    // Children still show their own focus rings when Tab reaches them.
+    &:focus,
+    &:focus-visible {
+      outline: none;
+    }
+
     &.modal__closing {
       animation: scale-down var(--modal-close-duration) ease-in forwards;
     }

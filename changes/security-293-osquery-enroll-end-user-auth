@@ -1,0 +1,1 @@
+- Fixed osquery enrollment so that, when `mdm.allow_orbit_end_user_auth_bypass` is set to `false`, osquery can't enroll a host into a fleet that requires end user authentication unless fleetd already enrolled that host. Hosts that run osquery without fleetd, including ChromeOS hosts, can no longer enroll into such a fleet.

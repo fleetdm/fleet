@@ -347,6 +347,14 @@ body.dark-mode .modal__modal_container .button--subdued:hover {
   background-color: $ui-fleet-black-5;
 }
 
+// Both hovers above outrank the button's own pressed color.
+body.dark-mode .card .button--secondary:active,
+body.dark-mode .card .button--subdued:active,
+body.dark-mode .modal__modal_container .button--secondary:active,
+body.dark-mode .modal__modal_container .button--subdued:active {
+  background-color: $ui-fleet-black-10;
+}
+
 body.dark-mode .checkbox-unchecked-state {
   fill: $core-fleet-white;
   stroke: $ui-fleet-black-25;

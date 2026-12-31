@@ -4,6 +4,7 @@
   "package_identifier": "CrystalDewWorld.CrystalDiskMark",
   "unique_identifier": "CrystalDiskMark",
   "fuzzy_match_name": true,
+  "open_process_names": ["diskmark64.exe", "diskmark32.exe", "diskmarka64.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

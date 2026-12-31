@@ -2,7 +2,7 @@
 
 $displayNameLike = "Tenacity *"
 $publisher = "Tenacity Team"
-$installDir = "${env:ProgramFiles(x86)}\Tenacity\"
+$installDirs = @("$env:ProgramFiles\Tenacity\", "${env:ProgramFiles(x86)}\Tenacity\")
 $uninstallArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 # Shared by every wait below, and under Fleet's 5-minute script timeout so a hung
 # uninstaller is still stopped and reported.
@@ -12,6 +12,21 @@ $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
+
+function Stop-RunningApp {
+    $dirs = @($installDirs) + @(Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -like $displayNameLike -and $_.InstallLocation } |
+        ForEach-Object { $_.InstallLocation.TrimEnd('\') + '\' })
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $proc = $_
+        $proc.Path -and ($dirs | Where-Object { $proc.Path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+    })
+    if ($running) {
+        Write-Host "Stopping running Tenacity processes: $(($running | ForEach-Object { $_.Name }) -join ', ')"
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    }
+}
 
 function Get-AppEntry {
     Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
@@ -33,9 +48,7 @@ try {
     }
 
     # The uninstaller can't remove files a running copy holds.
-    Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
-        Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-RunningApp
 
     # Remove every registered copy, in case older releases sit side by side.
     # Each pass removes one entry or exits, so this loop ends.
@@ -58,6 +71,12 @@ try {
                 if ($a -and $argList -notmatch "(?i)(^|\s)$([regex]::Escape($a))(\s|$)") { $argList = "$argList $a" }
             }
             $argList = $argList.Trim()
+            # An install that failed while Tenacity was open can leave the entry
+            # without its uninstaller. Reinstalling restores it.
+            if (-not (Test-Path -LiteralPath $exe)) {
+                Write-Host "Uninstaller for '$($entry.DisplayName)' not found at $exe. Reinstall Tenacity, then uninstall it again."
+                Exit 1
+            }
         }
 
         Write-Host "Removing '$($entry.DisplayName)': $exe $argList"

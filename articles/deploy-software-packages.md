@@ -108,7 +108,7 @@ To add another package to a software:
 
 * Navigate to the **Software** page, select a fleet, and select the **Library** tab.
 * Select the software.
-* In the **Library** section of the **Software details** page, select **Add package**.
+* In the **Library** section of the **Software details** page, select **Add version**.
 * Choose a file to upload, set the **Target**, and configure any advanced options.
 
 Each version has its own [target labels](https://fleetdm.com/guides/managing-labels-in-fleet), [self-service](https://fleetdm.com/guides/software-self-service) availability, categories, and advanced options. Scope each package to a distinct set of labels so that each host matches only one package.
@@ -128,7 +128,7 @@ After a software package is added to a fleet, it can be installed on hosts via t
 * Navigate to the **Hosts** page.
 * Select the host where you want to install the software package.
 * Select **Software > Library** on the host details page.
-* Use the dropdown to select software **Available for install** or use the search bar to search for your software by name.
+* Use the dropdown to select **All available** or use the search bar to search for your software by name.
 * Select **Install** action in the rightmost column of the table. Install will happen automatically or when the host comes online.
 * Check install status in the **Host > Software > Library > Status column** or the **Host > Details > Activity**.
 
@@ -143,7 +143,7 @@ Once the package is installed, Fleet will automatically refetch the host's vital
 * Navigate to the **Software** page, choose a fleet, and select the **Library** tab.
 * Select the software you want to edit.
 * On the **Software details** page, select **Edit** next to a package in the **Library** section to edit that package's [self-service](https://fleetdm.com/guides/software-self-service) status, change its target to different sets of hosts, or edit advanced options like pre-install query, install script, post-install script, and uninstall script. Each package is edited separately.
-* Select **Actions > Edit appearance** to edit the software's icon and display name. The icon and display name can be edited for software that is available for install. The new icon and display name will appear on the software list and details pages for the fleet where the package is uploaded, as well as on **My device > Self-service**. If the display name is not set, then the default name (ingested by osquery) will be used.
+* Select **Actions > Edit appearance** to edit the software's icon and display name. The icon and display name can be edited for software that is available for install. The new icon and display name will appear on the software list and details pages for the fleet where the package is uploaded, as well as on **My device > Self service**. If the display name is not set, then the default name (ingested by osquery) will be used.
 
 > Editing the advanced options cancels all pending installations and uninstallations for that package. Installs and uninstalls currently running on a host will complete, but results won't appear in Fleet. The software's host counts will be reset.
 
@@ -154,8 +154,8 @@ After a software package is installed on a host, it can be uninstalled on the ho
 * Navigate to the **Hosts** page.
 * Select the host from which you want to uninstall the software package.
 * Select **Software > Library** on the host details page.
-* Use the dropdown to select software **Available for install** or use the search bar to search for your software by name.
-* Select the **Install** action in the rightmost column of the table. Uninstall will happen automatically or when the host comes online.
+* Use the dropdown to select **All available** or use the search bar to search for your software by name.
+* Select **Uninstall** (under **More** if the row also has **How to open**) in the rightmost column of the table. Uninstall will happen automatically or when the host comes online.
 * Check the uninstall status in the **Host > Software > Library > Status column** or the **Host > Details > Activity**.
 
 ## Delete the package

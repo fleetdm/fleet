@@ -159,19 +159,6 @@ func TestGetBitLockerPINForHost(t *testing.T) {
 		require.True(t, fleet.IsNotFound(err))
 	})
 
-	t.Run("a missing private key does not consume the submission", func(t *testing.T) {
-		svc, ds, _, _, ctx := newBitLockerPINTestService(t)
-		svc.config.Server.PrivateKey = ""
-		ds.TakeBitLockerPINRequestFunc = func(context.Context, *fleet.Host) (string, string, error) {
-			return "ciphertext", "req-1", nil
-		}
-
-		_, _, err := svc.GetBitLockerPINForHost(ctx)
-		require.Error(t, err)
-		// Collecting is destructive, so the key is checked before the submission is taken.
-		require.False(t, ds.TakeBitLockerPINRequestFuncInvoked)
-	})
-
 	t.Run("an unreadable PIN retires the submission as failed", func(t *testing.T) {
 		svc, ds, _, _, ctx := newBitLockerPINTestService(t)
 		ds.TakeBitLockerPINRequestFunc = func(context.Context, *fleet.Host) (string, string, error) {

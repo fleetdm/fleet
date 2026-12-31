@@ -249,7 +249,6 @@ const ActivityTypeDropdown = ({
       maxHeight: "none",
       position: "absolute",
       animation: "fade-in 150ms ease-out",
-      width: 370,
     }),
     menuList: (provided) => ({
       ...provided,

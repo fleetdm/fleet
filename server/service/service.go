@@ -16,6 +16,7 @@ import (
 	"github.com/WatchBeam/clock"
 	gocache "github.com/patrickmn/go-cache"
 
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -105,6 +106,11 @@ type Service struct {
 	// orgLogoStore stores the bytes of customer-uploaded org logos.
 	orgLogoStore fleet.OrgLogoStore
 
+	// newAIProviderClient makes the client for the customer's AI provider, llm.New unless a test replaces it.
+	newAIProviderClient func(llm.Provider, string) (llm.Client, error)
+	// newAIProfileGenerator makes the generator for the customer's AI provider.  Set by SetAIProfileGenerator.
+	newAIProfileGenerator fleet.NewAIProfileGeneratorFunc
+
 	// notificationsSvc is the notifications bounded context service for write operations.
 	notificationsSvc fleet.NotificationsWriteService
 
@@ -136,6 +142,9 @@ type ConditionalAccessMicrosoftProxy interface {
 	// Delete deprovisions the tenant on Microsoft and deletes the integration in the proxy service.
 	// Returns a fleet.IsNotFound error if the integration doesn't exist.
 	Delete(ctx context.Context, tenantID string, secret string) (*conditional_access_microsoft_proxy.DeleteResponse, error)
+	// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform,
+	// assigned to the "Fleet conditional access" group.
+	CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error
 	// SetComplianceStatus sets the inventory and compliance status of a host.
 	// Returns the message ID to query the status of the operation (MS has an asynchronous API).
 	SetComplianceStatus(
@@ -144,7 +153,7 @@ type ConditionalAccessMicrosoftProxy interface {
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
@@ -290,6 +299,11 @@ func (svc *Service) SetActivityService(activitySvc fleet.ActivityWriteService) {
 // This should be called after NewService to inject the notifications service dependency.
 func (svc *Service) SetNotificationsService(notificationsSvc fleet.NotificationsWriteService) {
 	svc.notificationsSvc = notificationsSvc
+}
+
+// SetAIProfileGenerator sets how the service generates with the customer's AI provider.
+func (svc *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	svc.newAIProfileGenerator = newGenerator
 }
 
 // SetACMEService sets the ACME service module service for write operations.

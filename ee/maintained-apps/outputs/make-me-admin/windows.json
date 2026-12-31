@@ -10,7 +10,7 @@
       "installer_url": "https://github.com/pseymour/MakeMeAdmin/releases/download/v2.5.0/Make-Me-Admin-2.5.0-x64-en-us.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "0ea7702f",
-      "sha256": "527b64e16d3e48af0e662b0e3553519be3ab2f37f5cc1fe6f033a598c781f43c",
+      "sha256": "0d2bd38d97601fdc6729d74cd0279913a3f123a8c0eedf4de585d3cdd71f5795",
       "default_categories": [
         "Security"
       ],

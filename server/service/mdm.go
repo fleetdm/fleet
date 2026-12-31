@@ -2735,7 +2735,7 @@ func batchModifyMDMConfigProfilesEndpoint(ctx context.Context, request interface
 			Hidden:           p.Hidden,
 		}
 	}
-	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, false); err != nil {
+	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, false, false); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
 	return batchModifyMDMConfigProfilesResponse{}, nil
@@ -2820,7 +2820,8 @@ func batchSetMDMProfilesEndpoint(ctx context.Context, request interface{}, svc f
 		return batchSetMDMProfilesResponse{Err: fleet.NewInvalidArgumentError("profiles", "profiles is required")}, nil
 	}
 	if err := svc.BatchSetMDMProfiles(
-		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation, req.NoCache,
+		// fleetctl, this endpoint's client, checks the CA names in a dry run's profiles itself.
+		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation, true, req.NoCache,
 	); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
@@ -2836,6 +2837,7 @@ func (svc *Service) BatchSetMDMProfiles(
 	skipBulkPending bool,
 	assumeEnabled *bool,
 	assumeProfileValidation *bool,
+	skipCAExistenceCheckOnDryRun bool,
 	noCache bool,
 ) error {
 	var err error
@@ -3051,7 +3053,7 @@ func (svc *Service) BatchSetMDMProfiles(
 		decl.Activation = act
 	}
 
-	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap, svc.config.MDM)
+	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "validating Windows profiles")
 	}
@@ -3065,7 +3067,8 @@ func (svc *Service) BatchSetMDMProfiles(
 		return ctxerr.Wrap(ctx, err, "validating cross-platform profile names")
 	}
 
-	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, appleProfiles, windowsProfiles, appleDecls, androidProfiles)
+	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, dryRun && skipCAExistenceCheckOnDryRun,
+		appleProfiles, windowsProfiles, appleDecls, androidProfiles)
 	if err != nil {
 		return err
 	}
@@ -3074,9 +3077,9 @@ func (svc *Service) BatchSetMDMProfiles(
 	if tmID != nil {
 		batchTeamID = *tmID
 	}
-	if err := svc.validateBatchProfileSchemas(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
+	if err := svc.validateBatchChangedProfiles(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
 		appleProfiles, appleDecls, windowsProfiles); err != nil {
-		return ctxerr.Wrap(ctx, err, "validating profile schemas")
+		return ctxerr.Wrap(ctx, err, "validating changed profiles")
 	}
 
 	// Now that validation is done, we remove the exposed secret variables from the profiles
@@ -3256,27 +3259,39 @@ func (svc *Service) BatchSetMDMProfiles(
 	return nil
 }
 
-func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo, appleProfiles map[int]*fleet.MDMAppleConfigProfile,
-	windowsProfiles map[int]*fleet.MDMWindowsConfigProfile, appleDecls map[int]*fleet.MDMAppleDeclaration,
-	androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
+func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo, assumeNamedCAsExist bool,
+	appleProfiles map[int]*fleet.MDMAppleConfigProfile, windowsProfiles map[int]*fleet.MDMWindowsConfigProfile,
+	appleDecls map[int]*fleet.MDMAppleDeclaration, androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
 ) (map[string][]string, error) {
-	var err error
-
-	groupedCAs, err := ds.GetGroupedCertificateAuthorities(ctx, true)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+	var groupedCAs *fleet.GroupedCertificateAuthorities
+	casFor := func(string) *fleet.GroupedCertificateAuthorities { return groupedCAs }
+	if assumeNamedCAsExist {
+		// A GitOps dry run can't see the CAs that the same run adds, so every CA a profile names counts as existing,
+		// the way labels aren't checked on a dry run. fleetctl checks the names against the CAs the run leaves. Each
+		// profile gets only its own names, so the CAs a request names don't add to the work of checking its other profiles.
+		casFor = func(contents string) *fleet.GroupedCertificateAuthorities {
+			cas := &fleet.GroupedCertificateAuthorities{}
+			addCAsNamedIn(cas, contents)
+			return cas
+		}
+	} else {
+		var err error
+		groupedCAs, err = ds.GetGroupedCertificateAuthorities(ctx, true)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+		}
 	}
 
 	profileVarsByProfIdentifier := make(map[string][]string)
 	for _, p := range appleProfiles {
-		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, groupedCAs)
+		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, casFor(string(p.Mobileconfig)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating config profile Fleet variables")
 		}
 		profileVarsByProfIdentifier[fleet.MDMAppleProfileUUIDPrefix+p.Identifier] = profileVars
 	}
 	for _, p := range windowsProfiles {
-		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, groupedCAs)
+		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, casFor(string(p.SyncML)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating Windows profile Fleet variables")
 		}
@@ -3543,15 +3558,11 @@ func getAppleProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			var iae *fleet.InvalidArgumentError
-			if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-				iae = fleet.NewInvalidArgumentError(prof.Name,
-					mobileconfig.DiskEncryptionProfileRestrictionErrMsg+` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`)
-			} else {
-				iae = fleet.NewInvalidArgumentError(prof.Name, err.Error())
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", prof.Name)))
 			}
-			return nil, nil, ctxerr.Wrap(ctx, iae)
+			return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(prof.Name, err.Error()))
 		}
 
 		// An explicit name replaces the PayloadDisplayName. fleetctl sends the
@@ -3606,7 +3617,6 @@ func getWindowsProfiles(
 	appCfg *fleet.AppConfig,
 	profiles map[int]fleet.MDMProfileBatchPayload,
 	labelMap map[string]fleet.ConfigurationProfileLabel,
-	mdmConfig config.MDMConfig,
 ) (map[int]*fleet.MDMWindowsConfigProfile, error) {
 	profs := make(map[int]*fleet.MDMWindowsConfigProfile, len(profiles))
 
@@ -3652,13 +3662,12 @@ func getWindowsProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			msg := err.Error()
-			if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-				msg += ` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", profile.Name)))
 			}
 			return nil, ctxerr.Wrap(ctx,
-				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), msg))
+				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), err.Error()))
 		}
 
 		profs[i] = mdmProf
@@ -4308,9 +4317,6 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 // GET /mdm/apple/request_csr
 ////////////////////////////////////////////////////////////////////////////////
 
-// Used for overriding the env var value in testing
-var testSetEmptyPrivateKey bool
-
 type getMDMAppleCSRRequest struct{}
 
 type getMDMAppleCSRResponse struct {
@@ -4332,15 +4338,6 @@ func getMDMAppleCSREndpoint(ctx context.Context, request interface{}, svc fleet.
 func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download signed CSR. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	vc, ok := viewer.FromContext(ctx)
@@ -4503,15 +4500,6 @@ func uploadMDMAppleAPNSCertEndpoint(ctx context.Context, request interface{}, sv
 func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeeker) error {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.New(ctx, "Couldn't add APNs certificate. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	if cert == nil {

@@ -9,6 +9,11 @@ spec:
   host_expiry_settings:
     host_expiry_enabled: false
     host_expiry_window: 0
+  ai_provider:
+    provider: ""
+    api_key: ""
+    low_model: ""
+    high_model: ""
   activity_expiry_settings:
     activity_expiry_enabled: false
     activity_expiry_window: 0
@@ -32,6 +37,9 @@ spec:
     certificates_idp_client_ids: null
     certificates_idp_introspection_urls: null
     conditional_access_enabled: null
+    entra_conditional_access:
+      enable_ios_ipados: false
+      require_additional_checks: false
     google_calendar: null
     jira: null
     zendesk: null
@@ -132,6 +140,20 @@ spec:
     ai_features_disabled: false
     ai_sessions_disabled: false
     mcp_disabled: false
+  smtp_settings:
+    authentication_method: ""
+    authentication_type: ""
+    configured: false
+    domain: ""
+    enable_smtp: false
+    enable_ssl_tls: false
+    enable_start_tls: false
+    password: ""
+    port: 0
+    sender_address: ""
+    server: ""
+    user_name: ""
+    verify_ssl_certs: false
   vulnerability_settings:
     databases_path: /some/path
   webhook_settings:

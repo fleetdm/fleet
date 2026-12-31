@@ -22,8 +22,9 @@ object TestCertificateTemplateFactory {
         status: String = "active",
         scepChallenge: String = "test-challenge",
         fleetChallenge: String = "fleet-secret",
-        keyLength: Int = 2048,
-        signatureAlgorithm: String = "SHA256withRSA",
+        // null keeps the production default from GetCertificateTemplateResponse.
+        keyLength: Int? = null,
+        signatureAlgorithm: String? = null,
     ): GetCertificateTemplateResponse = GetCertificateTemplateResponse(
         id = id,
         name = name,
@@ -36,7 +37,10 @@ object TestCertificateTemplateFactory {
         status = status,
         scepChallenge = scepChallenge,
         fleetChallenge = fleetChallenge,
-        keyLength = keyLength,
-        signatureAlgorithm = signatureAlgorithm,
-    )
+    ).let { template ->
+        template.copy(
+            keyLength = keyLength ?: template.keyLength,
+            signatureAlgorithm = signatureAlgorithm ?: template.signatureAlgorithm,
+        )
+    }
 }

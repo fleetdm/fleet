@@ -62,7 +62,7 @@ The recommended approach is to use Fleet as a SCEP proxy with Okta's dynamic cha
 
 #### Step 2: Add Okta as a CA in Fleet
 
-In Fleet, go to **Settings** → **Integrations** → **Certificate enrollment** and click **Add CA**. Select **Okta CA or Microsoft Device Enrollment service (NDES)** and enter the values from step 7:
+In Fleet, go to **Settings** → **Integrations** → **Certificate authorities** and click **Add CA**. Select **Dynamic SCEP - Okta CA or Microsoft Network Device Enrollment Service (NDES)** and enter the values from step 7:
 
 - **SCEP URL:** The SCEP URL from Okta
 - **Admin URL:** The Challenge URL from Okta
@@ -84,7 +84,9 @@ org_settings:
 
 #### Step 3: Create the SCEP certificate profile
 
-Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new profile, and add a **SCEP** payload:
+Start from the example profile below. Fleet's AI-native profile builder doesn't generate SCEP or Platform SSO profiles.
+
+Set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -155,7 +157,7 @@ If you prefer to use a static challenge without Fleet acting as a SCEP proxy, fo
 
 #### Step 2: Create the SCEP certificate profile
 
-On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). Create a new profile and add a **SCEP** payload:
+Start from the example profile below, and set these values in the **SCEP** payload:
 
 **Under the General tab:**
 - **Name:** Okta Device Access SCEP
@@ -203,15 +205,17 @@ On your Fleet server, select the fleet you want to deploy Platform SSO to. Navig
 
 Select the `OktaVerify-Installer.pkg` file on your computer, then click the **Add software** button.
 
-Choose if you want to manually install the Okta Verify app on your hosts or have Fleet automatically do it. If you select **Automatic**, Fleet will create a policy to detect which hosts do not have the Okta Verify app and install it. If you select **Manual**, you'll need to trigger the install from the Software tab on individual hosts from the host's details page.
+Turn on **Deploy** to have Fleet create a policy that installs Okta Verify on hosts that don't have it. Leave it off to install manually from each host's **Software** tab.
 
 ## Build the Platform SSO Configuration Profiles
 
 Desktop Password Sync requires multiple configuration profiles to work properly. You'll need to create separate profiles for each component.
 
+Start from the example profile for each one.
+
 ### 1. Associated Domains Profile
 
-Create a new profile in iMazing Profile Editor and add an **Associated Domains** payload:
+Create a new profile and add an **Associated Domains** payload:
 
 - **App Identifier:** `B7F62B65BN.com.okta.mobile.auth-service-extension`
 - **Associated Domains:** `authsrv:yourdomain.okta.com` (replace with your actual Okta domain)
@@ -242,7 +246,7 @@ Same as above, but also add these Platform SSO settings:
 - **Use Shared Device Keys:** Checked
 - **Token To User Mapping:** Maps `AccountName` to `macOSAccountUsername` and `FullName` to `macOSAccountFullName` (see note below)
 
-> If Platform SSO is creating the local user account (rather than the account already existing before registration), Okta ignores the username and full name Fleet would otherwise populate during [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication). Instead, the account is locked to whatever value Okta puts in the PSSO token (usually the user's full email) for both the username and full name. Add a `TokenToUserMapping` dictionary (shown below) to map these correctly. See [Okta's JIT provisioning documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/jit-provisioning-oda.htm) for the corresponding Okta-side attribute configuration.
+> If Platform SSO is creating the local user account (rather than the account already existing before registration), Okta ignores the username and full name Fleet would otherwise populate during [IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication). Instead, the account is locked to whatever value Okta puts in the PSSO token (usually the user's full email) for both the username and full name. Add a `TokenToUserMapping` dictionary (shown below) to map these correctly. See [Okta's JIT provisioning documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/jit-provisioning-oda.htm) for the corresponding Okta-side attribute configuration.
 
 Example configuration for macOS 14:
 
@@ -483,8 +487,6 @@ If the Okta SCEP certificate enrollment fails or the Okta Verify installation fa
 For more detailed information about configuring Okta Desktop Password Sync, see the [official Okta documentation](https://help.okta.com/oie/en-us/content/topics/oda/macos-pw-sync/configure-macos-password-sync.htm).
 
 To see a full list of properites for the Extensible Single Sign-On configuration profile, see the [Apple documentation](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon).
-
-To create and customize configuration profiles, download [iMazing Profile Editor](https://imazing.com/profile-editor).
 
 For Device Access SCEP certificate configuration details, see [Use Okta as a CA for Device Access](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep-okta-ca.htm) and [Okta's Device Access certificates documentation](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep.htm).
 

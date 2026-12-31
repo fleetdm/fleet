@@ -361,6 +361,45 @@ func TestPKIOperationMalformedBody(t *testing.T) {
 	}
 }
 
+func TestPKIOperationRequestSize(t *testing.T) {
+	server, _, teardown := newServer(t)
+	defer teardown()
+	const maxRequestSize = 64 << 10
+
+	post := func(body []byte) *http.Response {
+		resp, err := http.Post(server.URL+"/scep?operation=PKIOperation", "application/octet-stream", bytes.NewReader(body)) //nolint:gosec
+		require.NoError(t, err)
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	get := func(message []byte) *http.Response {
+		query := "operation=PKIOperation&message=" + base64.StdEncoding.EncodeToString(message)
+		resp, err := http.Get(server.URL + "/scep?" + query) //nolint:gosec
+		require.NoError(t, err)
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	readBody := func(resp *http.Response) string {
+		b, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return strings.TrimSpace(string(b))
+	}
+
+	pkcsreq := loadTestFile(t, "../testdata/PKCSReq.der")
+	atLimit := append(bytes.Clone(pkcsreq), make([]byte, maxRequestSize-len(pkcsreq))...)
+	overLimit := append(bytes.Clone(atLimit), 0x00)
+
+	require.Equal(t, http.StatusOK, post(atLimit).StatusCode)
+	resp := post(overLimit)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, "request too large", readBody(resp))
+
+	require.Equal(t, http.StatusOK, get(atLimit).StatusCode)
+	resp = get(overLimit)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, "request too large", readBody(resp))
+}
+
 func newServer(t *testing.T, opts ...scepserver.ServiceOption) (*httptest.Server, scepserver.Service, func()) {
 	var err error
 	var depot depot.Depot // cert storage

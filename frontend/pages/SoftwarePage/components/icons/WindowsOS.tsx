@@ -5,7 +5,12 @@ const WindowsOS = (props: SVGProps<SVGSVGElement>) => {
   // 24px tiles use the 16px drawing at its native size.
   if (props.width === "24") {
     return (
-      <svg fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
+      <svg
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 32 32"
+        {...props}
+      >
         <path fill="#F9FAFC" d="M0 0h32v32H0z" />
         <g transform="translate(5.3333 5.3333) scale(1.3333)">
           <path
@@ -29,7 +34,12 @@ const WindowsOS = (props: SVGProps<SVGSVGElement>) => {
     );
   }
   return (
-    <svg fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
+    <svg
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 32 32"
+      {...props}
+    >
       <path fill="#F9FAFC" d="M0 0h32v32H0z" />
       <g transform="translate(6.6667 6.6667) scale(0.5833)">
         <path

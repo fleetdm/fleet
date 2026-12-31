@@ -2,18 +2,25 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	hostidentity_types "github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -398,6 +405,9 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		}
 		inner.MDMWindowsClaimEnrolledActivityFunc = func(ctx context.Context, mdmHardwareID string, claimedAt time.Time) (bool, error) {
 			return true, nil
+		}
+		inner.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
 		}
 		// No incumbent holds the host by default; the conflict subtest overrides this.
 		inner.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
@@ -819,4 +829,200 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 			require.Equal(t, tc.want, received.HostInfo.AutopilotDeviceID)
 		})
 	}
+}
+
+func TestProcessLinuxEntraIDToken(t *testing.T) {
+	const (
+		tenantID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+		clientID = "d6f479f6-9b7c-459d-baa4-9146b15e93bb"
+		deviceID = "c57f684e-4a62-4eb7-9429-a055431e44f4"
+		upn      = "user@example.onmicrosoft.com"
+		secret   = "proxy-secret"
+		hostUUID = "5080d39e-d146-58c3-bd4f-1acaa9546c59"
+		acctUUID = "acct-uuid-456"
+	)
+	signer := newTestEntraSigner(t)
+	now := time.Now()
+	nonce := entraEUANonce(secret, hostUUID)
+	premium := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+	newSvc := func(integration *fleet.ConditionalAccessMicrosoftIntegration) (*Service, *mock.Store) {
+		ds := new(mock.Store)
+		ds.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+			if integration == nil {
+				return nil, mysql_errors.NotFound("ConditionalAccessMicrosoftIntegration")
+			}
+			return integration, nil
+		}
+		ds.GetMDMIdPAccountByEmailFunc = func(ctx context.Context, email string) (*fleet.MDMIdPAccount, error) {
+			return &fleet.MDMIdPAccount{UUID: acctUUID, Email: email, Username: email}, nil
+		}
+		return &Service{
+			ds:     ds,
+			logger: slog.New(slog.DiscardHandler),
+			clock:  clock.NewMockClock(),
+			config: config.FleetConfig{MicrosoftCompliancePartner: config.MicrosoftCompliancePartnerConfig{ClientID: clientID}},
+		}, ds
+	}
+	setUp := &fleet.ConditionalAccessMicrosoftIntegration{TenantID: tenantID, ProxyServerSecret: secret, SetupDone: true}
+	validClaims := func() jwt.MapClaims {
+		c := testEntraDeviceTokenClaims(tenantID, clientID, deviceID, upn, nonce, now)
+		c["oid"] = "0b0c9d3e-6a3f-4f5e-9d2b-7c1a2b3c4d5e"
+		return c
+	}
+
+	t.Run("valid token", func(t *testing.T) {
+		svc, ds := newSvc(setUp)
+		svc.clock = clock.NewMockClock(now)
+		got, err := svc.processLinuxEntraIDToken(premium, hostUUID, signer.sign(t, validClaims()))
+		require.NoError(t, err)
+		require.Equal(t, acctUUID, got)
+		require.False(t, ds.AssociateHostMDMIdPAccountFuncInvoked, "association is deferred until after EnrollOrbit")
+	})
+
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		mutate func(c jwt.MapClaims)
+		token  func(c jwt.MapClaims) string
+	}{
+		"conditional access nonce": {mutate: func(c jwt.MapClaims) { c["nonce"] = entraDeviceNonce(secret, hostUUID) }},
+		"nonce for another host": {mutate: func(c jwt.MapClaims) {
+			c["nonce"] = entraEUANonce(secret, "11111111-2222-3333-4444-555555555555")
+		}},
+		"wrong tenant":             {mutate: func(c jwt.MapClaims) { c["tid"] = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" }},
+		"wrong audience":           {mutate: func(c jwt.MapClaims) { c["aud"] = "00000003-0000-0000-c000-000000000000" }},
+		"older than an hour":       {mutate: func(c jwt.MapClaims) { c["iat"] = now.Add(-2 * time.Hour).Unix() }},
+		"no deviceid":              {mutate: func(c jwt.MapClaims) { delete(c, "deviceid") }},
+		"empty preferred_username": {mutate: func(c jwt.MapClaims) { c["preferred_username"] = "" }},
+		"not a UPN":                {mutate: func(c jwt.MapClaims) { c["preferred_username"] = "someone" }},
+		"signed by another key": {token: func(c jwt.MapClaims) string {
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
+			tok.Header["kid"] = signer.kid
+			s, err := tok.SignedString(otherKey)
+			require.NoError(t, err)
+			return s
+		}},
+		"not a JWT": {token: func(jwt.MapClaims) string { return "not-a-token" }},
+		"oversized": {token: func(jwt.MapClaims) string { return strings.Repeat("a", entraEUATokenMaxSize+1) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, ds := newSvc(setUp)
+			svc.clock = clock.NewMockClock(now)
+			c := validClaims()
+			if tc.mutate != nil {
+				tc.mutate(c)
+			}
+			token := signer.sign(t, c)
+			if tc.token != nil {
+				token = tc.token(c)
+			}
+			_, err := svc.processLinuxEntraIDToken(premium, hostUUID, token)
+			require.True(t, fleet.IsOrbitIDPAuthRequired(err), "got %v", err)
+			// The request comes back so fleetd can try again before it opens the browser.
+			orbitErr, ok := errors.AsType[*fleet.OrbitError](err)
+			require.True(t, ok)
+			require.Equal(t, &fleet.OrbitEntraDeviceTokenRequest{TenantID: tenantID, ClientID: clientID, Nonce: nonce}, orbitErr.EntraTokenRequest)
+			require.False(t, ds.GetMDMIdPAccountByEmailFuncInvoked)
+			require.False(t, ds.InsertMDMIdPAccountFuncInvoked)
+		})
+	}
+
+	t.Run("malformed tokens don't reach the signing keys", func(t *testing.T) {
+		for _, token := range []string{
+			"", "a.b", "a.b.c",
+			strings.Repeat("a", entraEUATokenMaxSize+1),
+			base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","kid":"k"}`)) + ".e30.sig",
+			base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`)) + ".e30.sig",
+			base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","kid":"k"}`)) + ".e30.",
+		} {
+			require.False(t, entraTokenLooksValid(token), token)
+		}
+		require.True(t, entraTokenLooksValid(signer.sign(t, validClaims())))
+	})
+
+	for name, tc := range map[string]struct {
+		ctx         context.Context
+		integration *fleet.ConditionalAccessMicrosoftIntegration
+		clientID    string
+	}{
+		"integration missing":      {ctx: premium, clientID: clientID},
+		"integration not set up":   {ctx: premium, clientID: clientID, integration: &fleet.ConditionalAccessMicrosoftIntegration{TenantID: tenantID, ProxyServerSecret: secret}},
+		"Fleet Free":               {ctx: license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierFree}), clientID: clientID, integration: setUp},
+		"client ID not configured": {ctx: premium, integration: setUp},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, ds := newSvc(tc.integration)
+			svc.clock = clock.NewMockClock(now)
+			svc.config.MicrosoftCompliancePartner.ClientID = tc.clientID
+			require.Nil(t, svc.entraEUATokenRequest(tc.ctx, "linux", hostUUID))
+			_, err := svc.processLinuxEntraIDToken(tc.ctx, hostUUID, signer.sign(t, validClaims()))
+			require.True(t, fleet.IsOrbitIDPAuthRequired(err), "got %v", err)
+			orbitErr, ok := errors.AsType[*fleet.OrbitError](err)
+			require.True(t, ok)
+			require.Nil(t, orbitErr.EntraTokenRequest)
+			require.False(t, ds.GetMDMIdPAccountByEmailFuncInvoked)
+		})
+	}
+
+	t.Run("token request is for Linux hosts with a usable UUID", func(t *testing.T) {
+		svc, _ := newSvc(setUp)
+		require.Equal(t, &fleet.OrbitEntraDeviceTokenRequest{TenantID: tenantID, ClientID: clientID, Nonce: nonce},
+			svc.entraEUATokenRequest(premium, "linux", hostUUID))
+		require.Nil(t, svc.entraEUATokenRequest(premium, "windows", hostUUID))
+		require.Nil(t, svc.entraEUATokenRequest(premium, "darwin", hostUUID))
+		require.Nil(t, svc.entraEUATokenRequest(premium, "linux", ""))
+		require.Nil(t, svc.entraEUATokenRequest(premium, "linux", "not a uuid|x"))
+	})
+
+	t.Run("a failed integration lookup leaves the token request out", func(t *testing.T) {
+		svc, ds := newSvc(setUp)
+		ds.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+			return nil, errors.New("decrypt proxy server secret")
+		}
+		require.Nil(t, svc.entraEUATokenRequest(premium, "linux", hostUUID))
+	})
+}
+
+func TestOrbitIDPAuthRequiredErrorEncoding(t *testing.T) {
+	encode := func(err error) (int, string) {
+		rec := httptest.NewRecorder()
+		encodeError(t.Context(), err, rec)
+		return rec.Code, rec.Body.String()
+	}
+
+	// Without a token request the response must stay what fleetd has always received.
+	code, body := encode(fleet.NewOrbitIDPAuthRequiredError())
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.JSONEq(t, `{
+  "message": "END_USER_AUTH_REQUIRED",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "END_USER_AUTH_REQUIRED"
+    }
+  ]
+}
+`, body)
+
+	authErr := fleet.NewOrbitIDPAuthRequiredError()
+	authErr.EntraTokenRequest = &fleet.OrbitEntraDeviceTokenRequest{TenantID: "tenant", ClientID: "client", Nonce: "uuid.mac"}
+	code, body = encode(authErr)
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.JSONEq(t, `{
+  "message": "END_USER_AUTH_REQUIRED",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "END_USER_AUTH_REQUIRED"
+    }
+  ],
+  "entra_token_request": {
+    "tenant_id": "tenant",
+    "client_id": "client",
+    "nonce": "uuid.mac"
+  }
+}
+`, body)
 }

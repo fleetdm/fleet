@@ -129,8 +129,9 @@ func run() error {
 	return srv.ListenAndServe()
 }
 
-// printNewKey prints a service account key the mock accepts: Fleet signs the token
-// request with it, so it must hold a real RSA key, but the mock doesn't check the signature.
+// printNewKey prints a service account key the mock accepts: Fleet signs its token
+// requests and the proof with it, so it must hold a real RSA key, but the mock doesn't check
+// the signature.
 func printNewKey() error {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -160,7 +161,12 @@ func printUsage(cfg mockserver.Config, listen string) {
 	}
 	fmt.Printf("Google conditional access mock listening on %s (public URL %s)\n", listen, cfg.PublicURL)
 	if cfg.Relay {
+		proofs := "the mock's Google surface"
+		if !cfg.Google {
+			proofs = "real Google (oauth2.googleapis.com, cloudidentity.googleapis.com)"
+		}
 		fmt.Printf("  fleetdm.com relay: on, sign-in %s\n", signIn)
+		fmt.Printf("    connection proofs checked with %s\n", proofs)
 		fmt.Printf("    FLEET_GOOGLE_CONDITIONAL_ACCESS_PROXY_URI=%s fleet serve --dev\n", cfg.PublicURL)
 	} else {
 		fmt.Println("  fleetdm.com relay: off (Fleet uses its configured google_conditional_access.proxy_uri)")

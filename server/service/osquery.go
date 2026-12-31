@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -142,9 +143,88 @@ func (svc *Service) AuthenticateHost(ctx context.Context, nodeKey string) (*flee
 // Enroll Agent
 ////////////////////////////////////////////////////////////////////////////////
 
+// enrollOsqueryAgentRequest decodes only the host_details fields EnrollOsquery
+// reads, so unknown members are skipped instead of allocating maps. A nil
+// pointer means osquery didn't send that table or column.
+type enrollOsqueryAgentRequest struct {
+	EnrollSecret   string `json:"enroll_secret"`
+	HostIdentifier string `json:"host_identifier"`
+	HostDetails    struct {
+		OSVersion *struct {
+			Name         *string `json:"name"`
+			Version      *string `json:"version"`
+			Major        *string `json:"major"`
+			Minor        *string `json:"minor"`
+			Patch        *string `json:"patch"`
+			Build        *string `json:"build"`
+			Platform     *string `json:"platform"`
+			PlatformLike *string `json:"platform_like"`
+			Codename     *string `json:"codename"`
+			Extra        *string `json:"extra"`
+		} `json:"os_version"`
+		OsqueryInfo *struct {
+			Version    *string `json:"version"`
+			InstanceID *string `json:"instance_id"`
+			UUID       *string `json:"uuid"`
+		} `json:"osquery_info"`
+		SystemInfo *struct {
+			Hostname         *string `json:"hostname"`
+			UUID             *string `json:"uuid"`
+			CPUType          *string `json:"cpu_type"`
+			CPUSubtype       *string `json:"cpu_subtype"`
+			CPUBrand         *string `json:"cpu_brand"`
+			CPUPhysicalCores *string `json:"cpu_physical_cores"`
+			CPULogicalCores  *string `json:"cpu_logical_cores"`
+			PhysicalMemory   *string `json:"physical_memory"`
+			HardwareVendor   *string `json:"hardware_vendor"`
+			HardwareModel    *string `json:"hardware_model"`
+			HardwareVersion  *string `json:"hardware_version"`
+			HardwareSerial   *string `json:"hardware_serial"`
+			ComputerName     *string `json:"computer_name"`
+		} `json:"system_info"`
+	} `json:"host_details"`
+
+	// rest is the whole body, decoded only after the secret is verified.
+	rest io.Reader
+}
+
+// hostDetails returns the decoded tables in the shape EnrollOsquery and the
+// detail query ingest functions take.
+func (r *enrollOsqueryAgentRequest) hostDetails() map[string]map[string]string {
+	details := map[string]map[string]string{}
+	v := reflect.ValueOf(r.HostDetails)
+	for i := range v.NumField() {
+		table := v.Field(i)
+		if table.IsNil() {
+			continue
+		}
+		row := map[string]string{}
+		table = table.Elem()
+		for j := range table.NumField() {
+			if col := table.Field(j); !col.IsNil() {
+				row[jsonFieldName(table.Type().Field(j))] = col.Elem().String()
+			}
+		}
+		details[jsonFieldName(v.Type().Field(i))] = row
+	}
+	return details
+}
+
+func jsonFieldName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
 func enrollAgentEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*contract.EnrollOsqueryAgentRequest)
-	nodeKey, err := svc.EnrollOsquery(ctx, req.EnrollSecret, req.HostIdentifier, req.HostDetails)
+	req := request.(*enrollOsqueryAgentRequest)
+	ctx, err := svc.PreAuthOsqueryEnroll(ctx, req.EnrollSecret)
+	if err != nil {
+		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
+	}
+	if err := req.decodeHostDetails(); err != nil {
+		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
+	}
+	nodeKey, err := svc.EnrollOsquery(ctx, req.EnrollSecret, req.HostIdentifier, req.hostDetails())
 	if err != nil {
 		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
 	}
@@ -178,16 +258,12 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOsqueryOption
 	)
-	var oneTime *fleet.HostOneTimeEnrollSecret
-	if svc.config.MDM.OneTimeEnrollSecretsEnabled() {
-		var err error
-		oneTime, err = svc.lookupOneTimeEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", newOsqueryErrorWithInvalidNode("enroll failed")
-		}
+	resolved, err := svc.lookupEnrollSecret(ctx, enrollSecret)
+	if err != nil {
+		recordErrorDetail(ctx, err)
+		return "", newOsqueryErrorWithInvalidNode("enroll failed")
 	}
-	if oneTime != nil {
+	if oneTime := resolved.oneTime; oneTime != nil {
 		if !oneTime.MatchesHost(hostPlatform, hardwareUUID, hardwareSerial) {
 			svc.recordEnrollmentRejected(ctx, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, oneTime.HostID, attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
@@ -195,12 +271,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID = oneTime.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOsqueryOneTimeEnrollSecret(oneTime.ID))
 	} else {
-		secret, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", newOsqueryErrorWithInvalidNode("enroll failed")
-		}
-		enrollTeamID = secret.TeamID
+		enrollTeamID = resolved.shared.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOsqueryRejectSharedSecretForAppleMDMHosts(svc.config.MDM.AppleOneTimeEnrollSecrets))
 	}
 
@@ -252,6 +323,21 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		return "", newOsqueryErrorWithInvalidNode("app config load failed")
 	}
 
+	// osquery can't prompt for end user authentication, so under strict mode it only enrolls into the host that orbit
+	// enrolled after passing that check. Otherwise anyone with the enroll secret could run osquery alone to skip it.
+	var requireOrbitEnrolledHost bool
+	if !svc.config.MDM.AllowOrbitEndUserAuthBypass {
+		requireOrbitEnrolledHost = appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
+		if enrollTeamID != nil {
+			team, err := svc.ds.TeamLite(ctx, *enrollTeamID)
+			if err != nil {
+				recordErrorDetail(ctx, err)
+				return "", newOsqueryErrorWithInvalidNode("fleet config load failed")
+			}
+			requireOrbitEnrolledHost = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
+		}
+	}
+
 	var hostCreated bool
 	enrollOpts := append([]fleet.DatastoreEnrollOsqueryOption{
 		fleet.WithEnrollOsqueryMDMEnabled(appConfig.MDM.EnabledAndConfigured),
@@ -265,11 +351,31 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		fleet.WithEnrollOsqueryCreated(&hostCreated),
 		fleet.WithEnrollOsqueryRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
 		fleet.WithEnrollOsqueryRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
+		fleet.WithEnrollOsqueryRequireOrbitEnrolledHost(requireOrbitEnrolledHost),
 	}, secretOpts...)
 	host, err := svc.ds.EnrollOsquery(ctx, enrollOpts...)
 	if err != nil {
+		if errors.Is(err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost) {
+			var teamID any
+			if enrollTeamID != nil {
+				teamID = *enrollTeamID
+			}
+			svc.logger.WarnContext(ctx, "blocking osquery enrollment: end-user authentication required but host not enrolled by orbit",
+				"host_identifier", hostIdentifier,
+				"host_uuid", hardwareUUID,
+				"hardware_serial", hardwareSerial,
+				"platform", hostPlatform,
+				"fleet_id", teamID,
+			)
+			return "", newOsqueryErrorWithInvalidNode("enroll failed: end user authentication required")
+		}
+		if errors.Is(err, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost) {
+			svc.logger.InfoContext(ctx, "blocking osquery enrollment: host deleted during windows zero-touch setup, fleetd enrolls first",
+				"host_identifier", hostIdentifier, "host_uuid", hardwareUUID)
+			return "", newOsqueryErrorWithInvalidNode("enroll failed: fleetd enrolls this host first")
+		}
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
-			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, oneTime), attempt)
+			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, resolved.oneTime), attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
 		}
 		recordErrorDetail(ctx, err)
@@ -798,6 +904,13 @@ func (svc *Service) buildClientConfig(ctx context.Context, bypassTeamPackCache b
 		if opts, ok := config["options"].(map[string]any); ok {
 			delete(opts, "distributed_plugin")
 		}
+	}
+
+	// osquery applies these config options (logger_path and its alias) over fleetd's --logger_path, which fleetd keeps on hosts
+	// without scripts. The log directory can still be set in command_line_flags.
+	if opts, ok := config["options"].(map[string]any); ok {
+		delete(opts, "logger_path")
+		delete(opts, "osquery_log_dir")
 	}
 
 	packConfigJSON, err := svc.getPackConfig(ctx, host, bypassTeamPackCache)
@@ -2107,7 +2220,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 			}
 		}
 
-		if host.Platform == "darwin" && svc.EnterpriseOverrides != nil {
+		// Microsoft Store apps install through fleetd, so a Windows host needs it.
+		hasFleetd := host.OrbitNodeKey != nil && *host.OrbitNodeKey != ""
+		if (host.Platform == "darwin" || (host.Platform == "windows" && hasFleetd)) && svc.EnterpriseOverrides != nil {
 			// NOTE: if the installers for the policies here are not scoped to the host via labels, we update the policy status here to stop it from showing up as "failed" in the
 			// host details.
 			if err := svc.processVPPForNewlyFailingPolicies(ctx, host.ID, host.TeamID, host.Platform, policyResults, newFailingSet); err != nil {
@@ -3282,27 +3397,48 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 	if err != nil {
 		return ctxerr.Wrapf(ctx, err, "failed to get host details")
 	}
-	if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
-		return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
-	}
 
-	pendingAppInstalls, err := svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
-	}
+	// Microsoft Store apps install through fleetd's software install queue, so their pending and recent installs
+	// are tracked by title there instead of by Adam ID in the VPP tables.
+	isWindows := hostPlatform == string(fleet.WindowsPlatform)
+	var pendingAppInstalls, queuedAppInstalls, recentAppInstalls map[string]struct{}
+	var recentStoreTitles map[uint]struct{}
+	pendingStoreTitles := map[uint]struct{}{}
+	if isWindows {
+		pendingStoreTitles, err = svc.ds.MapStoreAppTitlesPending(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check pending Microsoft Store app installs")
+		}
+		if pendingStoreTitles == nil {
+			pendingStoreTitles = make(map[uint]struct{})
+		}
+		recentStoreTitles, err = svc.ds.MapStoreAppTitlesRecentlyInstalled(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check recent Microsoft Store app installs")
+		}
+	} else {
+		if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
+			return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
+		}
 
-	// The pending lookup only matches install commands that haven't been delivered yet, so it
-	// misses an install that is awaiting verification or waiting behind one that is.
-	queuedAppInstalls, err := svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
-	}
+		pendingAppInstalls, err = svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
+		}
 
-	// Apps successfully installed within the policy update interval are used to throttle
-	// continuous policy automation re-installs (see continuousAutomationOnCooldown).
-	recentAppInstalls, err := svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		// The pending lookup only matches install commands that haven't been delivered yet, so it
+		// misses an install that is awaiting verification or waiting behind one that is.
+		queuedAppInstalls, err = svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
+		}
+
+		// Apps successfully installed within the policy update interval are used to throttle
+		// continuous policy automation re-installs (see continuousAutomationOnCooldown).
+		recentAppInstalls, err = svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		}
 	}
 
 	hostVersionByTitleID, err := svc.ds.ListHostAppStoreAppVersions(ctx, host)
@@ -3351,6 +3487,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 			logger.DebugContext(ctx, "install of app is already pending")
 			continue
 		}
+		// Also covers an install queued by an earlier policy in this run.
+		if _, hasPendingInstall := pendingStoreTitles[vppMetadata.TitleID]; hasPendingInstall {
+			logger.DebugContext(ctx, "install of Microsoft Store app is already pending")
+			continue
+		}
 
 		// Also covers an install queued by an earlier policy in this run, which is why the successful
 		// install below writes back into this map. Two policies can be bound to one app, since
@@ -3366,7 +3507,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 		// interval, skip it. A successful VPP install requests a host refetch, which
 		// re-runs policies immediately; without this a perpetually-failing policy would
 		// loop tightly.
-		if _, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]; !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
+		_, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]
+		if _, ok := recentStoreTitles[vppMetadata.TitleID]; ok {
+			recentlyInstalled = true
+		}
+		if !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
 			logger.InfoContext(ctx, "skipping continuous policy automation vpp install; within policy update interval cooldown")
 			continue
 		}
@@ -3377,6 +3522,30 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 				ctx, "failed to get the host's VPP app version",
 				"err", err,
 			)
+			continue
+		}
+
+		if isWindows {
+			if svc.storeInstallAttemptLimitReached(ctx, host.ID, vppApp.AppTeamID, policyID) {
+				continue
+			}
+			// Restart the retry sequence on a continuous re-fire, as the package path does.
+			if failingPolicyWithVPP.ContinuousAutomationsEnabled {
+				if err := svc.ds.ResetPolicyAutomationRetryAttemptsForHost(ctx, host.ID, []uint{policyID}); err != nil {
+					logger.ErrorContext(ctx, "failed to reset Microsoft Store app install attempts", "err", err)
+					continue
+				}
+			}
+			installUUID, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, vppApp.AppTeamID, fleet.HostSoftwareInstallOptions{
+				PolicyID:        &policyID,
+				DeferActivation: svc.deferFleetInitiatedActivation(),
+			})
+			if err != nil {
+				logger.ErrorContext(ctx, "failed to queue Microsoft Store app install", "err", err)
+				continue
+			}
+			pendingStoreTitles[vppMetadata.TitleID] = struct{}{}
+			logger.DebugContext(ctx, "Microsoft Store app install queued", "install_uuid", installUUID)
 			continue
 		}
 
@@ -3660,23 +3829,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (
 	integration *fleet.ConditionalAccessMicrosoftIntegration, enabledForTeam bool, err error,
 ) {
-	// Conditional access is a Fleet Premium feature. Gate on the current license
-	// tier so that an integration left over from a previous Premium license
-	// (e.g. after a downgrade or expiry) doesn't keep the feature active.
-	if !license.IsPremium(ctx) {
-		return nil, false, nil
-	}
-
-	// Check if the integration is fully configured.
-	integration, err = svc.ds.ConditionalAccessMicrosoftGet(ctx)
-	if err != nil {
-		if fleet.IsNotFound(err) {
-			return nil, false, nil
-		}
-		return nil, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
-	}
-	if !integration.SetupDone {
-		return nil, false, nil
+	integration, err = svc.configuredMicrosoftConditionalAccess(ctx)
+	if err != nil || integration == nil {
+		return nil, false, err
 	}
 
 	if hostTeamID == nil {
@@ -3786,13 +3941,13 @@ func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
 		return nil
 	}
 
-	svc.setHostConditionalAccessAsync(hostID, hostPlatform, hostConditionalAccessStatus, mdmEnrolled, hostIsCompliantInFleet, failingCAIDs)
+	svc.setHostConditionalAccessAsync(integration, hostPlatform, hostConditionalAccessStatus, mdmEnrolled, hostIsCompliantInFleet, failingCAIDs)
 
 	return nil
 }
 
 func (svc *Service) setHostConditionalAccessAsync(
-	hostID uint,
+	integration *fleet.ConditionalAccessMicrosoftIntegration,
 	hostPlatform string,
 	hostConditionalAccessStatus *fleet.HostConditionalAccessStatus,
 	managed bool,
@@ -3801,13 +3956,13 @@ func (svc *Service) setHostConditionalAccessAsync(
 ) {
 	go func() {
 		logger := svc.logger.With(
-			"host_id", hostID,
+			"host_id", hostConditionalAccessStatus.HostID,
 			"platform", hostPlatform,
 			"managed", managed,
 			"compliant", compliant,
 		)
 		start := time.Now()
-		if err := svc.setHostConditionalAccess(hostID, hostPlatform, hostConditionalAccessStatus, managed, compliant, failingPolicyIDs); err != nil {
+		if err := svc.setHostConditionalAccess(context.Background(), integration, hostPlatform, hostConditionalAccessStatus, managed, compliant, start.UTC(), failingPolicyIDs); err != nil {
 			logger.ErrorContext(context.TODO(), "set host conditional access", "took", time.Since(start), "err", err)
 		}
 		logger.DebugContext(context.TODO(), "set host conditional access", "took", time.Since(start))
@@ -3818,20 +3973,21 @@ func (svc *Service) setHostConditionalAccessAsync(
 // It's a global variable to be set in tests.
 var conditionalAccessSetWaitTime = 10 * time.Second
 
+// conditionalAccessSetTimeout is how long to wait for Microsoft to process a report.
+// It's a variable so tests can override it.
+var conditionalAccessSetTimeout = 1 * time.Minute
+
 func (svc *Service) setHostConditionalAccess(
-	hostID uint,
+	ctx context.Context,
+	integration *fleet.ConditionalAccessMicrosoftIntegration,
 	hostPlatform string,
 	hostConditionalAccessStatus *fleet.HostConditionalAccessStatus,
 	managed bool,
 	compliant bool,
+	lastCheckInTime time.Time,
 	failingPolicyIDs []uint,
 ) error {
-	ctx := context.Background()
-
-	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get integration")
-	}
+	hostID := hostConditionalAccessStatus.HostID
 	logger := svc.logger.With(
 		"host_id", hostID,
 		"platform", hostPlatform,
@@ -3840,10 +3996,22 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	logger.DebugContext(ctx, "set compliance status")
 
-	// Currently, only macOS and Windows are supported.
-	osName := "macOS" // "macOS" is what Entra requires for darwin hosts.
-	if hostPlatform == "windows" {
+	osVersion := hostConditionalAccessStatus.OSVersion
+	var osName, deviceType string
+	switch hostPlatform {
+	case "darwin":
+		osName = "macOS"
+	case "windows":
 		osName = "windows"
+	case "ios", "ipados":
+		osName = "iOS" // Intune groups iOS and iPadOS under one platform.
+		osVersion = appleMobileOSVersion(osVersion)
+		deviceType = conditional_access_microsoft_proxy.DeviceTypeIPhone
+		if hostPlatform == "ipados" {
+			deviceType = conditional_access_microsoft_proxy.DeviceTypeIPad
+		}
+	default:
+		return ctxerr.Errorf(ctx, "unsupported Microsoft conditional access platform %q", hostPlatform)
 	}
 
 	response, err := svc.conditionalAccessMicrosoftProxy.SetComplianceStatus(
@@ -3857,16 +4025,17 @@ func (svc *Service) setHostConditionalAccess(
 		managed,
 		hostConditionalAccessStatus.DisplayName,
 		osName,
-		hostConditionalAccessStatus.OSVersion,
+		osVersion,
+		deviceType,
 		compliant,
-		time.Now().UTC(),
+		lastCheckInTime,
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
-		// The proxy answers 404 (with no body) only when the host's UPN doesn't
-		// exist in Entra, which retrying can't fix. Store the attempted state so
-		// the push is retried only when the host's state or UPN changes.
-		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+		// On desktops a missing Entra user suppresses retries until the state
+		// or UPN changes. Mobile hosts stay pending until Microsoft confirms
+		// the upload for the current registration.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound && !fleet.IsAppleMobilePlatform(hostPlatform) {
 			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
 				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
 			}
@@ -3874,26 +4043,30 @@ func (svc *Service) setHostConditionalAccess(
 		return ctxerr.Wrap(ctx, err, "failed to set compliance status")
 	}
 
-	//
-	// The macOS API is asynchronous, the Windows API is not.
-	// So we only need to retrieve the status of the "request" for macOS hosts.
-	//
-
-	if hostPlatform == "darwin" {
-		const (
-			timeout = 1 * time.Minute
-		)
+	// The Apple partner API is asynchronous. Windows uses a synchronous API.
+	if hostPlatform != "windows" {
+		if response.MessageID == "" {
+			return ctxerr.New(ctx, "missing Microsoft compliance message ID")
+		}
 		logger.DebugContext(ctx, "set compliance status message sent")
+		lastStatus := "unknown"
 		startTime := time.Now()
-		for range time.Tick(conditionalAccessSetWaitTime) {
-			if time.Since(startTime) > timeout {
+		ticker := time.NewTicker(conditionalAccessSetWaitTime)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
+			if time.Since(startTime) > conditionalAccessSetTimeout {
 				// No failure activity is recorded here. SetComplianceStatus
 				// succeeded (we have a MessageID), so the push was accepted by
-				// the remote provider; we just could not confirm completion
+				// the remote provider. We just could not confirm completion
 				// within the expected window. Recording a
 				// failed_automation_conditional_access here would
 				// misrepresent an in-flight async operation as a rejection.
-				return ctxerr.Errorf(ctx, "timeout waiting for message after %s", time.Since(startTime))
+				return ctxerr.Errorf(ctx, "timeout waiting for message after %s, last status: %s", time.Since(startTime), lastStatus)
 			}
 			logger.DebugContext(ctx, "get compliance status message wait")
 			messageStatus, err := svc.conditionalAccessMicrosoftProxy.GetMessageStatus(
@@ -3904,6 +4077,9 @@ func (svc *Service) setHostConditionalAccess(
 				// Retry again in case of network or transient errors.
 				logger.InfoContext(ctx, "get message status, retrying", "err", err)
 				continue
+			}
+			if messageStatus.MessageID != response.MessageID {
+				return ctxerr.New(ctx, "unexpected Microsoft compliance message ID")
 			}
 			if messageStatus.Status == conditional_access_microsoft_proxy.MessageStatusCompleted {
 				logger.DebugContext(
@@ -3916,6 +4092,10 @@ func (svc *Service) setHostConditionalAccess(
 			if messageStatus.Detail != nil {
 				detail = *messageStatus.Detail
 			}
+			if messageStatus.Status == conditional_access_microsoft_proxy.MessageStatusFailed {
+				return ctxerr.Errorf(ctx, "Microsoft failed the compliance report: %s", cmp.Or(detail, "no detail provided"))
+			}
+			lastStatus = messageStatus.Status
 			logger.InfoContext(
 				ctx, "get message status, retrying",
 				"status", messageStatus.Status,
@@ -3924,6 +4104,9 @@ func (svc *Service) setHostConditionalAccess(
 		}
 	}
 
+	if fleet.IsAppleMobilePlatform(hostPlatform) {
+		return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, hostConditionalAccessStatus, managed, compliant)
+	}
 	if err := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); err != nil {
 		return ctxerr.Wrap(ctx, err, "set conditional access status on datastore")
 	}

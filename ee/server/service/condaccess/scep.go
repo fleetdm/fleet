@@ -240,7 +240,7 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
 	}
 
-	msg, err := scep.ParsePKIMessage(data, scep.WithLogger(kitlogadapter.NewLogger(svc.logger)))
+	msg, err := scep.ParsePKIMessage(data, scep.WithLogger(kitlogadapter.NewDebugLogger(svc.logger)))
 	if err != nil {
 		// The body is not a valid SCEP pkiMessage, which is a client error.
 		return nil, &fleet.BadRequestError{

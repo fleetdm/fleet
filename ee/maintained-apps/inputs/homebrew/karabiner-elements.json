@@ -1,0 +1,24 @@
+{
+  "name": "Karabiner-Elements",
+  "slug": "karabiner-elements/darwin",
+  "unique_identifier": "org.pqrs.Karabiner-Elements.Settings",
+  "token": "karabiner-elements",
+  "installer_format": "dmg",
+  "pre_uninstall_scripts": [
+    "# Unregister Karabiner's background services, as its own uninstaller does, while the helpers that registered them still exist.",
+    "karabiner_helpers='/Applications/Karabiner-Elements.app/Contents/Helpers'",
+    "karabiner_agents=\"$karabiner_helpers/Karabiner-Elements Non-Privileged Agents v3.app/Contents/MacOS/Karabiner-Elements Non-Privileged Agents v3\"",
+    "karabiner_daemons=\"$karabiner_helpers/Karabiner-Elements Privileged Daemons v3.app/Contents/MacOS/Karabiner-Elements Privileged Daemons v3\"",
+    "if [[ -x \"$karabiner_agents\" && -n \"$LOGGED_IN_USER\" && \"$LOGGED_IN_USER\" != \"root\" && \"$LOGGED_IN_USER\" != \"loginwindow\" ]]; then",
+    "  for action in unregister-core-agents unregister-multitouch-extension-agent; do",
+    "    (cd \"/Users/$LOGGED_IN_USER\"; launchctl asuser \"$(id -u \"$LOGGED_IN_USER\")\" sudo -u \"$LOGGED_IN_USER\" \"$karabiner_agents\" \"$action\") || true",
+    "  done",
+    "fi",
+    "[[ ! -x \"$karabiner_daemons\" ]] || \"$karabiner_daemons\" unregister-core-daemons || true",
+    "# Karabiner's uninstaller deletes the EventViewer app without stopping it; stop it the way Karabiner's full uninstaller does.",
+    "killall -KILL Karabiner-EventViewer 2>/dev/null || true"
+  ],
+  "default_categories": [
+    "Productivity"
+  ]
+}

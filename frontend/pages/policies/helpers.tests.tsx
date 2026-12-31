@@ -106,6 +106,20 @@ describe("generateSoftwareOptionHelpText", () => {
     expect(generateSoftwareOptionHelpText(title)).toBe("macOS (App Store)");
   });
 
+  it("reads 'Windows (Microsoft Store)' for a Microsoft Store app", () => {
+    const title = createMockSoftwareTitle({
+      source: "programs",
+      app_store_apps: [
+        createMockAppStoreAppVersion({ platform: "windows", version: "" }),
+      ],
+      packages: null,
+    });
+
+    expect(generateSoftwareOptionHelpText(title)).toBe(
+      "Windows (Microsoft Store)"
+    );
+  });
+
   it("omits the version when the package has none", () => {
     const title = createMockSoftwareTitle({
       source: "programs",

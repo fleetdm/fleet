@@ -116,7 +116,7 @@ func resetCaches(t *testing.T) {
 	t.Helper()
 	forget := func() {
 		anthropicModelInfos.Range(func(key, _ any) bool { anthropicModelInfos.Delete(key); return true })
-		openAIReasoningSupport.Range(func(key, _ any) bool { openAIReasoningSupport.Delete(key); return true })
+		openAIModelSupport.Range(func(key, _ any) bool { openAIModelSupport.Delete(key); return true })
 	}
 	forget()
 	t.Cleanup(forget)

@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -547,6 +548,11 @@ type TeamSpecAppStoreApp struct {
 	AutoUpdateStartTime *string                      `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                      `json:"auto_update_window_end,omitempty"`
 	Versions            []TeamSpecAppStoreAppVersion `json:"versions,omitempty"`
+	// Microsoft Store apps only. Apply to the single version when Versions is empty.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
 type TeamSpecAppStoreAppVersion struct {
@@ -560,23 +566,31 @@ type TeamSpecAppStoreAppVersion struct {
 	AutoUpdateEnabled   *bool                 `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string               `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string               `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
-func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp {
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
-
-	// Copy the versions so resolving their paths doesn't change the spec they came from
-	if spec.Versions != nil {
-		versions := make([]TeamSpecAppStoreAppVersion, len(spec.Versions))
-		copy(versions, spec.Versions)
-		for i := range versions {
-			versions[i].Configuration.Path = resolveApplyRelativePath(baseDir, versions[i].Configuration.Path)
-		}
-		spec.Versions = versions
+// ResolvePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec TeamSpecAppStoreApp) ResolvePaths(resolve func(string) (string, error)) (TeamSpecAppStoreApp, error) {
+	if err := resolveAssetPaths(resolve, &spec.Icon, &spec.Configuration, &spec.InstallScript, &spec.UninstallScript,
+		&spec.PreInstallQuery, &spec.PostInstallScript); err != nil {
+		return spec, err
 	}
 
-	return spec
+	// Copy the versions so resolving their paths doesn't change the spec they came from
+	spec.Versions = slices.Clone(spec.Versions)
+	for i := range spec.Versions {
+		v := &spec.Versions[i]
+		if err := resolveAssetPaths(resolve, &v.Configuration, &v.InstallScript, &v.UninstallScript, &v.PreInstallQuery,
+			&v.PostInstallScript); err != nil {
+			return spec, err
+		}
+	}
+
+	return spec, nil
 }
 
 func (spec TeamSpecAppStoreApp) ListVersions() []TeamSpecAppStoreAppVersion {
@@ -595,6 +609,10 @@ func (spec TeamSpecAppStoreApp) ListVersions() []TeamSpecAppStoreAppVersion {
 		AutoUpdateEnabled:   spec.AutoUpdateEnabled,
 		AutoUpdateStartTime: spec.AutoUpdateStartTime,
 		AutoUpdateEndTime:   spec.AutoUpdateEndTime,
+		InstallScript:       spec.InstallScript,
+		UninstallScript:     spec.UninstallScript,
+		PreInstallQuery:     spec.PreInstallQuery,
+		PostInstallScript:   spec.PostInstallScript,
 	}}
 }
 
@@ -1063,6 +1081,9 @@ type TeamSpecsDryRunAssumptions struct {
 	WindowsEnabledAndConfigured optjson.Bool `json:"windows_enabled_and_configured,omitempty"`
 	AndroidEnabledAndConfigured optjson.Bool `json:"android_enabled_and_configured,omitempty"`
 	EnableProfileValidation     optjson.Bool `json:"enable_profile_validation,omitzero"`
+	// The CAs the GitOps run leaves, which fleetctl checks a dry run's profiles against. Nil when the run doesn't set the
+	// CAs, so the saved ones count. Never sent, since it holds the CAs' secrets.
+	CertificateAuthorities *GroupedCertificateAuthorities `json:"-"`
 }
 
 // TeamSpecFromTeam returns a TeamSpec constructed from the given Team.

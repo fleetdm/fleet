@@ -68,12 +68,12 @@ Individual XML files are saved to `C:\CSPConverter\Output\` by default. Each fil
 ### Step 4: Upload to Fleet
 
 1. Review each output XML file. Verify the `<LocURI>` and `<Data>` values look correct for your environment.
-2. In Fleet, navigate to **Controls** > **OS settings** > **Custom settings**.
-3. Upload each XML file (or the merged file) and assign it to the appropriate team or hosts.
+2. In Fleet, navigate to **Controls** > **OS settings** > **Configuration profiles** and select **Add profile** (then **Create manually**, if the AI profile builder opens).
+3. Upload each XML file (or the merged file) and assign it to the appropriate fleet or hosts.
 
 Fleet will deploy the profile to matching Windows devices on their next MDM check-in.
 
-> Use a small test group or canary team in Fleet before rolling out converted profiles broadly. Even a "Resolved" policy may need tweaking if the resolver returned a value that doesn't match your intended configuration.
+> Use a small test group or canary fleet in Fleet before rolling out converted profiles broadly. Even a "Resolved" policy may need tweaking if the resolver returned a value that doesn't match your intended configuration.
 
 
 ## What this tool doesn't cover

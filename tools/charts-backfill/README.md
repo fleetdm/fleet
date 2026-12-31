@@ -38,14 +38,15 @@ Backfill mode matches the live collector's sample strategy for each dataset:
   like real CVE data. Each entity gets an initial host set; for each
   subsequent day, with ~5% probability the set is *churned* (~10% drop, ~10%
   add). Each contiguous run of unchanged days collapses to a single row.
-  The final segment per entity leaves `valid_to` at the open sentinel so the
-  live collector compares against it on its next tick instead of inserting
-  over the top. Pair with `--use-tracked-cves` to mirror production CVE
-  selection.
+  The final segment per entity leaves `valid_to` at the open sentinel. Pair
+  with `--use-tracked-cves` to mirror production CVE selection.
 
-  On a server that collects CVE data, the first collection after the backfill
-  closes the row of every backfilled CVE that no host really has. Those CVEs
-  stop counting from that day on and keep their backfilled values before it.
+  The server keeps CVE history in `host_scd_sets` and `host_scd_refs`, and
+  reads the rows this tool writes as history from before those tables. Its
+  next collection closes every open backfilled row at the start of that day
+  and continues in its own tables. Backfilled CVEs that no host really has
+  therefore stop counting from that day on and keep their backfilled values
+  before it.
 
 Density (fraction of hosts marked active) for the initial sample varies by
 dataset — see `densityRange` in `main.go`. Snapshot churn parameters

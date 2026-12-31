@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -311,8 +312,20 @@ func scanVulnerabilities(
 		}
 		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	} else {
-		recentV = vulns
-		matchingMeta = make(map[string]fleet.CVEMeta)
+		// Free doesn't filter by age, but still skips CVEs NVD hasn't published, as Premium does.
+		cves := make([]string, 0, len(vulns))
+		for _, v := range vulns {
+			cves = append(cves, v.GetCVE())
+		}
+		// vulns has one entry per software/CVE pair, so the same CVE repeats across software versions.
+		slices.Sort(cves)
+		cves = slices.Compact(cves)
+		meta, err := ds.ListPublishedCVEs(automationCtx, cves)
+		if err != nil {
+			errHandler(automationCtx, logger, "could not fetch published CVEs", err)
+			return nil
+		}
+		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	}
 
 	automationSpan.SetAttributes(attribute.Int("recent_vulns", len(recentV)))
@@ -1561,6 +1574,12 @@ func newCleanupsAndAggregationSchedule(
 			func(ctx context.Context) error {
 				_, err := ds.CleanupHostOneTimeEnrollSecrets(ctx)
 				return err
+			},
+		),
+		schedule.WithJob(
+			"cleanup_windows_zero_touch_deleted_hosts",
+			func(ctx context.Context) error {
+				return ds.CleanupWindowsZeroTouchDeletedHosts(ctx)
 			},
 		),
 		schedule.WithJob(
@@ -3385,6 +3404,18 @@ func newAppStoreAppConfigurationReconcilerSchedule(
 	)
 
 	return s, nil
+}
+
+func newMicrosoftConditionalAccessSchedule(
+	ctx context.Context, instanceID string, ds fleet.Datastore, svc fleet.Service, lic *fleet.LicenseInfo, logger *slog.Logger,
+) *schedule.Schedule {
+	const name = string(fleet.CronMicrosoftConditionalAccess)
+	return schedule.New(ctx, name, instanceID, 5*time.Minute, ds, ds,
+		schedule.WithLogger(logger.With("cron", name)),
+		schedule.WithJob("sync_apple_mobile_conditional_access", func(ctx context.Context) error {
+			return svc.SyncAppleMobileConditionalAccess(license.NewContext(ctx, lic))
+		}),
+	)
 }
 
 func newGoogleConditionalAccessSchedule(

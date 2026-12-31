@@ -18,7 +18,7 @@ export interface IEmptySoftwareTableProps {
   platform?: HostPlatform;
 }
 
-/** Maps tableName to the truly-empty (no filters) info text. */
+/** Maps tableName to the info text shown when the table is empty. */
 const EMPTY_INFO_BY_TABLE: Record<string, string> = {
   software:
     "Recently installed software will appear after the next scheduled check-in.",
@@ -28,16 +28,8 @@ const EMPTY_INFO_BY_TABLE: Record<string, string> = {
     "Vulnerability data will appear after the next scheduled check-in.",
 };
 
-/** Returns the display name used in filtered info text (e.g. "vulnerable software"). */
-const getFilteredTypeText = (
-  tableName: string,
-  filters?: ISoftwareFilters
-): string => {
-  if (filters?.vulnerable) {
-    return "vulnerable software";
-  }
-  return tableName;
-};
+const ANDROID_REPORTING_DELAY_INFO =
+  "It may take up to 24 hours for Android to report the software.";
 
 const EmptySoftwareTable = ({
   filters,
@@ -49,6 +41,13 @@ const EmptySoftwareTable = ({
 }: IEmptySoftwareTableProps): JSX.Element => {
   const isFiltered =
     getFilterRenderDetails(filters).isFiltered || !noSearchQuery;
+
+  const isAndroidHost = isAndroid(platform || "");
+
+  const getTableInfo = () => {
+    const info = EMPTY_INFO_BY_TABLE[tableName] ?? EMPTY_INFO_BY_TABLE.software;
+    return isAndroidHost ? `${info} ${ANDROID_REPORTING_DELAY_INFO}` : info;
+  };
 
   const getEmptyStateProps = (): IEmptyStateProps => {
     if (isSoftwareDisabled) {
@@ -76,27 +75,24 @@ const EmptySoftwareTable = ({
         };
       }
 
-      let info = EMPTY_INFO_BY_TABLE[tableName] ?? EMPTY_INFO_BY_TABLE.software;
-      if (isAndroid(platform || "")) {
-        info = `${info} It may take up to 24 hours for Android to report the software.`;
-      }
-
       return {
         header: `No ${tableName} detected`,
-        info,
+        info: getTableInfo(),
       };
     }
 
-    // Filtered/search state: use type-aware text (e.g. "vulnerable software")
-    const typeText = getFilteredTypeText(tableName, filters);
-    let info = `Expecting to see ${typeText}? Check back later.`;
-    if (isAndroid(platform || "")) {
-      info = `${info} It may take up to 24 hours for Android to report the software.`;
+    if (filters?.vulnerable) {
+      return {
+        header: "No vulnerable software matches your filters",
+        // Fleet doesn't check Android apps for vulnerabilities, so don't
+        // suggest that data is on its way.
+        info: isAndroidHost ? undefined : EMPTY_INFO_BY_TABLE.vulnerabilities,
+      };
     }
 
     return {
-      header: "No items match the current search criteria",
-      info,
+      header: "No software matches your filters",
+      info: getTableInfo(),
     };
   };
 

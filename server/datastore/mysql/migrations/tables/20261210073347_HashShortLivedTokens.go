@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Store short-lived tokens as SHA-256 hashes", Up_20261210073347, Down_20261210073347)
+	MigrationClient.AddMigration("Store short-lived tokens as SHA-256 hashes", Up_20261210073347)
 }
 
 type hashedTokenTable20261210073347 struct {
@@ -69,9 +69,5 @@ func hashTokenColumn20261210073347(tx *sql.Tx, t hashedTokenTable20261210073347)
 		t.table, t.hashColumn, t.dropIndex, t.addIndex, t.column)); err != nil {
 		return fmt.Errorf("dropping %s.%s: %w", t.table, t.column, err)
 	}
-	return nil
-}
-
-func Down_20261210073347(tx *sql.Tx) error {
 	return nil
 }

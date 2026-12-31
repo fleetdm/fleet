@@ -1,0 +1,1 @@
+- Fixed unsigned configuration profiles without an XML declaration, or saved with a byte order mark (BOM), being rejected as signed. They are now rejected with an error that says they must start with `<?xml`.

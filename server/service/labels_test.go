@@ -12,6 +12,7 @@ import (
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
@@ -678,6 +679,32 @@ func TestLabelsWithReplica(t *testing.T) {
 	require.ElementsMatch(t, []uint{h1.ID}, hostIDs)
 	require.Equal(t, 1, lblWithName.HostCount)
 	require.Equal(t, user.ID, *lblWithName.AuthorID)
+
+	// hosts the caller can't write to are kept even if the replica is behind
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	opts.RunReplication("teams")
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{h1.ID})))
+	maintainer, err := ds.NewUser(ctx, &fleet.User{
+		Name:     "Team1 Maintainer",
+		Password: []byte("p4ssw0rd.123"),
+		Email:    "team1@example.com",
+		Teams:    []fleet.UserTeam{{ID: team.ID, Role: fleet.RoleMaintainer}},
+	})
+	require.NoError(t, err)
+	maintainerCtx := viewer.NewContext(ctx, viewer.Viewer{User: maintainer})
+	teamLbl, _, err := svc.NewLabel(maintainerCtx, fleet.LabelPayload{Name: "label2"})
+	require.NoError(t, err)
+	opts.RunReplication("hosts", "labels", "label_membership")
+
+	_, _, err = svc.ModifyLabel(ctx, teamLbl.ID, fleet.ModifyLabelPayload{HostIDs: []uint{h1.ID, h2.ID}})
+	require.NoError(t, err)
+	_, hostIDs, err = svc.ModifyLabel(maintainerCtx, teamLbl.ID, fleet.ModifyLabelPayload{HostIDs: []uint{h1.ID}})
+	require.NoError(t, err)
+	require.Equal(t, []uint{h1.ID}, hostIDs)
+	memberIDs, err := ds.LabelMembershipHostIDs(ctxdb.RequirePrimary(ctx, true), teamLbl.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uint{h1.ID, h2.ID}, memberIDs)
 }
 
 func TestApplyLabelSpecsActivitiesWithReplica(t *testing.T) {
@@ -915,6 +942,114 @@ func TestLabelCrossTeamHostMembership(t *testing.T) {
 		require.Equal(t, team1Host.ID, hosts[0].ID)
 	})
 
+	t.Run("hosts the caller can't write to are kept", func(t *testing.T) {
+		team1Host2, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname:        "team1-host-3",
+			HardwareSerial:  uuid.NewString(),
+			UUID:            uuid.NewString(),
+			Platform:        "darwin",
+			LastEnrolledAt:  time.Now(),
+			DetailUpdatedAt: time.Now(),
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team1.ID, []uint{team1Host2.ID})))
+
+		// This user can see the team2 host but can't write to it.
+		team2Observer, err := ds.NewUser(ctx, &fleet.User{
+			Name:     "Team1 Maintainer, Team2 Observer",
+			Password: []byte("p4ssw0rd.123"),
+			Email:    "team1team2-observer@example.com",
+			Teams: []fleet.UserTeam{
+				{ID: team1.ID, Role: fleet.RoleMaintainer},
+				{ID: team2.ID, Role: fleet.RoleObserver},
+			},
+		})
+		require.NoError(t, err)
+		observerCtx := viewer.NewContext(ctx, viewer.Viewer{User: team2Observer})
+		adminCtx := viewer.NewContext(ctx, viewer.Viewer{User: adminUser})
+
+		h1, h2, hidden := team1Host.ID, team1Host2.ID, team2Host.ID
+		for _, c := range []struct {
+			name    string
+			ctx     context.Context
+			members []uint
+			payload fleet.ModifyLabelPayload
+			want    []uint
+			// wantVisible is what the caller gets back.
+			wantVisible []uint
+		}{
+			{"all visible hosts", team1Ctx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{h1, h2}}, []uint{h1, h2, hidden}, []uint{h1, h2}},
+			{"remove a host", team1Ctx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{h1}}, []uint{h1, hidden}, []uint{h1}},
+			{"add a host", team1Ctx, []uint{h1, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{h1, h2}}, []uint{h1, h2, hidden}, []uint{h1, h2}},
+			{"empty host_ids", team1Ctx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{}}, []uint{hidden}, nil},
+			{"empty hosts", team1Ctx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{Hosts: []string{}}, []uint{hidden}, nil},
+			{"host identifier", team1Ctx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{Hosts: []string{team1Host.UUID}}, []uint{h1, hidden}, []uint{h1}},
+			{"no hosts in the request", team1Ctx, []uint{h1, hidden}, fleet.ModifyLabelPayload{Description: new("updated")}, []uint{h1, hidden}, []uint{h1}},
+			{"empty host_ids with only writable hosts", team1Ctx, []uint{h1, h2}, fleet.ModifyLabelPayload{HostIDs: []uint{}}, nil, nil},
+			{"visible but not writable host", observerCtx, []uint{h1, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{h2}}, []uint{h2, hidden}, []uint{h2, hidden}},
+			{"global admin replaces every host", adminCtx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{h1}}, []uint{h1}, []uint{h1}},
+			{"global admin clears every host", adminCtx, []uint{h1, h2, hidden}, fleet.ModifyLabelPayload{HostIDs: []uint{}}, nil, nil},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				lbl, _, err := svc.NewLabel(c.ctx, fleet.LabelPayload{Name: t.Name()})
+				require.NoError(t, err)
+				_, _, err = svc.ModifyLabel(adminCtx, lbl.ID, fleet.ModifyLabelPayload{HostIDs: c.members})
+				require.NoError(t, err)
+
+				_, hostIDs, err := svc.ModifyLabel(c.ctx, lbl.ID, c.payload)
+				require.NoError(t, err)
+				require.ElementsMatch(t, c.wantVisible, hostIDs)
+
+				memberIDs, err := ds.LabelMembershipHostIDs(ctx, lbl.ID)
+				require.NoError(t, err)
+				require.ElementsMatch(t, c.want, memberIDs)
+			})
+		}
+	})
+
+	t.Run("submitting a member the caller can see but not write to is rejected", func(t *testing.T) {
+		readOnlyUser, err := ds.NewUser(ctx, &fleet.User{
+			Name:     "Team1 Maintainer, Team2 Observer (member)",
+			Password: []byte("p4ssw0rd.123"),
+			Email:    "team1team2-member@example.com",
+			Teams: []fleet.UserTeam{
+				{ID: team1.ID, Role: fleet.RoleMaintainer},
+				{ID: team2.ID, Role: fleet.RoleObserver},
+			},
+		})
+		require.NoError(t, err)
+		readOnlyCtx := viewer.NewContext(ctx, viewer.Viewer{User: readOnlyUser})
+		lbl, _, err := svc.NewLabel(readOnlyCtx, fleet.LabelPayload{Name: "read-only-member"})
+		require.NoError(t, err)
+
+		members := []uint{team1Host.ID, team2Host.ID}
+		adminCtx := viewer.NewContext(ctx, viewer.Viewer{User: adminUser})
+		_, _, err = svc.ModifyLabel(adminCtx, lbl.ID, fleet.ModifyLabelPayload{HostIDs: members})
+		require.NoError(t, err)
+
+		_, _, err = svc.ModifyLabel(readOnlyCtx, lbl.ID, fleet.ModifyLabelPayload{HostIDs: members})
+		checkAuthErr(t, true, err)
+		memberIDs, err := ds.LabelMembershipHostIDs(ctx, lbl.ID)
+		require.NoError(t, err)
+		require.ElementsMatch(t, members, memberIDs)
+	})
+
+	t.Run("a stale host from another fleet doesn't block fleet label edits", func(t *testing.T) {
+		lbl, err := ds.NewLabel(ctx, &fleet.Label{
+			Name:                "team1-label",
+			TeamID:              &team1.ID,
+			LabelMembershipType: fleet.LabelMembershipTypeManual,
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.AddLabelsToHost(ctx, team2Host.ID, []uint{lbl.ID}))
+
+		_, _, err = svc.ModifyLabel(team1Ctx, lbl.ID, fleet.ModifyLabelPayload{HostIDs: []uint{team1Host.ID}})
+		require.NoError(t, err)
+		memberIDs, err := ds.LabelMembershipHostIDs(ctx, lbl.ID)
+		require.NoError(t, err)
+		require.Equal(t, []uint{team1Host.ID}, memberIDs)
+	})
+
 	t.Run("non-existent host_ids are rejected", func(t *testing.T) {
 		// A host ID that does not exist must not silently bypass the
 		// authorization check; the request is rejected as invalid.
@@ -975,6 +1110,83 @@ func TestLabelCrossTeamHostMembership(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, hosts)
 	})
+}
+
+// authzCountingContext counts authorization checks: each one looks up the
+// request's authorization context once.
+type authzCountingContext struct {
+	context.Context
+	checks int
+}
+
+func (c *authzCountingContext) Value(key any) any {
+	v := c.Context.Value(key)
+	if _, ok := v.(*authz_ctx.AuthorizationContext); ok {
+		c.checks++
+	}
+	return v
+}
+
+func TestModifyLabelAuthorizesOncePerFleet(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+
+	user := &fleet.User{ID: 7, Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleMaintainer}}}
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: user})
+	ctx = authz_ctx.NewContext(ctx, &authz_ctx.AuthorizationContext{})
+
+	// Hosts rotate between "Unassigned", fleet 1 (writable) and fleet 2.
+	ds.ListHostsLiteByIDsFunc = func(ctx context.Context, ids []uint) ([]*fleet.Host, error) {
+		hosts := make([]*fleet.Host, 0, len(ids))
+		for _, id := range ids {
+			host := &fleet.Host{ID: id}
+			if teamID := id % 3; teamID != 0 {
+				host.TeamID = &teamID
+			}
+			hosts = append(hosts, host)
+		}
+		return hosts, nil
+	}
+	ds.LabelFunc = func(ctx context.Context, id uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
+		return &fleet.LabelWithTeamName{
+			ID:                  id,
+			Name:                "manual",
+			AuthorID:            &user.ID,
+			LabelMembershipType: fleet.LabelMembershipTypeManual,
+		}, nil, nil
+	}
+	ds.SaveLabelFunc = func(ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
+		return &fleet.LabelWithTeamName{Label: *lbl}, hostIDs, nil
+	}
+
+	// modify submits half of the label's fleet 1 hosts and returns the number
+	// of authorization checks.
+	modify := func(memberCount uint) int {
+		var members, submitted, want []uint
+		for id := uint(1); id <= memberCount; id++ {
+			members = append(members, id)
+			switch {
+			case id%6 == 1:
+				submitted = append(submitted, id)
+				want = append(want, id)
+			case id%3 != 1:
+				want = append(want, id)
+			}
+		}
+		ds.LabelMembershipHostIDsFunc = func(ctx context.Context, labelID uint) ([]uint, error) {
+			return members, nil
+		}
+
+		countingCtx := &authzCountingContext{Context: ctx}
+		_, saved, err := svc.ModifyLabel(countingCtx, 1, fleet.ModifyLabelPayload{HostIDs: submitted})
+		require.NoError(t, err)
+		require.ElementsMatch(t, want, saved)
+		return countingCtx.checks
+	}
+
+	checks := modify(6)
+	require.NotZero(t, checks)
+	require.Equal(t, checks, modify(600), "authorization checks must not grow with the number of hosts")
 }
 
 func TestBatchValidateLabels(t *testing.T) {

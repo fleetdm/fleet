@@ -13,8 +13,9 @@ import (
 )
 
 // windowsReconcileHostsFrom selects the hosts the Windows reconciler manages: only a UUID's Windows MDM owner, walked in primary key
-// order. EXISTS rather than JOIN so a host with several mdm_windows_enrollments rows (host_uuid isn't unique) yields one record.
-const windowsReconcileHostsFrom = `
+// order. EXISTS rather than JOIN so a host with several mdm_windows_enrollments rows (host_uuid isn't unique) yields one record. A
+// host held for Windows zero-touch setup gets no profiles until its end user signs in with the IdP.
+var windowsReconcileHostsFrom = `
 		FROM host_mdm_uuid_owners hmuo
 		STRAIGHT_JOIN hosts h ON h.id = hmuo.host_id AND h.uuid = hmuo.host_uuid
 		WHERE hmuo.mdm_platform = 'windows'
@@ -24,7 +25,8 @@ const windowsReconcileHostsFrom = `
 			)
 			AND EXISTS (
 				SELECT 1 FROM host_mdm hmdm WHERE hmdm.host_id = h.id AND hmdm.enrolled = 1
-			)`
+			)
+			AND ` + windowsZeroTouchNotHeld("h.id")
 
 // listWindowsMDMHostsForReconcileBatchTransaction returns up to batchSize Windows-MDM-enrolled hosts with uuid > afterHostUUID,
 // ordered ascending by uuid, along with the fields the batched reconciler needs to compute the desired state in memory.
@@ -34,7 +36,7 @@ func (ds *Datastore) listWindowsMDMHostsForReconcileBatchTransaction(
 	afterHostUUID string,
 	batchSize int,
 ) ([]*fleet.WindowsHostReconcileInfo, error) {
-	const stmt = `
+	stmt := `
 		SELECT
 			h.id               AS id,
 			h.uuid             AS uuid,
@@ -56,7 +58,7 @@ func (ds *Datastore) listWindowsMDMHostsForReconcileBatchTransaction(
 // GetWindowsMDMHostForReconcile returns reconcile info for an eligible MDM-enrolled Windows host, selecting the same host row as the
 // batched reconciler's listing. Returns (nil, nil) when the host doesn't exist or isn't eligible.
 func (ds *Datastore) GetWindowsMDMHostForReconcile(ctx context.Context, hostUUID string) (*fleet.WindowsHostReconcileInfo, error) {
-	const stmt = `
+	stmt := `
 		SELECT
 			h.id               AS id,
 			h.uuid             AS uuid,

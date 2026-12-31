@@ -21,21 +21,27 @@ interface requestArgs {
   path: string;
   body?: Record<string, any>;
   reenroll?: boolean;
+  node_key?: string;
 }
 
-const request = async ({ path, body = {} }: requestArgs): Promise<any> => {
+const request = async ({ path, body = {}, node_key }: requestArgs): Promise<any> => {
   const { fleet_url } = await chrome.storage.managed.get({
     fleet_url: FLEET_URL,
   });
 
   const target = new URL(path, fleet_url);
 
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+  };
+  if (node_key) {
+    // Required when the server sets osquery_allow_body_auth_fallback: false.
+    headers["Authorization"] = `NodeKey ${node_key}`;
+  }
   const options = {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    },
+    headers,
     body: JSON.stringify(body),
   };
   console.debug("Request:", target, options);
@@ -72,7 +78,7 @@ const request = async ({ path, body = {} }: requestArgs): Promise<any> => {
   return response_body;
 };
 
-const authenticatedRequest = async ({
+export const authenticatedRequest = async ({
   path,
   body = {},
   reenroll = true,
@@ -83,7 +89,7 @@ const authenticatedRequest = async ({
   }
 
   try {
-    return await request({path, body: {...body, node_key}});
+    return await request({path, body: {...body, node_key}, node_key});
   } catch (err) {
     // Reenroll if it's a node_invalid issue (and we haven't already tried a reenroll), otherwise
     // rethrow the error.

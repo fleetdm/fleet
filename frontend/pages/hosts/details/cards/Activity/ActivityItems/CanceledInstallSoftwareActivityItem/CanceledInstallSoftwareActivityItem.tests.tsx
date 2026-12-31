@@ -38,4 +38,21 @@ describe("CanceledInstallSoftwareActivityItem", () => {
 
     expect(screen.queryByTestId("info-icon")).not.toBeInTheDocument();
   });
+
+  it("appends the version name on a Windows canceled_install_app_store_app activity", () => {
+    const activity = createMockHostPastActivity({
+      type: ActivityType.CanceledInstallAppStoreApp,
+      details: {
+        software_title: "ChatGPT",
+        host_platform: "windows",
+        version_name: "v1.2.3",
+      },
+    });
+
+    render(
+      <CanceledInstallSoftwareActivityItem tab="past" activity={activity} />
+    );
+
+    expect(screen.getByText(/\(v1\.2\.3\)/)).toBeVisible();
+  });
 });

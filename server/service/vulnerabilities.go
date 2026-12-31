@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -103,10 +102,6 @@ func (svc *Service) ListVulnerabilities(ctx context.Context, opt fleet.VulnListO
 		return nil, nil, err
 	}
 
-	for i, vuln := range vulns {
-		vulns[i].DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE.CVE)
-	}
-
 	return vulns, meta, nil
 }
 
@@ -157,8 +152,6 @@ func getVulnerabilityEndpoint(ctx context.Context, req interface{}, svc fleet.Se
 		// Return 204 status code if the vulnerability is known to Fleet but does not match any host software/OS
 		return getVulnerabilityResponse{statusCode: http.StatusNoContent}, nil
 	}
-
-	vuln.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE.CVE)
 
 	osVersions, _, err := svc.ListOSVersionsByCVE(ctx, vuln.CVE.CVE, request.TeamID)
 	if err != nil {

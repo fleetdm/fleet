@@ -1118,7 +1118,7 @@
       answer: |
         On unsupervised devices, yes. The user is asked to approve the install. On supervised iPhones and iPads, App Store apps install without a prompt, though an update can prompt if the app is open at the time.
 
-        Taking over management of an app the user already installed follows the same pattern. Supervised, company-owned devices convert silently. Personal and manually enrolled devices prompt the user, who can decline.
+        Taking over management of an app the user already installed follows the same pattern. Supervised, company-owned devices convert silently. Manually enrolled devices prompt the user, who can decline. On personal devices enrolled with [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account), the command fails, so the user has to delete the app first.
     - question: Can I install App Store apps without signing in to an Apple Account on the device?
       answer: |
         Yes, with device-assigned licenses. Assign the app's license to the device's serial number in Apple Business, then send `InstallApplication` with `Options` > `PurchaseMethod` set to `1`. The app installs without an Apple Account and the `DeviceBasedVPP` key reports `true` in the device's app list.
@@ -1391,7 +1391,7 @@
       answer: |
         Only on supervised devices running iOS 26, iPadOS 26, or later (and the matching tvOS, visionOS, and watchOS releases). On older or unsupervised devices, MDM can only remove apps it manages.
 
-        To remove a user-installed app there, first take over management with `InstallApplication` and `ChangeManagementState` set to `Managed`. On personal devices, the user has to approve that.
+        To remove a user-installed app there, first take over management with `InstallApplication` and `ChangeManagementState` set to `Managed`. On manually enrolled devices, the user has to approve that. It doesn't work on personal devices enrolled with [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account), so the user has to delete the app.
     - question: Does RemoveApplication work on macOS?
       answer: |
         Yes, on macOS 11 and later, but only for apps MDM installed as managed. Apps installed from a package, by the user, or by another tool aren't affected.

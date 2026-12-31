@@ -729,10 +729,15 @@ func (ds *Datastore) cleanupScriptContent(ctx context.Context, tx sqlx.ExtContex
 			SELECT 1 FROM script_upcoming_activities WHERE script_content_id = ?
 			UNION ALL
 			SELECT 1 FROM host_script_results WHERE script_content_id = ?
+			UNION ALL
+			SELECT 1 FROM vpp_apps_teams WHERE
+				install_script_content_id = ?
+				OR uninstall_script_content_id = ?
+				OR post_install_script_content_id = ?
 		) t
 	`
 	err := sqlx.GetContext(ctx, tx, &usageCount, stmt,
-		contentID, contentID, contentID, contentID, contentID, contentID, contentID)
+		contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "checking script content usage for cleanup")
 	}
@@ -2317,6 +2322,10 @@ func (ds *Datastore) LockHostViaScript(ctx context.Context, request *fleet.HostS
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "lock host via script update mdm actions")
 		}
+		// A host held for Windows zero-touch setup runs only its lock or unlock, which activation can tell apart only now.
+		if _, err := ds.activateNextUpcomingActivity(ctx, tx, request.HostID, ""); err != nil {
+			return ctxerr.Wrap(ctx, err, "activate lock script")
+		}
 
 		return nil
 	})
@@ -2368,8 +2377,12 @@ func (ds *Datastore) UnlockHostViaScript(ctx context.Context, request *fleet.Hos
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "unlock host via script update mdm actions")
 		}
+		// A host held for Windows zero-touch setup runs only its lock or unlock, which activation can tell apart only now.
+		if _, err := ds.activateNextUpcomingActivity(ctx, tx, request.HostID, ""); err != nil {
+			return ctxerr.Wrap(ctx, err, "activate unlock script")
+		}
 
-		return err
+		return nil
 	})
 }
 
@@ -2519,6 +2532,14 @@ func (ds *Datastore) UpdateHostLockWipeStatusFromAppleMDMResult(ctx context.Cont
 		if succeeded && refCol != "unlock_ref" {
 			if err := ds.restoreCanceledLockWipeRef(ctx, tx, hostUUID, cmdUUID, requestType); err != nil {
 				return err
+			}
+		}
+		if succeeded && (requestType == fleet.EnableLostModeCmdName || requestType == fleet.DisableLostModeCmdName) {
+			// Conditional access relies on this value, which is otherwise only as recent as the last refetch.
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE host_mdm_apple_device_vitals SET is_mdm_lost_mode_enabled = ? WHERE host_uuid = ?`,
+				requestType == fleet.EnableLostModeCmdName, hostUUID); err != nil {
+				return ctxerr.Wrap(ctx, err, "update Lost Mode in device vitals")
 			}
 		}
 		_, err := updateHostLockWipeStatusFromResultAndHostUUID(ctx, tx, hostUUID, refCol, cmdUUID, succeeded, setUnlockRef)
@@ -2688,6 +2709,10 @@ WHERE
   AND NOT EXISTS (
     SELECT 1 FROM script_upcoming_activities WHERE script_content_id = script_contents.id
 	)
+  AND NOT EXISTS (
+    SELECT 1 FROM vpp_apps_teams vat
+    WHERE script_contents.id IN (vat.install_script_content_id, vat.post_install_script_content_id, vat.uninstall_script_content_id)
+  )
 `
 	_, err := ds.writer(ctx).ExecContext(ctx, deleteStmt)
 	if err != nil {

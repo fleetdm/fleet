@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!--
+    Fleet Desktop installer. Mirrors the macOS .pkg:
+
+      * Refuses to install if Fleet's orbit agent isn't present (we look for C:\Program Files\Orbit\bin\orbit\orbit.exe — installed by
+        fleetd's own MSI, so its presence is our equivalent of the macOS MDM check).
+      * Installs FleetDesktop.exe (self-contained single-file) and its native companion DLLs to %ProgramFiles%\Fleet Desktop\.
+      * Registers the fleet:// URL scheme machine-wide and advertises the app's capabilities (e.g. `notify`) under
+        HKLM\Software\FleetDM\FleetDesktop.
+      * Drops a Start Menu shortcut.
+      * Installs the Microsoft Edge WebView2 Runtime when it's missing.
+      * Closes the running app before replacing or removing its files.
+      * Performs a clean MajorUpgrade.
+  -->
+  <Package Name="Fleet Desktop"
+           Manufacturer="Fleet Device Management"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="3D9F1A6B-8A11-4E2D-9C84-1B3FE6B0E2A0"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="Fleet Desktop $(var.ProductVersion)" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <MajorUpgrade
+        AllowDowngrades="no"
+        AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <!-- ===================================================================
+         Orbit-presence check.
+         Looks for C:\Program Files\Orbit\bin\orbit\orbit.exe — the binary installed by Fleet's own fleetd MSI. ORBITEXEFILE is set to the
+         resolved path if found; the launch condition fails if it's empty. (Note: fleet_url.txt is macOS-only, written from an Apple config
+         profile — it never exists on Windows, so we can't key off that.)
+         ================================================================== -->
+    <Property Id="ORBITEXEFILE">
+      <DirectorySearch Id="ProgramFilesDir"
+                       Path="[ProgramFiles64Folder]"
+                       Depth="0">
+        <DirectorySearch Id="OrbitDir" Path="Orbit" Depth="0">
+          <DirectorySearch Id="OrbitBinDir" Path="bin" Depth="0">
+            <DirectorySearch Id="OrbitBinOrbitDir" Path="orbit" Depth="0">
+              <FileSearch Id="OrbitExeFile" Name="orbit.exe" />
+            </DirectorySearch>
+          </DirectorySearch>
+        </DirectorySearch>
+      </DirectorySearch>
+    </Property>
+
+    <Launch
+        Condition="ORBITEXEFILE OR Installed"
+        Message="Fleet Desktop requires Fleet's orbit agent (fleetd) to be installed and enrolled on this machine. Please install fleetd via your MDM (Intune, etc.) before installing Fleet Desktop." />
+
+    <Launch
+        Condition="Installed OR VersionNT64"
+        Message="Fleet Desktop requires 64-bit Windows." />
+
+    <!-- ===================================================================
+         WebView2 Runtime.
+         Windows 11 ships it, but Windows Server and some Windows 10 LTSC images don't. When it's missing, Microsoft's Evergreen
+         bootstrapper downloads and installs the self-updating runtime. Return="ignore" so an offline device still gets Fleet Desktop; the
+         app explains what's missing at launch. On 64-bit Windows, EdgeUpdate registers in the 32-bit view.
+         ================================================================== -->
+    <Property Id="WEBVIEW2_VERSION">
+      <RegistrySearch Id="WebView2RuntimeVersion"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv"
+                      Type="raw"
+                      Bitness="always32" />
+    </Property>
+
+    <Binary Id="WebView2Bootstrapper" SourceFile="$(var.WebView2Bootstrapper)" />
+
+    <CustomAction Id="InstallWebView2Runtime"
+                  BinaryRef="WebView2Bootstrapper"
+                  ExeCommand="/silent /install"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="InstallWebView2Runtime"
+              Before="InstallFinalize"
+              Condition="NOT REMOVE AND (NOT WEBVIEW2_VERSION OR WEBVIEW2_VERSION = &quot;0.0.0.0&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- ===================================================================
+         Close the running app before its files are replaced or removed.
+         Runs as SYSTEM in session 0, where close messages can't reach the user's windows, so it ends the process. EXEs rather than
+         util:CloseApplication's DLL: on Windows on ARM, Windows Installer gives an install one 64-bit custom action server, so once the
+         other architecture's package has been removed (an x64 copy replaced by arm64, or the reverse), our DLL can't load (error 1723)
+         and the device is left with neither.
+         taskkill returns before the processes have let go of their files, and files still in use are left for the next reboot to delete
+         (about 165 MB), so a second action polls until no FleetDesktop process is left, for up to 30 seconds: on a slow VM the app took
+         15 seconds to exit. Not Wait-Process: with the app and a notification both open, it can return while one of them is still
+         running. Without PowerShell the install goes on and only the cleanup waits.
+         Skipped on a first install, where there's nothing to close: in an interactive install, each action shows a console window on the
+         user's desktop. Upgrades still run them (WIX_UPGRADE_DETECTED), as do repair and uninstall.
+         ================================================================== -->
+    <CustomAction Id="CloseFleetDesktop"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM FleetDesktop.exe"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <CustomAction Id="WaitForFleetDesktopExit"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$end = (Get-Date).AddSeconds(30); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="CloseFleetDesktop" Before="WaitForFleetDesktopExit" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="WaitForFleetDesktopExit" Before="RemoveFiles" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+    </InstallExecuteSequence>
+
+    <!-- ===================================================================
+         Directory layout.
+         ================================================================== -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Fleet Desktop" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppShortcutFolder" Name="Fleet" />
+    </StandardDirectory>
+
+    <!-- ===================================================================
+         Components.
+         ================================================================== -->
+    <!-- Everything `dotnet publish` produced: the single-file EXE plus the native DLLs it loads from its own directory (WPF's,
+         WebView2Loader). Harvested at build time (WiX 5's Files element) so a runtime/package update can't silently leave a DLL behind, and
+         the x64/ARM64 sets need no maintenance. -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)**" />
+    </ComponentGroup>
+
+    <Component Id="UrlSchemeRegistration"
+               Directory="INSTALLFOLDER"
+               Guid="C0F9B3E4-5D71-4E12-9A8D-1B22EE3B5F77"
+               Bitness="always64">
+      <RegistryKey Root="HKLM" Key="Software\Classes\fleet">
+        <RegistryValue Type="string" Value="URL:fleet Protocol" />
+        <RegistryValue Name="URL Protocol" Type="string" Value="" />
+      </RegistryKey>
+      <RegistryKey Root="HKLM" Key="Software\Classes\fleet\DefaultIcon">
+        <RegistryValue Type="string" Value="[INSTALLFOLDER]FleetDesktop.exe,0" />
+      </RegistryKey>
+      <RegistryKey Root="HKLM" Key="Software\Classes\fleet\shell\open\command">
+        <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]FleetDesktop.exe&quot; &quot;%1&quot;" />
+      </RegistryKey>
+      <RegistryValue Root="HKLM"
+                     Key="Software\FleetDM\FleetDesktop"
+                     Name="InstallDir"
+                     Type="string"
+                     Value="[INSTALLFOLDER]"
+                     KeyPath="yes" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\FleetDM\FleetDesktop"
+                     Name="Version"
+                     Type="string"
+                     Value="$(var.ProductVersion)" />
+      <!-- Capabilities a caller can check before invoking a subcommand — the Windows counterpart of FleetDesktopCapabilities in the
+           macOS Info.plist. -->
+      <RegistryValue Root="HKLM"
+                     Key="Software\FleetDM\FleetDesktop\Capabilities"
+                     Name="notify"
+                     Type="integer"
+                     Value="1" />
+    </Component>
+
+    <!-- All-users Start Menu shortcut. The keypath is in HKLM: Fleet installs as SYSTEM, so an HKCU keypath would land in SYSTEM's hive and
+         break repair and uninstall run by anyone else. ICE38/ICE43/ICE57 expect an HKCU keypath for Start Menu shortcuts because they
+         ignore ALLUSERS, so they're suppressed in the .wixproj. The Target uses a literal [INSTALLFOLDER] path rather than [#FileId] to
+         avoid creating an ICE69 cross-component reference to FleetDesktopExe. -->
+    <Component Id="StartMenuShortcut"
+               Directory="INSTALLFOLDER"
+               Guid="2E7C5B90-4F3A-4D1B-8E62-7A9C1D4F0B35"
+               Bitness="always64">
+      <Shortcut Id="StartMenuShortcutEntry"
+                Directory="AppShortcutFolder"
+                Name="Fleet Desktop"
+                Target="[INSTALLFOLDER]FleetDesktop.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Description="Open the Fleet self-service portal"
+                Advertise="no" />
+      <RemoveFolder Id="RemoveAppShortcutFolder" Directory="AppShortcutFolder" On="uninstall" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\FleetDM\FleetDesktop"
+                     Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <!-- ===================================================================
+         Feature.
+         ================================================================== -->
+    <Feature Id="MainFeature"
+             Title="Fleet Desktop"
+             Level="1"
+             AllowAbsent="no"
+             ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="UrlSchemeRegistration" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <!-- ===================================================================
+         Icon used in Add/Remove Programs.
+         ================================================================== -->
+    <Icon Id="AppIcon.ico" SourceFile="..\FleetDesktop\Assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://fleetdm.com/guides/fleet-desktop" />
+    <Property Id="ARPURLINFOABOUT" Value="https://fleetdm.com" />
+
+    <!-- Minimal Wix UI: license + progress + finish. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+  </Package>
+</Wix>

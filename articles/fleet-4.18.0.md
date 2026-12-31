@@ -36,7 +36,7 @@ In 4.18.0, we also:
 
 * Improved disk space reporting in Host Details. 
 
-* Updated frequency formating for Packs to match Schedules. 
+* Updated frequency formatting for Packs to match Schedules. 
 
 * Fixed a bug causing only one line to be exported from live query results. 
 

@@ -1,0 +1,1 @@
+- Fixed the List operating systems and Get operating system version API endpoints returning only one fleet's host counts when a user with access to multiple fleets, and no global role, didn't specify `fleet_id`.

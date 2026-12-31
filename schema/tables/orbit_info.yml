@@ -49,5 +49,9 @@ columns:
     type: text
     required: false
     description: The Update Framework server URL.
+  - name: macadmins_osquery_extension_version
+    type: text
+    required: false
+    description: The version of the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension) built into fleetd, like `v1.5.6`. Its tables, like `mdm` and `sofa_security_release_info`, depend on this version.
 notes: This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
 evented: false

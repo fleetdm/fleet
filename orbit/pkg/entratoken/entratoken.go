@@ -5,7 +5,8 @@
 // credentials. The extension only does so for processes whose signing identifier is in
 // its AppAllowList, and only in the session of the user that registered the device, so
 // the resulting token proves the request came from that device. On Windows it carries the
-// logged-in user's PRT SSO cookies, which Windows binds to the device.
+// logged-in user's PRT SSO cookies, which Windows binds to the device. On Linux it carries the
+// PRT SSO cookie Himmelblau issues to the Entra user it signed in.
 package entratoken
 
 import (
@@ -54,6 +55,15 @@ func nonceIsForHost(nonce, hardwareUUID string) bool {
 	nonceHost, _, _ := strings.Cut(nonce, ".")
 	return hardwareUUID != "" && strings.EqualFold(nonceHost, hardwareUUID)
 }
+
+// NonceIsForHost reports whether Fleet generated the nonce for the host with the given hardware UUID.
+func NonceIsForHost(nonce, hardwareUUID string) bool {
+	return nonceIsForHost(nonce, hardwareUUID)
+}
+
+// ChildErrorPrefix starts the line the entra-device-token command prints to stdout when it fails
+// on Linux, where orbit can't capture the command's stderr.
+const ChildErrorPrefix = "entra-device-token error: "
 
 // Validate checks the request parameters.
 func (r Request) Validate() error {

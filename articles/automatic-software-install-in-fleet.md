@@ -98,7 +98,7 @@ SELECT 1 WHERE EXISTS (
 
 ## Via the API
 
-Fleet provides a REST API for managing policies, including software install automations. Learn more about Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#add-team-policy).
+Fleet provides a REST API for managing policies, including software install automations. Learn more about Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#create-policy).
 
 ## Via GitOps
 

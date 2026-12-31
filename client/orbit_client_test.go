@@ -230,3 +230,29 @@ func TestExecuteConfigReceiversNoBackoffOnError(t *testing.T) {
 		assert.Less(t, callTimes[i].Sub(callTimes[i-1]), 900*time.Millisecond, "interval %d->%d", i-1, i)
 	}
 }
+
+func TestOpenSSOWindowIfDue(t *testing.T) {
+	oc := &OrbitClient{}
+	require.False(t, oc.openSSOWindowIfDue(), "no function set")
+
+	var opened int
+	var result error
+	oc.SetOpenSSOWindowFunc(func() error { opened++; return result })
+
+	result = ErrSSOWindowNotOpened
+	require.True(t, oc.openSSOWindowIfDue())
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 2, opened, "asked again at the next retry")
+
+	result = errors.New("no browser")
+	require.False(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 3, opened)
+
+	result = nil
+	require.True(t, oc.openSSOWindowIfDue())
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 4, opened, "not opened again within the interval")
+	oc.lastSSOWindowOpen = time.Now().Add(-ssoWindowReopenInterval)
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 5, opened)
+}

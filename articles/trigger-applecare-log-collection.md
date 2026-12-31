@@ -96,7 +96,7 @@ Confirm the command reached the device using the `CommandUUID` you set:
 fleetctl get mdm-command-results --id=UUID-GOES-HERE
 ```
 
-A `CommandUUID` you didn't set means Fleet generated one. Run `fleetctl get mdm-commands` to find it, then pass it to `--id`.
+A `CommandUUID` you didn't set means Fleet generated one. Run `fleetctl get mdm-commands --host=SERIAL_NUMBER` to find it, then pass it to `--id`.
 
 For an interactive session, confirm with the user that they consented on the device. Apple uploads the logs to your case, so the final confirmation is the logs appearing on the AppleCare ticket.
 

@@ -2,16 +2,15 @@
 
 Fleet 5 introduces a cleaner, more consistent API and GitOps (YAML) by removing deprecated API endpoints and parameters, YAML (GitOps) keys, and more. This guide lists [every breaking change](#breaking-changes) and what you need to do.
 
-> **Note:** Fleet 5 is coming in [early December](https://github.com/fleetdm/fleet/milestone/295). This guide is published early so you can plan your upgrade.
-
 Fleet will support Fleet 4.96 with security fixes through June 30, 2027.
 
 #### How to upgrade
 
 1. [Upgrade](https://fleetdm.com/docs/deploy/upgrading-fleet#upgrading-fleet) to the **latest Fleet 4 release**.
-2. Work through the list of [breaking changes](#breaking-changes). Best practice is to use your AI tool of choice (e.g. Claude, Codex, Copilot). Point it at your GitOps repository, scripts, and automations, along with this guide. Ask it to find and update everything that changes in Fleet 5.
-3. Back up your Fleet database. If you need to go back to Fleet 4 after upgrading, restore this backup. Fleet 4 can't read the settings Fleet 5 renames, so it would turn off features like Windows MDM.
-4. Upgrade to the **latest Fleet 5 release**. Why? If you upgrade to an earlier version of Fleet 5, you'll miss database migrations included in later Fleet 4 releases (e.g. 4.96.0 or 4.96.1).
+2. Like any Fleet release, update fleetd to the versions in the [release notes](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) before you upgrade. Fleet doesn't test older fleetd with Fleet 5, and some new features need the newer version.
+3. Work through the list of [breaking changes](#breaking-changes). Best practice is to use your AI tool of choice (e.g. Claude, Codex, Copilot). Point it at your GitOps repository, scripts, and automations, along with this guide. Ask it to find and update everything that changes in Fleet 5.
+4. Back up your Fleet database. If you need to go back to Fleet 4 after upgrading, restore this backup. Fleet 4 can't read the settings Fleet 5 renames, so it would turn off features like Windows MDM.
+5. Upgrade to the **latest Fleet 5 release**. Why? If you upgrade to an earlier version of Fleet 5, you'll miss database migrations included in later Fleet 4 releases (e.g. 4.96.0 or 4.96.1).
 
 #### Why are we doing this?
 
@@ -1545,7 +1544,7 @@ By default, manual enrollment profiles you downloaded before the upgrade stop wo
 1. If you use the [manual enrollment profile endpoint](https://fleetdm.com/docs/rest-api/rest-api#get-manual-enrollment-profile), set `mdm.apple_scep_static_challenge_enabled` (`FLEET_MDM_APPLE_SCEP_STATIC_CHALLENGE_ENABLED`) to `true`.
    - That turns the static SCEP challenge back on for all Apple MDM enrollments, so anyone with the challenge can turn on MDM for any host.
    - Manual enrollment profiles you downloaded before the upgrade work again.
-1. If a fleet requires [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), don't send end users a manual enrollment profile. Have them [turn on MDM from **My device**](https://fleetdm.com/guides/apple-mdm-setup#turn-on-mdm-on-a-host) instead. The `/enroll` link it opens asks them to sign in with your IdP and works with the setting off.
+1. If a fleet requires [IdP authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication), don't send end users a manual enrollment profile. Have them [turn on MDM from **My device**](https://fleetdm.com/guides/apple-mdm-setup#turn-on-mdm-on-a-host) instead. The `/enroll` link it opens asks them to sign in with your IdP and works with the setting off.
 1. If your automatic enrollment profile's `configuration_web_url` points to a [custom web application](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/mdm/custom-configuration-web-url.md) that sends end users a manual enrollment profile, set `mdm.apple_scep_static_challenge_enabled` to `true`. Otherwise, the application can't get the profile, and Macs can't turn on MDM in Setup Assistant.
 
 GitHub issue: [#54190](https://github.com/fleetdm/fleet/issues/54190)

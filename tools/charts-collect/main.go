@@ -269,8 +269,9 @@ func collectCVE(api *apiClient, db *sql.DB) error {
 	return nil
 }
 
-// reconcileSnapshot mirrors Datastore.recordSnapshot in
-// server/chart/internal/mysql/data.go.
+// reconcileSnapshot writes cve rows to host_scd_data the way the server did
+// before it stored each distinct host set once (host_scd_sets, host_scd_refs).
+// The server reads them as history and closes the open ones when it collects.
 func reconcileSnapshot(db *sql.DB, dataset string, entityBitmaps map[string]*roaring.Bitmap, bucketStart time.Time) error {
 	rows, err := db.Query(
 		`SELECT entity_id, host_bitmap, encoding_type, valid_from

@@ -258,7 +258,7 @@ cleanup_backup_files
 # Copy beside the installed app, then swap the two with renames, so Edge isn't
 # missing from /Applications long enough for the Dock to unpin it. Quit Edge
 # only once the copy is done, so it can't be reopened during it.
-if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Microsoft Edge.app.fleet-new" || ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new/Microsoft Edge.app"; then
 	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
 	echo "Installation failed"
 	exit 1
@@ -269,14 +269,17 @@ if [ -d "$APPDIR/Microsoft Edge.app" ] && ! mv "$APPDIR/Microsoft Edge.app" "$TM
 	echo "Installation failed"
 	exit 1
 fi
-if ! mv "$APPDIR/.Microsoft Edge.app.fleet-new" "$APPDIR/Microsoft Edge.app"; then
+if ! mv "$APPDIR/.Microsoft Edge.app.fleet-new/Microsoft Edge.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
-	if [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
+	if [ -e "$APPDIR/Microsoft Edge.app" ]; then
+		echo "Microsoft Edge.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
 		mv "$TMPDIR/Microsoft Edge.app.bkp" "$APPDIR/Microsoft Edge.app"
 	fi
 	echo "Installation failed"
 	exit 1
 fi
+rmdir "$APPDIR/.Microsoft Edge.app.fleet-new"
 
 # Verify installation and do final cleanup
 if [ -d "$APPDIR/Microsoft Edge.app" ]; then

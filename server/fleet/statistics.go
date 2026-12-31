@@ -76,7 +76,9 @@ type StatisticsPayload struct {
 	// ConditionalAccessBypassDisabled indicates if bypass is disabled for Okta.
 	ConditionalAccessBypassDisabled bool `json:"conditionalAccessBypassDisabled"`
 	// EntraConditionalAccessConfigured indicates if the Entra conditional access integration is configured.
-	EntraConditionalAccessConfigured bool `json:"entraConditionalAccessConfigured"`
+	EntraConditionalAccessConfigured               bool `json:"entraConditionalAccessConfigured"`
+	EntraConditionalAccessIOSIPadOSEnabled         bool `json:"entraConditionalAccessIOSIPadOSEnabled"`
+	EntraConditionalAccessAdditionalChecksRequired bool `json:"entraConditionalAccessAdditionalChecksRequired"`
 	// GoogleConditionalAccessConfigured indicates if the Google conditional access integration is configured.
 	GoogleConditionalAccessConfigured bool `json:"googleConditionalAccessConfigured"`
 
@@ -111,6 +113,8 @@ type StatisticsPayload struct {
 	NumAppleAiGeneratedProfiles   int `json:"numAppleAiGeneratedProfiles"`
 	NumWindowsAiGeneratedProfiles int `json:"numWindowsAiGeneratedProfiles"`
 	NumAndroidAiGeneratedProfiles int `json:"numAndroidAiGeneratedProfiles"`
+	// AIProviderName is the configured AI provider, or "fleet" for Fleet's own AI.
+	AIProviderName string `json:"aiProviderName"`
 
 	// The *LogDestination fields are the configured server-side log plugins
 	// (osquery.result_log_plugin, osquery.status_log_plugin, activity.audit_log_plugin),

@@ -1,0 +1,110 @@
+name: go_modules
+notes: |-
+  This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).
+
+  - Finds Go projects through the lists of recently opened projects kept by VS Code (and its forks, like Cursor and Windsurf), JetBrains IDEs (like GoLand), Claude Code, and Codex, then reads `go.mod` and `go.sum` at each project's root. It doesn't search the filesystem, so projects only opened from a terminal, or with `go.mod` in a subdirectory, aren't listed unless you name them with `WHERE project_path = '...'`.
+
+  - A row reports what `go.mod` and `go.sum` declare, not the versions a build uses: a `go.mod` requirement is a minimum version. Confirm findings with `go list -m all` or `govulncheck` in the project.
+
+  - Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed `go.mod`, a file reached through a symbolic link, or a project in a cloud-synced folder (which isn't read, so files aren't downloaded). Use `WHERE scan_complete = 1` to return only fully read projects.
+
+  - Differs from the `go_binaries` table, which reports the main module of binaries installed with `go install`. Use `go_modules` to find which projects depend on a module, and `go_binaries` to find installed Go tools.
+
+  - Fleet's software inventory doesn't use this table. Go binaries in software inventory (`source`: `go_binaries`) come from the `go_binaries` table.
+
+  - See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/go_modules/README.md) for details.
+description: Go module dependencies of the Go projects that users opened in their editors or coding agents, from each project's `go.mod` and `go.sum`.
+platforms:
+  - darwin
+  - windows
+  - linux
+evented: false
+examples: |-
+  Find projects that depend on a vulnerable version of a module.
+
+  ```
+  SELECT user, project_path, module_path, version FROM go_modules WHERE module_path = 'golang.org/x/net' AND version = 'v0.17.0' AND scan_complete = 1;
+  ```
+
+  List the direct dependencies of one project.
+
+  ```
+  SELECT module_path, version FROM go_modules WHERE project_path = '/Users/alice/code/svc' AND mod_relationship = 'direct';
+  ```
+columns:
+  - name: module_path
+    description: The module path.
+    required: false
+    type: text
+  - name: version
+    description: The version the files state. For a `go.mod` requirement, this is a minimum version.
+    required: false
+    type: text
+  - name: mod_relationship
+    description: "`direct` or `indirect` if `go.mod` requires this version, empty if it doesn't."
+    required: false
+    type: text
+  - name: replace_module
+    description: The module a `go.mod` `replace` directive substitutes for this requirement.
+    required: false
+    type: text
+  - name: replace_version
+    description: The version a `go.mod` `replace` directive substitutes for this requirement.
+    required: false
+    type: text
+  - name: replace_local
+    description: "`1` if a `replace` directive substitutes a local directory."
+    required: false
+    type: integer
+  - name: project_module
+    description: The project's own module path, from the `module` line of its `go.mod`.
+    required: false
+    type: text
+  - name: go_directive
+    description: The `go` line of the project's `go.mod`, like `1.24.2`.
+    required: false
+    type: text
+  - name: toolchain_directive
+    description: The `toolchain` line of the project's `go.mod`, like `go1.24.4`.
+    required: false
+    type: text
+  - name: project_path
+    description: Absolute path of the project directory. Empty on a diagnostic row about the user rather than a project. Use `WHERE project_path = '...'` to read only that project.
+    required: false
+    type: text
+  - name: user
+    description: The username of the account whose project list led to the row. Use `WHERE user = '...'` to read only one account.
+    required: false
+    type: text
+  - name: uid
+    description: The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.
+    required: false
+    type: bigint
+  - name: user_id
+    description: The account's uid on macOS and Linux, or its full SID on Windows.
+    required: false
+    type: text
+  - name: module_hash_recorded
+    description: "`1` if `go.sum` records a hash of this version's contents."
+    required: false
+    type: integer
+  - name: module_hash
+    description: The hash `go.sum` records for this version's contents (`h1:` format).
+    required: false
+    type: text
+  - name: go_mod_hash_recorded
+    description: "`1` if `go.sum` records a hash of this version's `go.mod` file."
+    required: false
+    type: integer
+  - name: go_mod_hash
+    description: The hash `go.sum` records for this version's `go.mod` file (`h1:` format).
+    required: false
+    type: text
+  - name: scan_complete
+    description: "`1` if the project's `go.mod` and `go.sum` were read in full, `0` otherwise and on diagnostic rows."
+    required: false
+    type: integer
+  - name: warning
+    description: Empty on a module row. On a diagnostic row, what wasn't read and why. Problems in one file are prefixed with `go.mod:` or `go.sum:`.
+    required: false
+    type: text

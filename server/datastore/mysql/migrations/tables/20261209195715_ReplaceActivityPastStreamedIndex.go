@@ -5,7 +5,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Replace activity_past streamed index with streamed and host_only index", Up_20261209195715, Down_20261209195715)
+	MigrationClient.AddMigration("Replace activity_past streamed index with streamed and host_only index", Up_20261209195715)
 }
 
 func Up_20261209195715(tx *sql.Tx) error {
@@ -21,9 +21,5 @@ func Up_20261209195715(tx *sql.Tx) error {
 		}
 	}
 
-	return nil
-}
-
-func Down_20261209195715(tx *sql.Tx) error {
 	return nil
 }

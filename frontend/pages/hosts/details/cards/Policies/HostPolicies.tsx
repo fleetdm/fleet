@@ -206,7 +206,7 @@ const Policies = (props: IPoliciesProps): JSX.Element => {
           resultsTitle="policies"
           emptyComponent={() =>
             searchQuery ? (
-              <EmptyState header="No items match the current search criteria" />
+              <EmptyState header="No policies match your filters" />
             ) : (
               <EmptyState
                 header="No policies checked"

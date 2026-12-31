@@ -56,9 +56,10 @@ const (
 	`
 	// The (host_id, policy_id) index, so this never locks entries of the (host_id, software_installer_id) index,
 	// which deleting an installer rewrites through its SET NULL cascade after locking the rows.
+	// Microsoft Store rows keep updated_at so an old success doesn't look recent to the policy cooldown.
 	resetInstallAttemptsStmt = `
 		UPDATE host_software_installs FORCE INDEX (idx_host_software_installs_host_policy)
-		SET attempt_number = 0
+		SET attempt_number = 0, updated_at = IF(vpp_app_team_id IS NULL, CURRENT_TIMESTAMP(6), updated_at)
 		WHERE host_id = ? AND policy_id IN (?) AND (attempt_number > 0 OR attempt_number IS NULL)
 	`
 )
@@ -399,9 +400,10 @@ func (ds *Datastore) ResetPolicy(ctx context.Context, policyID uint) error {
 // policy_stats makes the policy's counts read as not yet run.
 func requestPolicyMembershipCleanup(ctx context.Context, tx sqlx.ExecerContext, policyID uint, removeAll, removeStats bool) error {
 	// Always bumping updated_at lets the hourly policy_membership reconcile see a label-only
-	// change, which doesn't otherwise update the policies row.
+	// change, which doesn't otherwise update the policies row. Only a partial request bumps the partial generation, so
+	// one made during a full cleanup doesn't restart it.
 	stmt := `UPDATE policies SET needs_partial_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+		partial_membership_cleanup_generation = partial_membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
 	if removeAll {
 		stmt = `UPDATE policies SET needs_full_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
 			updated_at = CURRENT_TIMESTAMP WHERE id = ?`
@@ -1135,85 +1137,6 @@ func getInheritedPoliciesForTeam(ctx context.Context, q sqlx.QueryerContext, tea
 	return policies, nil
 }
 
-// CountPolicies returns the total number of team policies.
-// If teamID is nil, it returns the total number of global policies.
-func (ds *Datastore) CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	var (
-		query string
-		args  []interface{}
-		count int
-	)
-
-	if teamID == nil {
-		query = `SELECT count(*) FROM policies p WHERE team_id IS NULL AND p.pending_deletion = 0`
-	} else {
-		query = `SELECT count(*) FROM policies p WHERE team_id = ? AND p.pending_deletion = 0`
-		args = append(args, *teamID)
-	}
-
-	if teamID != nil {
-		automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, *teamID)
-		if err != nil {
-			return 0, ctxerr.Wrap(ctx, err, "build automation filter clause")
-		}
-
-		query += automationFilter
-		if len(filterArgs) > 0 {
-			args = append(args, filterArgs...)
-		}
-	}
-
-	if platformClause, platformArgs := platformFilterClause(platform); platformClause != "" {
-		query += platformClause
-		args = append(args, platformArgs...)
-	}
-
-	// We must normalize the name for full Unicode support (Unicode equivalence).
-	match := norm.NFC.String(matchQuery)
-	query, args = searchLike(query, args, match, policySearchColumns...)
-
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &count, query, args...)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "counting policies")
-	}
-
-	return count, nil
-}
-
-func (ds *Datastore) CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	var args []interface{}
-
-	query := `SELECT count(*) FROM policies p WHERE (p.team_id = ? OR p.team_id IS NULL) AND p.pending_deletion = 0`
-	args = append(args, teamID)
-
-	automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, teamID)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "build automation filter clause")
-	}
-
-	query += automationFilter
-	if len(filterArgs) > 0 {
-		args = append(args, filterArgs...)
-	}
-
-	if platformClause, platformArgs := platformFilterClause(platform); platformClause != "" {
-		query += platformClause
-		args = append(args, platformArgs...)
-	}
-
-	// We must normalize the name for full Unicode support (Unicode equivalence).
-	match := norm.NFC.String(matchQuery)
-	query, args = searchLike(query, args, match, policySearchColumns...)
-
-	var count int
-	err = sqlx.GetContext(ctx, ds.reader(ctx), &count, query, args...)
-	if err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "counting merged team policies")
-	}
-
-	return count, nil
-}
-
 func (ds *Datastore) PoliciesByID(ctx context.Context, ids []uint) (map[uint]*fleet.Policy, error) {
 	sql := `SELECT ` + policyCols + `,
 	  COALESCE(u.name, '<deleted>') AS author_name,
@@ -1542,22 +1465,6 @@ func (ds *Datastore) PolicyQueriesForHostFiltered(ctx context.Context, host *fle
 		return map[string]string{}, nil
 	}
 	return ds.policyQueriesForHostInScope(ctx, host, policyIDs)
-}
-
-func (ds *Datastore) StalePolicyIDsForHost(ctx context.Context, hostID uint, reported map[uint]*bool) ([]uint, error) {
-	var storedPolicyIDs []uint
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &storedPolicyIDs,
-		`SELECT policy_id FROM policy_membership WHERE host_id = ?`, hostID,
-	); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "select host policy membership")
-	}
-	var stalePolicyIDs []uint
-	for _, policyID := range storedPolicyIDs {
-		if _, ok := reported[policyID]; !ok {
-			stalePolicyIDs = append(stalePolicyIDs, policyID)
-		}
-	}
-	return stalePolicyIDs, nil
 }
 
 // ClearHostPolicyMembershipForPolicies deletes the host's policy_membership rows for the given policies.
@@ -2553,8 +2460,19 @@ func cleanupQueryResultsOnTeamChange(ctx context.Context, tx sqlx.ExtContext, ho
 	return nil
 }
 
-func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
-	const cleanupQuery = `DELETE FROM microsoft_compliance_partner_host_statuses WHERE host_id IN (?)`
+func cleanupUnreportedConditionalAccess(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
+	// Mobile reporting is organization-wide, so a verified iPhone or iPad keeps its
+	// registration when it changes fleets or is deleted. This includes unenrolled and wiped
+	// hosts: the sync needs the row to withdraw their access. Desktop agents resubmit their
+	// registration.
+	const cleanupQuery = `
+		DELETE s FROM microsoft_compliance_partner_host_statuses s
+		LEFT JOIN hosts h ON h.id = s.host_id
+		LEFT JOIN app_config_json ac ON ac.id = 1
+		WHERE s.host_id IN (?) AND NOT COALESCE(
+			` + appleMobileRegistration + `
+			AND JSON_EXTRACT(ac.json_value, '$.integrations.entra_conditional_access.enable_ios_ipados') = true,
+			FALSE)`
 	query, args, err := sqlx.In(cleanupQuery, hostIDs)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build cleanup conditional access")
@@ -2830,6 +2748,7 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 	db := ds.writer(ctx)
 	failed := make(map[uint]struct{})
 	failedDeletions := make(map[uint]struct{})
+	fullyCleaned := make(map[uint]struct{})
 	var errs []error
 	for {
 		if err := ctx.Err(); err != nil {
@@ -2862,13 +2781,14 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 
 			// Read right before the cleanup, so it uses the policy's current scope even if it changed earlier in this pass.
 			var p struct {
-				ID         uint   `db:"id"`
-				Platforms  string `db:"platforms"`
-				RemoveAll  bool   `db:"needs_full_membership_cleanup"`
-				Generation uint   `db:"membership_cleanup_generation"`
+				ID                uint   `db:"id"`
+				Platforms         string `db:"platforms"`
+				RemoveAll         bool   `db:"needs_full_membership_cleanup"`
+				Generation        uint   `db:"membership_cleanup_generation"`
+				PartialGeneration uint   `db:"partial_membership_cleanup_generation"`
 			}
 			err := sqlx.GetContext(ctx, db, &p, `
-				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation
+				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation, partial_membership_cleanup_generation
 				FROM policies
 				WHERE id = ? AND (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1) AND pending_deletion = 0`, id)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -2885,11 +2805,15 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			if err == nil {
 				// A full cleanup also covers a pending partial one. A request made during this cleanup changed the
 				// generation, so its flags stay set and the next pass runs it, since this cleanup may have already
-				// passed hosts that reported results afterwards.
+				// passed hosts that reported results afterwards. The full flag clears if every request since the read
+				// was partial. Requests from older servers count as full.
 				_, err = db.ExecContext(ctx, `
 					UPDATE policies
-					SET needs_full_membership_cleanup = 0, needs_partial_membership_cleanup = 0, updated_at = updated_at
-					WHERE id = ? AND membership_cleanup_generation = ?`, p.ID, p.Generation)
+					SET needs_full_membership_cleanup = IF(
+							membership_cleanup_generation - ? = partial_membership_cleanup_generation - ?, 0, needs_full_membership_cleanup),
+						needs_partial_membership_cleanup = IF(membership_cleanup_generation = ?, 0, needs_partial_membership_cleanup),
+						updated_at = updated_at
+					WHERE id = ?`, p.Generation, p.PartialGeneration, p.Generation, p.ID)
 			}
 			if err != nil {
 				// Skip a failed policy for the rest of this run, so it doesn't stop the others or repeat every pass, but
@@ -2901,8 +2825,10 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			// The results left by a partial cleanup are still valid, so their counts come back now instead of at the next
 			// hourly aggregation. A full cleanup leaves none, and counts of zero would read as "0 hosts" instead of not yet
 			// run. It writes nothing while a newer request keeps the flags set, and a failure only leaves the counts to the
-			// aggregation.
-			if !p.RemoveAll {
+			// aggregation. A partial cleanup that follows a full one in this run skips the refresh too.
+			if p.RemoveAll {
+				fullyCleaned[p.ID] = struct{}{}
+			} else if _, ok := fullyCleaned[p.ID]; !ok {
 				if err := ds.refreshPolicyCounts(ctx, p.ID); err != nil {
 					ds.logger.ErrorContext(ctx, "refresh policy counts after membership cleanup", "policy_id", p.ID, "err", err)
 				}
@@ -3718,7 +3644,7 @@ func (ds *Datastore) getPatchPolicyInstaller(ctx context.Context, teamID uint, t
 }
 
 func (ds *Datastore) GetPatchPolicy(ctx context.Context, teamID *uint, titleID uint) (*fleet.PatchPolicyData, error) {
-	query := `SELECT id, name, patch_when_closed, notify_before_patching, patch_deadline, continuous_automations_enabled FROM policies WHERE team_id = ? AND patch_software_title_id = ? AND type = ?`
+	query := `SELECT id, name, patch_when_closed, notify_before_patching, patch_deadline, continuous_automations_enabled, software_installer_id FROM policies WHERE team_id = ? AND patch_software_title_id = ? AND type = ?`
 	var policy fleet.PatchPolicyData
 
 	err := sqlx.GetContext(ctx, ds.reader(ctx), &policy, query, ptr.ValOrZero(teamID), titleID, fleet.PolicyTypePatch)
@@ -3727,6 +3653,11 @@ func (ds *Datastore) GetPatchPolicy(ctx context.Context, teamID *uint, titleID u
 			return nil, ctxerr.Wrap(ctx, notFound("PatchPolicy"), "get patch policy")
 		}
 		return nil, ctxerr.Wrap(ctx, err, "get patch policy")
+	}
+
+	// Set force_patch to true if no other option is enabled
+	if policy.SoftwareInstallerID != nil && !policy.PatchWhenClosed && !policy.NotifyBeforePatching && !policy.PatchDeadline {
+		policy.ForcePatch = true
 	}
 
 	return &policy, nil

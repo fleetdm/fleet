@@ -87,6 +87,13 @@ describe("HostSoftwareLibraryTable", () => {
       searchQuery: "nonexistent",
     });
 
+    expect(
+      screen.getByText("No software matches your filters")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Software added to your library shows up here.")
+    ).toBeInTheDocument();
+
     // Search is NOT disabled
     const searchInput = screen.getByPlaceholderText(/search by name/i);
     expect(searchInput).not.toBeDisabled();

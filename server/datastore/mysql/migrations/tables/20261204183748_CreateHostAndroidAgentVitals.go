@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Create the table for vitals the Fleet Android agent reports", Up_20261204183748, Down_20261204183748)
+	MigrationClient.AddMigration("Create the table for vitals the Fleet Android agent reports", Up_20261204183748)
 }
 
 func Up_20261204183748(tx *sql.Tx) error {
@@ -27,9 +27,5 @@ CREATE TABLE IF NOT EXISTS host_android_agent_vitals (
 	if err != nil {
 		return fmt.Errorf("create host_android_agent_vitals: %w", err)
 	}
-	return nil
-}
-
-func Down_20261204183748(tx *sql.Tx) error {
 	return nil
 }

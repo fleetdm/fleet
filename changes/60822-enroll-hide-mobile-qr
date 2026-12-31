@@ -1,0 +1,1 @@
+- Added a `mobile=false` query parameter to the `/enroll` link that hides the "Trying to enroll your mobile device?" QR code on the manual enrollment page.

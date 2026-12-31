@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -663,10 +665,10 @@ func (s *integrationTestSuite) TestInvites() {
 	require.NotZero(t, createInviteResp.Invite.ID)
 	validInvite := *createInviteResp.Invite
 
-	// create user from valid invite - the token was not returned via the
-	// response's json, must get it from the db
+	// create user from valid invite - the token was only emailed, so set a known one
 	inv, err := s.ds.Invite(context.Background(), validInvite.ID)
 	require.NoError(t, err)
+	setKnownInviteToken(t, s.ds, inv)
 	validInviteToken := inv.Token
 
 	// verify the token with valid invite
@@ -825,6 +827,7 @@ func (s *integrationTestSuite) TestInvites() {
 	// keep the invite token from the other valid invite (before deleting it)
 	inv, err = s.ds.Invite(context.Background(), createInviteResp.Invite.ID)
 	require.NoError(t, err)
+	setKnownInviteToken(t, s.ds, inv)
 	deletedInviteToken := inv.Token
 
 	// delete an existing invite
@@ -866,9 +869,10 @@ func (s *integrationTestSuite) TestCreateUserFromInviteErrors() {
 		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/invites/%d", createInviteResp.Invite.ID), nil, http.StatusOK, &delResp)
 	}()
 
-	// the token is not returned via the response's json, must get it from the db
+	// the token was only emailed, so set a known one
 	invite, err := s.ds.Invite(context.Background(), createInviteResp.Invite.ID)
 	require.NoError(t, err)
+	setKnownInviteToken(t, s.ds, invite)
 
 	cases := []struct {
 		desc string
@@ -974,9 +978,10 @@ func (s *integrationTestSuite) TestCreateUserFromSSOInvite() {
 			// acceptance flow, so it may no longer exist at cleanup time.
 			_ = s.ds.DeleteInvite(ctx, createInviteResp.Invite.ID)
 		})
-		// the token is not returned via the response's json, must get it from the db
+		// the token was only emailed, so set a known one
 		invite, err := s.ds.Invite(ctx, createInviteResp.Invite.ID)
 		require.NoError(t, err)
+		setKnownInviteToken(t, s.ds, invite)
 		return invite
 	}
 
@@ -1819,4 +1824,26 @@ func (s *integrationTestSuite) setSMTPConfigured(t *testing.T) {
 	setConfigured(t.Context(), true)
 	// t.Context() is already canceled when cleanups run.
 	t.Cleanup(func() { setConfigured(context.Background(), false) })
+}
+
+// setKnownInviteToken gives the invite a token the test can use, since only the hash of the emailed
+// token is stored. Tokens differ per invite because token_hash is unique.
+func setKnownInviteToken(t *testing.T, ds *mysql.Datastore, invite *fleet.Invite) {
+	t.Helper()
+	invite.Token = fmt.Sprintf("test-invite-token-%d", invite.ID)
+	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(t.Context(), `UPDATE invites SET token_hash = ? WHERE id = ?`,
+			fleetcrypto.HashToken(invite.Token), invite.ID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("setting invite %d token: %d rows updated", invite.ID, n)
+		}
+		return nil
+	})
 }

@@ -1,2 +1,0 @@
-- Reduced the storage used by the dashboard's vulnerability exposure chart: Fleet now keeps one host set per CVE per day instead of one for every hour in which it changed.
-- The `cve` chart API now returns one value per UTC day for past days: requests with a `resolution` under 24 hours (including the default of 3 hours) repeat that value across the buckets of the day, and daily points are taken at the UTC midnight nearest to the end of the requester's day.

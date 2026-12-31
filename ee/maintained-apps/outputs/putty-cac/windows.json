@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.85.2.0",
+      "version": "0.85.3.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'PuTTY CAC % (64-bit)' AND publisher = 'Simon Tatham';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PuTTY CAC % (64-bit)' AND publisher = 'Simon Tatham' AND version_compare(version, '0.85.2.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PuTTY CAC % (64-bit)' AND publisher = 'Simon Tatham' AND version_compare(version, '0.85.3.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'putty.exe');"
       },
-      "installer_url": "https://github.com/NoMoreFood/putty-cac/releases/download/0.85u2/puttycac-0.85u2-x64.msi",
+      "installer_url": "https://github.com/NoMoreFood/putty-cac/releases/download/0.85u3/puttycac-0.85u3-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "c62e5fb1",
-      "sha256": "14779522aeb1bc5b62caac8efffc34fdba2c17a4e7bfd5664e92f543168a17c6",
+      "sha256": "acf138dbaf5cc50caa80d5e3b8d5a1e805d5a6edfa07cae0eccd3a1302a03d27",
       "default_categories": [
         "Utilities"
       ]

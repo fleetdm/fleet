@@ -49,12 +49,13 @@ module.exports = {
       return errorPageUrl;
     }
 
-    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId: valuesFromSignIn.googleCustomerId});
+    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId: valuesFromSignIn.googleCustomerId, status: 'connected'});
     if(!informationAboutThisCustomer) {
       return errorPageUrl;
     }
-    // Return a fleetInstanceNotOnAllowlist response if this server url has not been added to sails.config.custom.googleConditionalAccessAllowedOrigins
-    if(!sails.config.custom.googleConditionalAccessAllowedOrigins.includes(informationAboutThisCustomer.fleetInstanceUrl)) {
+    // Return a fleetInstanceNotOnAllowlist response if this server url has not been added to sails.config.custom.googleConditionalAccessAllowedOrigins.
+    // Registrations created on a checked proof (with a service account client ID) don't need to be on the allowlist.
+    if(!informationAboutThisCustomer.serviceAccountClientId && !sails.config.custom.googleConditionalAccessAllowedOrigins.includes(informationAboutThisCustomer.fleetInstanceUrl)) {
       throw 'fleetInstanceNotOnAllowlist';
     }
 
@@ -110,6 +111,26 @@ module.exports = {
     let customer;
     if(_.isString(lookupResponse.customer)) {
       customer = 'C' + lookupResponse.customer.replace(/^customers\//, '').replace(/^C/, '');
+    }
+
+    // Only accounts in the registered Google Workspace can send device sign-ins to its Fleet server.
+    if(customer !== informationAboutThisCustomer.googleCustomerId) {
+      sails.log.warn(`Refused a device sign-in for Google conditional access customer ${informationAboutThisCustomer.googleCustomerId}: the signed-in account belongs to another Google Workspace (${customer}).`);
+      // The Fleet server still gets the token, with nothing about the account. Using the token up resets the host's
+      // sign-in attempts, so signing in with the wrong account doesn't lock the host out.
+      await sails.helpers.http.sendHttpRequest.with({
+        method: 'POST',
+        url: `${informationAboutThisCustomer.fleetInstanceUrl}/api/v1/fleet/google_conditional_access/register`,
+        headers: {
+          'Authorization': `Bearer ${informationAboutThisCustomer.fleetServerSecret}`
+        },
+        body: {
+          token: valuesFromSignIn.token,
+        }
+      }).tolerate((err)=>{
+        sails.log.warn(`When sending the token of a refused device sign-in to a Fleet instance (${informationAboutThisCustomer.fleetInstanceUrl}) for a Google conditional access customer, an error occurred. Full error: ${require('util').inspect(err, {depth: 3})}`);
+      });
+      return '/google-conditional-access/not-allowed';
     }
 
     // Google returns no names until the user signs in to Gmail on this device. An empty list is sent as-is, and the

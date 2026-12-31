@@ -15,6 +15,11 @@ spec:
   host_expiry_settings:
     host_expiry_enabled: false
     host_expiry_window: 0
+  ai_provider:
+    provider: ""
+    api_key: ""
+    low_model: ""
+    high_model: ""
   activity_expiry_settings:
     activity_expiry_enabled: false
     activity_expiry_window: 0
@@ -36,6 +41,9 @@ spec:
     certificates_idp_client_ids: null
     certificates_idp_introspection_urls: null
     conditional_access_enabled: null
+    entra_conditional_access:
+      enable_ios_ipados: false
+      require_additional_checks: false
     google_calendar: null
     jira: null
     zendesk: null

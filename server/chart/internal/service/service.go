@@ -257,7 +257,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 // window. It stops reading days once it has used its budget, so the result
 // holds between one and `days` points, oldest first and always ending today.
 // The days are read in spreadDays order, so the points of a request that ran
-// out of time still span the whole range.
+// out of time still span the whole range. Which stored sets each day needs is
+// read once for all of them first, within the budget.
 //
 // The dataset's stored state changes only at writeBucket boundaries, so a past
 // day is read at the boundary nearest to its end: read at that end itself, it
@@ -274,14 +275,24 @@ func (s *Service) dailySnapshotPoints(
 ) ([]api.DataPoint, error) {
 	const day = 24 * time.Hour
 	begin := time.Now()
-	points := make([]api.DataPoint, 0, days)
-	for _, i := range spreadDays(days) {
-		dayStart := startDate.Add(time.Duration(i) * day)
-		at := dayStart.Add(day)
+	order := spreadDays(days)
+	instants := make([]time.Time, len(order))
+	for j, i := range order {
+		at := startDate.Add(time.Duration(i+1) * day)
 		if i < days {
 			at = at.Round(writeBucket)
 		}
-		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, at, filterMask, entityIDs)
+		instants[j] = at
+	}
+	reads, err := s.store.PlanSCDSnapshots(storageCtx, dataset, instants, entityIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "plan daily snapshot reads")
+	}
+
+	points := make([]api.DataPoint, 0, days)
+	for j, i := range order {
+		dayStart := startDate.Add(time.Duration(i) * day)
+		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, reads[j], filterMask, entityIDs)
 		if err != nil {
 			// The request deadline cut off a later read: the days read so far are still a chart.
 			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {

@@ -12,7 +12,7 @@ authenticated requests for YARA rules. Fleet is (as of this writing) the only os
 implementation that supports serving authenticated YARA rules.
 
 In this guide we demonstrate how to configure the agent and server to use this more secure remote
-YARA functionality. This is supported for live queries and saved queries to the
+YARA functionality. This is supported for live reports and saved reports to the
 [`yara`](https://fleetdm.com/tables/yara) table.
 
 ## Configuration
@@ -21,7 +21,7 @@ Configuration is performed in 3 steps.
 
 1) Configure agent options to enable authenticated requests to the Fleet server.
 2) Configure YARA rules in Fleet.
-3) Use YARA rules in queries.
+3) Use YARA rules in reports.
 
 ### 1 - Agent options
 
@@ -59,7 +59,7 @@ Apply this configuration with `fleetctl apply` or with your GitOps CI job.
 Because rules are stored as separate files in the repository, other tools like
 [YARA-CI](https://yara-ci.cloud.virustotal.com/) may be used before applying the rules to Fleet.
 
-### 3 - Use in queries
+### 3 - Use in reports
 
 Now the provided rules may be referenced in queries utilizing the `yara` table. Rules are available at
 `https://<FLEET_SERVER_URL>/api/osquery/yara/<RULE_FILENAME>`. For example:
@@ -74,7 +74,7 @@ request will be made to the Fleet server requesting the referenced rule(s).
 ## Targeting rules with fleets (Fleet Premium)
 
 It is often desirable to run different sets of YARA rules on different devices within the
-organization. To achieve this, target the _queries_ to the desired fleet.
+organization. To achieve this, target the _reports_ to the desired fleet.
 
 For example, with `rule1.yar` and `rule2.yar` configured in the `org_settings`:
 

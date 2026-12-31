@@ -139,6 +139,16 @@ const DeadlineBanner = ({ fleetId }: { fleetId?: number }) => {
   );
 };
 
+/** Wraps each control (e.g. in a GitOpsModeTooltipWrapper). Receives a render function
+ *  for the control, which takes an optional extra disabled flag. */
+export type RenderControlWrapper = (
+  renderControl: (disableControl?: boolean) => React.ReactNode,
+  options: { isInputField: boolean }
+) => React.ReactNode;
+
+const renderControlAsIs: RenderControlWrapper = (renderControl) =>
+  renderControl();
+
 interface ISoftwareDeploySelectorProps {
   forceInstall: boolean;
   patch: boolean;
@@ -159,6 +169,7 @@ interface ISoftwareDeploySelectorProps {
    * and build the "Edit deadline" link. Required to show Deadline details;
    * when absent the dropdown still works but the banner renders placeholders. */
   fleetId?: number;
+  renderControlWrapper?: RenderControlWrapper;
 }
 
 interface IPatchOptionSelectorProps {
@@ -170,6 +181,7 @@ interface IPatchOptionSelectorProps {
   endUserExperience?: EndUserExperience;
   onSelectEndUserExperience?: (value: EndUserExperience) => void;
   fleetId?: number;
+  renderControlWrapper?: RenderControlWrapper;
 }
 
 export const PatchOptionSelector = ({
@@ -181,6 +193,7 @@ export const PatchOptionSelector = ({
   endUserExperience = "deadline",
   onSelectEndUserExperience,
   fleetId,
+  renderControlWrapper = renderControlAsIs,
 }: IPatchOptionSelectorProps) => {
   const onChangePatchOption = (value: string) =>
     onSelectPatchOption(value as PatchOption);
@@ -223,48 +236,67 @@ export const PatchOptionSelector = ({
         role="radiogroup"
         aria-label="Patch options"
       >
-        <Radio
-          id="patch-when-closed"
-          name="patch-option"
-          value="closed"
-          label="Patch when app is closed"
-          checked={patchOption === "closed"}
-          onChange={onChangePatchOption}
-          disabled={disabled}
-        />
-        <Radio
-          id="force-patch"
-          name="patch-option"
-          value="force"
-          label="Force patch"
-          checked={patchOption === "force"}
-          onChange={onChangePatchOption}
-          disabled={disabled}
-        />
-        <Radio
-          id="manual-patch"
-          name="patch-option"
-          value="manual"
-          label="End user initiated (manual)"
-          checked={patchOption === "manual"}
-          onChange={onChangePatchOption}
-          disabled={disabled}
-        />
-        {showEndUserExperienceDropdown && (
-          <DropdownWrapper
-            ariaLabel="End user experience"
-            name="end-user-experience"
-            label="End user experience"
-            options={END_USER_EXPERIENCE_OPTIONS}
-            value={
-              END_USER_EXPERIENCE_OPTIONS.find(
-                (o) => o.value === endUserExperience
-              ) ?? END_USER_EXPERIENCE_OPTIONS[0]
-            }
-            onChange={onChangeEndUserExperience}
-            isDisabled={disabled}
-          />
+        {renderControlWrapper(
+          (disableControl) => (
+            <Radio
+              id="patch-when-closed"
+              name="patch-option"
+              value="closed"
+              label="Patch when app is closed"
+              checked={patchOption === "closed"}
+              onChange={onChangePatchOption}
+              disabled={disabled || disableControl}
+            />
+          ),
+          { isInputField: false }
         )}
+        {renderControlWrapper(
+          (disableControl) => (
+            <Radio
+              id="force-patch"
+              name="patch-option"
+              value="force"
+              label="Force patch"
+              checked={patchOption === "force"}
+              onChange={onChangePatchOption}
+              disabled={disabled || disableControl}
+            />
+          ),
+          { isInputField: false }
+        )}
+        {renderControlWrapper(
+          (disableControl) => (
+            <Radio
+              id="manual-patch"
+              name="patch-option"
+              value="manual"
+              label="End user initiated (manual)"
+              checked={patchOption === "manual"}
+              onChange={onChangePatchOption}
+              disabled={disabled || disableControl}
+            />
+          ),
+          { isInputField: false }
+        )}
+        {showEndUserExperienceDropdown &&
+          renderControlWrapper(
+            (disableControl) => (
+              <DropdownWrapper
+                ariaLabel="End user experience"
+                name="end-user-experience"
+                label="End user experience"
+                options={END_USER_EXPERIENCE_OPTIONS}
+                value={
+                  END_USER_EXPERIENCE_OPTIONS.find(
+                    (o) => o.value === endUserExperience
+                  ) ?? END_USER_EXPERIENCE_OPTIONS[0]
+                }
+                onChange={onChangeEndUserExperience}
+                isDisabled={disabled || disableControl}
+              />
+            ),
+            { isInputField: true }
+          )}
         {patchOption === "force" && renderForceBanner()}
       </div>
       {patchOption === "closed" && showPatchWhenClosedNotice && (
@@ -291,27 +323,38 @@ const SoftwareDeploySelector = ({
   endUserExperience,
   onSelectEndUserExperience,
   fleetId,
+  renderControlWrapper = renderControlAsIs,
 }: ISoftwareDeploySelectorProps) => {
   return (
     <div className={`form-field ${baseClass}`}>
       {!hideLabel && <div className="form-field__label">Deploy</div>}
       <div className={`${baseClass}__checkboxes`}>
-        <Checkbox
-          name="force-install"
-          value={forceInstall}
-          onChange={onToggleForceInstall}
-          disabled={disabled}
-        >
-          Force install
-        </Checkbox>
-        <Checkbox
-          name="patch"
-          value={patch}
-          onChange={onTogglePatch}
-          disabled={disabled}
-        >
-          Patch
-        </Checkbox>
+        {renderControlWrapper(
+          (disableControl) => (
+            <Checkbox
+              name="force-install"
+              value={forceInstall}
+              onChange={onToggleForceInstall}
+              disabled={disabled || disableControl}
+            >
+              Force install
+            </Checkbox>
+          ),
+          { isInputField: false }
+        )}
+        {renderControlWrapper(
+          (disableControl) => (
+            <Checkbox
+              name="patch"
+              value={patch}
+              onChange={onTogglePatch}
+              disabled={disabled || disableControl}
+            >
+              Patch
+            </Checkbox>
+          ),
+          { isInputField: false }
+        )}
       </div>
       {patch && (
         <PatchOptionSelector
@@ -323,6 +366,7 @@ const SoftwareDeploySelector = ({
           endUserExperience={endUserExperience}
           onSelectEndUserExperience={onSelectEndUserExperience}
           fleetId={fleetId}
+          renderControlWrapper={renderControlWrapper}
         />
       )}
     </div>

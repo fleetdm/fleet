@@ -3,12 +3,14 @@ package profilegenerator
 import (
 	"encoding/base64"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
+	"github.com/micromdm/plist"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -63,6 +65,45 @@ func TestMobileconfigWritesDataAsBase64(t *testing.T) {
 	assert.Empty(t, whyNotWellFormed(built.Profile))
 	assert.Contains(t, built.Profile, "<data>TUlJQmlqQ0NB</data>")
 	assert.Contains(t, built.Profile, "<data>"+base64.StdEncoding.EncodeToString([]byte("S3cret&<x>"))+"</data>")
+}
+
+func TestAppleSchemaDropsRequiredFlagsAPayloadWorksWithout(t *testing.T) {
+	schemas := testAppleSchemas(t)
+	i := slices.IndexFunc(schemas.payloads, func(entry appleEntry) bool { return entry.Name == "com.apple.screensaver" })
+	require.NotEqual(t, -1, i)
+	j := slices.IndexFunc(schemas.payloads[i].Keys, func(key appleKey) bool { return key.Key == "moduleName" })
+	require.NotEqual(t, -1, j, "Apple dropped moduleName, so requiredOnlyInAppleManifest can drop it too")
+	assert.False(t, schemas.payloads[i].Keys[j].Required)
+}
+
+func TestMobileconfigKeepsAFleetVariableForData(t *testing.T) {
+	encoded := func(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }
+	for _, tc := range []struct{ value, want string }{
+		{"$FLEET_SECRET_ESCROW_CERT", "$FLEET_SECRET_ESCROW_CERT"},
+		{" ${FLEET_SECRET_ESCROW_CERT}\n", "${FLEET_SECRET_ESCROW_CERT}"},
+		{"-----BEGIN CERTIFICATE-----\n$FLEET_SECRET_ESCROW_CERT\n-----END CERTIFICATE-----", "$FLEET_SECRET_ESCROW_CERT"},
+		{"$FLEET_HOST_SECRET_ESCROW_CERT", "$FLEET_HOST_SECRET_ESCROW_CERT"},
+		{"$FLEET_VAR_DIGICERT_DATA_ESCROW", "$FLEET_VAR_DIGICERT_DATA_ESCROW"},
+		{"$FLEET_SECRET_ESCROW_CERT, again", encoded("$FLEET_SECRET_ESCROW_CERT, again")},
+		{"${FLEET_SECRET_ESCROW_CERT", encoded("${FLEET_SECRET_ESCROW_CERT")},
+		{"$OTHER_SECRET_ESCROW_CERT", encoded("$OTHER_SECRET_ESCROW_CERT")},
+	} {
+		settings := `{"PayloadCertificateFileName": "escrow.cer", "PayloadContent": ` + jsjson.Quote(tc.value) + `}`
+		built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.security.pkcs1", "settings": `+settings+`}]`, "")
+		assert.Empty(t, built.UnusableValues, tc.value)
+		assert.Contains(t, built.Profile, "<data>"+tc.want+"</data>", tc.value)
+	}
+
+	// Fleet reads the profile with any other variable still in it, and that isn't base64.
+	built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.security.pkcs1", "settings": {"PayloadContent": "$FLEET_VAR_HOST_UUID"}}]`, "")
+	assert.Equal(t, []string{"com.apple.security.pkcs1/PayloadContent takes base64 data, where Fleet can't put $FLEET_VAR_HOST_UUID: use a secret variable ($FLEET_SECRET_<NAME>) that holds the base64."}, built.UnusableValues)
+}
+
+func TestSecretDataNote(t *testing.T) {
+	profile := "<data>$FLEET_SECRET_A</data><data>\n\t${FLEET_SECRET_B}\n</data><data>$FLEET_SECRET_A</data><string>$FLEET_SECRET_C</string>"
+	assert.Equal(t, "Store $FLEET_SECRET_A and $FLEET_SECRET_B as base64 -- for a certificate, its PEM text without the BEGIN and END lines -- since Fleet puts the value into the profile's data as it is.", secretDataNote(ProfileTypeMobileconfig, profile))
+	assert.Empty(t, secretDataNote(ProfileTypeMobileconfig, "<string>$FLEET_SECRET_C</string><data>$FLEET_VAR_DIGICERT_DATA_X</data>"))
+	assert.Empty(t, secretDataNote(ProfileTypeDDM, profile))
 }
 
 func TestMobileconfigWritesRootLevelKeysOnTheRootDict(t *testing.T) {
@@ -125,14 +166,43 @@ func TestMobileconfigJavaScriptDetails(t *testing.T) {
 	// Number-like keys come first, as Object.keys orders them, a number JSON can't hold is 0, as the JavaScript
 	// generator's framework passes it, and a second payload of a type gets its own identifier suffix.
 	built := buildTestMobileconfig(t, `[
-		{"payloadType": "com.google.Chrome", "settings": {"b": 1e400, "2": "x", "a": 1e21}},
+		{"payloadType": "com.google.Chrome", "settings": {"b": 1e400, "2": "x", "a": 4}},
 		{"payloadType": "com.google.Chrome", "settings": {}}
 	]`, "")
 	assert.Empty(t, built.UnusableValues)
-	assert.True(t, appearsInOrder(withoutWhitespace(built.Profile), "<key>2</key><string>x</string>", "<key>b</key><integer>0</integer>", "<key>a</key><integer>1e+21</integer>"))
+	assert.True(t, appearsInOrder(withoutWhitespace(built.Profile), "<key>2</key><string>x</string>", "<key>b</key><integer>0</integer>", "<key>a</key><integer>4</integer>"))
 	assert.Contains(t, built.Profile, "<string>com.example.test.chrome</string>")
 	assert.Contains(t, built.Profile, "<string>com.example.test.chrome-2</string>")
 	assert.Contains(t, built.Profile, "<string>00000000-0000-4000-8000-000000000003</string>", "the root's UUID comes after the payloads'")
+}
+
+// Values a profile can't hold fail the profile rather than writing one Fleet can't read.
+func TestMobileconfigValuesAProfileCantHold(t *testing.T) {
+	built := buildTestMobileconfig(t, `[{"payloadType": "com.google.Chrome", "settings": {
+		"tooLarge": 1e21, "tooSmall": -1e19, "null\u0000": true, "verticalTab": "line1\u000bline2"
+	}}]`, `{"profileDisplayName": "IT\u0000Profile"}`)
+	assert.ElementsMatch(t, []string{
+		"com.google.Chrome/tooLarge is outside the range of whole numbers a profile can hold.",
+		"com.google.Chrome/tooSmall is outside the range of whole numbers a profile can hold.",
+		"com.google.Chrome/null\u0000 has a character a profile can't contain.",
+		"com.google.Chrome/verticalTab has a character a profile can't contain.",
+		"profileDisplayName has a character a profile can't contain.",
+	}, built.UnusableValues)
+
+	// The edges of the range Fleet reads, and text that only needs escaping, make a profile Fleet can read.
+	built = buildTestMobileconfig(t, `[{"payloadType": "com.google.Chrome", "settings": {
+		"largest": 1e19, "smallest": -9223372036854775808, "escaped": "IT & Support <team>", "whitespace": "line1\nline2\ttab", "negativeZero": -0
+	}}]`, `{"profileDisplayName": "IT & Support"}`)
+	require.Empty(t, built.UnusableValues)
+	var decoded map[string]any
+	// Fleet reads profiles with this decoder.
+	require.NoError(t, plist.Unmarshal([]byte(built.Profile), &decoded))
+	chrome := decoded["PayloadContent"].([]any)[0].(map[string]any)
+	assert.EqualValues(t, uint64(1e19), chrome["largest"])
+	assert.EqualValues(t, int64(math.MinInt64), chrome["smallest"])
+	assert.Equal(t, "IT & Support <team>", chrome["escaped"])
+	assert.Equal(t, "line1\nline2\ttab", chrome["whitespace"])
+	assert.Contains(t, built.Profile, "<key>negativeZero</key>\n\t\t\t<integer>0</integer>")
 }
 
 func TestMobileconfigWrittenFromPayloadSettings(t *testing.T) {

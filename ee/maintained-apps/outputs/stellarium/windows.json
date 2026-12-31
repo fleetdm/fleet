@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.3",
+      "version": "26.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Stellarium %' AND publisher = 'Stellarium team';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Stellarium %' AND publisher = 'Stellarium team' AND version_compare(version, '26.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Stellarium %' AND publisher = 'Stellarium team' AND version_compare(version, '26.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'stellarium.exe');"
       },
-      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.3/stellarium-26.3-qt6-win64.exe",
+      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.4/stellarium-26.4-qt6-win64.exe",
       "install_script_ref": "a1bdc708",
       "uninstall_script_ref": "09b34900",
-      "sha256": "06d0444e02bca3ad9703e08a641270576c1df581088eb3e7549870887e039cd8",
+      "sha256": "b661d186240e343a458c3ab438a96677cf99544aa94355b2dfa59fe76f906686",
       "default_categories": [
         "Productivity"
       ]

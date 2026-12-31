@@ -177,6 +177,7 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 			stats.Organization = lic.GetOrganization()
 		}
 		stats.AIFeaturesDisabled = appConfig.ServerSettings.AIFeaturesDisabled
+		stats.AIProviderName = appConfig.AIProvider.Name()
 		stats.MaintenanceWindowsConfigured = len(appConfig.Integrations.GoogleCalendar) > 0 && appConfig.Integrations.GoogleCalendar[0].Domain != "" && !appConfig.Integrations.GoogleCalendar[0].ApiKey.IsEmpty()
 		stats.IDPGoogleWorkspaceConfigured = appConfig.Integrations.IsGoogleWorkspaceConfigured()
 
@@ -249,6 +250,12 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 		stats.EntraConditionalAccessConfigured, err = ds.entraConditionalAccessConfigured(ctx)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "entra conditional access configured")
+		}
+
+		if stats.EntraConditionalAccessConfigured {
+			entra := appConfig.Integrations.EntraConditionalAccess
+			stats.EntraConditionalAccessIOSIPadOSEnabled = entra.EnableIOSIPadOS
+			stats.EntraConditionalAccessAdditionalChecksRequired = entra.EnableIOSIPadOS && entra.RequireAdditionalChecks
 		}
 
 		stats.GoogleConditionalAccessConfigured, err = ds.googleConditionalAccessConfigured(ctx)
