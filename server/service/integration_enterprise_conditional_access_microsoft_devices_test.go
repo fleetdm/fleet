@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
@@ -355,4 +358,105 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.Empty(t, m.start(host).SignInURL)
 	m.execSQL(`UPDATE microsoft_conditional_access_registrations SET first_registration_attempt_at = NOW(6) - INTERVAL 25 HOUR WHERE host_uuid = ?`, host.UUID)
 	m.signIn(host)
+}
+
+// An agent only needs a shared enroll secret and an iPhone's UDID to enroll as its host. The
+// Entra device it reports must never stand in for the one the iPhone signs in with.
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftAgentCantRegisterPhone() {
+	t := s.T()
+	ctx := t.Context()
+	m := s.newMicrosoftDeviceTest()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	var tmResp teamResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), map[string]any{
+		"integrations": map[string]any{"conditional_access_enabled": true},
+	}, http.StatusOK, &tmResp)
+	secret := uuid.NewString()
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: secret}}))
+
+	// enrollAgent enrolls orbit and osquery with the iPhone's UDID as their hardware UUID.
+	enrollAgent := func(udid string) *fleet.Host {
+		var orbitResp fleet.EnrollOrbitResponse
+		s.DoJSON("POST", "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
+			EnrollSecret: secret, HardwareUUID: udid, OsqueryIdentifier: udid, Platform: "darwin",
+		}, http.StatusOK, &orbitResp)
+		// Past the cooldown between enrollments with the same identifier.
+		m.execSQL(`UPDATE hosts SET last_enrolled_at = NOW() - INTERVAL 1 HOUR WHERE uuid = ?`, udid)
+		var osqueryResp contract.EnrollOsqueryAgentResponse
+		s.DoJSON("POST", "/api/osquery/enroll", contract.EnrollOsqueryAgentRequest{
+			EnrollSecret: secret, HostIdentifier: udid,
+			HostDetails: map[string]map[string]string{"system_info": {"uuid": udid}},
+		}, http.StatusOK, &osqueryResp)
+		host, err := s.ds.HostByUUID(ctx, udid)
+		require.NoError(t, err)
+		host.OrbitNodeKey, host.NodeKey = &orbitResp.OrbitNodeKey, &osqueryResp.NodeKey
+		return host
+	}
+	reportPlatform := func(host *fleet.Host, platform string, wantStatus int) {
+		body, err := json.Marshal(submitDistributedQueryResultsRequestShim{
+			NodeKey: *host.NodeKey,
+			Results: map[string]json.RawMessage{
+				"fleet_detail_query_os_version": json.RawMessage(fmt.Sprintf(`[{"name": "os", "version": "18.1", "platform": %q}]`, platform)),
+			},
+			Statuses: map[string]any{"fleet_detail_query_os_version": 0},
+			Messages: map[string]string{},
+			Stats:    map[string]*fleet.Stats{},
+		})
+		require.NoError(t, err)
+		s.DoRawNoAuth("POST", "/api/osquery/distributed/write", body, wantStatus)
+	}
+	reportToken := func(host *fleet.Host, deviceID string) int {
+		token := m.signer.sign(t, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, deviceID, "attacker@example.com",
+			entraDeviceNonce(testConditionalAccessProxySecret, host.UUID), time.Now()))
+		body, err := json.Marshal(fleet.OrbitPostEntraDeviceTokenRequest{OrbitNodeKey: *host.OrbitNodeKey, IDToken: token})
+		require.NoError(t, err)
+		res, err := http.Post(s.server.URL+"/api/fleet/orbit/entra_device_token", "application/json", bytes.NewReader(body)) //nolint:gosec,noctx
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		return res.StatusCode
+	}
+	syncedDeviceIDs := func() []string {
+		hosts, err := s.ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 1000)
+		require.NoError(t, err)
+		var ids []string
+		for _, h := range hosts {
+			ids = append(ids, h.DeviceID)
+		}
+		return ids
+	}
+	platform := func(host *fleet.Host) string {
+		h, err := s.ds.Host(ctx, host.ID)
+		require.NoError(t, err)
+		return h.Platform
+	}
+
+	// The iPhone is already enrolled when the agent takes its host.
+	phone := m.newHost("ios", true)
+	m.execSQL(`UPDATE hosts SET team_id = ?, osquery_host_id = uuid WHERE id = ?`, team.ID, phone.ID)
+	agent := enrollAgent(phone.UUID)
+	require.Equal(t, phone.ID, agent.ID)
+	require.Equal(t, http.StatusBadRequest, reportToken(agent, uuid.NewString()))
+	reportPlatform(agent, "darwin", http.StatusUnauthorized)
+	require.Equal(t, "ios", platform(phone))
+	require.Nil(t, m.status(phone))
+
+	// The agent claims the UDID as a Mac before the iPhone enrolls, and may report another platform by then.
+	for _, reported := range []string{"darwin", "ios"} {
+		udid, claimedID := uuid.NewString(), uuid.NewString()
+		agent := enrollAgent(udid)
+		reportPlatform(agent, "darwin", http.StatusOK)
+		require.Equal(t, http.StatusOK, reportToken(agent, claimedID))
+		require.Equal(t, claimedID, m.deviceID(agent))
+		reportPlatform(agent, reported, http.StatusOK)
+
+		mdmHost := &fleet.Host{UUID: udid, HardwareSerial: "serial-" + udid, HardwareModel: "iPhone15,2", Platform: "ios"}
+		require.NoError(t, s.ds.MDMAppleUpsertHost(ctx, mdmHost, fleet.PersonalEnrollmentTypeNone))
+		require.Equal(t, agent.ID, mdmHost.ID)
+		require.Equal(t, "ios", platform(agent))
+		require.NotContains(t, syncedDeviceIDs(), claimedID, reported)
+		require.Nil(t, m.status(agent), reported)
+		require.Equal(t, http.StatusBadRequest, reportToken(agent, claimedID))
+	}
 }
