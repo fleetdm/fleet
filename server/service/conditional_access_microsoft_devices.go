@@ -256,7 +256,10 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 		return refuse("not an iOS or iPadOS host", "host_id", host.ID)
 	}
 	state, err := svc.ds.GetAppleMobileConditionalAccessState(ctx, host.ID)
-	if err != nil {
+	switch {
+	case fleet.IsNotFound(err):
+		return refuse("host deleted", "host_uuid", hostUUID)
+	case err != nil:
 		return "", ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
 	}
 	if !state.Enrolled {
@@ -285,6 +288,9 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 	if _, err := svc.ds.CreateHostConditionalAccessStatus(ctx, host.ID, claims.DeviceID, upn, true); err != nil {
 		if _, ok := errors.AsType[*fleet.ConflictError](err); ok {
 			return refuse("Entra device ID belongs to another host", "host_id", host.ID, "entra_device_id", claims.DeviceID)
+		}
+		if fleet.IsNotFound(err) {
+			return refuse("host deleted", "host_uuid", hostUUID)
 		}
 		return "", ctxerr.Wrap(ctx, err, "create host conditional access status")
 	}
