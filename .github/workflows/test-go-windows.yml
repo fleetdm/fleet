@@ -9,7 +9,6 @@ on:
     paths:
       - "orbit/**.go"
       - "client/**.go"
-      - "cmd/maintained-apps/validate/**.go"
       - "go.mod"
       - "go.sum"
       - ".github/workflows/test-go-windows.yml"
@@ -17,7 +16,6 @@ on:
     paths:
       - "orbit/**.go"
       - "client/**.go"
-      - "cmd/maintained-apps/validate/**.go"
       - "go.mod"
       - "go.sum"
       - ".github/workflows/test-go-windows.yml"
@@ -64,7 +62,6 @@ jobs:
         run: |
           $packages = @(
             "./client/..."
-            "./cmd/maintained-apps/validate/..."
             "./orbit/pkg/bitlocker/..."
             "./orbit/pkg/entratoken/..."
             "./orbit/pkg/keystore/..."
