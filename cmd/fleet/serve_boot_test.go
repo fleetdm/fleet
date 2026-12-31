@@ -1,12 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	testing_utils "github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -153,6 +159,29 @@ func insertAppleMDMAssets(t *testing.T, ds *mysql.Datastore) {
 	require.NoError(t, err)
 }
 
+// catchUpReplica replaces the dummy replica's tables with views of the primary's,
+// so that a server that is already running stops reading stale data.
+func catchUpReplica(t *testing.T, db *sqlx.DB, dbName string) {
+	// A single connection, because the foreign key setting is per session.
+	conn, err := db.Connx(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+
+	var tables []string
+	require.NoError(t, conn.SelectContext(t.Context(), &tables,
+		`SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'`, dbName))
+	require.NotEmpty(t, tables)
+	_, err = conn.ExecContext(t.Context(), `SET FOREIGN_KEY_CHECKS = 0`)
+	require.NoError(t, err)
+	for _, table := range tables {
+		replicaTable := fmt.Sprintf("`%s`.`%s`", dbName+testing_utils.TestReplicaDatabaseSuffix, table)
+		_, err = conn.ExecContext(t.Context(), `DROP TABLE `+replicaTable)
+		require.NoError(t, err)
+		_, err = conn.ExecContext(t.Context(), fmt.Sprintf("CREATE VIEW %s AS SELECT * FROM `%s`.`%s`", replicaTable, dbName, table))
+		require.NoError(t, err)
+	}
+}
+
 // TestRunServeCmd boots the full server via runServeCmd against a real (migrated)
 // test MySQL and Redis and exercises the entire startup path end to end.
 //
@@ -180,8 +209,8 @@ func TestRunServeCmd(t *testing.T) {
 	// Boots the full server and shuts it down gracefully on context
 	// cancellation. A server private key is set so the boot also brings up the
 	// Apple MDM protocol services and the host-identity / conditional-access
-	// SCEP setup, exercising the MDM-enabled startup path. The read replica never
-	// catches up with the primary, so the boot must not save what it reads there.
+	// SCEP setup, exercising the MDM-enabled startup path. The read replica is
+	// stale during the boot, so the boot must not save what it reads there.
 	//
 	// NOTE: runServeCmd registers metrics collectors with the process-global
 	// Prometheus registry, which can only happen once per process, so this is
@@ -192,6 +221,10 @@ func TestRunServeCmd(t *testing.T) {
 		serverAddr := configureBootEnv(t, dbName, 12)
 		privateKey := strings.Repeat("a", 32)
 		t.Setenv("FLEET_SERVER_PRIVATE_KEY", privateKey)
+		// Without this, a request to the loopback listener below would be blocked before reaching it.
+		t.Setenv("FLEET_SERVER_BYPASS_NETWORK_BLOCKING", "true")
+		t.Setenv("FLEET_SERVER_URL_PREFIX", "/fleet")
+		serverAddr += "/fleet"
 		t.Setenv("FLEET_MYSQL_READ_REPLICA_ADDRESS", testing_utils.TestAddress)
 		t.Setenv("FLEET_MYSQL_READ_REPLICA_USERNAME", testing_utils.TestUsername)
 		t.Setenv("FLEET_MYSQL_READ_REPLICA_PASSWORD", testing_utils.TestPassword)
@@ -223,6 +256,42 @@ func TestRunServeCmd(t *testing.T) {
 		assert.Equal(t, "https://primary.example.com", appCfg.ServerSettings.ServerURL)
 		assert.True(t, appCfg.MDM.EnabledAndConfigured)
 		assert.True(t, appCfg.MDM.AppleBMEnabledAndConfigured)
+
+		db, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testing_utils.TestUsername, testing_utils.TestPassword, testing_utils.TestAddress, dbName))
+		require.NoError(t, err)
+		defer db.Close()
+		// Setup authenticates with the session it just created, which is read from the replica.
+		catchUpReplica(t, db, dbName)
+
+		var serverURLRequests atomic.Int32
+		serverURLListener := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serverURLRequests.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		defer serverURLListener.Close()
+
+		body, err := json.Marshal(map[string]any{
+			"admin":      map[string]any{"name": "Admin", "email": "admin@example.com", "password": "p4ssw0rd.123456"},
+			"org_info":   map[string]any{"org_name": "Boot Org"},
+			"server_url": serverURLListener.URL,
+		})
+		require.NoError(t, err)
+		resp, err := http.Post("http://"+serverAddr+"/api/v1/setup", "application/json", bytes.NewReader(body)) //nolint:gosec
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		assert.Zero(t, serverURLRequests.Load(), "setup must not call server_url")
+
+		var fleets, labels int
+		require.NoError(t, db.Get(&fleets, `SELECT COUNT(*) FROM teams WHERE name = '💻 Workstations'`))
+		require.NoError(t, db.Get(&labels, `SELECT COUNT(*) FROM labels WHERE name = 'Apple Silicon macOS hosts'`))
+		assert.Equal(t, 1, fleets)
+		assert.Equal(t, 1, labels)
+		var serverURL, orgName string
+		require.NoError(t, db.QueryRow(`SELECT json_value->>'$.server_settings.server_url', json_value->>'$.org_info.org_name' FROM app_config_json`).Scan(&serverURL, &orgName))
+		assert.Equal(t, serverURLListener.URL, serverURL)
+		assert.Equal(t, "Boot Org", orgName)
 	})
 
 	// An invalid Redis host-cache configuration (enabled with a non-positive

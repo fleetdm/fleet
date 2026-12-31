@@ -4,13 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -22,100 +18,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
 	kithttp "github.com/go-kit/kit/transport/http"
 )
-
-// The embedded MCP's client never resolves this host: it dials MCPConn.
-const mcpInternalBaseURL = "http://fleet.internal"
-
-// MCPConn is the in-memory connection the embedded MCP uses to call this
-// server's own API, so every tool call goes through the same router, auth and
-// authorization as an external API call, without a network hop.
-type MCPConn struct {
-	listener *pipeListener
-	srv      *http.Server
-	started  atomic.Bool
-}
-
-func NewMCPConn() *MCPConn {
-	return &MCPConn{listener: newPipeListener()}
-}
-
-// Start serves handler to the embedded MCP. baseCtx should be the context the
-// public server derives requests from (it carries the license).
-func (c *MCPConn) Start(baseCtx context.Context, handler http.Handler) {
-	c.srv = &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		BaseContext:       func(net.Listener) context.Context { return baseCtx },
-	}
-	c.started.Store(true)
-	go func() { _ = c.srv.Serve(c.listener) }()
-}
-
-// Shutdown must run after the public server has drained, since in-flight MCP
-// requests depend on this connection.
-func (c *MCPConn) Shutdown(ctx context.Context) error {
-	if !c.started.Load() {
-		return nil
-	}
-	return c.srv.Shutdown(ctx)
-}
-
-func (c *MCPConn) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
-	// Test handlers built without Start would otherwise block until the
-	// caller's context ends.
-	if !c.started.Load() {
-		return nil, errors.New("embedded MCP is not connected to the Fleet API")
-	}
-	return c.listener.dial(ctx)
-}
-
-type pipeListener struct {
-	conns     chan net.Conn
-	done      chan struct{}
-	closeOnce sync.Once
-}
-
-func newPipeListener() *pipeListener {
-	return &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
-}
-
-func (l *pipeListener) Accept() (net.Conn, error) {
-	select {
-	case c := <-l.conns:
-		return c, nil
-	case <-l.done:
-		return nil, net.ErrClosed
-	}
-}
-
-func (l *pipeListener) Close() error {
-	l.closeOnce.Do(func() { close(l.done) })
-	return nil
-}
-
-func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }
-
-func (l *pipeListener) dial(ctx context.Context) (net.Conn, error) {
-	server, client := net.Pipe()
-	select {
-	case l.conns <- server:
-		return client, nil
-	case <-ctx.Done():
-	case <-l.done:
-	}
-	_ = server.Close()
-	_ = client.Close()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return nil, net.ErrClosed
-}
-
-type pipeAddr struct{}
-
-func (pipeAddr) Network() string { return "pipe" }
-func (pipeAddr) String() string  { return "embedded-mcp" }
 
 // mcpUserLogHandler adds the caller to fleetmcp's log lines, which carry the
 // tool call's context but know nothing about Fleet users.
@@ -136,7 +38,7 @@ func (h mcpUserLogHandler) WithGroup(name string) slog.Handler {
 	return mcpUserLogHandler{h.Handler.WithGroup(name)}
 }
 
-func newEmbeddedFleetClient(conn *MCPConn, urlPrefix string, logger *slog.Logger) (*fleetmcp.FleetClient, error) {
+func newEmbeddedFleetClient(conn *InternalConn, urlPrefix string, logger *slog.Logger) (*fleetmcp.FleetClient, error) {
 	ctx := context.Background()
 	// Both live query paths wait the period this server's own live query
 	// endpoints use, which operators already keep under their proxies' timeouts.
@@ -146,7 +48,7 @@ func newEmbeddedFleetClient(conn *MCPConn, urlPrefix string, logger *slog.Logger
 	}
 	// The internal listener serves the same root handler as the public one,
 	// which only answers under the URL prefix.
-	return fleetmcp.NewFleetClient(ctx, mcpInternalBaseURL+urlPrefix, "", false, "", logger,
+	return fleetmcp.NewFleetClient(ctx, InternalBaseURL+urlPrefix, "", false, "", logger,
 		fleetmcp.WithDialContext(conn.DialContext),
 		fleetmcp.WithLiveQueryWaits(period, period),
 	)
@@ -209,7 +111,7 @@ func (svc *Service) VerifyMCPAvailable(ctx context.Context) error {
 	return err
 }
 
-func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *MCPConn, urlPrefix string) (http.Handler, error) {
+func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *InternalConn, urlPrefix string) (http.Handler, error) {
 	toolLogger := slog.New(mcpUserLogHandler{logger.Handler()})
 	fleetClient, err := newEmbeddedFleetClient(conn, urlPrefix, toolLogger)
 	if err != nil {

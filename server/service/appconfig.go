@@ -1439,6 +1439,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return obfuscatedAppConfig, nil
 	}
 
+	// Called before the steps below write anything, so a failure at Microsoft leaves nothing half applied.
+	// Creating the policy and then failing later is harmless: creating it again reuses it.
+	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
+		return nil, err
+	}
+
 	// Perform validation of the applied SMTP settings.
 	if newAppConfig.SMTPSettings != nil {
 		// Ignore the values for SMTPEnabled and SMTPConfigured.

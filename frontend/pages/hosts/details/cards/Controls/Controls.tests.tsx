@@ -350,7 +350,7 @@ describe("Controls card", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("says no items match when a search filters out every control", async () => {
+    it("says no controls match when a search filters out every control", async () => {
       const { user } = renderControls({
         controls: [control({ name: "FileVault" })],
         canAddControls: true,
@@ -364,7 +364,7 @@ describe("Controls card", () => {
 
       await waitFor(() =>
         expect(
-          screen.getByText("No items match the current search criteria")
+          screen.getByText("No controls match your filters")
         ).toBeInTheDocument()
       );
       expect(screen.queryByText("No controls")).not.toBeInTheDocument();

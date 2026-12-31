@@ -152,6 +152,7 @@ func run(cfg *Config) error {
 		ac.UniqueIdentifier = app.UniqueIdentifier
 		ac.ExistsQuery = maintainedApp.AutomaticInstallQuery
 		ac.PatchedQuery = maintainedApp.PatchQuery
+		ac.OpenQuery = appJson.Versions[0].Queries.Open
 		// default version to maintained app version
 		ac.Version = maintainedApp.Version
 		ac.InstallScript = maintainedApp.InstallScript
@@ -210,6 +211,8 @@ func run(cfg *Config) error {
 		if slices.Contains(preInstalled, ac.Slug) {
 			ac.uninstallPreInstalled(ctx)
 		}
+
+		programsBefore := listPrograms(ctx, appLogger)
 
 		appPaths, changerError, listError := ac.expectToChangeFileSystem(ctx,
 			func() error {
@@ -290,9 +293,15 @@ func run(cfg *Config) error {
 			appLogger.InfoContext(ctx, "Patched query check passed")
 		}
 
+		openQueryFailed, openQueryWarned := reportOpenQuery(ctx, appLogger, ac.Slug,
+			checkOpenProcesses(ctx, appLogger, ac.OpenQuery, programsBefore))
+		if openQueryWarned {
+			warnApp()
+		}
+
 		// Uninstall
 		uninstalled := ac.uninstallApp(ctx)
-		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil {
+		if !uninstalled || existsQueryFailed || patchedQueryFailed || openQueryFailed || gatekeeperErr != nil {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue

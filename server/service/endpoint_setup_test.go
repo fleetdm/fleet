@@ -30,7 +30,7 @@ func newSetupTestServer(t *testing.T, ds fleet.Datastore) (*httptest.Server, fun
 
 	var mu sync.Mutex
 	var calls []setupStarterLibraryCall
-	applyStarterLibrary := func(ctx context.Context, serverURL, token string) error {
+	applyStarterLibrary := func(ctx context.Context, orgName, serverURL, token string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		calls = append(calls, setupStarterLibraryCall{serverURL: serverURL, token: token})
