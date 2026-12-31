@@ -122,6 +122,9 @@ const (
 	// setup Fleet allows, plus time at the sign-in page and the password step. A device left there takes updates again
 	// after it: an update is the only remote fix for one that's stuck.
 	updateHoldLimit = fleet.WindowsZeroTouchSetupTimeLimit + time.Hour
+	// keepAwakeLimit is how long one run of fleetd keeps the computer awake for a setup. Fleet ends one sooner, unless it's out of
+	// reach: the laptop then isn't kept awake for good.
+	keepAwakeLimit = updateHoldLimit
 
 	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
 	// setup can't resume, and the sign-in screen gate is taken down.
@@ -298,6 +301,8 @@ type System interface {
 	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
 	// MDMEnrollmentOnSystem reports whether the device's Fleet MDM enrollment is tied to SYSTEM, also halfway.
 	MDMEnrollmentOnSystem() (bool, error)
+	// KeepAwake keeps the computer from going to sleep when idle, until stop is called or limit passes.
+	KeepAwake(limit time.Duration) (stop func())
 }
 
 // Process is a started process.
@@ -453,6 +458,8 @@ type Runner struct {
 	// updateHoldUntil is when this run stops holding fleetd's updates back. It's set when the hold first begins and never
 	// moved: a hold that lapses for a moment mustn't start the limit again.
 	updateHoldUntil time.Time
+	// stopKeepAwake ends keeping the computer awake for the setup in progress. Nil outside of setup.
+	stopKeepAwake func()
 }
 
 type updateState int
@@ -833,6 +840,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
 		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 		r.saveSignInPageShown()
+		r.keepAwake()
 	}()
 	cfg, received := r.currentConfig()
 	r.resolveInterruptedMDMEnrollAttempt(now)
@@ -1389,6 +1397,17 @@ func (r *Runner) writeSetupPage() error {
 		return fmt.Errorf("setup page url: %w", err)
 	}
 	return r.writeViewConfig(ViewConfig{URL: pageURL, AllowedOrigins: r.allowedOrigins(nil)})
+}
+
+// keepAwake keeps the computer from going to sleep while setup runs, which would pause its installs.
+func (r *Runner) keepAwake() {
+	switch inSetup := r.state.Phase == PhaseSetup; {
+	case inSetup && r.stopKeepAwake == nil:
+		r.stopKeepAwake = r.sys.KeepAwake(keepAwakeLimit)
+	case !inSetup && r.stopKeepAwake != nil:
+		r.stopKeepAwake()
+		r.stopKeepAwake = nil
+	}
 }
 
 // setupElapsed is how long setup has run, across restarts. The time fleetd wasn't running isn't counted.

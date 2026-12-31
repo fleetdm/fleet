@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/keepawake"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
@@ -66,6 +67,10 @@ type WindowsSystem struct {
 	registeredDLL string
 	// mdmEnrollJob ends an MDM enrollment as the setup account when fleetd exits.
 	mdmEnrollJob windows.Handle
+}
+
+func (s *WindowsSystem) KeepAwake(limit time.Duration) (stop func()) {
+	return keepawake.Start("Fleet zero-touch setup is in progress", limit)
 }
 
 type staleLogonUI struct {
