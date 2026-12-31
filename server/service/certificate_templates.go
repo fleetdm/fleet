@@ -42,8 +42,9 @@ func escapeDNValue(s string) string {
 	return b.String()
 }
 
-// escapeUnquotedDNValue is escapeDNValue for a variable outside double quotes. RFC 4514 allows a bare '=' in a value, but the
-// Android agent's parser (BouncyCastle) rejects the whole subject over one. Inside quotes it accepts '=' and keeps backslashes.
+// escapeUnquotedDNValue is escapeDNValue for a variable outside double quotes. In RFC 4514, '=' and '\=' in a value mean the
+// same thing, but the Android agent's parser (BouncyCastle) rejects the whole subject over a bare '='. Inside quotes it accepts
+// '=' and keeps backslashes.
 func escapeUnquotedDNValue(s string) string {
 	return strings.ReplaceAll(escapeDNValue(s), "=", `\=`)
 }
