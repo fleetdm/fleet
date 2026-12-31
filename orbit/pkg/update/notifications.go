@@ -587,7 +587,7 @@ type windowsMDMBitlockerConfigReceiver struct {
 	// asking again from a read taken before the escrow landed, so it is short.
 	encryptionRetryAfter time.Time
 
-	// pendingRecoveryKey holds a rotated recovery key that was not yet
+	// pendingRecoveryKey holds a rotated or current recovery key that was not yet
 	// successfully escrowed to Fleet. On subsequent ticks, orbit retries
 	// the escrow without rotating again, avoiding orphan protectors.
 	pendingRecoveryKey string
@@ -1124,9 +1124,11 @@ func (w *windowsMDMBitlockerConfigReceiver) sendCurrentRecoveryKey(volume string
 	}
 	if err := w.updateFleetServer(recoveryKey, nil); err != nil {
 		log.Error().Err(err).Msg("could not send the volume's recovery key to Fleet, will retry")
+		// Held like a rotated key, because the server can stop asking before a key it doesn't have reaches it.
+		w.pendingRecoveryKey = recoveryKey
 		return true
 	}
-	log.Info().Msgf("%s is fully encrypted, sent Fleet the recovery key it already has", volume)
+	log.Info().Msgf("%s is fully encrypted, sent its recovery key to Fleet instead of rotating it", volume)
 	w.encryptionRetryAfter = time.Now().Add(encryptionSuccessBackoff)
 	return true
 }

@@ -810,6 +810,7 @@ func TestBitlockerOperations(t *testing.T) {
 			wantRotate bool
 			// The success backoff keeps an unchanged key from being sent on every config poll.
 			wantBackoff bool
+			wantHeld    string
 		}{
 			{
 				name: "the volume's key is sent", conversion: bitlocker.ConversionStatusFullyEncrypted,
@@ -821,7 +822,7 @@ func TestBitlockerOperations(t *testing.T) {
 			},
 			{
 				name: "a failed send is retried without rotating", conversion: bitlocker.ConversionStatusFullyEncrypted,
-				volumeKey: "current-key", sendFails: true, wantSent: "current-key",
+				volumeKey: "current-key", sendFails: true, wantSent: "current-key", wantHeld: "current-key",
 			},
 			{
 				// The server holds one key, so a volume with none or several gets a single new one.
@@ -862,7 +863,16 @@ func TestBitlockerOperations(t *testing.T) {
 				require.Equal(t, tc.wantRotate, rotateKeyFnCalled, "rotate")
 				require.Equal(t, tc.conversion == bitlocker.ConversionStatusFullyDecrypted, encryptFnCalled, "encrypt")
 				require.Equal(t, tc.wantBackoff, enrollReceiver.encryptionRetryAfter.After(time.Now()), "success backoff")
-				require.Empty(t, enrollReceiver.pendingRecoveryKey, "the key stays on the volume, so nothing is held for retry")
+				require.Equal(t, tc.wantHeld, enrollReceiver.pendingRecoveryKey, "held for retry")
+
+				if tc.sendFails {
+					// The server can stop asking before it has the key, so the retry must not depend on being asked.
+					tc.sendFails, sent = false, ""
+					enrollReceiver.protectionRetryAfter = time.Time{}
+					require.NoError(t, enrollReceiver.Run(&fleet.OrbitConfig{}))
+					require.Equal(t, tc.wantHeld, sent)
+					require.Empty(t, enrollReceiver.pendingRecoveryKey)
+				}
 			})
 		}
 	})
