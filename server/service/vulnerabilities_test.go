@@ -8,6 +8,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +51,34 @@ func TestListVulnerabilities(t *testing.T) {
 		_, _, err = svc.ListVulnerabilities(ctx, opts)
 		require.NoError(t, err)
 	})
+}
+
+func TestListVulnerabilitiesEndpointPerPage(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+
+	var gotPerPage uint
+	ds.ListVulnerabilitiesFunc = func(ctx context.Context, opt fleet.VulnListOptions) ([]fleet.VulnerabilityWithMetadata, *fleet.PaginationMetadata, error) {
+		gotPerPage = opt.ListOptions.PerPage
+		return nil, &fleet.PaginationMetadata{}, nil
+	}
+	ds.CountVulnerabilitiesFunc = func(ctx context.Context, opt fleet.VulnListOptions) (uint, error) {
+		return 0, nil
+	}
+
+	// Without per_page the list is bounded instead of returning every vulnerability.
+	resp, err := listVulnerabilitiesEndpoint(ctx, &listVulnerabilitiesRequest{}, svc)
+	require.NoError(t, err)
+	require.NoError(t, resp.Error())
+	require.EqualValues(t, platform_http.MaxPerPage, gotPerPage)
+
+	resp, err = listVulnerabilitiesEndpoint(ctx, &listVulnerabilitiesRequest{
+		VulnListOptions: fleet.VulnListOptions{ListOptions: fleet.ListOptions{PerPage: 25}},
+	}, svc)
+	require.NoError(t, err)
+	require.NoError(t, resp.Error())
+	require.EqualValues(t, 25, gotPerPage)
 }
 
 func TestVulnerabilitesAuth(t *testing.T) {

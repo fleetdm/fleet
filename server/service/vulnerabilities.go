@@ -9,6 +9,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
 var freeValidVulnSortColumns = []string{
@@ -53,6 +54,13 @@ func (r listVulnerabilitiesResponse) Error() error { return r.Err }
 
 func listVulnerabilitiesEndpoint(ctx context.Context, req interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	request := req.(*listVulnerabilitiesRequest)
+
+	// fleet.DefaultPerPage is effectively unbounded, and loading every
+	// vulnerability at once can exhaust the server's memory on large inventories.
+	if request.VulnListOptions.ListOptions.PerPage == 0 {
+		request.VulnListOptions.ListOptions.PerPage = platform_http.MaxPerPage
+	}
+
 	vulns, meta, err := svc.ListVulnerabilities(ctx, request.VulnListOptions)
 	if err != nil {
 		return listVulnerabilitiesResponse{Err: err}, nil
