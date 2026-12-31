@@ -201,8 +201,6 @@ For example, use a custom profile to block updates on specific dates, such as a 
 
 > **Warning:** During a freeze period, Android blocks all system updates, including security patches.
 
-
-
 ## Linux
 
 Linux doesn't have a Fleet-managed OS update setting or an MDM protocol. Instead, use a [policy](https://fleetdm.com/docs/configuration/yaml-files#policies) to find hosts that are out of date and a [script](https://fleetdm.com/guides/scripts) to update them. Fleet can run the script automatically on hosts that fail the policy.
