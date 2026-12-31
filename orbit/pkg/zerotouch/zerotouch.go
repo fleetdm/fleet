@@ -118,6 +118,9 @@ const (
 	// setup Fleet allows, plus time at the sign-in page and the password step. A device left there takes updates again
 	// after it: an update is the only remote fix for one that's stuck.
 	updateHoldLimit = fleet.WindowsZeroTouchSetupTimeLimit + time.Hour
+	// keepAwakeLimit is how long one run of fleetd keeps the computer awake for a setup. Fleet ends one sooner, unless it's out of
+	// reach: the laptop then isn't kept awake for good.
+	keepAwakeLimit = updateHoldLimit
 
 	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
 	// setup can't resume, and the sign-in screen gate is taken down.
@@ -288,6 +291,8 @@ type System interface {
 	// FleetMDMEnrollment reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account from
 	// unattend.xml.
 	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
+	// KeepAwake keeps the computer from going to sleep when idle, until stop is called or limit passes.
+	KeepAwake(limit time.Duration) (stop func())
 }
 
 // Process is a started process.
@@ -440,6 +445,8 @@ type Runner struct {
 	// updateHoldUntil is when this run stops holding fleetd's updates back. It's set when the hold first begins and never
 	// moved: a hold that lapses for a moment mustn't start the limit again.
 	updateHoldUntil time.Time
+	// stopKeepAwake ends keeping the computer awake for the setup in progress. Nil outside of setup.
+	stopKeepAwake func()
 }
 
 type updateState int
@@ -808,6 +815,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
 		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 		r.saveSignInPageShown()
+		r.keepAwake()
 	}()
 	cfg, received := r.currentConfig()
 	r.resolveInterruptedMDMEnrollAttempt(now)
@@ -909,6 +917,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
+		// The device token in the page's URL expires, and the view loads the page again after a restart.
+		if err := r.writeSetupPage(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: write setup page")
+		}
 		// On every step: the notice of a refused Ctrl+Shift+X (due to lack of accounts that can sign in) takes the status's place for a while.
 		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
 			return false, errors.Join(err, r.keepBroker())
@@ -1313,6 +1325,17 @@ func (r *Runner) writeSetupPage() error {
 		return fmt.Errorf("setup page url: %w", err)
 	}
 	return r.writeViewConfig(ViewConfig{URL: pageURL, AllowedOrigins: r.allowedOrigins(nil)})
+}
+
+// keepAwake keeps the computer from going to sleep while setup runs, which would pause its installs.
+func (r *Runner) keepAwake() {
+	switch inSetup := r.state.Phase == PhaseSetup; {
+	case inSetup && r.stopKeepAwake == nil:
+		r.stopKeepAwake = r.sys.KeepAwake(keepAwakeLimit)
+	case !inSetup && r.stopKeepAwake != nil:
+		r.stopKeepAwake()
+		r.stopKeepAwake = nil
+	}
 }
 
 // setupElapsed is how long setup has run, across restarts. The time fleetd wasn't running isn't counted.
