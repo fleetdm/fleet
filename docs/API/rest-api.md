@@ -2367,6 +2367,11 @@ None.
       "deadline_days": 5,
       "grace_period_days": 1
     },
+    "android_updates": {
+      "enabled": true,
+      "update_window_start": "21:00",
+      "update_window_end": "05:00"
+    },
     "apple_settings": {
       "enable_disk_encryption": true,
       "enable_escrow_disk_encryption_key": true,
@@ -2741,6 +2746,11 @@ Modifies the Fleet's configuration with the supplied information.
     "windows_updates": {
       "deadline_days": 5,
       "grace_period_days": 1
+    },
+    "android_updates": {
+      "enabled": true,
+      "update_window_start": "21:00",
+      "update_window_end": "05:00"
     },
     "apple_settings": {
       "enable_disk_encryption": true,
@@ -3417,6 +3427,7 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | ios_updates              | object  | See [`mdm.ios_updates`](#mdm-ios-updates). |
 | ipados_updates           | object  | See [`mdm.ipados_updates`](#mdm-ipados-updates). |
 | windows_updates          | object  | See [`mdm.window_updates`](#mdm-windows-updates). |
+| android_updates          | object  | See [`mdm.android_updates`](#mdm-android-updates). |
 | macos_migration          | object  | See [`mdm.macos_migration`](#mdm-macos-migration). |
 | setup_experience         | object  | See [`mdm.setup_experience`](#mdm-setup-experience). |
 | apple_settings           | object  | See [`mdm.apple_settings`](#mdm-apple-settings). |
@@ -3489,6 +3500,22 @@ _Available in Fleet Premium._
 | ---------------------             | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | deadline_days                     | integer | Hosts that are "Unassigned" and have MDM turned on will have this number of days before updates are installed on Windows.    |
 | grace_period_days                 | integer | Hosts that are "Unassigned" and have MDM turned on will have this number of days before Windows restarts to install updates. |
+
+<br/>
+
+##### mdm.android_updates
+
+_Available in Fleet Premium._
+
+`mdm.android_updates` is an object with the following structure:
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | ------------- |
+| enabled                           | boolean | If `true`, company-owned Android hosts that are "Unassigned" automatically install the latest OS version. If `false`, end users choose when to install updates. (Default: `false`) |
+| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. |
+| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
+
+The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
 
 <br/>
 
@@ -3596,6 +3623,11 @@ _Available in Fleet Premium._
     "windows_updates": {
       "deadline_days": 5,
       "grace_period_days": 1
+    },
+    "android_updates": {
+      "enabled": true,
+      "update_window_start": "21:00",
+      "update_window_end": "05:00"
     },
     "apple_settings": {
       "enable_disk_encryption": true,
@@ -17650,6 +17682,11 @@ _Available in Fleet Premium_
         "deadline_days": 5,
         "grace_period_days": 1
       },
+      "android_updates": {
+        "enabled": true,
+        "update_window_start": "21:00",
+        "update_window_end": "05:00"
+      },
       "apple_settings": {
         "enable_disk_encryption": true,
         "enable_escrow_disk_encryption_key": true,
@@ -18057,6 +18094,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | ios_updates                       | object  | See [`mdm.ios_updates`](#mdm-ios-updates2). |
 | ipados_updates                    | object  | See [`mdm.ipados_updates`](#mdm-ipados-updates2). |
 | windows_updates                   | object  | See [`mdm.windows_updates`](#mdm-windows-updates2). |
+| android_updates                   | object  | See [`mdm.android_updates`](#mdm-android-updates2). |
 | apple_settings                    | object  | See [`mdm.apple_settings`](#mdm-apple-settings2).     |
 | windows_settings                  | object  | See [`mdm.windows_settings`](#mdm-windows-settings2). |
 | linux_settings                    | object  | See [`mdm.linux_settings`](#mdm-linux-settings2). |
@@ -18110,6 +18148,20 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | deadline_days                     | integer | Hosts that belong to this fleet and have MDM turned on will have this number of days before updates are installed on Windows.     |
 | grace_period_days                 | integer | Hosts that belong to this fleet and have MDM turned on will have this number of days before Windows restarts to install updates.  |
 
+
+<br/>
+
+##### mdm.android_updates
+
+`mdm.android_updates` is an object with the following structure:
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | ------------- |
+| enabled                           | boolean | If `true`, company-owned Android hosts that belong to this fleet automatically install the latest OS version. If `false`, end users choose when to install updates. (Default: `false`) |
+| update_window_start               | string  | Start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. |
+| update_window_end                 | string  | End of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If earlier than the start, the window ends the next day. |
+
+The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
 
 <br/>
 
@@ -18177,6 +18229,11 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
     "windows_updates": {
       "deadline_days": 5,
       "grace_period_days": 1
+    },
+    "android_updates": {
+      "enabled": true,
+      "update_window_start": "21:00",
+      "update_window_end": "05:00"
     },
     "apple_settings": {
       "enable_disk_encryption": true,
@@ -18354,6 +18411,11 @@ To remove users from a fleet, use [Remove users from fleet](#remove-users-from-f
       "windows_updates": {
         "deadline_days": 5,
         "grace_period_days": 1
+      },
+      "android_updates": {
+        "enabled": true,
+        "update_window_start": "21:00",
+        "update_window_end": "05:00"
       },
       "apple_settings": {
         "enable_disk_encryption": true,

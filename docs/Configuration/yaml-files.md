@@ -495,6 +495,10 @@ controls:
   windows_updates:
     deadline_days: 5
     grace_period_days: 2
+  android_updates:
+    enabled: true
+    update_window_start: "21:00"
+    update_window_end: "05:00"
   apple_settings:
     enable_disk_encryption: true
     enable_escrow_disk_encryption_key: true
@@ -587,6 +591,20 @@ _Available in Fleet Premium._
 
 - `deadline_days` specifies the number of days before Windows installs updates (default: `null`)
 - `grace_period_days` specifies the number of days before Windows restarts to install updates (default: `null`)
+
+### android_updates
+
+_Available in Fleet Premium._
+
+Only applies to company-owned Android hosts.
+
+- `enabled` specifies whether hosts automatically install the latest OS version. If `false`, end users choose when to install updates (default: `false`).
+- `update_window_start` is the start of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"21:00"`). Requires `enabled` to be `true` and `update_window_end` to be set. If not set, updates install as soon as they're available. Must be wrapped in quotes so it is processed as a string.
+- `update_window_end` is the end of the daily maintenance window, formatted as `HH:MM` (24-hour clock) in the host's local time (e.g. `"05:00"`). Must be at least 30 minutes after `update_window_start`. If the end time is earlier than the start time, the window wraps to the next day. Must be wrapped in quotes so it is processed as a string.
+
+The maintenance window also applies to Google Play app updates, except apps with `autoUpdateMode` set to `AUTO_UPDATE_HIGH_PRIORITY`.
+
+To block updates on specific dates, use a [configuration profile](https://fleetdm.com/guides/enforce-os-updates#android) instead. You can't use `android_updates` and a profile with `systemUpdate` together.
 
 ### apple_settings
 
