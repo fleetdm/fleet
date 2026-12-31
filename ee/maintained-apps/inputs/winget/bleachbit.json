@@ -8,5 +8,6 @@
   "installer_scope": "machine",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/bleachbit_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/bleachbit_uninstall.ps1",
-  "default_categories": ["Utilities"]
+  "default_categories": ["Utilities"],
+  "close_and_reopen_paths": ["%ProgramFiles(x86)%\\BleachBit\\bleachbit.exe"]
 }

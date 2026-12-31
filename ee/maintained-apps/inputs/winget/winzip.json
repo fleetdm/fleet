@@ -9,5 +9,6 @@
   "installer_type": "msi",
   "installer_scope": "machine",
   "exists_query": "SELECT 1 FROM programs WHERE name LIKE 'WinZip _%.%' AND name NOT LIKE 'WinZip % %' AND publisher = 'Corel Corporation';",
-  "default_categories": ["Productivity"]
+  "default_categories": ["Productivity"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\WinZip\\winzip64.exe"]
 }

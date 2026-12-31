@@ -6,5 +6,6 @@
   "installer_arch": "x86",
   "installer_type": "msi",
   "installer_scope": "machine",
-  "default_categories": ["Developer tools"]
+  "default_categories": ["Developer tools"],
+  "close_and_reopen_paths": ["%ProgramFiles(x86)%\\Snoop\\Snoop.exe"]
 }

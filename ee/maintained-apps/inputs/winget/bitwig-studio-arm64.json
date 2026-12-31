@@ -8,5 +8,6 @@
   "installer_type": "msi",
   "installer_scope": "machine",
   "fuzzy_match_name": true,
-  "default_categories": ["Productivity"]
+  "default_categories": ["Productivity"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\Bitwig Studio\\Bitwig Studio.exe"]
 }

@@ -10,5 +10,6 @@
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/grepwin_install.ps1",
   "default_categories": [
     "Developer tools"
-  ]
+  ],
+  "close_and_reopen_paths": ["%ProgramFiles%\\grepWin\\grepWin.exe"]
 }

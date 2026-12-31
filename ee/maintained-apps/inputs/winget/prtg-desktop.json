@@ -8,5 +8,6 @@
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
-  "default_categories": ["Utilities"]
+  "default_categories": ["Utilities"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\Paessler\\PRTG Desktop\\prtgdesktop.exe"]
 }
