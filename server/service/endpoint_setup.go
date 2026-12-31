@@ -32,7 +32,7 @@ type setupResponse struct {
 
 func (r setupResponse) Error() error { return r.Err }
 
-func makeSetupEndpoint(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, serverURL, token string) error) endpoint.Endpoint {
+func makeSetupEndpoint(svc fleet.Service, logger *slog.Logger, applyStarterLibrary func(ctx context.Context, orgName, serverURL, token string) error) endpoint.Endpoint {
 	return func(ctx context.Context, request any) (any, error) {
 		req := request.(setupRequest)
 		if req.Admin == nil {
@@ -87,7 +87,7 @@ func makeSetupEndpoint(svc fleet.Service, logger *slog.Logger, applyStarterLibra
 
 			// Apply starter library using the admin token we just created
 			if req.ServerURL != nil {
-				if err := applyStarterLibrary(ctx, *req.ServerURL, session.Key); err != nil {
+				if err := applyStarterLibrary(ctx, config.OrgInfo.OrgName, *req.ServerURL, session.Key); err != nil {
 					logger.DebugContext(ctx, "setup apply starter library", "endpoint", "setup", "op", "applyStarterLibrary", "err", err)
 					// Continue even if there's an error applying the starter library
 				}
@@ -105,6 +105,16 @@ func makeSetupEndpoint(svc fleet.Service, logger *slog.Logger, applyStarterLibra
 	}
 }
 
+type StarterLibraryOptions struct {
+	// Address is where the API requests, which carry Token, are sent. It's separate from ServerURL so that the server can apply the
+	// library to itself without calling a URL that came from the setup request.
+	Address   string
+	Token     string
+	ServerURL string
+	OrgName   string
+	Premium   bool
+}
+
 // ApplyStarterLibrary scaffolds the starter GitOps templates via `fleetctl new`
 // and applies them via `fleetctl gitops`, producing the same result as a user
 // running those commands manually.
@@ -113,26 +123,13 @@ func makeSetupEndpoint(svc fleet.Service, logger *slog.Logger, applyStarterLibra
 // This keeps the CLI dependency out of the service package.
 func ApplyStarterLibrary(
 	ctx context.Context,
-	serverURL string,
-	token string,
+	opts StarterLibraryOptions,
 	logger *slog.Logger,
 	runFleetctl func(args []string) error,
 ) error {
 	logger.DebugContext(ctx, "Applying starter library")
 
-	// Create an authenticated client to fetch app config.
-	client, err := NewClient(serverURL, true, "", "")
-	if err != nil {
-		return fmt.Errorf("failed to create client: %w", err)
-	}
-	client.SetToken(token)
-
-	appConfig, err := client.GetAppConfig()
-	if err != nil {
-		return fmt.Errorf("failed to get app config: %w", err)
-	}
-
-	orgName := appConfig.OrgInfo.OrgName
+	orgName := opts.OrgName
 	if orgName == "" {
 		orgName = "Fleet"
 	}
@@ -154,7 +151,7 @@ func ApplyStarterLibrary(
 	// Set env overrides so GitOpsFromFile can expand $FLEET_URL without
 	// polluting the process environment.
 	spec.SetEnvOverrides(map[string]string{
-		"FLEET_URL": serverURL,
+		"FLEET_URL": opts.ServerURL,
 	})
 	defer spec.SetEnvOverrides(nil)
 
@@ -163,14 +160,15 @@ func ApplyStarterLibrary(
 	if err != nil {
 		return fmt.Errorf("failed to create fleetctl config: %w", err)
 	}
+	// fleetctl only accepts plain HTTP addresses, such as InternalBaseURL, with tls-skip-verify.
 	fmt.Fprintf(configFile, "contexts:\n  default:\n    address: %s\n    tls-skip-verify: true\n    token: %s\n",
-		serverURL, token)
+		opts.Address, opts.Token)
 	configFile.Close()
 
 	// Build the gitops args: global config first, then team configs (premium only).
 	args := []string{"gitops", "--config", configFile.Name(), "-f", filepath.Join(outDir, "default.yml")}
 
-	if appConfig.License != nil && appConfig.License.IsPremium() {
+	if opts.Premium {
 		fleetDir := filepath.Join(outDir, "fleets")
 		entries, err := os.ReadDir(fleetDir)
 		if err != nil && !os.IsNotExist(err) {

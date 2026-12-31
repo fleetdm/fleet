@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.11.1",
+      "version": "26.12.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Hoppscotch' AND publisher = 'hoppscotch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Hoppscotch' AND publisher = 'hoppscotch' AND version_compare(version, '26.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Hoppscotch' AND publisher = 'hoppscotch' AND version_compare(version, '26.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'hoppscotch-desktop.exe');"
       },
-      "installer_url": "https://github.com/hoppscotch/releases/releases/download/v26.11.1-0/Hoppscotch_win_x64.msi",
+      "installer_url": "https://github.com/hoppscotch/releases/releases/download/v26.12.0-0/Hoppscotch_win_x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "ffb64366",
-      "sha256": "240617ef304b2808fba495f69f0e8878a457ab20559d2367ca75629304cc5ac8",
+      "sha256": "7f0e7f1e04d1db2a320b7eb0d304e392e39e4c34b04a0e8376c9d755f335fad7",
       "default_categories": [
         "Developer tools"
       ],

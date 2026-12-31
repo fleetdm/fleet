@@ -10,6 +10,7 @@ import (
 	eefleetctl "github.com/fleetdm/fleet/v4/ee/fleetctl"
 	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/fleetdm/fleet/v4/server/version"
 	"github.com/urfave/cli/v2"
 )
@@ -97,13 +98,14 @@ func CreateApp(
 	return app
 }
 
-func RunApp(args []string) (*bytes.Buffer, error) {
+func RunApp(args []string, clientOpts ...service.ClientOption) (*bytes.Buffer, error) {
 	// first arg must be the binary name. Allow tests to omit it.
 	args = append([]string{""}, args...)
 
 	w := new(bytes.Buffer)
 	app := CreateApp(nil, w, os.Stderr, func(_ *cli.Context, _ error) {})
 	StashRawArgs(app, args)
+	app.Metadata[clientOptionsKey] = clientOpts
 	err := app.Run(args)
 	return w, err
 }
