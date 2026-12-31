@@ -75,6 +75,9 @@ func reportOpenQuery(ctx context.Context, logger *slog.Logger, slug string, err 
 // maxStandInTableLength keeps the osqueryi command under Windows' 32,767 character limit.
 const maxStandInTableLength = 15_000
 
+// unrelatedProgram always runs on Windows and isn't part of any app.
+const unrelatedProgram = `C:\Windows\explorer.exe`
+
 var uninstallerRegex = regexp.MustCompile(`(?i)^unins`)
 
 // checkOpenQuery checks that a Windows manifest's open query would notice the app running.
@@ -83,6 +86,13 @@ var uninstallerRegex = regexp.MustCompile(`(?i)^unins`)
 func checkOpenQuery(ctx context.Context, logger *slog.Logger, openQuery string, added, startMenuTargets []string) error {
 	if strings.TrimSpace(openQuery) == "" {
 		return errors.New("manifest has no open query")
+	}
+	alwaysOpen, err := openQueryMatches(ctx, openQuery, []string{unrelatedProgram})
+	if err != nil {
+		return err
+	}
+	if alwaysOpen {
+		return fmt.Errorf("the open query treats the app as open when only %s runs, so Fleet would never update it: %s", unrelatedProgram, openQuery)
 	}
 	if len(added) == 0 {
 		return fmt.Errorf("%w, because the installer didn't add any programs", errOpenQueryNotChecked)

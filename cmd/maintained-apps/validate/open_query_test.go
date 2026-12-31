@@ -73,6 +73,9 @@ func TestCheckOpenQuery(t *testing.T) {
 		{name: "no name matches and nothing to open", query: query("libreoffice.exe"), added: []string{helper, unins}, startMenu: []string{unins}, logsContains: "isn't in the Start menu"},
 		{name: "matches only a helper", query: query("gengal.exe"), added: []string{helper, soffice}, startMenu: []string{soffice}, errIs: errOpenQueryNotOpened, errContains: "but not one the Start menu opens (" + soffice},
 		{name: "nothing installed", query: query("soffice.exe"), errIs: errOpenQueryNotChecked, errContains: "didn't add any programs"},
+		{name: "never returns a row", query: "SELECT 1 WHERE 0;", added: []string{soffice}, startMenu: []string{soffice}, errContains: "would never update it"},
+		{name: "matches every program", query: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) LIKE '%.exe');", added: []string{soffice}, startMenu: []string{soffice}, errContains: "would never update it"},
+		{name: "never returns a row and nothing installed", query: "SELECT 1 WHERE 0;", errContains: "would never update it"},
 		{name: "no query", added: []string{soffice}, errContains: "no open query"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

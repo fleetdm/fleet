@@ -105,6 +105,10 @@ func checkOpenProcesses(ctx context.Context, logger *slog.Logger, openQuery stri
 	}
 	slices.Sort(executables)
 
+	if len(executables) == 0 {
+		return checkOpenQuery(ctx, logger, openQuery, nil, nil)
+	}
+
 	targets, err := startMenuTargets(ctx)
 	if err != nil {
 		return fmt.Errorf("reading Start menu shortcuts: %w", err)
