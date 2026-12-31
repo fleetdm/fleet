@@ -1894,7 +1894,7 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.MDMWindowsInsertCommandForHostUnlessPending(ctx, hostUUID, pendingCmd))
 		return commandExists(pendingCmd.CommandUUID)
 	}
-	const withCmdID = "<Exec><CmdID>%s</CmdID></Exec>"
+	const withCmdID = "<Atomic><CmdID>%[1]s</CmdID><Replace><CmdID>%[1]s-1</CmdID></Replace></Atomic>"
 	assert.False(t, queuedUnlessPending(uuid.NewString(), withCmdID), "no enrollment")
 	assert.True(t, queuedUnlessPending(d2.HostUUID, withCmdID), "only other commands pending")
 	assert.False(t, queuedUnlessPending(d2.HostUUID, withCmdID), "same command pending under another UUID")
