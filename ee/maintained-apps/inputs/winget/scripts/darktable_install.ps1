@@ -33,7 +33,13 @@ function Test-SetupSucceeded {
 }
 
 function Get-DarktableProcess {
-    $installDirs = @((Get-DarktableEntry).InstallLocation, "$env:ProgramFiles\darktable", "${env:ProgramFiles(x86)}\darktable") |
+    $entry = Get-DarktableEntry
+    $registeredDir = $entry.InstallLocation
+    # Versions before 5.6 only registered the path to Uninstall.exe.
+    if (-not $registeredDir -and $entry.UninstallString -match '^"?([A-Za-z]:\\[^"]+)\\[^"\\]+\.exe') {
+        $registeredDir = Join-Path $matches[1] 'bin'
+    }
+    $installDirs = @($registeredDir, "$env:ProgramFiles\darktable", "${env:ProgramFiles(x86)}\darktable") |
         Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' }
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $path = $_.Path
