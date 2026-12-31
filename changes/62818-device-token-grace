@@ -1,0 +1,1 @@
+- Fixed hourly device token rotation dropping the previous token when the request arrived just after one hour, which made open My device pages and patch notifications fail with "Authentication required".

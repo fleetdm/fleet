@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.9.11",
+      "version": "2.9.12",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'teleportlabs.com.Dayflow';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'teleportlabs.com.Dayflow' AND version_compare(bundle_short_version, '2.9.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'teleportlabs.com.Dayflow' AND version_compare(bundle_short_version, '2.9.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'teleportlabs.com.Dayflow' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/JerryZLiu/Dayflow/releases/download/v2.9.11/Dayflow.dmg",
+      "installer_url": "https://github.com/JerryZLiu/Dayflow/releases/download/v2.9.12/Dayflow.dmg",
       "install_script_ref": "c534a269",
       "uninstall_script_ref": "fe0c0da7",
-      "sha256": "71200191594c6b22652a38d59d27ef11a32b52e9df4e7c957e181035c05fd6be",
+      "sha256": "f7b33fb08b72b9bb33f150223265324ace755087ac1a56c9306d8d274f0e2925",
       "default_categories": [
         "Productivity"
       ]

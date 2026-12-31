@@ -27,13 +27,25 @@ import (
 var ErrGeneric = errors.New(`Something's gone wrong. Please try again. If this keeps happening please file an issue:
 https://github.com/fleetdm/fleet/issues/new/choose`)
 
+const clientOptionsKey = "clientOptions"
+
+func clientOptionsFromCLI(c *cli.Context) []service.ClientOption {
+	opts, _ := c.App.Metadata[clientOptionsKey].([]service.ClientOption)
+	return opts
+}
+
+// Callers that pass client options choose the connection themselves, so tests of those callers must use the configured address.
+func useTestServerAddress(clientOpts []service.ClientOption) bool {
+	return flag.Lookup("test.v") != nil && len(clientOpts) == 0
+}
+
 func unauthenticatedClientFromCLI(c *cli.Context) (*service.Client, error) {
 	cc, err := clientConfigFromCLI(c)
 	if err != nil {
 		return nil, err
 	}
 
-	return unauthenticatedClientFromConfig(cc, getDebug(c), c.App.Writer, c.App.ErrWriter)
+	return unauthenticatedClientFromConfig(cc, getDebug(c), c.App.Writer, c.App.ErrWriter, clientOptionsFromCLI(c)...)
 }
 
 const ssoAuthInstructions = "SSO is enabled for this Fleet instance. Email/password login is not supported on SSO-enabled accounts.\n" +
@@ -125,17 +137,17 @@ func clientFromCLI(c *cli.Context) (*service.Client, error) {
 	return fleetClient, nil
 }
 
-func unauthenticatedClientFromConfig(cc Context, debug bool, outputWriter io.Writer, errWriter io.Writer) (*service.Client, error) {
-	options := []service.ClientOption{
+func unauthenticatedClientFromConfig(cc Context, debug bool, outputWriter io.Writer, errWriter io.Writer, extraOptions ...service.ClientOption) (*service.Client, error) {
+	options := append([]service.ClientOption{
 		service.SetClientOutputWriter(outputWriter),
 		service.SetClientErrorWriter(errWriter),
-	}
+	}, extraOptions...)
 
 	if len(cc.CustomHeaders) > 0 {
 		options = append(options, service.WithCustomHeaders(cc.CustomHeaders))
 	}
 
-	if flag.Lookup("test.v") != nil {
+	if useTestServerAddress(extraOptions) {
 		return service.NewClient(
 			os.Getenv("FLEET_SERVER_ADDRESS"), true, "", "", options...)
 	}
@@ -223,7 +235,7 @@ func clientConfigFromCLI(c *cli.Context) (Context, error) {
 	if !ok {
 		return zeroCtx, fmt.Errorf("context %q is not found", c.String("context"))
 	}
-	if flag.Lookup("test.v") != nil {
+	if useTestServerAddress(clientOptionsFromCLI(c)) {
 		cc.Address = os.Getenv("FLEET_SERVER_ADDRESS")
 		cc.TLSSkipVerify = true
 	}

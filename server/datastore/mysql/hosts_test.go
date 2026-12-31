@@ -185,6 +185,7 @@ func TestHosts(t *testing.T) {
 		{"OSVersionsStoredFormat", testOSVersionsStoredFormat},
 		{"DeleteHosts", testHostsDeleteHosts},
 		{"DeleteHostsIdPAccounts", testHostsDeleteHostsIdPAccounts},
+		{"DeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate", testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate},
 		{"HostIDsByOSVersion", testHostIDsByOSVersion},
 		{"ReplaceHostBatteries", testHostsReplaceHostBatteries},
 		{"ReplaceHostBatteriesDeadlock", testHostsReplaceHostBatteriesDeadlock},
@@ -10070,6 +10071,51 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host.ID)
 	})
 	require.Nil(t, previousTokenHash)
+
+	// A rotation that reaches the server 3601 seconds after the previous write
+	// must still keep the previous token. Orbit's hourly rotation often lands
+	// just past the hour because the file mtime is set after the server responds.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL 3601 SECOND) WHERE host_id = ?`, host2.ID)
+		return err
+	})
+	afterHour := "after-hour-rotation"
+	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host2.ID, afterHour)
+	require.NoError(t, err)
+
+	h, err = ds.LoadHostByDeviceAuthToken(t.Context(), afterHour, time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, host2.ID, h.ID)
+
+	h, err = ds.LoadHostByDeviceAuthToken(t.Context(), token2Third, time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, host2.ID, h.ID)
+
+	previousTokenHash = nil
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host2.ID)
+	})
+	require.NotNil(t, previousTokenHash)
+
+	// Past the TTL plus the rotation slack, the previous token is still dropped.
+	pastSlack := int((time.Hour + deviceAuthPreviousTokenSlack).Seconds()) + 1
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE host_id = ?`, pastSlack, host2.ID)
+		return err
+	})
+	pastSlackRotation := "past-slack-rotation"
+	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host2.ID, pastSlackRotation)
+	require.NoError(t, err)
+
+	_, err = ds.LoadHostByDeviceAuthToken(t.Context(), afterHour, time.Hour)
+	require.Error(t, err)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	previousTokenHash = nil
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host2.ID)
+	})
+	require.Nil(t, previousTokenHash)
 }
 
 func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
@@ -11071,8 +11117,20 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 		require.True(t, ok, "table: %s", tbl)
 	}
 
+	// A duplicate enrolled in Fleet's MDM keeps the UUID's state, except the Windows state of the deleted owner.
+	survivor := test.NewHost(t, ds, "survivor.local", "10.0.0.9", "survivor-key", host.UUID, time.Now())
+	require.NoError(t, ds.SetOrUpdateMDMData(ctx, survivor.ID, false, true, "https://fleet.example.com", false, fleet.WellKnownMDMFleet, "", ""))
+
 	err = ds.DeleteHosts(context.Background(), []uint{host.ID})
 	require.NoError(t, err)
+
+	for tbl, col := range additionalHostRefsByUUID {
+		var ok bool
+		err = ds.writer(ctx).Get(&ok, fmt.Sprintf("SELECT 1 FROM %s WHERE %s = ?", tbl, col), host.UUID)
+		require.True(t, err == nil || errors.Is(err, sql.ErrNoRows), "table: %s", tbl)
+		require.Equal(t, !strings.HasPrefix(tbl, "host_mdm_windows_"), ok, "table: %s", tbl)
+	}
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{survivor.ID}))
 
 	// Check that all the associated tables were cleaned up.
 	for _, hostRef := range hostRefs {
@@ -17270,4 +17328,117 @@ func TestHostSelectListsMatchHostFields(t *testing.T) {
 			require.Equal(t, e.field, m[1], "%s: the expression for %q loads column %q", name, e.field, m[1])
 		}
 	}
+}
+
+func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	optInKept := func(t *testing.T, hostUUID string) bool {
+		var n int
+		require.NoError(t, ds.writer(ctx).Get(&n, `SELECT COUNT(*) FROM host_mdm_profile_opt_ins WHERE host_uuid = ?`, hostUUID))
+		return n > 0
+	}
+	newHost := func(t *testing.T, hostUUID, platform string) *fleet.Host {
+		name := "dup-" + uuid.NewString()
+		return test.NewHost(t, ds, name, "10.0.0.1", name, hostUUID, time.Now(), test.WithPlatform(platform))
+	}
+	setMDM := func(t *testing.T, h *fleet.Host, enrolled bool, name string) {
+		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, enrolled, "https://"+name+".example.com", false, name, "", ""))
+	}
+	appleConnected := func(t *testing.T, h *fleet.Host) {
+		nanoEnroll(t, ds, h, false)
+		setMDM(t, h, true, fleet.WellKnownMDMFleet)
+	}
+
+	cases := []struct {
+		name             string
+		platform         string
+		deletedPlatform  string
+		deletedUUID      func(string) string
+		survivorUUID     func(string) string
+		setupSurvivor    func(t *testing.T, h *fleet.Host)
+		deleteBoth, kept bool
+	}{
+		{name: "apple survivor connected to Fleet", platform: "darwin", setupSurvivor: appleConnected, kept: true},
+		{name: "ios survivor connected to Fleet", platform: "ios", setupSurvivor: appleConnected, kept: true},
+		{name: "ios survivor with an account-driven enrollment", platform: "ios", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnrollUserDeviceAndSetHostMDMData(t, ds, h)
+		}, kept: true},
+		{name: "survivor UUID differs in case", platform: "darwin", survivorUUID: strings.ToUpper, setupSurvivor: appleConnected, kept: true},
+		{name: "deleted UUID has a trailing space", platform: "darwin", deletedUUID: func(u string) string { return u + " " }, setupSurvivor: appleConnected, kept: true},
+		{name: "apple survivor connected with a stale MDM solution", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnroll(t, ds, h, false)
+			setMDM(t, h, true, fleet.WellKnownMDMJamf)
+		}, kept: true},
+		{name: "android survivor enrolled", platform: "android", deletedPlatform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}, kept: true},
+		{name: "apple survivor enrolled without a nano enrollment", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}},
+		{name: "apple survivor with a disabled nano enrollment", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			appleConnected(t, h)
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE id = ?`, h.UUID)
+				return err
+			})
+		}},
+		{name: "apple survivor not enrolled", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnroll(t, ds, h, false)
+			setMDM(t, h, false, fleet.WellKnownMDMFleet)
+		}},
+		{name: "survivor without host_mdm", platform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {}},
+		{name: "windows survivor enrolled in Fleet", platform: "windows", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}},
+		{name: "both deleted together", platform: "darwin", setupSurvivor: appleConnected, deleteBoth: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sharedUUID := uuid.NewString()
+			deletedUUID, survivorUUID := sharedUUID, sharedUUID
+			if c.deletedUUID != nil {
+				deletedUUID = c.deletedUUID(sharedUUID)
+			}
+			if c.survivorUUID != nil {
+				survivorUUID = c.survivorUUID(sharedUUID)
+			}
+			deletedPlatform := c.deletedPlatform
+			if deletedPlatform == "" {
+				deletedPlatform = "darwin"
+			}
+			deleted := newHost(t, deletedUUID, deletedPlatform)
+			survivor := newHost(t, survivorUUID, c.platform)
+			c.setupSurvivor(t, survivor)
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES (?, 'a1')`, sharedUUID)
+				return err
+			})
+
+			ids := []uint{deleted.ID}
+			if c.deleteBoth {
+				ids = append(ids, survivor.ID)
+			}
+			require.NoError(t, ds.DeleteHosts(ctx, ids))
+			assert.Equal(t, c.kept, optInKept(t, sharedUUID))
+		})
+	}
+
+	t.Run("a blank UUID never clears another host's state", func(t *testing.T) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES ('', 'a1')`)
+			return err
+		})
+		blank := newHost(t, " ", "darwin")
+		require.NoError(t, ds.DeleteHosts(ctx, []uint{blank.ID}))
+		assert.True(t, optInKept(t, ""))
+	})
+
+	t.Run("remaining hosts match as the UUID collation does", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		newHost(t, hostUUID, "ios")
+		other := uuid.NewString()
+		gone, err := hostUUIDsWithoutHostsDB(ctx, ds.writer(ctx), []string{hostUUID + " ", strings.ToUpper(hostUUID), other, " "})
+		require.NoError(t, err)
+		assert.Equal(t, []string{other}, gone)
+	})
 }

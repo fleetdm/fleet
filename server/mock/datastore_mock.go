@@ -748,7 +748,7 @@ type PolicyFunc func(ctx context.Context, id uint) (*fleet.Policy, error)
 
 type PolicyLiteFunc func(ctx context.Context, id uint) (*fleet.PolicyLite, error)
 
-type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
+type ListPolicyAutomationActivitiesFunc func(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error)
 
 type SavePolicyFunc func(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error
 
@@ -1216,6 +1216,8 @@ type ReconcileDuplicateDEPHostOnDeleteFunc func(ctx context.Context, serial stri
 
 type GetNanoMDMEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
+type GetAppleStoredAuthenticateFunc func(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error)
+
 type GetNanoMDMUserEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
 type GetNanoMDMUserEnrollmentUsernameAndUUIDFunc func(ctx context.Context, deviceID string) (string, string, error)
@@ -1563,6 +1565,8 @@ type GetWindowsZeroTouchHostByHostUUIDFunc func(ctx context.Context, hostUUID st
 type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error)
 
 type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
+
+type CleanupWindowsZeroTouchDeletedHostsFunc func(ctx context.Context) error
 
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
@@ -2491,6 +2495,12 @@ type ListGoogleConditionalAccessBookmarkHostsFunc func(ctx context.Context, cust
 type ListGoogleConditionalAccessUnresolvedAndroidHostsFunc func(ctx context.Context, customerID string, minAttempts int, maxAttempts int, limit int) ([]fleet.GoogleConditionalAccessAndroidHost, error)
 
 type CountGoogleConditionalAccessResolutionAttemptFunc func(ctx context.Context, hostUUID string, customerID string) error
+
+type ListAppleMobileConditionalAccessHostsFunc func(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error)
+
+type ClearAppleMobileConditionalAccessReportFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error)
+
+type ConfirmAppleMobileConditionalAccessFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error
 
 type LoadHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error)
 
@@ -4491,6 +4501,9 @@ type DataStore struct {
 	GetNanoMDMEnrollmentFunc        GetNanoMDMEnrollmentFunc
 	GetNanoMDMEnrollmentFuncInvoked bool
 
+	GetAppleStoredAuthenticateFunc        GetAppleStoredAuthenticateFunc
+	GetAppleStoredAuthenticateFuncInvoked bool
+
 	GetNanoMDMUserEnrollmentFunc        GetNanoMDMUserEnrollmentFunc
 	GetNanoMDMUserEnrollmentFuncInvoked bool
 
@@ -5012,6 +5025,9 @@ type DataStore struct {
 
 	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
 	SignInWindowsZeroTouchHostFuncInvoked bool
+
+	CleanupWindowsZeroTouchDeletedHostsFunc        CleanupWindowsZeroTouchDeletedHostsFunc
+	CleanupWindowsZeroTouchDeletedHostsFuncInvoked bool
 
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
@@ -6404,6 +6420,15 @@ type DataStore struct {
 
 	CountGoogleConditionalAccessResolutionAttemptFunc        CountGoogleConditionalAccessResolutionAttemptFunc
 	CountGoogleConditionalAccessResolutionAttemptFuncInvoked bool
+
+	ListAppleMobileConditionalAccessHostsFunc        ListAppleMobileConditionalAccessHostsFunc
+	ListAppleMobileConditionalAccessHostsFuncInvoked bool
+
+	ClearAppleMobileConditionalAccessReportFunc        ClearAppleMobileConditionalAccessReportFunc
+	ClearAppleMobileConditionalAccessReportFuncInvoked bool
+
+	ConfirmAppleMobileConditionalAccessFunc        ConfirmAppleMobileConditionalAccessFunc
+	ConfirmAppleMobileConditionalAccessFuncInvoked bool
 
 	LoadHostConditionalAccessStatusFunc        LoadHostConditionalAccessStatusFunc
 	LoadHostConditionalAccessStatusFuncInvoked bool
@@ -9257,11 +9282,11 @@ func (s *DataStore) PolicyLite(ctx context.Context, id uint) (*fleet.PolicyLite,
 	return s.PolicyLiteFunc(ctx, id)
 }
 
-func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (s *DataStore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListPolicyAutomationActivitiesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status)
+	return s.ListPolicyAutomationActivitiesFunc(ctx, policyID, filter, opts, status, hostID)
 }
 
 func (s *DataStore) SavePolicy(ctx context.Context, p *fleet.Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error {
@@ -10895,6 +10920,13 @@ func (s *DataStore) GetNanoMDMEnrollment(ctx context.Context, id string) (*fleet
 	return s.GetNanoMDMEnrollmentFunc(ctx, id)
 }
 
+func (s *DataStore) GetAppleStoredAuthenticate(ctx context.Context, id string) (enrollType mdm.EnrollType, serial string, err error) {
+	s.mu.Lock()
+	s.GetAppleStoredAuthenticateFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetAppleStoredAuthenticateFunc(ctx, id)
+}
+
 func (s *DataStore) GetNanoMDMUserEnrollment(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
 	s.mu.Lock()
 	s.GetNanoMDMUserEnrollmentFuncInvoked = true
@@ -12111,6 +12143,13 @@ func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint,
 	s.SignInWindowsZeroTouchHostFuncInvoked = true
 	s.mu.Unlock()
 	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
+}
+
+func (s *DataStore) CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupWindowsZeroTouchDeletedHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupWindowsZeroTouchDeletedHostsFunc(ctx)
 }
 
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
@@ -15359,6 +15398,27 @@ func (s *DataStore) CountGoogleConditionalAccessResolutionAttempt(ctx context.Co
 	s.CountGoogleConditionalAccessResolutionAttemptFuncInvoked = true
 	s.mu.Unlock()
 	return s.CountGoogleConditionalAccessResolutionAttemptFunc(ctx, hostUUID, customerID)
+}
+
+func (s *DataStore) ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+	s.mu.Lock()
+	s.ListAppleMobileConditionalAccessHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListAppleMobileConditionalAccessHostsFunc(ctx, afterHostID, limit)
+}
+
+func (s *DataStore) ClearAppleMobileConditionalAccessReport(ctx context.Context, status *fleet.HostConditionalAccessStatus) (bool, error) {
+	s.mu.Lock()
+	s.ClearAppleMobileConditionalAccessReportFuncInvoked = true
+	s.mu.Unlock()
+	return s.ClearAppleMobileConditionalAccessReportFunc(ctx, status)
+}
+
+func (s *DataStore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error {
+	s.mu.Lock()
+	s.ConfirmAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.ConfirmAppleMobileConditionalAccessFunc(ctx, status, managed, compliant)
 }
 
 func (s *DataStore) LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error) {

@@ -3,6 +3,7 @@
   "slug": "geogebra-classic/windows",
   "package_identifier": "GeoGebra.Classic",
   "unique_identifier": "GeoGebra Classic",
+  "open_process_names": ["geogebra.exe"],
   "installer_arch": "x86",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.43.2",
+      "version": "2.43.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'ScreenToGif' AND publisher = 'Nicke Manarin';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ScreenToGif' AND publisher = 'Nicke Manarin' AND version_compare(version, '2.43.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ScreenToGif' AND publisher = 'Nicke Manarin' AND version_compare(version, '2.43.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'screentogif.exe');"
       },
-      "installer_url": "https://github.com/NickeManarin/ScreenToGif/releases/download/2.43.2/ScreenToGif.2.43.2.Setup.x64.msi",
+      "installer_url": "https://github.com/NickeManarin/ScreenToGif/releases/download/2.43.4/ScreenToGif.2.43.4.Setup.x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "934d5421",
-      "sha256": "b494e929ac250d0e09cf2803cd172cc5580d9c35df179b022b451304a06df4a7",
+      "sha256": "6fdc54ad452abfe70ef70ea2d87eb69698cdee42ee48669be3027b3eb0871276",
       "default_categories": [
         "Productivity"
       ],

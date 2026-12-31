@@ -1,0 +1,1 @@
+- Changed initial setup to apply the starter library from within the Fleet server instead of calling the submitted server URL. New instances now get the starter library even when the server can't reach its own URL.

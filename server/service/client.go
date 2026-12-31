@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,7 +94,11 @@ func EnableClientDebug() ClientOption {
 		if !ok {
 			return errors.New("client is not *http.Client")
 		}
-		httpClient.Transport = &logRoundTripper{roundtripper: httpClient.Transport}
+		var writer io.Writer = os.Stderr
+		if c.errWriter != nil {
+			writer = c.errWriter
+		}
+		httpClient.Transport = &logRoundTripper{roundtripper: httpClient.Transport, writer: writer}
 
 		return nil
 	}
@@ -123,6 +128,24 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 			m[k] = v
 		}
 		c.customHeaders = m
+		return nil
+	}
+}
+
+// WithDialContext makes the client open its connections with dial.
+func WithDialContext(dial func(ctx context.Context, network, addr string) (net.Conn, error)) ClientOption {
+	return func(c *Client) error {
+		httpClient, ok := c.HTTP.(*http.Client)
+		if !ok {
+			return errors.New("client is not *http.Client")
+		}
+		transport, ok := httpClient.Transport.(*http.Transport)
+		if !ok {
+			return errors.New("client transport is not *http.Transport")
+		}
+		transport.DialContext = dial
+		// With a proxy set in the environment, dial would be asked for the proxy instead of the server.
+		transport.Proxy = nil
 		return nil
 	}
 }
@@ -249,41 +272,45 @@ func (c *Client) SetToken(t string) {
 // github.com/motemen/go-loghttp
 type logRoundTripper struct {
 	roundtripper http.RoundTripper
+	writer       io.Writer
 }
 
 // RoundTrip implements http.RoundTripper
 func (l *logRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if l.writer == nil {
+		l.writer = os.Stderr
+	}
 	// Log request
-	fmt.Fprintf(os.Stderr, "%s %s\n", req.Method, req.URL)
+	fmt.Fprintf(l.writer, "%s %s\n", req.Method, req.URL)
 	reqBody, err := req.GetBody()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "GetBody error: %v\n", err)
+		fmt.Fprintf(l.writer, "GetBody error: %v\n", err)
 	} else {
 		defer reqBody.Close()
 		buf := &bytes.Buffer{}
 		_, _ = io.Copy(buf, reqBody)
 		if utf8.Valid(buf.Bytes()) {
-			fmt.Fprintf(os.Stderr, "[body length: %d bytes]\n", buf.Len())
-			if _, err := io.Copy(os.Stderr, buf); err != nil {
-				fmt.Fprintf(os.Stderr, "Copy body error: %v\n", err)
+			fmt.Fprintf(l.writer, "[body length: %d bytes]\n", buf.Len())
+			if _, err := io.Copy(l.writer, buf); err != nil {
+				fmt.Fprintf(l.writer, "Copy body error: %v\n", err)
 			}
 		} else {
-			fmt.Fprintf(os.Stderr, "[binary output suppressed: %d bytes]\n", buf.Len())
+			fmt.Fprintf(l.writer, "[binary output suppressed: %d bytes]\n", buf.Len())
 		}
 	}
-	fmt.Fprintf(os.Stderr, "\n")
+	fmt.Fprintf(l.writer, "\n")
 
 	// Perform request using underlying roundtripper
 	start := time.Now()
 	res, err := l.roundtripper.RoundTrip(req)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "RoundTrip error: %v", err)
+		fmt.Fprintf(l.writer, "RoundTrip error: %v", err)
 		return nil, err
 	}
 
 	// Log response
 	took := time.Since(start).Truncate(time.Millisecond)
-	fmt.Fprintf(os.Stderr, "%s %s %s (%s)\n", res.Request.Method, res.Request.URL, res.Status, took)
+	fmt.Fprintf(l.writer, "%s %s %s (%s)\n", res.Request.Method, res.Request.URL, res.Status, took)
 
 	resBody := &bytes.Buffer{}
 	if _, err := io.Copy(resBody, res.Body); err != nil {
@@ -293,10 +320,10 @@ func (l *logRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	// Only print text output, don't flood the terminal with binary content
 	if utf8.Valid(resBody.Bytes()) {
-		fmt.Fprintf(os.Stderr, "[body length: %d bytes]\n", resBody.Len())
-		fmt.Fprint(os.Stderr, resBody.String())
+		fmt.Fprintf(l.writer, "[body length: %d bytes]\n", resBody.Len())
+		fmt.Fprint(l.writer, resBody.String())
 	} else {
-		fmt.Fprintf(os.Stderr, "[binary output suppressed: %d bytes]\n", resBody.Len())
+		fmt.Fprintf(l.writer, "[binary output suppressed: %d bytes]\n", resBody.Len())
 	}
 
 	return res, nil
@@ -2019,6 +2046,8 @@ func checkMDMRequirements(specs *spec.Group, getAppConfig func() (*fleet.Enriche
 	return nil
 }
 
+// This doesn't confine the path. If a GitOps file path is first read while applying, add it to confineApplyTimePaths in
+// pkg/spec.
 func resolveApplyRelativePath(baseDir, path string) string {
 	return resolveApplyRelativePaths(baseDir, []string{path})[0]
 }

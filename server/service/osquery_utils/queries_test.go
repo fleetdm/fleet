@@ -870,6 +870,86 @@ func TestGetDetailQueries(t *testing.T) {
 	}
 }
 
+// As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not
+// use tables backed by external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
+func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
+	ac := fleet.AppConfig{MDM: fleet.MDM{
+		EnabledAndConfigured:        true,
+		WindowsEnabledAndConfigured: true,
+		WindowsSettings:             fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		RequireBitLockerPIN:         optjson.SetBool(true),
+	}}
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
+	require.Contains(t, queries, "tpm_pin_config_verify")
+	for name, q := range queries {
+		assert.NotContains(t, q.Discovery, "bitlocker_key_protectors", name)
+	}
+}
+
+// TestBitLockerProtectorGatedQueries runs the queries that act on missing protectors as SQL and ingests what they return. The
+// registry always calls for a command, so only the protectors decide whether one is sent.
+func TestBitLockerProtectorGatedQueries(t *testing.T) {
+	relax := bitlockerPolicyQueries["bitlocker_startup_policy_relax"]
+	tpmPIN := tpmPINQueries["tpm_pin_config_verify"]
+
+	tests := []struct {
+		name       string
+		protectors []int
+		wantRelax  bool
+		wantTPMPIN bool
+	}{
+		{name: "no protectors", wantRelax: true, wantTPMPIN: true},
+		{name: "recovery key only", protectors: []int{3}, wantRelax: true, wantTPMPIN: true},
+		{name: "TPM only", protectors: []int{1, 3}, wantTPMPIN: true},
+		{name: "external startup key", protectors: []int{2, 3}, wantTPMPIN: true},
+		{name: "TPM and PIN", protectors: []int{3, 4}},
+		{name: "TPM and startup key", protectors: []int{3, 5}, wantTPMPIN: true},
+		{name: "TPM, PIN, and startup key", protectors: []int{3, 6}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, err := sqlx.Open("sqlite3", ":memory:")
+			require.NoError(t, err)
+			defer db.Close()
+			db.SetMaxOpenConns(1) // each connection to :memory: is its own database
+			db.MustExec(`
+				CREATE TABLE registry (key TEXT, path TEXT, name TEXT, data TEXT);
+				CREATE TABLE bitlocker_key_protectors (drive_letter TEXT, key_protector_type INTEGER);
+				INSERT INTO bitlocker_key_protectors VALUES ('D:', 1), ('D:', 4)`)
+			const fveKey = `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE`
+			db.MustExec(`INSERT INTO registry VALUES (?, ?, 'UseTPM', ?)`,
+				fveKey, fveKey+`\UseTPM`, strconv.Itoa(microsoft_mdm.PolicyOptDropdownDisallowed))
+			for _, protector := range tt.protectors {
+				db.MustExec(`INSERT INTO bitlocker_key_protectors VALUES ('C:', ?)`, protector)
+			}
+
+			sendsCommand := func(q DetailQuery) bool {
+				sqlRows, err := db.Queryx(q.Query)
+				require.NoError(t, err)
+				defer sqlRows.Close()
+				var rows []map[string]string
+				for sqlRows.Next() {
+					values := make(map[string]any)
+					require.NoError(t, sqlRows.MapScan(values))
+					row := make(map[string]string, len(values))
+					for name, value := range values {
+						row[name] = fmt.Sprint(value)
+					}
+					rows = append(rows, row)
+				}
+				require.NoError(t, sqlRows.Err())
+
+				ds := new(mock.Store)
+				ds.MDMWindowsInsertCommandForHostsFunc = func(context.Context, []string, *fleet.MDMWindowsCommand) error { return nil }
+				require.NoError(t, q.DirectIngestFunc(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{ID: 1, UUID: "test-uuid"}, ds, rows))
+				return ds.MDMWindowsInsertCommandForHostsFuncInvoked
+			}
+			require.Equal(t, tt.wantRelax, sendsCommand(relax))
+			require.Equal(t, tt.wantTPMPIN, sendsCommand(tpmPIN))
+		})
+	}
+}
+
 func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 	globalOn := &fleet.AppConfig{MDM: fleet.MDM{
 		LinuxSettings: fleet.LinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
@@ -1151,6 +1231,44 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, c.wantUUID, host.UUID)
 			require.Equal(t, "new-hostname", host.Hostname)
+			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
+		})
+	}
+}
+
+func TestDetailQueriesSystemInfoSerial(t *testing.T) {
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
+
+	const storedSerial = "C02XK1ZZJG5H"
+	cases := []struct {
+		name        string
+		stored      string
+		reported    string
+		wantSerial  string
+		wantWarnLog bool
+	}{
+		{"first report sets the serial", "", storedSerial, storedSerial, false},
+		{"same serial", storedSerial, storedSerial, storedSerial, false},
+		{"case-only difference keeps the stored serial", storedSerial, strings.ToLower(storedSerial), storedSerial, false},
+		{"different serial is ignored", storedSerial, "C02OTHERJG5H", storedSerial, true},
+		{"empty serial is ignored", storedSerial, "", storedSerial, false},
+		{"placeholder serial is ignored", storedSerial, "Default string", storedSerial, false},
+		{"placeholder serial on a host without one", "", "Default string", "", false},
+		{"-1 is ignored", storedSerial, "-1", storedSerial, false},
+		{"recorded placeholder is replaced", "Default string", storedSerial, storedSerial, false},
+		{"recorded placeholder is cleared by a placeholder", "System Serial Number", "Default string", "", false},
+		{"recorded -1 is replaced", "-1", storedSerial, storedSerial, false},
+		{"recorded repeated character is replaced", "0", storedSerial, storedSerial, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			host := fleet.Host{UUID: "host-uuid", HardwareSerial: c.stored}
+
+			err := ingest(t.Context(), logger, &host, []map[string]string{{"uuid": "host-uuid", "hardware_serial": c.reported}})
+			require.NoError(t, err)
+			require.Equal(t, c.wantSerial, host.HardwareSerial)
 			require.Equal(t, c.wantWarnLog, logs.Len() > 0, logs.String())
 		})
 	}
@@ -1529,13 +1647,20 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 		return nil, &notFoundErrorForTest{}
 	}
 	cases := []struct {
-		name                 string
-		data                 []map[string]string
+		name string
+		data []map[string]string
+		// enrollments, if set, are the device's enrollment registry entries in key order, each a discovery URL and a provider ID.
+		// The mdm_windows query turns them into data.
+		enrollments          [][2]string
 		wantEnrolled         bool
 		wantInstalledFromDep bool
 		wantIsServer         bool
 		wantServerURL        string
 		wantMDMSolName       string
+		// enrollmentAge is how long ago the host last enrolled, 0 for no record of an enrollment.
+		enrollmentAge        time.Duration
+		windowsMDMOff        bool
+		wantMDMDataUnchanged bool
 	}{
 		{
 			name: "off empty server URL",
@@ -1732,10 +1857,123 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			wantServerURL:        "https://myinstall.local",
 			wantMDMSolName:       fleet.WellKnownMDMFleet,
 		},
+		{
+			// Windows never applied Fleet's answer to the enrollment, as after a power cut during it.
+			name: "off unfinished enrollment in this fleet server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://FLEET.example.com/api/mdm/microsoft/discovery",
+					"installation_type":     "Client",
+				},
+			},
+		},
+		{
+			name:                 "unchanged while fleet's record of the unfinished enrollment is recent",
+			data:                 []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off unfinished enrollment that fleet recorded a while ago",
+			data:          []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit + time.Minute,
+		},
+		{
+			// A report collected before Windows made the enrollment, arriving after the device enrolled.
+			name:                 "unchanged without an enrollment in the registry right after the host enrolled",
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:                 "unchanged with an empty server URL right after the host enrolled",
+			data:                 []map[string]string{{"discovery_service_url": "", "installation_type": "Client"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off without an enrollment in the registry once windows mdm is turned off",
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			windowsMDMOff: true,
+		},
+		{
+			name: "on enrollment without a provider id in another server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+					"installation_type":     "Client",
+				},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+			wantMDMSolName: fleet.UnknownMDMName,
+		},
+		{
+			name: "on enrollment in this fleet server after an unfinished one",
+			enrollments: [][2]string{
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", ""},
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", fleet.WellKnownMDMFleet},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://fleet.example.com/api/mdm/microsoft/discovery",
+			wantMDMSolName: fleet.WellKnownMDMFleet,
+		},
+		{
+			name: "on enrollment in another server with a shorter URL after an unfinished one in this fleet server",
+			enrollments: [][2]string{
+				{"https://fleet.example.com/api/mdm/microsoft/discovery", ""},
+				{"https://mdm.example.com/Discovery.svc", "MS DM Server"},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://mdm.example.com/Discovery.svc",
+			wantMDMSolName: fleet.UnknownMDMName,
+		},
 	}
-
+	// queryEnrollments returns what the mdm_windows query reports for these registry entries, see the cases' enrollments.
+	queryEnrollments := func(t *testing.T, enrollments [][2]string) []map[string]string {
+		db, err := sqlx.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		defer db.Close()
+		db.SetMaxOpenConns(1) // each connection to :memory: is its own database
+		db.MustExec(`CREATE TABLE registry (key TEXT, path TEXT, name TEXT, data TEXT)`)
+		insert := func(key, name, data string) {
+			db.MustExec(`INSERT INTO registry VALUES (?, ?, ?, ?)`, key, key+`\`+name, name, data)
+		}
+		insert(`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "InstallationType", "Client")
+		for i, enrollment := range enrollments {
+			key := `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Enrollments\` + strconv.Itoa(i)
+			insert(key, "UPN", "user@example.com")
+			insert(key, "EnrollmentState", "1")
+			insert(key, "DiscoveryServiceFullURL", enrollment[0])
+			if enrollment[1] != "" {
+				insert(key, "ProviderID", enrollment[1])
+			}
+		}
+		var rows []map[string]string
+		sqlRows, err := db.Queryx(extraDetailQueries["mdm_windows"].Query)
+		require.NoError(t, err)
+		defer sqlRows.Close()
+		for sqlRows.Next() {
+			var aadResourceID, discoveryURL, providerID, installationType sql.NullString
+			require.NoError(t, sqlRows.Scan(&aadResourceID, &discoveryURL, &providerID, &installationType))
+			rows = append(rows, map[string]string{
+				"aad_resource_id": aadResourceID.String, "discovery_service_url": discoveryURL.String,
+				"provider_id": providerID.String, "installation_type": installationType.String,
+			})
+		}
+		require.NoError(t, sqlRows.Err())
+		return rows
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.enrollments != nil {
+				c.data = queryEnrollments(t, c.enrollments)
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{
+					ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+					MDM:            fleet.MDM{WindowsEnabledAndConfigured: !c.windowsMDMOff},
+				}, nil
+			}
 			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string, installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType) error {
 				require.Equal(t, c.wantEnrolled, enrolled)
 				require.Equal(t, c.wantInstalledFromDep, installedFromDep)
@@ -1749,12 +1987,18 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
 				return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 			}
+			ds.GetMDMWindowsHostConfigStateFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsHostConfigState, error) {
+				if c.enrollmentAge == 0 {
+					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+				}
+				return &fleet.MDMWindowsHostConfigState{EnrolledAt: time.Now().Add(-c.enrollmentAge)}, nil
+			}
 			ds.SetOrUpdateMDMDataFuncInvoked = false
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFuncInvoked = false
 
 			err := directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{}, ds, c.data)
 			require.NoError(t, err)
-			require.True(t, ds.SetOrUpdateMDMDataFuncInvoked)
+			require.Equal(t, !c.wantMDMDataUnchanged, ds.SetOrUpdateMDMDataFuncInvoked)
 		})
 	}
 }
@@ -5287,6 +5531,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 	ctx := t.Context()
 	testHost := &fleet.Host{UUID: "test-uuid", ID: 1}
 
+	noPIN := map[string]string{"name": "tpm_pin_set", "data": "0"}
 	// policyRows builds the registry rows for a host already configured the way Fleet's PIN flow needs, with overrides
 	// applied. An override with an empty value removes that registry value.
 	policyRows := func(overrides map[string]string) []map[string]string {
@@ -5299,7 +5544,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			"UseTPM": strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional),
 		}
 		maps.Copy(values, overrides)
-		var rows []map[string]string
+		rows := []map[string]string{noPIN}
 		for name, data := range values {
 			if data != "" {
 				rows = append(rows, map[string]string{"name": name, "data": data})
@@ -5325,8 +5570,18 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 		{
 			name:    "no policy key",
 			host:    testHost,
-			rows:    []map[string]string{},
+			rows:    []map[string]string{noPIN},
 			wantCmd: true,
+		},
+		{
+			name: "a PIN is already set",
+			host: testHost,
+			rows: []map[string]string{{"name": "tpm_pin_set", "data": "1"}},
+		},
+		{
+			name: "whether a PIN is set is unknown",
+			host: testHost,
+			rows: []map[string]string{},
 		},
 		{
 			name: "everything already configured",
@@ -5348,6 +5603,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			name: "registry value names match regardless of case",
 			host: testHost,
 			rows: []map[string]string{
+				noPIN,
 				{"name": "usetpmpin", "data": strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional)},
 				{"name": "USEENHANCEDPIN", "data": "1"},
 			},
@@ -5454,7 +5710,7 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			return errors.New("insert failed")
 		}
 		ingestFunc := tpmPINQueries["tpm_pin_config_verify"].DirectIngestFunc
-		require.ErrorContains(t, ingestFunc(ctx, logger, testHost, ds, []map[string]string{}), "insert failed")
+		require.ErrorContains(t, ingestFunc(ctx, logger, testHost, ds, []map[string]string{noPIN}), "insert failed")
 	})
 }
 

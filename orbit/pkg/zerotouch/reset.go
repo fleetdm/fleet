@@ -26,6 +26,8 @@ const (
 	resetScriptName    = "zt-reset.ps1"
 	resetInstallerName = "zt-install.ps1"
 	resetMSIName       = "zt-fleetd.msi"
+	// Windows doesn't offer a command prompt with Shift+F10 in setup while this file exists in Windows' folder.
+	disableCmdRequestTag = `Setup\Scripts\DisableCMDRequest.TAG`
 	// resetMarker identifies the answer file fleetd wrote, so it never replaces or removes one IT put there.
 	resetMarker = "<!-- " + constant.WindowsZeroTouchResetMarker + " -->"
 	// maxRunSynchronousPath is Windows setup's limit on a RunSynchronous command. A longer one makes the answer file invalid, and
@@ -426,8 +428,13 @@ const resetAnswerFileTemplate = `<?xml version="1.0" encoding="utf-8"?>
 // resetScript runs in specialize and makes the next boot install fleetd. Only "sc create" has worked there: the Task Scheduler
 // service doesn't start in time. The service isn't a real one, so SCM reports a failed start, but it has started the installer every
 // time.
+//
+// Windows is new after a reset and opens its setup pages before the MSI runs, so the MSI's Shift+F10 file is also written here.
 const resetScript = `$ErrorActionPreference = 'Continue'
 "$((Get-Date).ToUniversalTime().ToString('o')) zt-reset"
+$tag = Join-Path $env:windir '` + disableCmdRequestTag + `'
+New-Item -ItemType File -Force -Path $tag | Out-Null
+"$tag $(Test-Path -LiteralPath $tag -PathType Leaf)"
 $out = sc.exe create ` + constant.WindowsZeroTouchResetService + ` binPath= "cmd /c start powershell.exe -NoProfile -ExecutionPolicy Bypass -File ` + resetDir + `\` + resetInstallerName + `" start= auto obj= LocalSystem 2>&1
 "sc create exit $LASTEXITCODE $out"
 `

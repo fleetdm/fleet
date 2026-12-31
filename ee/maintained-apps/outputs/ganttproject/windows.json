@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'GanttProject-%' AND publisher = 'BarD Software s.r.o.';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'GanttProject-%' AND publisher = 'BarD Software s.r.o.' AND version_compare(version, '3.4.3400') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ganttproject.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) LIKE 'ganttproject%');"
       },
       "installer_url": "https://dl.ganttproject.biz/ganttproject-3.4.3400/ganttproject-3.4.3400.msi",
       "install_script_ref": "22e48c46",

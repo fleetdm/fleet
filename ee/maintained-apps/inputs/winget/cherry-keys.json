@@ -3,6 +3,7 @@
   "slug": "cherry-keys/windows",
   "package_identifier": "CHERRY.CHERRYKEYS",
   "unique_identifier": "CHERRY KEYS",
+  "open_process_names": ["cherry_keyboard-config-tool.exe"],
   "fuzzy_match_name": "CHERRY KEYS (x64) V%",
   "installer_arch": "x64",
   "installer_type": "msi",

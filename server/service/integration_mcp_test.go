@@ -56,7 +56,7 @@ func (ts *withServer) doMCPInternal(t *testing.T, method, path string, body any,
 	conn, ok := testMCPConns.Load(ts.server)
 	require.True(t, ok)
 	tr := fleethttp.NewTransport()
-	tr.DialContext = conn.(*MCPConn).DialContext
+	tr.DialContext = conn.(*InternalConn).DialContext
 	tr.Proxy = nil
 	c := fleethttp.NewClient(fleethttp.WithFollowRedir(false))
 	c.Transport = tr
@@ -66,7 +66,7 @@ func (ts *withServer) doMCPInternal(t *testing.T, method, path string, body any,
 		require.NoError(t, err)
 		reqBody = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, mcpInternalBaseURL+path, reqBody)
+	req, err := http.NewRequestWithContext(t.Context(), method, InternalBaseURL+path, reqBody)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.Do(req)
