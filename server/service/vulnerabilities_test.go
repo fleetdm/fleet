@@ -57,7 +57,7 @@ func TestListVulnerabilities(t *testing.T) {
 func TestListVulnerabilitiesEndpointPerPage(t *testing.T) {
 	ds := new(mock.Store)
 	svc, ctx := newTestService(t, ds, nil, nil)
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	var gotPerPage uint
 	ds.ListVulnerabilitiesFunc = func(ctx context.Context, opt fleet.VulnListOptions) ([]fleet.VulnerabilityWithMetadata, *fleet.PaginationMetadata, error) {
@@ -74,10 +74,9 @@ func TestListVulnerabilitiesEndpointPerPage(t *testing.T) {
 	require.NoError(t, resp.Error())
 	require.EqualValues(t, platform_http.MaxPerPage, gotPerPage)
 
-	resp, err = listVulnerabilitiesEndpoint(ctx, &listVulnerabilitiesRequest{
-		VulnListOptions: fleet.VulnListOptions{ListOptions: fleet.ListOptions{PerPage: 25}},
-		PerPage:         ptr.Uint(25),
-	}, svc)
+	req := &listVulnerabilitiesRequest{PerPage: new(uint(25))}
+	req.ListOptions.PerPage = 25
+	resp, err = listVulnerabilitiesEndpoint(ctx, req, svc)
 	require.NoError(t, err)
 	require.NoError(t, resp.Error())
 	require.EqualValues(t, 25, gotPerPage)
