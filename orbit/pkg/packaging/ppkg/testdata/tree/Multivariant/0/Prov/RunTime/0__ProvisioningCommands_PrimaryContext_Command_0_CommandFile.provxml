@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<wap-provisioningdoc>
+  <characteristic type="Provisioning">
+    <characteristic type="Assets">
+      <characteristic type="{3f2b8c1e-7d4a-4e5b-9c6f-1a2b3c4d5e6f}">
+        <characteristic type="/ProvisioningCommands/PrimaryContext/Command/0/CommandFile">
+          <parm name="0_NaJKzTAenc9bt31bDid+BF.yWxRKJr3KV5RVrW8VjY0=\fleetd.msi" value="fleetd.msi" datatype="string" />
+        </characteristic>
+      </characteristic>
+    </characteristic>
+  </characteristic>
+</wap-provisioningdoc>
