@@ -98,23 +98,36 @@ func main() {
 		logger.WarnContext(ctx, "Failed to remove vulncheck.zip", "err", err)
 	}
 
-	// Read in every cpe file and create a corresponding metadata file
-	// nvd data feeds start in 2002
+	writeYearlyFeeds(ctx, *dbDir, time.Now().Year(), logger)
+
+	// Create modified and recent files
+	createEmptyFiles(*dbDir, "modified")
+	createEmptyFiles(*dbDir, "recent")
+}
+
+// writeYearlyFeeds compresses the feed of every year and creates its metadata file.
+//
+// Fleet servers fail to sync if the current year's feed is missing, so an empty one is created if it has no CVEs yet.
+// Next year's feed is there for servers that reach the new year before the first release of that year. It can already
+// have CVEs, because their IDs are reserved ahead of time.
+func writeYearlyFeeds(ctx context.Context, dbDir string, currentYear int, logger *slog.Logger) {
 	logger.InfoContext(ctx, "Generating metadata files ...")
+	// nvd data feeds start in 2002
 	const startingYear = 2002
-	currentYear := time.Now().Year()
 	if currentYear < startingYear {
 		panic("system date is in the past, cannot continue")
 	}
-	entries := (currentYear - startingYear) + 1
-	for i := 0; i < entries; i++ {
-		year := startingYear + i
+	for year := startingYear; year <= currentYear+1; year++ {
 		suffix := strconv.Itoa(year)
-		fileNameRaw := filepath.Join(*dbDir, fileFmt(suffix, "json", ""))
-		fileName := filepath.Join(*dbDir, fileFmt(suffix, "json", "gz"))
-		metaName := filepath.Join(*dbDir, fileFmt(suffix, "meta", ""))
-		// skip if file does not exist
+		fileNameRaw := filepath.Join(dbDir, fileFmt(suffix, "json", ""))
+		fileName := filepath.Join(dbDir, fileFmt(suffix, "json", "gz"))
+		metaName := filepath.Join(dbDir, fileFmt(suffix, "meta", ""))
 		if _, err := os.Stat(fileNameRaw); os.IsNotExist(err) {
+			if year >= currentYear {
+				logger.InfoContext(ctx, "Creating empty feed for year without CVEs", "year", year)
+				createEmptyFiles(dbDir, suffix)
+				continue
+			}
 			logger.InfoContext(ctx, "Skipping metadata generation for missing file", "file", fileNameRaw)
 			continue
 		}
@@ -124,10 +137,6 @@ func main() {
 		}
 		createMetadata(fileName, metaName)
 	}
-
-	// Create modified and recent files
-	createEmptyFiles(*dbDir, "modified")
-	createEmptyFiles(*dbDir, "recent")
 }
 
 // seedFromLatestRelease runs download with retries. When GitHub reports a rate
