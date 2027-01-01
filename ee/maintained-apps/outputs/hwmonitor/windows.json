@@ -10,7 +10,7 @@
       "installer_url": "https://download.cpuid.com/hwmonitor/hwmonitor_1.69.exe",
       "install_script_ref": "dc7bcf2d",
       "uninstall_script_ref": "2c66f754",
-      "sha256": "8b0223e66f90f2150a6a44c2524cb9338e41026240c2ea4a163eae5e77f6f176",
+      "sha256": "6698990e15eb1dd85567b58a313557774186698d854987426d40b569f8019fe9",
       "default_categories": [
         "Productivity"
       ]
