@@ -38,9 +38,10 @@ module.exports = {
     let errorPageUrl = '/microsoft-conditional-access/error';
 
     if(error || !code) {
-      // Only Microsoft's AADSTS code is logged: the rest of the description is free text from Microsoft.
+      // Both values come from the browser, so only an OAuth error code and Microsoft's AADSTS code are logged.
+      let errorCode = _.isString(error) ? (error.match(/^[a-z_]{1,50}$/) || [])[0] : undefined;
       let aadstsCode = _.isString(error_description) ? (error_description.match(/AADSTS\d+/) || [])[0] : undefined;// eslint-disable-line camelcase
-      sails.log.warn(`A Microsoft device sign-in for Entra conditional access failed. Error: ${_.isString(error) ? error.slice(0, 100) : 'none (no code)'}. AADSTS code: ${aadstsCode || 'none'}`);
+      sails.log.warn(`A Microsoft device sign-in for Entra conditional access failed. Error: ${errorCode || 'none, or not an error code'}. AADSTS code: ${aadstsCode || 'none'}`);
       return errorPageUrl;
     }
 
@@ -59,6 +60,28 @@ module.exports = {
       return errorPageUrl;
     }
 
+    // This server's secret is sent to the Fleet instance URL, so it must be an HTTPS URL for a public hostname (except in local development).
+    // It was saved from the Origin header when the tenant connected, without any of these checks.
+    if(sails.config.environment !== 'development') {
+      let parsedFleetInstanceUrl;
+      try {
+        parsedFleetInstanceUrl = new URL(informationAboutThisTenant.fleetInstanceUrl);
+      } catch(unusedErr) {
+        parsedFleetInstanceUrl = undefined;
+      }
+      if(!parsedFleetInstanceUrl
+        || parsedFleetInstanceUrl.protocol !== 'https:'
+        || parsedFleetInstanceUrl.username || parsedFleetInstanceUrl.password
+        || /[?#\\\s]/.test(informationAboutThisTenant.fleetInstanceUrl)
+        || !parsedFleetInstanceUrl.hostname.includes('.')
+        || parsedFleetInstanceUrl.hostname.endsWith('.localhost')
+        || require('node:net').isIP(parsedFleetInstanceUrl.hostname) !== 0
+      ) {
+        sails.log.warn(`A Microsoft device sign-in was refused because the Fleet instance URL saved for its Entra tenant (${informationAboutThisTenant.entraTenantId}) is not an HTTPS URL for a public hostname.`);
+        return errorPageUrl;
+      }
+    }
+
     // Errors from these requests are logged without inspecting them, because they can carry the code, the ID token, the one-time token, or a secret.
     let tokenResponse = await sails.helpers.http.sendHttpRequest.with({
       method: 'POST',
@@ -73,12 +96,14 @@ module.exports = {
         scope: 'openid profile',
         claims: JSON.stringify({id_token: {deviceid: {essential: true}}}),// eslint-disable-line camelcase
       }
-    }).intercept((err)=>{
+    })
+    .timeout(10000)
+    .intercept((err)=>{
       let aadstsCode;
       if(err.raw && _.isString(err.raw.body)) {
         aadstsCode = (err.raw.body.match(/AADSTS\d+/) || [])[0];
       }
-      sails.log.warn(`When exchanging an authorization code for a Microsoft device sign-in (Entra tenant ID: ${informationAboutThisTenant.entraTenantId}), an error occurred. Exit: ${err.exit}. Status: ${err.raw && err.raw.statusCode}. AADSTS code: ${aadstsCode || 'none'}`);
+      sails.log.warn(`When exchanging an authorization code for a Microsoft device sign-in (Entra tenant ID: ${informationAboutThisTenant.entraTenantId}), an error occurred. Exit: ${err.exit || err.name}. Status: ${err.raw && err.raw.statusCode}. AADSTS code: ${aadstsCode || 'none'}`);
       return {redirect: errorPageUrl};
     });
 
@@ -105,8 +130,10 @@ module.exports = {
         token: valuesFromSignIn.token,
         id_token: idToken,// eslint-disable-line camelcase
       }
-    }).intercept((err)=>{
-      sails.log.warn(`When sending a Microsoft device sign-in to a Fleet instance (${informationAboutThisTenant.fleetInstanceUrl}), an error occurred. Exit: ${err.exit}. Status: ${err.raw && err.raw.statusCode}. Error code: ${err.raw && err.raw.code}`);
+    })
+    .timeout(10000)
+    .intercept((err)=>{
+      sails.log.warn(`When sending a Microsoft device sign-in to a Fleet instance (${informationAboutThisTenant.fleetInstanceUrl}), an error occurred. Exit: ${err.exit || err.name}. Status: ${err.raw && err.raw.statusCode}. Error code: ${err.raw && err.raw.code}`);
       return {redirect: errorPageUrl};
     });
 
