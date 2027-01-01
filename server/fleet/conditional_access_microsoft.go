@@ -67,8 +67,11 @@ type AppleMobileConditionalAccessHost struct {
 	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
 	// AccountDriven is true for a personal host enrolled with a work account. Apple doesn't let it
 	// report Lost Mode.
-	AccountDriven   bool   `db:"account_driven"`
-	TargetOSVersion string `db:"target_os_version"`
+	AccountDriven bool   `db:"account_driven"`
+	HardwareModel string `db:"hardware_model"`
+	// LatestOSVersion is the latest version Apple offers for HardwareModel. The sync sets it when
+	// the host's fleet enforces the latest version, and leaves it empty when none is known.
+	LatestOSVersion string `db:"-"`
 }
 
 // EntraSignInSecretFragment precedes the secret in the web clip's URL. Browsers don't send the

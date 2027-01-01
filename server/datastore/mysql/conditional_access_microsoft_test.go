@@ -261,9 +261,12 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		return rows
 	}
+	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET hardware_model = 'iPhone17,1' WHERE id = ?", phone.ID)
+	require.NoError(t, err)
 	first := list(0, 1)
 	require.Len(t, first, 1)
 	require.Equal(t, phone.ID, first[0].HostID)
+	require.Equal(t, "iPhone17,1", first[0].HardwareModel)
 	require.True(t, checkIn.Equal(first[0].LastCheckInTime))
 	require.Equal(t, &checkIn, first[0].LastMDMCheckIn)
 	require.Equal(t, new(false), first[0].LostModeEnabled)
@@ -283,7 +286,7 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.False(t, *reported[1].Compliant)
 	require.Nil(t, reported[1].LastMDMCheckIn)
 
-	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
 	revoked := list(0, 10)
 	require.Len(t, revoked, 2)

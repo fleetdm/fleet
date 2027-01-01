@@ -3,10 +3,13 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,8 +41,8 @@ func TestAppleMobileCompliant(t *testing.T) {
 	h.Platform, h.OSVersion = "ipados", "iPadOS 18.10"
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "use the iPadOS target")
 	mdm.IPadOSUpdates.MinimumVersion = optjson.SetString(fleet.AppleOSUpdateLatestVersion)
-	require.False(t, appleMobileCompliant(h, true, mdm, now), "latest target not yet resolved")
-	h.TargetOSVersion = "18.10"
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "latest version not known")
+	h.LatestOSVersion = "18.10"
 	require.True(t, appleMobileCompliant(h, true, mdm, now))
 	h.OSVersion = ""
 	require.False(t, appleMobileCompliant(h, true, mdm, now), "missing OS version")
@@ -224,6 +227,106 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			require.Equal(t, before, uploads.Load())
 		})
 	}
+}
+
+func TestSyncAppleMobileConditionalAccessLatestOSVersion(t *testing.T) {
+	old := conditionalAccessSetWaitTime
+	conditionalAccessSetWaitTime = time.Millisecond
+	t.Cleanup(func() { conditionalAccessSetWaitTime = old })
+	ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+	now := time.Now()
+	newHost := func(id uint, deviceID, platform, model, version string, teamID *uint) fleet.AppleMobileConditionalAccessHost {
+		return fleet.AppleMobileConditionalAccessHost{
+			HostID: id, DeviceID: deviceID, UserPrincipalName: "user@example.com", OSVersion: version,
+			Platform: platform, TeamID: teamID, ConnectedToFleet: true, LastCheckInTime: now, LastMDMCheckIn: &now,
+			LostModeEnabled: new(false), HardwareModel: model,
+		}
+	}
+	latestFleet, otherFleet := new(uint(1)), new(uint(2))
+	accountDriven := newHost(1, "account-driven", "ios", "iPhone17,1", "iOS 26.2", latestFleet)
+	accountDriven.AccountDriven, accountDriven.LostModeEnabled = true, nil
+	hosts := []fleet.AppleMobileConditionalAccessHost{
+		accountDriven,
+		newHost(2, "outdated", "ios", "iPhone17,1", "iOS 26.1", latestFleet),
+		newHost(3, "latest for an older model", "ios", "iPhone11,2", "iOS 18.7", latestFleet),
+		newHost(4, "latest iPad", "ipados", "iPad16,3", "iPadOS 26.2", latestFleet),
+		newHost(5, "unlisted model", "ios", "iPhone99,9", "iOS 26.2", latestFleet),
+		newHost(6, "no model", "ios", "", "iOS 26.2", latestFleet),
+		newHost(7, "specific version", "ios", "iPhone17,1", "iOS 26.1", otherFleet),
+	}
+	want := map[string]bool{
+		"account-driven": true, "outdated": false, "latest for an older model": true, "latest iPad": true,
+		"unlisted model": false, "no model": false, "specific version": true,
+	}
+
+	ds := new(mock.Store)
+	requireAdditionalChecks := true
+	ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true, TenantID: "test-tenant", ProxyServerSecret: "test-only"}, nil
+	}
+	ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+		cfg := &fleet.AppConfig{}
+		cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{
+			EnableIOSIPadOS: true, RequireAdditionalChecks: requireAdditionalChecks,
+		}
+		return cfg, nil
+	}
+	ds.TeamLitesByIDsFunc = func(context.Context, []uint) ([]*fleet.TeamLite, error) {
+		latest, other := &fleet.TeamLite{ID: *latestFleet}, &fleet.TeamLite{ID: *otherFleet}
+		latest.Config.MDM.IOSUpdates.MinimumVersion = optjson.SetString(fleet.AppleOSUpdateLatestVersion)
+		latest.Config.MDM.IPadOSUpdates.MinimumVersion = optjson.SetString(fleet.AppleOSUpdateLatestVersion)
+		other.Config.MDM.IOSUpdates.MinimumVersion = optjson.SetString("26.1")
+		return []*fleet.TeamLite{latest, other}, nil
+	}
+	ds.ListAppleMobileConditionalAccessHostsFunc = func(context.Context, uint, int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+		return slices.Clone(hosts), nil
+	}
+	var assetsErr error
+	ds.ListAppleOSUpdateAssetsFunc = func(context.Context) (map[string][]fleet.AppleSoftwareUpdateAsset, error) {
+		return map[string][]fleet.AppleSoftwareUpdateAsset{"ios": {
+			{ProductVersion: "18.7", SupportedDevices: fleet.SliceString{"iPhone11,2", "iPhone17,1"}},
+			{ProductVersion: "26.2", SupportedDevices: fleet.SliceString{"iPhone17,1", "iPad16,3"}},
+			{ProductVersion: "26.1", SupportedDevices: fleet.SliceString{"iPhone17,1", "iPad16,3"}},
+		}}, assetsErr
+	}
+	ds.ClearAppleMobileConditionalAccessReportFunc = func(context.Context, *fleet.HostConditionalAccessStatus) (bool, error) {
+		return true, nil
+	}
+	var mu sync.Mutex
+	reported := map[string]bool{}
+	ds.ConfirmAppleMobileConditionalAccessFunc = func(_ context.Context, status *fleet.HostConditionalAccessStatus, _, compliant bool) error {
+		mu.Lock()
+		defer mu.Unlock()
+		reported[status.DeviceID] = compliant
+		return nil
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			_ = json.NewEncoder(w).Encode(map[string]string{"message_id": "receipt"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "Completed", "message_id": "receipt"})
+	}))
+	t.Cleanup(srv.Close)
+	proxy, err := conditional_access_microsoft_proxy.New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
+	require.NoError(t, err)
+	svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), conditionalAccessMicrosoftProxy: proxy}
+
+	require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
+	require.Equal(t, want, reported)
+
+	// Nothing is reported from an incomplete evaluation.
+	clear(reported)
+	assetsErr = errors.New("db down")
+	require.ErrorContains(t, svc.SyncAppleMobileConditionalAccess(ctx), "db down")
+	require.Empty(t, reported)
+
+	requireAdditionalChecks = false
+	ds.ListAppleOSUpdateAssetsFuncInvoked = false
+	require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
+	require.Len(t, reported, len(hosts))
+	require.False(t, ds.ListAppleOSUpdateAssetsFuncInvoked)
 }
 
 func TestSetHostConditionalAccessMessageStatus(t *testing.T) {

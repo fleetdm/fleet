@@ -301,7 +301,7 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 			COALESCE(hdn.display_name, s.host_details->>'$.display_name') AS display_name,
 			COALESCE(nst.seen_time, nes.created_at, h.created_at, CAST(s.host_details->>'$.last_check_in_time' AS DATETIME)) AS last_check_in_time,
 			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
-			COALESCE(u.target_os_version, '') AS target_os_version,
+			COALESCE(h.hardware_model, '') AS hardware_model,
 			(`+appleMobileEnrolled+`) AS connected_to_fleet,
 			COALESCE(nes.type = 'User Enrollment (Device)', 0) AS account_driven
 		FROM microsoft_compliance_partner_host_statuses s
@@ -310,7 +310,6 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 		`+appleMobileEnrollmentJoins+`
 		LEFT JOIN nano_seen_times nst ON nst.id = nes.id
 		LEFT JOIN host_mdm_apple_device_vitals v ON v.host_uuid = h.uuid
-		LEFT JOIN host_mdm_apple_os_updates u ON u.host_uuid = h.uuid
 		WHERE s.host_id > ? AND (
 			(hdn.host_id IS NOT NULL AND `+appleMobileRegistration+`) OR
 			(h.id IS NULL AND s.host_details IS NOT NULL)
