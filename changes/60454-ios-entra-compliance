@@ -1,2 +1,1 @@
-- Added global Microsoft Entra conditional access settings for iOS and iPadOS. Fleet can report enrolled devices as compliant and optionally require a recent MDM check-in, Lost Mode off, and the fleet's minimum OS version.
-- Fixed Microsoft Entra conditional access to log the reason when Microsoft fails a compliance report, instead of a timeout.
+- Added Microsoft Entra conditional access for iOS and iPadOS hosts, including Microsoft sign-in and a non-compliance banner in the Self-service web clip.
