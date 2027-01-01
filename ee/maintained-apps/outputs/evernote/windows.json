@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "11.48.3",
+      "version": "11.49.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Evernote%' AND publisher = 'Bending Spoons US Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Evernote%' AND publisher = 'Bending Spoons US Inc.' AND version_compare(version, '11.48.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Evernote%' AND publisher = 'Bending Spoons US Inc.' AND version_compare(version, '11.49.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'evernote.exe');"
       },
-      "installer_url": "https://win.desktop.evernote.com/builds/Evernote-11.48.3-win-ddl-stage-20261221095512-5462cff76b5a413871181ab1de87807e5f99d9d2-setup.exe",
+      "installer_url": "https://win.desktop.evernote.com/builds/Evernote-11.49.3-win-ddl-stage-20261228165129-c404e7593b43b217d2264e202c71636e8f3c501a-setup.exe",
       "install_script_ref": "81363a00",
       "uninstall_script_ref": "0c86d350",
-      "sha256": "f2b750084673c4ba6db3f3fda80ffbcf16649c87a2d88552bec514e787d7d990",
+      "sha256": "36be6367d866b5cfc75d2507dd10dd596723845c2cdfb54ed55e9040a91954d7",
       "default_categories": [
         "Productivity"
       ]

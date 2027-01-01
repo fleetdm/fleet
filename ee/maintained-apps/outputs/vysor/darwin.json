@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.0.23",
+      "version": "6.0.24",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.vysor';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.vysor' AND version_compare(bundle_short_version, '6.0.23') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.vysor' AND version_compare(bundle_short_version, '6.0.24') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.vysor' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/koush/vysor.io/releases/download/v6.0.23/Vysor-darwin-arm64-6.0.23.zip",
+      "installer_url": "https://github.com/koush/vysor.io/releases/download/v6.0.24/Vysor-darwin-arm64-6.0.24.zip",
       "install_script_ref": "a9d97236",
       "uninstall_script_ref": "37a4f252",
-      "sha256": "7c67d94b9f2b22886a733d6763e12e730106f409062161e05455caead9898746",
+      "sha256": "f2dea6ac642416c66b35bcbcfec97497dd004dc7f37ad9028fa9386b4bf21dc8",
       "default_categories": [
         "Productivity"
       ]
