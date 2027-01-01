@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -41,7 +42,7 @@ func TestNewMicrosoftRegistrationToken(t *testing.T) {
 	require.NotEqual(t, regToken, other)
 }
 
-func TestRegisterMicrosoftConditionalAccessDeviceHostDeleted(t *testing.T) {
+func TestRegisterMicrosoftConditionalAccessDeviceFailures(t *testing.T) {
 	signer := newTestEntraSigner(t)
 	regToken, tokenHash, err := newMicrosoftRegistrationToken()
 	require.NoError(t, err)
@@ -52,21 +53,25 @@ func TestRegisterMicrosoftConditionalAccessDeviceHostDeleted(t *testing.T) {
 	}
 
 	for _, c := range []struct {
-		name               string
-		stateErr, storeErr error
-		want               fleet.MicrosoftConditionalAccessRegisterResult
+		name                                         string
+		stateErr, previousErr, storeErr, activityErr error
+		want                                         fleet.MicrosoftConditionalAccessRegisterResult
+		wantActivity                                 bool
 	}{
-		{"not deleted", nil, nil, fleet.MicrosoftConditionalAccessRegisterDone},
-		{"deleted before the enrollment check", newNotFoundError(), nil, fleet.MicrosoftConditionalAccessRegisterNotAllowed},
-		{"deleted before the device ID is stored", nil, newNotFoundError(), fleet.MicrosoftConditionalAccessRegisterNotAllowed},
-		{"enrollment check fails", errors.New("db down"), nil, fleet.MicrosoftConditionalAccessRegisterError},
-		{"storing the device ID fails", nil, errors.New("db down"), fleet.MicrosoftConditionalAccessRegisterError},
+		{"no failure", nil, nil, nil, nil, fleet.MicrosoftConditionalAccessRegisterDone, true},
+		{"deleted before the enrollment check", newNotFoundError(), nil, nil, nil, fleet.MicrosoftConditionalAccessRegisterNotAllowed, false},
+		{"deleted before the device ID is stored", nil, nil, newNotFoundError(), nil, fleet.MicrosoftConditionalAccessRegisterNotAllowed, false},
+		{"enrollment check fails", errors.New("db down"), nil, nil, nil, fleet.MicrosoftConditionalAccessRegisterError, false},
+		{"loading the previous device ID fails", nil, errors.New("db down"), nil, nil, fleet.MicrosoftConditionalAccessRegisterError, false},
+		{"storing the device ID fails", nil, nil, errors.New("db down"), nil, fleet.MicrosoftConditionalAccessRegisterError, false},
+		{"logging the activity fails", nil, nil, nil, errors.New("db down"), fleet.MicrosoftConditionalAccessRegisterDone, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
 			cfg := config.TestConfig()
 			cfg.MicrosoftCompliancePartner.ClientID = testEntraClientID
-			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
+			opts := &TestServerOpts{}
+			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, opts)
 			ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
 
 			ds.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
@@ -84,13 +89,24 @@ func TestRegisterMicrosoftConditionalAccessDeviceHostDeleted(t *testing.T) {
 				}
 				return &fleet.AppleMobileConditionalAccessState{Enrolled: true}, nil
 			}
+			ds.LoadHostConditionalAccessStatusFunc = func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error) {
+				if c.previousErr != nil {
+					return nil, c.previousErr
+				}
+				return nil, newNotFoundError()
+			}
 			ds.CreateHostConditionalAccessStatusFunc = func(ctx context.Context, hostID uint, deviceID, userPrincipalName string, verified bool) (bool, error) {
 				return c.storeErr == nil, c.storeErr
+			}
+
+			opts.ActivityMock.NewActivityFunc = func(context.Context, *activity_api.User, activity_api.ActivityDetails) error {
+				return c.activityErr
 			}
 
 			got, err := svc.RegisterMicrosoftConditionalAccessDevice(ctx, "secret", reg)
 			require.NoError(t, err)
 			require.Equal(t, c.want, got)
+			require.Equal(t, c.wantActivity, opts.ActivityMock.NewActivityFuncInvoked)
 		})
 	}
 }

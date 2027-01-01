@@ -971,6 +971,36 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["saved", undefined],
+    ["replaced", "0d6c1f8e-52a3-4b7d-8e19-6f2b9a4c7d31"],
+  ])(
+    "renders a 'set_host_entra_device_id' activity that %s the ID",
+    (verb, replacedId) => {
+      const activity = createMockActivity({
+        type: ActivityType.SetHostEntraDeviceId,
+        actor_full_name: undefined,
+        fleet_initiated: true,
+        details: {
+          host_display_name: "Anna's iPhone",
+          entra_device_id: "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12",
+          entra_user_principal_name: "anna@example.com",
+          replaced_entra_device_id: replacedId,
+        },
+      });
+      render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+      expect(screen.getByText("Fleet")).toBeInTheDocument();
+      expect(screen.getByText("Anna's iPhone")).toBeInTheDocument();
+      expect(screen.getByText("anna@example.com")).toBeInTheDocument();
+      expect(
+        screen.getByText(`${verb} the Microsoft Entra device ID of`, {
+          exact: false,
+        })
+      ).toBeInTheDocument();
+    }
+  );
+
   it("renders a 'set_host_recovery_lock_password' type activity", () => {
     const activity = createMockActivity({
       type: ActivityType.SetHostRecoveryLockPassword,

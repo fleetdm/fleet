@@ -49,6 +49,7 @@ import RetrievedHostMyDeviceURLActivityItem from "./ActivityItems/RetrievedHostM
 import RotatedDiskEncryptionKeyActivityItem from "./ActivityItems/RotatedDiskEncryptionKey";
 import RotatedHostRecoveryLockPasswordActivityItem from "./ActivityItems/RotatedHostRecoveryLockPassword";
 import RotatedManagedLocalAccountPasswordActivityItem from "./ActivityItems/RotatedManagedLocalAccountPassword";
+import SetHostEntraDeviceIdActivityItem from "./ActivityItems/SetHostEntraDeviceIdActivityItem";
 import SetHostGoogleDeviceIdActivityItem from "./ActivityItems/SetHostGoogleDeviceIdActivityItem";
 import SetHostRecoveryLockPasswordActivityItem from "./ActivityItems/SetHostRecoveryLockPassword";
 import UnlockedHostActivityItem from "./ActivityItems/UnlockedHostActivityItem";
@@ -96,6 +97,7 @@ export const pastActivityComponentMap: Record<
   [ActivityType.SetHostRecoveryLockPassword]: SetHostRecoveryLockPasswordActivityItem,
   [ActivityType.SetHostGoogleDeviceId]: SetHostGoogleDeviceIdActivityItem,
   [ActivityType.DeletedHostGoogleDeviceId]: DeletedHostGoogleDeviceIdActivityItem,
+  [ActivityType.SetHostEntraDeviceId]: SetHostEntraDeviceIdActivityItem,
   [ActivityType.RotatedHostRecoveryLockPassword]: RotatedHostRecoveryLockPasswordActivityItem,
   [ActivityType.RotatedDiskEncryptionKey]: RotatedDiskEncryptionKeyActivityItem,
   [ActivityType.FailedToRotateDiskEncryptionKey]: FailedToRotateDiskEncryptionKeyActivityItem,

@@ -732,6 +732,20 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  setHostEntraDeviceId: (activity: IActivity) => {
+    const {
+      host_display_name: hostName,
+      entra_user_principal_name: account,
+      replaced_entra_device_id: replacedId,
+    } = activity.details ?? {};
+    return (
+      <>
+        {" "}
+        {replacedId ? "replaced" : "saved"} the Microsoft Entra device ID of{" "}
+        <b>{hostName}</b> when <b>{account}</b> signed in.
+      </>
+    );
+  },
   rotatedHostRecoveryLockPassword: (activity: IActivity) => {
     return (
       <>
@@ -2939,6 +2953,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DeletedHostGoogleDeviceId: {
       return TAGGED_TEMPLATES.deletedHostGoogleDeviceId(activity);
+    }
+    case ActivityType.SetHostEntraDeviceId: {
+      return TAGGED_TEMPLATES.setHostEntraDeviceId(activity);
     }
     case ActivityType.RotatedHostRecoveryLockPassword: {
       return TAGGED_TEMPLATES.rotatedHostRecoveryLockPassword(activity);

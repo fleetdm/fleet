@@ -183,9 +183,34 @@ func (m *microsoftDeviceTest) deviceID(host *fleet.Host) string {
 	return ""
 }
 
+// requireActivity checks the host's last registration activity. replacedID is "" when it replaced no device ID.
+func (m *microsoftDeviceTest) requireActivity(host *fleet.Host, deviceID, replacedID string) {
+	t := m.s.T()
+	h, err := m.s.ds.Host(t.Context(), host.ID)
+	require.NoError(t, err)
+	details := map[string]any{
+		"host_id": h.ID, "host_display_name": h.DisplayName(),
+		"entra_device_id": deviceID, "entra_user_principal_name": "user@example.com",
+	}
+	if replacedID != "" {
+		details["replaced_entra_device_id"] = replacedID
+	}
+	b, err := json.Marshal(details)
+	require.NoError(t, err)
+	id := m.s.lastActivityOfTypeMatches("set_host_entra_device_id", string(b), 0)
+	m.s.lastHostActivityMatches(host.ID, "set_host_entra_device_id", string(b), id)
+	// The end user signed in, not a Fleet user.
+	var fleetInitiated bool
+	mysqltest.ExecAdhocSQL(t, m.s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &fleetInitiated, `SELECT fleet_initiated FROM activity_past WHERE id = ?`, id)
+	})
+	require.True(t, fleetInitiated)
+}
+
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRegistration() {
 	t := s.T()
 	m := s.newMicrosoftDeviceTest()
+	activitiesBefore := s.countActivitiesOfType("set_host_entra_device_id")
 
 	phone := m.newHost("ios", true)
 	tablet := m.newHost("ipados", true)
@@ -214,6 +239,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.Equal(t, "user@example.com", st.UserPrincipalName)
 	require.Nil(t, st.Managed)
 	require.Nil(t, st.Compliant)
+	m.requireActivity(phone, deviceID, "")
 	require.False(t, m.signInRequired(phone))
 	require.Empty(t, m.start(phone).SignInURL)
 
@@ -275,6 +301,8 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, tabletDeviceID)))
 	require.Equal(t, tabletDeviceID, m.deviceID(tablet))
 	require.Equal(t, deviceID, m.deviceID(phone))
+	m.requireActivity(tablet, tabletDeviceID, "")
+	require.Equal(t, activitiesBefore+2, s.countActivitiesOfType("set_host_entra_device_id"), "refused registrations log no activity")
 }
 
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipTwoHosts() {
@@ -332,6 +360,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 
 	// A phone that wasn't wiped keeps its device ID.
 	signInAs(phone, oldID)
+	m.requireActivity(phone, oldID, "")
 	require.False(t, m.signInRequired(phone))
 	require.Equal(t, oldID, m.deviceID(phone))
 
@@ -340,6 +369,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.True(t, m.signInRequired(phone))
 	newID := uuid.NewString()
 	signInAs(phone, newID)
+	m.requireActivity(phone, newID, oldID)
 	require.False(t, m.signInRequired(phone))
 	require.Equal(t, newID, m.deviceID(phone))
 	require.Equal(t, otherID, m.deviceID(other))

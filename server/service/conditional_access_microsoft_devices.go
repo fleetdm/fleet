@@ -301,6 +301,18 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 		return refuse("invalid preferred_username", "host_id", host.ID)
 	}
 
+	// Read before it's overwritten. A host that enrolled again keeps its old ID until this sign-in.
+	var replacedDeviceID string
+	previous, err := svc.ds.LoadHostConditionalAccessStatus(ctx, host.ID)
+	switch {
+	case err == nil:
+		if previous.DeviceID != claims.DeviceID {
+			replacedDeviceID = previous.DeviceID
+		}
+	case !fleet.IsNotFound(err):
+		return "", ctxerr.Wrap(ctx, err, "load host conditional access status")
+	}
+
 	if _, err := svc.ds.CreateHostConditionalAccessStatus(ctx, host.ID, claims.DeviceID, upn, true); err != nil {
 		if _, ok := errors.AsType[*fleet.ConflictError](err); ok {
 			return refuse("Entra device ID belongs to another host", "host_id", host.ID, "entra_device_id", claims.DeviceID)
@@ -312,5 +324,20 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 	}
 	svc.logger.InfoContext(ctx, "registered Entra device ID from the web clip sign-in",
 		"host_id", host.ID, "entra_device_id", claims.DeviceID)
+
+	// The device ID is stored, so the activity is logged even if fleetdm.com disconnects, and a
+	// failure doesn't change the result. The error carries the change to keep a trail of it.
+	ctx = context.WithoutCancel(ctx)
+	if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeSetHostEntraDeviceID{
+		HostID:                 host.ID,
+		HostDisplayName:        host.DisplayName(),
+		EntraDeviceID:          claims.DeviceID,
+		EntraUserPrincipalName: upn,
+		ReplacedEntraDeviceID:  replacedDeviceID,
+	}); err != nil {
+		err = ctxerr.Wrapf(ctx, err, "create activity for host %d entra device id %q, replaced %q", host.ID, claims.DeviceID, replacedDeviceID)
+		svc.logger.ErrorContext(ctx, "finish microsoft device registration", "host_id", host.ID, "err", err)
+		ctxerr.Handle(ctx, err)
+	}
 	return fleet.MicrosoftConditionalAccessRegisterDone, nil
 }
