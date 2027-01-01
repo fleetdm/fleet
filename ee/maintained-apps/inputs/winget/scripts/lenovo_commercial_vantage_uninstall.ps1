@@ -6,6 +6,7 @@
 # gone and exits 1603 only if one is still there when the wait runs out.
 
 $packageName = "E046963F.LenovoSettingsforEnterprise"
+$serviceName = "LenovoVantageService"
 $serviceDisplayName = "Lenovo Vantage Service"
 # Under Fleet's 5-minute script timeout, so a failure exits 1603 instead of being killed.
 $timeoutSeconds = 240
@@ -42,7 +43,7 @@ function Get-ServiceEntry {
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
   ) -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -eq $serviceDisplayName } |
+    Where-Object { $_.DisplayName -eq $serviceDisplayName -and $_.Publisher -like 'Lenovo*' } |
     Select-Object -First 1
 }
 
@@ -86,7 +87,7 @@ try {
     if ($exeArgs) { $startArgs.ArgumentList = $exeArgs }
     $null = Start-Process @startArgs
   } else {
-    Write-Host "$serviceDisplayName isn't installed."
+    Write-Host "$serviceDisplayName has no uninstall entry."
   }
 
   $left = @()
@@ -94,7 +95,9 @@ try {
     try {
       $left = @()
       if (Test-AppPresent) { $left += "Commercial Vantage" }
-      if ((Get-ServiceEntry) -or (Get-Process -Name "VantageServiceUninst" -ErrorAction SilentlyContinue)) { $left += $serviceDisplayName }
+      if ((Get-ServiceEntry) -or
+          (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) -or
+          (Get-Process -Name "VantageServiceUninst" -ErrorAction SilentlyContinue)) { $left += $serviceDisplayName }
       if ($left.Count -eq 0) {
         Write-Host "Commercial Vantage and the $serviceDisplayName are removed."
         Exit 0

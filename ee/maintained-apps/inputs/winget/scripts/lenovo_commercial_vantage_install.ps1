@@ -9,6 +9,9 @@ $serviceName = "LenovoVantageService"
 $taskName = "fleet-install-lenovo-commercial-vantage"
 $installTimeoutSeconds = 2400
 $registerTimeoutSeconds = 120
+# Under Fleet's 1-hour limit with time left for one more user, so cleanup always runs.
+$registerDeadlineSeconds = 3300
+$scriptTimer = [Diagnostics.Stopwatch]::StartNew()
 $repositoryPath = "Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
 $workDir = Join-Path $env:TEMP ("fleet-lcv-" + [guid]::NewGuid().ToString("N"))
 $exitCode = 0
@@ -71,6 +74,17 @@ try {
   $installer = Join-Path $workDir "VantageInstaller.exe"
   if (-not (Test-Path -LiteralPath $installer)) { throw "VantageInstaller.exe not found in the zip." }
 
+  # The version being installed, so an older copy left in place isn't taken for success.
+  $bundle = Get-ChildItem -LiteralPath (Join-Path $workDir "AppPackage") -Filter "*.msixbundle" | Select-Object -First 1
+  if (-not $bundle) { throw "The Commercial Vantage package was not found in the zip." }
+  $archive = [System.IO.Compression.ZipFile]::OpenRead($bundle.FullName)
+  try {
+    $reader = New-Object System.IO.StreamReader($archive.GetEntry("AppxMetadata/AppxBundleManifest.xml").Open())
+    $bundleVersion = [version]([xml]$reader.ReadToEnd()).Bundle.Identity.Version
+  } finally {
+    $archive.Dispose()
+  }
+
   # The arguments are case-sensitive, and the installer exits 0 if it doesn't recognize them.
   $logFile = Join-Path $workDir "fleet-install.log"
   $process = Start-Process -FilePath $installer -ArgumentList "Install -Vantage" `
@@ -82,12 +96,16 @@ try {
   Get-Content -LiteralPath $logFile -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
   if (-not $finished) { throw "The installer did not finish within ${installTimeoutSeconds}s." }
   Write-Host "Install exit code: $($process.ExitCode)"
-  if ($process.ExitCode -ne 0) { throw "The installer failed." }
+  # 3010 = reboot required, 1641 = reboot initiated
+  if ($process.ExitCode -notin @(0, 3010, 1641)) { throw "The installer failed." }
 
   $versions = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
     Where-Object { $_.DisplayName -eq $packageName } |
     ForEach-Object { [version]$_.Version } | Sort-Object -Descending)
   if ($versions.Count -eq 0) { throw "Commercial Vantage isn't provisioned after the install." }
+  if ($versions[0] -lt $bundleVersion) {
+    throw "Commercial Vantage $($versions[0]) is still provisioned instead of $bundleVersion."
+  }
   if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
     throw "The Lenovo Vantage Service isn't installed after the install."
   }
@@ -108,6 +126,9 @@ try {
   if ($users.Count -eq 0) { Write-Host "No user is signed in. Each user gets the app at their next sign-in." }
   foreach ($userAccount in $users) {
     try {
+      if ($scriptTimer.Elapsed.TotalSeconds -gt $registerDeadlineSeconds) {
+        throw "No time left to register Commercial Vantage for '$userAccount'. They get it at their next sign-in."
+      }
       Register-ForUser $userAccount $versions[0]
     } catch {
       Write-Host "Error: $_"

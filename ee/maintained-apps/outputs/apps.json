@@ -5592,7 +5592,7 @@
       "slug": "lenovo-commercial-vantage/windows",
       "platform": "windows",
       "unique_identifier": "Lenovo Commercial Vantage",
-      "description": "Lenovo Commercial Vantage is an app for managing hardware settings and installing driver, BIOS, and firmware updates on Lenovo computers."
+      "description": "Lenovo Commercial Vantage is an app for managing hardware settings and installing driver, BIOS, and firmware updates on Lenovo computers. Installing it removes Lenovo Vantage and Lenovo Settings."
     },
     {
       "name": "Lenovo Dock Manager",
