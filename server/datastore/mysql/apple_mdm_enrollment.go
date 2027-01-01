@@ -1558,6 +1558,11 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 			return ctxerr.Wrap(ctx, err, "resetting one-time enroll secrets")
 		}
 
+		// The same goes for the secret in the web clip's link, and a sign-in started with it.
+		if err := resetEntraSignIn(ctx, tx, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "resetting entra sign-in")
+		}
+
 		// Delete any stored disk encryption keys. This covers cases
 		// where hosts re-enroll without sending a CheckOut message
 		// first, for example:

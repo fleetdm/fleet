@@ -21,7 +21,7 @@ func TestUserProvidedContentRejectsHostSecretPlaceholders(t *testing.T) {
 
 	validators := map[string]func(contents string) error{
 		"apple configuration profile": func(contents string) error {
-			_, err := validateConfigProfileFleetVariables(contents, premium, &fleet.GroupedCertificateAuthorities{})
+			_, err := validateConfigProfileFleetVariables(contents, premium, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
 			return err
 		},
 		"apple declaration": func(contents string) error {

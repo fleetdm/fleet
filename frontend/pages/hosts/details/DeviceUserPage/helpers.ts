@@ -146,6 +146,52 @@ export const clearDeviceSSOAttempt = (deviceAuthToken: string): boolean => {
   }
 };
 
+const ENTRA_SECRET_FRAGMENT = "#entra_sign_in_secret=";
+
+const entraSecretKey = (deviceAuthToken: string) =>
+  `fleet-entra-sign-in-secret:${deviceAuthToken}`;
+
+const parseEntraSignInSecret = (hash: string): string =>
+  hash.startsWith(ENTRA_SECRET_FRAGMENT)
+    ? hash.slice(ENTRA_SECRET_FRAGMENT.length)
+    : "";
+
+/** Remembers the secret in the web clip's link for the tab, since the page can
+ * load again without it after an SSO redirect. Returns whether there was one
+ * and it was stored, so it can be taken out of the URL. */
+export const storeEntraSignInSecret = (
+  deviceAuthToken: string,
+  hash: string
+): boolean => {
+  const secret = parseEntraSignInSecret(hash);
+  if (!secret) {
+    return false;
+  }
+  try {
+    sessionStorage.setItem(entraSecretKey(deviceAuthToken), secret);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Returns the secret the Microsoft sign-in requires, from the URL or the one
+ * remembered for the tab, or an empty string. */
+export const getEntraSignInSecret = (
+  deviceAuthToken: string,
+  hash: string
+): string => {
+  const secret = parseEntraSignInSecret(hash);
+  if (secret) {
+    return secret;
+  }
+  try {
+    return sessionStorage.getItem(entraSecretKey(deviceAuthToken)) ?? "";
+  } catch {
+    return "";
+  }
+};
+
 interface IFleetDesktopSSOResult {
   /** One-time code to trade for the session; absent when sign-in failed. */
   code?: string;

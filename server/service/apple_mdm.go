@@ -91,6 +91,7 @@ var fleetVarsSupportedInAppleConfigProfiles = []fleet.FleetVarName{
 	fleet.FleetVarSCEPRenewalID, fleet.FleetVarCertificateRenewalID,
 	fleet.FleetVarHostUUID, fleet.FleetVarHostPlatform,
 	fleet.FleetVarPSSODeviceRegistrationToken,
+	fleet.FleetVarEntraSignInSecret,
 	fleet.FleetVarConditionalAccessSCEPURL, fleet.FleetVarConditionalAccessSCEPChallenge,
 }
 
@@ -229,7 +230,11 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
 	}
 
-	profileVars, err := validateConfigProfileFleetVariables(expanded, lic, groupedCAs)
+	appConfig, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return nil, nil, "", ctxerr.Wrap(ctx, err, "getting app config")
+	}
+	profileVars, err := validateConfigProfileFleetVariables(expanded, lic, groupedCAs, appConfig)
 	if err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "validating fleet variables")
 	}
@@ -323,7 +328,7 @@ func CheckProfileIsNotSigned(data []byte) error {
 	return nil
 }
 
-func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo, groupedCAs *fleet.GroupedCertificateAuthorities) ([]string, error) {
+func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo, groupedCAs *fleet.GroupedCertificateAuthorities, appConfig *fleet.AppConfig) ([]string, error) {
 	if err := fleet.ValidateNoHostSecretVariables(contents); err != nil {
 		return nil, err
 	}
@@ -355,6 +360,15 @@ func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo
 			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Variable %s requires a Fleet Premium license.", fleet.FleetVarPSSODeviceRegistrationToken.WithPrefix())}
 		}
 		if err := validatePSSORegistrationTokenVariable(contents); err != nil {
+			return nil, err
+		}
+	}
+
+	if slices.Contains(fleetVars, string(fleet.FleetVarEntraSignInSecret)) {
+		if lic == nil || !lic.IsPremium() {
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Variable %s requires a Fleet Premium license.", fleet.FleetVarEntraSignInSecret.WithPrefix())}
+		}
+		if err := validateEntraSignInSecretVariable(contents, appConfig); err != nil {
 			return nil, err
 		}
 	}
@@ -447,6 +461,63 @@ func validatePSSORegistrationTokenVariable(contents string) error {
 		)}
 	}
 	return nil
+}
+
+// validateEntraSignInSecretVariable enforces that $FLEET_VAR_ENTRA_SIGN_IN_SECRET appears only at the end of the URL
+// of a web clip that opens a device page on this Fleet server, so that no other server or payload gets the secret.
+func validateEntraSignInSecretVariable(contents string, appConfig *fleet.AppConfig) error {
+	// Mirrors validatePSSORegistrationTokenVariable.
+	escaped := variables.ProfileDataVariableRegex.ReplaceAllStringFunc(contents, func(match string) string {
+		return base64.StdEncoding.EncodeToString([]byte(match))
+	})
+	var prof struct {
+		PayloadContent []struct {
+			PayloadType string `plist:"PayloadType"`
+			URL         string `plist:"URL"`
+		} `plist:"PayloadContent"`
+	}
+	if err := plist.Unmarshal([]byte(escaped), &prof); err != nil {
+		return &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse web clip payload with Fleet variables: %s", err.Error())}
+	}
+
+	validPlacements := 0
+	for _, p := range prof.PayloadContent {
+		if p.PayloadType == "com.apple.webClip.managed" && isDevicePageURLWithEntraSecret(p.URL, appConfig) {
+			validPlacements++
+		}
+	}
+	if validPlacements != len(fleet.FleetVarEntraSignInSecretRegexp.FindAllString(contents, -1)) {
+		secretVar := fleet.FleetVarEntraSignInSecret.WithPrefix()
+		return &fleet.BadRequestError{Message: fmt.Sprintf(
+			"Variable %s is only allowed at the end of a web clip's URL, and the URL must be on your Fleet server: %s/device/%s/self-service#%s%s",
+			secretVar, strings.TrimRight(appConfig.ServerSettings.ServerURL, "/"), fleet.FleetVarHostUUID.WithPrefix(),
+			fleet.EntraSignInSecretFragment, secretVar,
+		)}
+	}
+	return nil
+}
+
+func isDevicePageURLWithEntraSecret(rawURL string, appConfig *fleet.AppConfig) bool {
+	page, fragment, _ := strings.Cut(rawURL, "#")
+	secret, ok := strings.CutPrefix(fragment, fleet.EntraSignInSecretFragment)
+	if !ok || (secret != fleet.FleetVarEntraSignInSecret.WithPrefix() && secret != fleet.FleetVarEntraSignInSecret.WithBraces()) {
+		return false
+	}
+	u, err := url.Parse(page)
+	if err != nil || u.User != nil {
+		return false
+	}
+	// The URLs a phone can reach this server on.
+	serverURLs := []string{appConfig.ServerSettings.ServerURL, appConfig.MDMUrl()}
+	if browserURL, err := appConfig.FleetDesktopBrowserUrl(); err == nil {
+		serverURLs = append(serverURLs, browserURL.String())
+	}
+	return slices.ContainsFunc(serverURLs, func(serverURL string) bool {
+		server, err := url.Parse(serverURL)
+		return err == nil && server.Host != "" &&
+			u.Scheme == server.Scheme && strings.EqualFold(u.Host, server.Host) &&
+			strings.HasPrefix(u.Path, strings.TrimRight(server.Path, "/")+"/device/")
+	})
 }
 
 // additionalDigiCertValidation checks that Password/ContentType fields match DigiCert Fleet variables exactly,

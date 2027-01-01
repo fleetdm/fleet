@@ -71,6 +71,10 @@ type AppleMobileConditionalAccessHost struct {
 	TargetOSVersion string `db:"target_os_version"`
 }
 
+// EntraSignInSecretFragment precedes the secret in the web clip's URL. Browsers don't send the
+// part after "#" to servers, so the secret stays out of their logs.
+const EntraSignInSecretFragment = "entra_sign_in_secret=" // nolint:gosec // G101: URL fragment name, not a credential
+
 const (
 	// MicrosoftConditionalAccessMaxRegistrationAttempts is how many sign-ins an iOS or
 	// iPadOS host can start from the web clip without a register call within
@@ -93,8 +97,9 @@ type AppleMobileConditionalAccessState struct {
 // MicrosoftConditionalAccessDeviceStatus is what the Self-service web clip of an iOS or
 // iPadOS host gets when the end user selects "Sign in to Microsoft".
 type MicrosoftConditionalAccessDeviceStatus struct {
-	// SignInURL is fleetdm.com's sign-in page. It is empty when no sign-in is required or
-	// the host started too many sign-ins without finishing one.
+	// SignInURL is fleetdm.com's sign-in page. It is empty when no sign-in is required, the
+	// web clip's link doesn't have the host's current secret, or the host started too many
+	// sign-ins without finishing one.
 	SignInURL string `json:"sign_in_url,omitempty"`
 }
 

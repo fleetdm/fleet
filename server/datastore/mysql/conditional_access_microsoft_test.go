@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"AppleMobileDeleteHosts", testAppleMobileConditionalAccessDeleteHosts},
 		{"AppleMobileState", testAppleMobileConditionalAccessState},
 		{"MicrosoftRegistration", testMicrosoftConditionalAccessRegistration},
+		{"EntraSignInSecret", testEntraSignInSecret},
 	}
 
 	for _, c := range cases {
@@ -857,16 +859,82 @@ func testMicrosoftConditionalAccessRegistration(t *testing.T, ds *Datastore) {
 	require.True(t, start("host-c", hash(22), time.Minute))
 	require.EqualValues(t, 1, attempts("host-c"))
 
-	// The rows go with the host and with the integration.
+	// A row goes with its host, and disconnecting the integration resets the others.
 	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
 	require.True(t, start(phone.UUID, hash(30), time.Minute))
 	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
 	_, ok = consume(tenant, hash(30))
 	require.False(t, ok, "host deleted")
-	var n int
-	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
-	require.NotZero(t, n)
+	require.EqualValues(t, 1, attempts("host-c"))
 	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
-	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
-	require.Zero(t, n)
+	require.Zero(t, attempts("host-c"))
+	_, ok = consume(tenant, hash(22))
+	require.False(t, ok, "integration disconnected")
+}
+
+func testEntraSignInSecret(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	// deliver expands the profile the way the phone gets it, and returns the secret in the link.
+	deliver := func(h *fleet.Host) string {
+		doc, err := ds.ExpandHostSecrets(ctx, `<string>https://fleet.example.com/device/x/self-service#entra_sign_in_secret=`+
+			fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret)+`</string>`, h.UUID)
+		require.NoError(t, err)
+		_, secret, ok := strings.Cut(strings.TrimSuffix(doc, "</string>"), "#entra_sign_in_secret=")
+		require.True(t, ok)
+		require.NotContains(t, secret, "FLEET_")
+		return secret
+	}
+	valid := func(h *fleet.Host, secret string) bool {
+		ok, err := ds.VerifyEntraSignInSecret(ctx, h.UUID, secret)
+		require.NoError(t, err)
+		return ok
+	}
+
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	other := newTestHostWithPlatform(t, ds, "other", "ipados", nil)
+	require.False(t, valid(phone, ""), "no secret delivered yet")
+
+	secret, otherSecret := deliver(phone), deliver(other)
+	require.Len(t, secret, 43)
+	require.NotEqual(t, secret, otherSecret)
+	require.True(t, valid(phone, secret))
+	require.False(t, valid(phone, ""))
+	require.False(t, valid(phone, otherSecret))
+	require.False(t, valid(other, secret))
+
+	// Only a hash and an encrypted copy are stored.
+	var stored struct {
+		Hash      []byte `db:"web_clip_secret_hash"`
+		Encrypted []byte `db:"web_clip_secret_encrypted"`
+	}
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &stored,
+		`SELECT web_clip_secret_hash, web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, phone.UUID))
+	require.NotContains(t, string(stored.Hash), secret)
+	require.NotContains(t, string(stored.Encrypted), secret)
+
+	// A resend, a certificate renewal and reconnecting Entra keep it, since the installed web clip still has it.
+	require.Equal(t, secret, deliver(phone))
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, true))
+	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
+	require.True(t, valid(phone, secret))
+	require.Equal(t, secret, deliver(phone))
+
+	// Enrolling again replaces it, and drops a sign-in started with the old one.
+	tokenHash := make([]byte, 32)
+	started, err := ds.StartMicrosoftConditionalAccessRegistration(ctx, phone.UUID, "tenant", tokenHash, time.Minute)
+	require.NoError(t, err)
+	require.True(t, started)
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, false))
+	require.False(t, valid(phone, secret))
+	_, err = ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, "tenant", tokenHash)
+	require.True(t, fleet.IsNotFound(err))
+	newSecret := deliver(phone)
+	require.NotEqual(t, secret, newSecret)
+	require.True(t, valid(phone, newSecret))
+	require.False(t, valid(phone, secret))
+	require.True(t, valid(other, otherSecret))
+
+	// It goes with the host.
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	require.False(t, valid(phone, newSecret))
 }

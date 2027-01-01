@@ -1230,6 +1230,27 @@ func TestPreprocessProfileContentsPSSORegistrationToken(t *testing.T) {
 	})
 }
 
+func TestPreprocessProfileContentsEntraSignInSecret(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	ds := new(mock.Store)
+	targets := map[string]*fleet.CmdTarget{
+		"p1": {CmdUUID: "cmd-1", ProfileIdentifier: "com.example.web-clip", EnrollmentIDs: []string{"host-1", "host-2"}},
+	}
+	profileContents := map[string]mobileconfig.Mobileconfig{
+		"p1": []byte("<string>https://fleet.example.com/device/x#entra_sign_in_secret=" + fleet.FleetVarEntraSignInSecret.WithPrefix() + "</string>"),
+	}
+	err := preprocessProfileContents(t.Context(), &fleet.AppConfig{}, ds, scep.NewSCEPConfigService(logger, nil),
+		digicert.NewService(digicert.WithLogger(logger)), noEJBCAService, logger, targets, profileContents,
+		map[fleet.HostProfileUUID]*fleet.MDMAppleBulkUpsertHostProfilePayload{}, map[string]string{}, &fleet.GroupedCertificateAuthorities{})
+	require.NoError(t, err)
+	// The stored command has the placeholder, and both hosts share it.
+	require.Equal(t, map[string]*fleet.CmdTarget{
+		"p1": {CmdUUID: "cmd-1", ProfileIdentifier: "com.example.web-clip", EnrollmentIDs: []string{"host-1", "host-2"}},
+	}, targets)
+	require.Equal(t, "<string>https://fleet.example.com/device/x#entra_sign_in_secret="+
+		fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret)+"</string>", string(profileContents["p1"]))
+}
+
 func TestPreprocessProfileContentsConditionalAccess(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	appCfg := &fleet.AppConfig{}

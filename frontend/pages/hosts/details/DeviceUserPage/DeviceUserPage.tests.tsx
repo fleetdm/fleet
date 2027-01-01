@@ -2122,26 +2122,88 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
     );
   };
 
-  const renderPage = (platform: HostPlatform, isSignInRequired = true) => {
+  const pageAt = (hash: string) => (
+    <DeviceUserPage
+      router={mockRouter}
+      params={{ device_auth_token: "testToken" }}
+      location={{
+        ...mockLocation,
+        pathname: PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken"),
+        search: "?mobile=1",
+        hash,
+      }}
+    />
+  );
+
+  const renderPage = (
+    platform: HostPlatform,
+    isSignInRequired = true,
+    hash = "#entra_sign_in_secret=s3cret"
+  ) => {
     serveDeviceDetails(platform, isSignInRequired);
     mockServer.use(defaultDeviceCertificatesHandler);
     mockServer.use(emptySetupExperienceHandler);
 
     const render = createCustomRenderer({ withBackendMock: true });
-    return render(
-      <DeviceUserPage
-        router={mockRouter}
-        params={{ device_auth_token: "testToken" }}
-        location={{
-          ...mockLocation,
-          pathname: PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken"),
-        }}
-      />
-    );
+    return render(pageAt(hash));
   };
 
   afterEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("takes the secret out of the URL and still signs in after the page loads again", async () => {
+    const signInStarted = jest.fn();
+    mockServer.use(
+      http.post(
+        baseUrl("/device/:token/conditional_access/microsoft"),
+        async ({ request }) => {
+          signInStarted(await request.json());
+          return HttpResponse.json({ sign_in_url: SIGN_IN_URL });
+        }
+      )
+    );
+
+    const { unmount } = renderPage("ios");
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      `${PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken")}?mobile=1`
+    );
+    unmount();
+
+    renderPage("ios", true, "");
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+    await waitFor(() =>
+      expect(signInStarted).toHaveBeenCalledWith({ secret: "s3cret" })
+    );
+  });
+
+  it("signs in with the new secret when a new link is opened on the same page", async () => {
+    mockServer.use(
+      http.post(
+        baseUrl("/device/:token/conditional_access/microsoft"),
+        async ({ request }) => {
+          const { secret } = (await request.json()) as { secret: string };
+          return HttpResponse.json(
+            secret === "new" ? { sign_in_url: SIGN_IN_URL } : {}
+          );
+        }
+      )
+    );
+
+    const { rerender } = renderPage("ios", true, "#entra_sign_in_secret=old");
+    rerender(pageAt(""));
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(assignLocation).not.toHaveBeenCalled();
+
+    rerender(pageAt("#entra_sign_in_secret=new"));
+    rerender(pageAt(""));
+    await userEvent.click(screen.getByRole("button", PROMPT_BUTTON));
+    await waitFor(() =>
+      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it.each<[HostPlatform, string]>([
@@ -2185,10 +2247,13 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
   it("opens the sign-in URL only when the button is selected", async () => {
     const signInStarted = jest.fn();
     mockServer.use(
-      http.post(baseUrl("/device/:token/conditional_access/microsoft"), () => {
-        signInStarted();
-        return HttpResponse.json({ sign_in_url: SIGN_IN_URL });
-      })
+      http.post(
+        baseUrl("/device/:token/conditional_access/microsoft"),
+        async ({ request }) => {
+          signInStarted(await request.json());
+          return HttpResponse.json({ sign_in_url: SIGN_IN_URL });
+        }
+      )
     );
 
     renderPage("ios");
@@ -2201,6 +2266,7 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
       expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
     );
     expect(signInStarted).toHaveBeenCalledTimes(1);
+    expect(signInStarted).toHaveBeenCalledWith({ secret: "s3cret" });
     expect(replaceLocation).not.toHaveBeenCalled();
   });
 

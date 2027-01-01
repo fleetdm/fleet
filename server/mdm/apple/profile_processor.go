@@ -195,6 +195,20 @@ func preprocessProfileContents(
 			continue
 		}
 
+		// The secret is the host's, but its placeholder is the same for every host, as
+		// for the PSSO device registration token below.
+		if slices.Contains(fleetVars, string(fleet.FleetVarEntraSignInSecret)) {
+			contentsStr = profiles.ReplaceFleetVariableInXML(fleet.FleetVarEntraSignInSecretRegexp, contentsStr,
+				fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret))
+			fleetVars = slices.DeleteFunc(fleetVars, func(v string) bool {
+				return v == string(fleet.FleetVarEntraSignInSecret)
+			})
+			if len(fleetVars) == 0 && !hasHostVitals {
+				profileContents[profUUID] = mobileconfig.Mobileconfig(contentsStr)
+				continue
+			}
+		}
+
 		// The PSSO device registration token is host-independent: it resolves to
 		// the same $FLEET_HOST_SECRET_ placeholder for every host, which is then
 		// expanded into a per-host, Fleet-signed JWT at command-delivery time

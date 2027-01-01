@@ -57,6 +57,11 @@ const (
 	// access SCEP server. It's created for the host the first time the profile is sent and re-sent unchanged until
 	// it's consumed or expires.
 	HostSecretConditionalAccessSCEPChallenge = "CONDITIONAL_ACCESS_SCEP_CHALLENGE" // nolint:gosec // G101: this is a constant identifier, not a credential
+
+	// HostSecretEntraSignInSecret is the host secret type for the secret in the link of an iOS or iPadOS host's
+	// Self-service web clip, which the Microsoft sign-in requires. It's created the first time the profile is
+	// delivered and re-delivered unchanged until the host enrolls again.
+	HostSecretEntraSignInSecret = "ENTRA_SIGN_IN_SECRET" // nolint:gosec // G101: this is a constant identifier, not a credential
 )
 
 // HostSecretPlaceholder returns the placeholder string for a host secret type,

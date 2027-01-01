@@ -4591,6 +4591,8 @@ To develop against these endpoints without fleetdm.com or a Google Workspace, us
 
 Used by the **Self-service** web clip on iOS and iPadOS hosts. The web clip shows a **Sign in to Microsoft** button when [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) returns `microsoft_conditional_access_sign_in_required: true`. Selecting it calls this endpoint and opens `sign_in_url`.
 
+The sign-in requires the secret in the web clip's link, so knowing a host's UUID isn't enough to start one. Fleet fills it in for `$FLEET_VAR_ENTRA_SIGN_IN_SECRET` when it delivers the web clip's profile, whose URL has to be `https://<server URL>/device/$FLEET_VAR_HOST_UUID/self-service#entra_sign_in_secret=$FLEET_VAR_ENTRA_SIGN_IN_SECRET`. The secret stays the same when the profile is resent, and changes when the host enrolls again.
+
 Each call that returns a `sign_in_url` creates a new single-use token, valid for 15 minutes, and counts as a sign-in attempt. Fleet stores only the token's SHA-256 hash. After 3 attempts in 24 hours with no completed sign-in, the response has no `sign_in_url`.
 
 `POST /api/v1/fleet/device/{token}/conditional_access/microsoft`
@@ -4600,6 +4602,7 @@ Each call that returns a `sign_in_url` creates a new single-use token, valid for
 | Name  | Type   | In   | Description                        |
 | ----- | ------ | ---- | ---------------------------------- |
 | token | string | path | The device's authentication token. |
+| secret | string | body | The secret in the web clip's link. |
 
 ##### Default response
 
@@ -4611,7 +4614,7 @@ Each call that returns a `sign_in_url` creates a new single-use token, valid for
 }
 ```
 
-`sign_in_url` is omitted when the host doesn't need to sign in (see `microsoft_conditional_access_sign_in_required`) or has used up its sign-in attempts.
+`sign_in_url` is omitted when the host doesn't need to sign in (see `microsoft_conditional_access_sign_in_required`) or has used up its sign-in attempts. It's also omitted when `secret` is missing or isn't the host's current one. Those calls don't count as attempts, and Fleet logs a warning with the host's ID.
 
 ### Register device with Microsoft conditional access
 
@@ -4650,7 +4653,7 @@ Stores the host's Entra device ID and user principal name. Fleet reports the hos
 `result` tells fleetdm.com which page to show the end user:
 
 - `done`: the host's Entra device ID is stored.
-- `not_allowed`: the token is unknown, used, or expired, the host isn't an enrolled iOS or iPadOS host, the ID token isn't valid for the connected tenant and Fleet's Microsoft app, its `nonce` doesn't match, or the Entra device ID belongs to another host.
+- `not_allowed`: the token is unknown, used, or expired, the host isn't an enrolled iOS or iPadOS host, the host is already registered, the ID token isn't valid for the connected tenant and Fleet's Microsoft app, its `nonce` doesn't match, or the Entra device ID belongs to another host.
 - `error`: Fleet couldn't register the host. The reason is in the server logs.
 
 A wrong or missing secret returns `Status: 401`.

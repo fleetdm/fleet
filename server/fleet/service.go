@@ -1682,8 +1682,9 @@ type Service interface {
 	// of an iOS or iPadOS host shows the "Sign in to Microsoft" prompt. It only reads.
 	MicrosoftConditionalAccessSignInRequired(ctx context.Context, host *Host) (bool, error)
 	// StartMicrosoftConditionalAccessSignIn creates a one-time token for the host and
-	// returns the fleetdm.com sign-in URL that carries it, when a sign-in is required.
-	StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *Host) (*MicrosoftConditionalAccessDeviceStatus, error)
+	// returns the fleetdm.com sign-in URL that carries it, when a sign-in is required and
+	// secret is the one in the host's web clip link.
+	StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *Host, secret string) (*MicrosoftConditionalAccessDeviceStatus, error)
 	// RegisterMicrosoftConditionalAccessDevice stores the Entra device ID and user of the
 	// host a one-time token belongs to, from the ID token fleetdm.com sends after the end
 	// user signed in. secret is fleetdm.com's bearer token.

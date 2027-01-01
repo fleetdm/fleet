@@ -158,6 +158,7 @@ interface IDeviceUserPageProps {
       mobile?: string;
     };
     search?: string;
+    hash?: string;
   };
   router: InjectedRouter;
   params: Params;
@@ -584,6 +585,8 @@ const DeviceUserPage = ({
     isError: isMicrosoftSignInError,
   } = useMicrosoftConditionalAccessSignIn({
     deviceAuthToken,
+    location,
+    router,
     onReturn: refetchDupDetails,
   });
   const showMicrosoftSignInPrompt =

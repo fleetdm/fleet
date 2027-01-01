@@ -957,7 +957,7 @@ type RegisterGoogleConditionalAccessDeviceFunc func(ctx context.Context, secret 
 
 type MicrosoftConditionalAccessSignInRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
 
-type StartMicrosoftConditionalAccessSignInFunc func(ctx context.Context, host *fleet.Host) (*fleet.MicrosoftConditionalAccessDeviceStatus, error)
+type StartMicrosoftConditionalAccessSignInFunc func(ctx context.Context, host *fleet.Host, secret string) (*fleet.MicrosoftConditionalAccessDeviceStatus, error)
 
 type RegisterMicrosoftConditionalAccessDeviceFunc func(ctx context.Context, secret string, reg fleet.MicrosoftConditionalAccessRegistration) (fleet.MicrosoftConditionalAccessRegisterResult, error)
 
@@ -5811,11 +5811,11 @@ func (s *Service) MicrosoftConditionalAccessSignInRequired(ctx context.Context, 
 	return s.MicrosoftConditionalAccessSignInRequiredFunc(ctx, host)
 }
 
-func (s *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {
+func (s *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host, secret string) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {
 	s.mu.Lock()
 	s.StartMicrosoftConditionalAccessSignInFuncInvoked = true
 	s.mu.Unlock()
-	return s.StartMicrosoftConditionalAccessSignInFunc(ctx, host)
+	return s.StartMicrosoftConditionalAccessSignInFunc(ctx, host, secret)
 }
 
 func (s *Service) RegisterMicrosoftConditionalAccessDevice(ctx context.Context, secret string, reg fleet.MicrosoftConditionalAccessRegistration) (fleet.MicrosoftConditionalAccessRegisterResult, error) {

@@ -97,9 +97,22 @@ func (m *microsoftDeviceTest) signInRequired(host *fleet.Host) bool {
 	return resp.MicrosoftConditionalAccessSignInRequired
 }
 
+// secret returns the secret in the host's web clip link, as the delivery of its profile fills it in.
+func (m *microsoftDeviceTest) secret(host *fleet.Host) string {
+	secret, err := m.s.ds.ExpandHostSecrets(m.s.T().Context(), fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret), host.UUID)
+	require.NoError(m.s.T(), err)
+	return secret
+}
+
 func (m *microsoftDeviceTest) start(host *fleet.Host) fleet.MicrosoftConditionalAccessDeviceStatus {
+	return m.startWithSecret(host, m.secret(host))
+}
+
+func (m *microsoftDeviceTest) startWithSecret(host *fleet.Host, secret string) fleet.MicrosoftConditionalAccessDeviceStatus {
+	body, err := json.Marshal(map[string]string{"secret": secret})
+	require.NoError(m.s.T(), err)
 	var resp fleet.MicrosoftConditionalAccessDeviceStatus
-	res := m.s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+deviceToken(host)+"/conditional_access/microsoft", nil, http.StatusOK)
+	res := m.s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+deviceToken(host)+"/conditional_access/microsoft", body, http.StatusOK)
 	require.NoError(m.s.T(), json.NewDecoder(res.Body).Decode(&resp))
 	return resp
 }
@@ -330,6 +343,47 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.False(t, m.signInRequired(phone))
 	require.Equal(t, newID, m.deviceID(phone))
 	require.Equal(t, otherID, m.deviceID(other))
+}
+
+// Knowing a host's UUID isn't enough to sign in for it, or to use up its attempts.
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipSecret() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	phone, other := m.newHost("ios", true), m.newHost("ipados", true)
+
+	// The profile on the phone doesn't have the secret yet.
+	require.True(t, m.signInRequired(phone))
+	require.Empty(t, m.startWithSecret(phone, "").SignInURL)
+
+	secret, otherSecret := m.secret(phone), m.secret(other)
+	for range fleet.MicrosoftConditionalAccessMaxRegistrationAttempts + 1 {
+		require.Empty(t, m.startWithSecret(phone, "").SignInURL)
+		require.Empty(t, m.startWithSecret(phone, "wrong").SignInURL)
+		require.Empty(t, m.startWithSecret(phone, otherSecret).SignInURL)
+	}
+	st := m.startWithSecret(phone, secret)
+	require.NotEmpty(t, st.SignInURL)
+	require.NotContains(t, st.SignInURL, secret)
+
+	// After enrolling again only the new secret works.
+	require.NoError(t, s.ds.MDMResetEnrollment(t.Context(), phone.UUID, false))
+	require.Empty(t, m.startWithSecret(phone, secret).SignInURL)
+	require.NotEmpty(t, m.start(phone).SignInURL)
+	require.NotEmpty(t, m.startWithSecret(other, otherSecret).SignInURL)
+}
+
+// A sign-in that was still open when the host registered can't replace the registration.
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipAlreadyRegistered() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	phone := m.newHost("ios", true)
+
+	regToken := m.signIn(phone)
+	deviceID := uuid.NewString()
+	_, err := s.ds.CreateHostConditionalAccessStatus(t.Context(), phone.ID, deviceID, "user@example.com", true)
+	require.NoError(t, err)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+	require.Equal(t, deviceID, m.deviceID(phone))
 }
 
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRetryCap() {

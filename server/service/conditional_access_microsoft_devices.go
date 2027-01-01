@@ -74,6 +74,8 @@ func (svc *Service) MicrosoftConditionalAccessSignInRequired(ctx context.Context
 
 type startDeviceMicrosoftConditionalAccessSignInRequest struct {
 	Token string `url:"token"`
+	// Secret is the one in the web clip's link.
+	Secret string `json:"secret"`
 }
 
 func (r *startDeviceMicrosoftConditionalAccessSignInRequest) deviceAuthToken() string {
@@ -87,20 +89,21 @@ type startDeviceMicrosoftConditionalAccessSignInResponse struct {
 
 func (r startDeviceMicrosoftConditionalAccessSignInResponse) Error() error { return r.Err }
 
-func startDeviceMicrosoftConditionalAccessSignInEndpoint(ctx context.Context, _ any, svc fleet.Service) (fleet.Errorer, error) {
+func startDeviceMicrosoftConditionalAccessSignInEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	host, ok := hostctx.FromContext(ctx)
 	if !ok {
 		err := ctxerr.Wrap(ctx, fleet.NewAuthRequiredError("internal error: missing host from request context"))
 		return startDeviceMicrosoftConditionalAccessSignInResponse{Err: err}, nil
 	}
-	status, err := svc.StartMicrosoftConditionalAccessSignIn(ctx, host)
+	req := request.(*startDeviceMicrosoftConditionalAccessSignInRequest)
+	status, err := svc.StartMicrosoftConditionalAccessSignIn(ctx, host, req.Secret)
 	if err != nil {
 		return startDeviceMicrosoftConditionalAccessSignInResponse{Err: err}, nil
 	}
 	return startDeviceMicrosoftConditionalAccessSignInResponse{MicrosoftConditionalAccessDeviceStatus: status}, nil
 }
 
-func (svc *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {
+func (svc *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host, secret string) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {
 	// skipauth: The host is authenticated by its device token or UUID.
 	svc.authz.SkipAuthorization(ctx)
 
@@ -110,6 +113,17 @@ func (svc *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, h
 	integration, err := svc.microsoftConditionalAccessSignInRequired(ctx, host)
 	if err != nil || integration == nil {
 		return status, err
+	}
+	// Checked before the attempt is counted, so that someone who only knows the host's UUID
+	// can't use up its attempts.
+	validSecret, err := svc.ds.VerifyEntraSignInSecret(ctx, host.UUID, secret)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "verify entra sign-in secret")
+	}
+	if !validSecret {
+		// Nothing else tells an admin that the web clip's profile has to be fixed or resent.
+		svc.logger.WarnContext(ctx, "microsoft conditional access sign-in refused: web clip link has a missing or old secret", "host_id", host.ID)
+		return status, nil
 	}
 
 	regToken, tokenHash, err := newMicrosoftRegistrationToken()
@@ -126,8 +140,7 @@ func (svc *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, h
 		return nil, ctxerr.Wrap(ctx, err, "start microsoft conditional access registration")
 	}
 	if !started {
-		// Anyone who knows the host's UUID can use up its attempts, and nothing else tells
-		// an admin why the host can't sign in.
+		// Nothing else tells an admin why the host can't sign in.
 		svc.logger.WarnContext(ctx, "microsoft conditional access sign-in blocked by the retry cap", "host_id", host.ID)
 		return status, nil
 	}
@@ -264,6 +277,9 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 	}
 	if !state.Enrolled {
 		return refuse("host not enrolled", "host_id", host.ID)
+	}
+	if state.Registered {
+		return refuse("host already registered", "host_id", host.ID)
 	}
 
 	clientID := svc.config.MicrosoftCompliancePartner.ClientID

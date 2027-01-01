@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"strings"
@@ -128,8 +129,9 @@ func (ds *Datastore) ConditionalAccessMicrosoftDelete(ctx context.Context) error
 		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_compliance_partner_host_statuses;`); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting microsoft_compliance_partner_host_statuses")
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_conditional_access_registrations;`); err != nil {
-			return ctxerr.Wrap(ctx, err, "deleting microsoft_conditional_access_registrations")
+		// The rows stay for their web clip secret: the installed web clips still have it if Entra is connected again.
+		if _, err := tx.ExecContext(ctx, `UPDATE microsoft_conditional_access_registrations SET `+resetMicrosoftRegistrationColumns); err != nil {
+			return ctxerr.Wrap(ctx, err, "resetting microsoft_conditional_access_registrations")
 		}
 		return nil
 	})
@@ -350,6 +352,62 @@ func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, h
 		return nil, ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
 	}
 	return &state, nil
+}
+
+// findOrCreateEntraSignInSecret returns the secret in the host's web clip link. It stays the same
+// until resetEntraSignIn, since a profile already on the host keeps the one it was delivered with.
+func (ds *Datastore) findOrCreateEntraSignInSecret(ctx context.Context, hostUUID string) (string, error) {
+	newSecret, err := fleet.GenerateRandom32ByteEntropyURLSafeToken()
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "generate entra sign-in secret")
+	}
+	newEncrypted, err := fleetcrypto.Encrypt(newSecret, ds.serverPrivateKey)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "encrypt entra sign-in secret")
+	}
+	var encrypted []byte
+	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Inserted before it's read, so that concurrent deliveries get the same secret.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO microsoft_conditional_access_registrations (host_uuid, web_clip_secret_hash, web_clip_secret_encrypted) VALUES (?, ?, ?)
+			ON DUPLICATE KEY UPDATE
+				web_clip_secret_hash = COALESCE(web_clip_secret_hash, VALUES(web_clip_secret_hash)),
+				web_clip_secret_encrypted = COALESCE(web_clip_secret_encrypted, VALUES(web_clip_secret_encrypted))`,
+			hostUUID, fleetcrypto.HashToken(string(newSecret)), newEncrypted); err != nil {
+			return ctxerr.Wrap(ctx, err, "insert entra sign-in secret")
+		}
+		err := sqlx.GetContext(ctx, tx, &encrypted,
+			`SELECT web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ? FOR UPDATE`, hostUUID)
+		return ctxerr.Wrap(ctx, err, "get entra sign-in secret")
+	})
+	if err != nil {
+		return "", err
+	}
+	secret, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "decrypt entra sign-in secret")
+	}
+	return string(secret), nil
+}
+
+func (ds *Datastore) VerifyEntraSignInSecret(ctx context.Context, hostUUID, secret string) (bool, error) {
+	var hash []byte
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &hash,
+		`SELECT web_clip_secret_hash FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, hostUUID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, ctxerr.Wrap(ctx, err, "get entra sign-in secret hash")
+	}
+	return subtle.ConstantTimeCompare(hash, fleetcrypto.HashToken(secret)) == 1, nil
+}
+
+// resetEntraSignIn makes the host's web clip link, and a sign-in started from it, unusable. The
+// next delivery of the profile creates a new secret.
+func resetEntraSignIn(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, hostUUID)
+	return ctxerr.Wrap(ctx, err, "delete microsoft conditional access registration")
 }
 
 const resetMicrosoftRegistrationColumns = `registration_token_hash = NULL, registration_token_expires_at = NULL,

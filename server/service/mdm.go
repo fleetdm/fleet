@@ -3284,7 +3284,7 @@ func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *
 
 	profileVarsByProfIdentifier := make(map[string][]string)
 	for _, p := range appleProfiles {
-		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, casFor(string(p.Mobileconfig)))
+		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, casFor(string(p.Mobileconfig)), appConfig)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating config profile Fleet variables")
 		}

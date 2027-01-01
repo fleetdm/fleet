@@ -112,6 +112,11 @@ const (
 	// the /commands endpoint).
 	FleetVarPSSODeviceRegistrationToken FleetVarName = "PSSO_DEVICE_REGISTRATION_TOKEN" // nolint:gosec // G101: variable name, not a credential
 
+	// FleetVarEntraSignInSecret goes at the end of the Self-service web clip's URL, after EntraSignInSecretFragment.
+	// It's filled in like FleetVarPSSODeviceRegistrationToken, and proves that the page was opened from the link on the
+	// host and not by someone who only knows its UUID.
+	FleetVarEntraSignInSecret FleetVarName = "ENTRA_SIGN_IN_SECRET" // nolint:gosec // G101: variable name, not a credential
+
 	// FleetVarSilentMigrationSCEPChallenge marks the SCEP challenge in the FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE
 	// env profile. It's replaced with the SCEP challenge host secret when renewals are sent, and is deliberately
 	// absent from the variables allowed in configuration profiles, so uploads can't get an enrollment challenge.
@@ -197,7 +202,9 @@ var (
 	FleetVarHostPlatformRegexp                = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostPlatform))
 	FleetVarSCEPWindowsCertificateIDRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarSCEPWindowsCertificateID))
 	FleetVarPSSODeviceRegistrationTokenRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarPSSODeviceRegistrationToken))
-	FleetVarConditionalAccessSCEPURLRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPURL))
+	// nolint:gosec // G101: variable name, not a credential
+	FleetVarEntraSignInSecretRegexp        = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarEntraSignInSecret))
+	FleetVarConditionalAccessSCEPURLRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPURL))
 	// nolint:gosec // G101: variable name, not a credential
 	FleetVarConditionalAccessSCEPChallengeRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPChallenge))
 
