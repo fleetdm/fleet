@@ -34,7 +34,8 @@ function Remove-Folder($path) {
   while (Test-Path $path) {
     # rmdir is much faster than Remove-Item here, and \\?\ allows long paths.
     & cmd.exe /c rmdir /s /q "\\?\$path"
-    if (-not (Test-Path $path) -or $stopwatch.Elapsed.TotalSeconds -ge 60) { return }
+    if (-not (Test-Path $path)) { return }
+    if ($stopwatch.Elapsed.TotalSeconds -ge 60) { throw "Could not remove $path" }
     Start-Sleep -Seconds 2
   }
 }
@@ -57,7 +58,6 @@ function Get-SavedVersion {
 function Restore-Previous {
   Stop-Spyder
   Remove-Folder $installDir
-  if (Test-Path $installDir) { throw "Could not remove $installDir" }
 
   # Set the version before moving, so stopping in between leaves a copy to restore.
   Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value (Get-SavedVersion) -ErrorAction Stop
@@ -102,8 +102,13 @@ $succeeded = $successCodes -contains $exitCode
 
 if (Test-Path $previousDir) {
   if ($succeeded) {
-    Move-Folder $previousDir $discardedDir
-    Remove-Folder $discardedDir
+    # The new version is installed, so a failed cleanup is left for the next run.
+    try {
+      Move-Folder $previousDir $discardedDir
+      Remove-Folder $discardedDir
+    } catch {
+      Write-Host "Could not remove the previous version: $_"
+    }
   } else {
     Write-Host "Restoring Spyder $($previous.DisplayVersion)."
     Restore-Previous

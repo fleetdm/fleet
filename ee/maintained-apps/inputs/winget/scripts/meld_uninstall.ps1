@@ -64,6 +64,14 @@ try {
             # Updating from 3.24.0 can leave its entry behind in the 32-bit registry
             # view, pointing to an uninstaller that is already gone.
             if (-not (Test-Path -LiteralPath $uninstaller)) {
+                # An uninstaller that just ran can still be deleting files.
+                $appExe = Join-Path (Split-Path $uninstaller) 'meld.exe'
+                for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $appExe); $i++) { Start-Sleep -Seconds 5 }
+                if (Test-Path -LiteralPath $appExe) {
+                    Write-Host "Meld is still installed, but its uninstaller is missing: $uninstaller"
+                    Exit 1
+                }
+
                 Write-Host "Removing the leftover entry for version $($entry.DisplayVersion)."
                 Remove-Item -Path $entry.PSPath -Recurse -Force -ErrorAction Stop
                 continue

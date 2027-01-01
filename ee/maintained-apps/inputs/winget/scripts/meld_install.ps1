@@ -33,10 +33,11 @@ function Get-NewEntries {
 # 64-bit one, so updating leaves the old version listed. Both entries point to
 # the same uninstaller.
 function Remove-StaleEntries {
-    $current = Get-AppEntries |
+    $entries = @(Get-AppEntries)
+    $current = $entries |
         Sort-Object { $previousEntries -notcontains "$($_.PSPath)|$($_.DisplayVersion)" }, { [version]$_.DisplayVersion } -Descending |
         Select-Object -First 1
-    Get-AppEntries |
+    $entries |
         Where-Object { $_.PSPath -ne $current.PSPath -and $_.UninstallString -eq $current.UninstallString } |
         ForEach-Object {
             Write-Host "Removing the leftover entry for version $($_.DisplayVersion)."
