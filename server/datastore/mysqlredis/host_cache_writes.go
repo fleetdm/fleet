@@ -54,6 +54,27 @@ func (d *Datastore) UpdateHostOsqueryIntervals(ctx context.Context, hostID uint,
 	return nil
 }
 
+// RecordLabelQueryExecutions invalidates the cached label_updated_at so the
+// next check-in doesn't request label queries again before they're due.
+func (d *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) error {
+	if err := d.Datastore.RecordLabelQueryExecutions(ctx, host, results, updated, deferredSaveHost); err != nil {
+		return err
+	}
+	d.hostCacheDeleteByID(ctx, host.ID, "update")
+	return nil
+}
+
+// RecordLabelQueryExecutionsWithChanges is used by the ETag wrapper.
+// A successful write advances label_updated_at even if membership is unchanged.
+func (d *Datastore) RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) (bool, error) {
+	changed, err := d.Datastore.RecordLabelQueryExecutionsWithChanges(ctx, host, results, updated, deferredSaveHost)
+	if err != nil {
+		return changed, err
+	}
+	d.hostCacheDeleteByID(ctx, host.ID, "update")
+	return changed, nil
+}
+
 // UpdateHostRefetchRequested invalidates by host ID after the inner write.
 // Affected field: refetch_requested. Staleness would cause admin-triggered
 // refetches to be delayed by up to TTL; invalidation keeps that latency low.

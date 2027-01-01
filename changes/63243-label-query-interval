@@ -1,0 +1,1 @@
+- Fixed an issue where Fleet sent label queries on every check-in when the label update interval was shorter than the host cache lifetime.

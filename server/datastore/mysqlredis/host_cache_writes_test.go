@@ -127,6 +127,32 @@ func TestWritePathInvalidation(t *testing.T) {
 				invoked: func(ds *mock.Store) bool { return ds.UpdateHostOsqueryIntervalsFuncInvoked },
 			},
 			{
+				name: "RecordLabelQueryExecutions",
+				id:   13,
+				setupMock: func(ds *mock.Store) {
+					ds.RecordLabelQueryExecutionsFunc = func(context.Context, *fleet.Host, map[uint]*bool, time.Time, bool) error { return nil }
+				},
+				invoke: func(ctx context.Context, d *Datastore, id uint, _ string) error {
+					return d.RecordLabelQueryExecutions(ctx, &fleet.Host{ID: id}, nil, time.Now(), false)
+				},
+				invoked: func(ds *mock.Store) bool { return ds.RecordLabelQueryExecutionsFuncInvoked },
+			},
+			{
+				name: "RecordLabelQueryExecutionsWithChanges",
+				id:   14,
+				setupMock: func(ds *mock.Store) {
+					ds.RecordLabelQueryExecutionsWithChangesFunc = func(context.Context, *fleet.Host, map[uint]*bool, time.Time, bool) (bool, error) {
+						// The timestamp advances even when label membership doesn't change.
+						return false, nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, id uint, _ string) error {
+					_, err := d.RecordLabelQueryExecutionsWithChanges(ctx, &fleet.Host{ID: id}, nil, time.Now(), true)
+					return err
+				},
+				invoked: func(ds *mock.Store) bool { return ds.RecordLabelQueryExecutionsWithChangesFuncInvoked },
+			},
+			{
 				name: "UpdateHostRefetchRequested",
 				id:   4,
 				setupMock: func(ds *mock.Store) {
