@@ -393,8 +393,11 @@
       width: 100%;
       [purpose='accordion-body'] {
         [purpose='accordion-header'] {
+          .btn-reset();
+          width: 100%;
+          padding: 0;
+          text-align: left;
           color: @core-fleet-black;
-          cursor: pointer;
           display: flex;
           flex-direction: row;
           justify-content: space-between;
@@ -414,6 +417,11 @@
             span {
               transform: rotate(0deg);
             }
+          }
+          // .btn-reset() removes the outline, so keyboard users need one back.
+          &:focus-visible {
+            outline: 2px solid @core-fleet-black-75;
+            outline-offset: 4px;
           }
         }
         [purpose='accordion-item'] {
