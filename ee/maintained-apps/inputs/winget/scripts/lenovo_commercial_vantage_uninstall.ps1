@@ -91,7 +91,7 @@ try {
   }
 
   $left = @()
-  do {
+  while ($true) {
     try {
       $left = @()
       if (Test-AppPresent) { $left += "Commercial Vantage" }
@@ -106,8 +106,9 @@ try {
       $left = @("unknown")
       Write-Host "Checking what's left failed, retrying: $($_.Exception.Message)"
     }
+    if ($timer.Elapsed.TotalSeconds -ge $timeoutSeconds) { break }
     Start-Sleep -Seconds 5
-  } while ($timer.Elapsed.TotalSeconds -lt $timeoutSeconds)
+  }
 
   Write-Host "Still present after ${timeoutSeconds}s: $($left -join ', ')"
   Exit 1603
