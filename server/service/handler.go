@@ -1148,8 +1148,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		POST("/api/_version_/fleet/google_conditional_access/register", registerGoogleConditionalAccessDeviceEndpoint, registerGoogleConditionalAccessDeviceRequest{})
 
 	// Called by fleetdm.com with this server's secret after an end user signs in to Microsoft from the web clip.
+	// The limit runs before the secret is checked, so it's per client to keep others from using up fleetdm.com's quota.
 	ne.WithCustomMiddleware(limiter.Limit("microsoft_conditional_access_register",
-		throttled.RateQuota{MaxRate: throttled.PerMin(600), MaxBurst: 100})).
+		throttled.RateQuota{MaxRate: throttled.PerMin(600), MaxBurst: 100}, ratelimit.PerClientIP())).
 		POST("/api/_version_/fleet/microsoft_conditional_access/register", registerMicrosoftConditionalAccessDeviceEndpoint, registerMicrosoftConditionalAccessDeviceRequest{})
 
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
