@@ -73,6 +73,9 @@ module.exports = {
         || parsedFleetInstanceUrl.protocol !== 'https:'
         || parsedFleetInstanceUrl.username || parsedFleetInstanceUrl.password
         || /[?#\\\s]/.test(informationAboutThisTenant.fleetInstanceUrl)
+        // The request below parses its URL another way and ends the hostname at characters like ";".
+        || !/^[a-z0-9._-]+$/i.test(parsedFleetInstanceUrl.hostname)
+        || parsedFleetInstanceUrl.hostname.endsWith('.')
         || !parsedFleetInstanceUrl.hostname.includes('.')
         || parsedFleetInstanceUrl.hostname.endsWith('.localhost')
         || require('node:net').isIP(parsedFleetInstanceUrl.hostname) !== 0
