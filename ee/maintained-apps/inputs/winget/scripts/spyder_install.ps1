@@ -15,9 +15,28 @@ $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Spyde
 $previousDir = "${env:ProgramFiles}\spyder-6.previous"
 $discardedDir = "${env:ProgramFiles}\spyder-6.discarded"
 
+# The installer overwrites DisplayVersion but not this value, so an interrupted
+# run can still tell which version it moved aside.
+$savedVersionName = 'FleetPreviousVersion'
+
+# 3010 = reboot required, 1641 = reboot initiated
+$successCodes = @(0, 3010, 1641)
+
+function Stop-Spyder {
+  Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path -like "$installDir\*" } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 function Remove-Folder($path) {
-  # rmdir is much faster than Remove-Item here, and \\?\ allows long paths.
-  if (Test-Path $path) { & cmd.exe /c rmdir /s /q "\\?\$path" }
+  # Deleting fails while a closing process still holds a file, so retry for a while.
+  $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+  while (Test-Path $path) {
+    # rmdir is much faster than Remove-Item here, and \\?\ allows long paths.
+    & cmd.exe /c rmdir /s /q "\\?\$path"
+    if (-not (Test-Path $path) -or $stopwatch.Elapsed.TotalSeconds -ge 60) { return }
+    Start-Sleep -Seconds 2
+  }
 }
 
 function Move-Folder($from, $to) {
@@ -31,8 +50,17 @@ function Move-Folder($from, $to) {
   }
 }
 
+function Get-SavedVersion {
+  (Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue).$savedVersionName
+}
+
 function Restore-Previous {
+  Stop-Spyder
   Remove-Folder $installDir
+  if (Test-Path $installDir) { throw "Could not remove $installDir" }
+
+  # Set the version before moving, so stopping in between leaves a copy to restore.
+  Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value (Get-SavedVersion) -ErrorAction Stop
   Move-Folder $previousDir $installDir
 }
 
@@ -45,17 +73,19 @@ if (-not (Test-Path $exeFilePath)) {
 
 # Finish what an interrupted run left behind.
 Remove-Folder $discardedDir
-if (Test-Path $previousDir) { Restore-Previous }
+if (Test-Path $previousDir) {
+  # Without a saved version, Spyder was uninstalled after the interrupted run.
+  if (Get-SavedVersion) { Restore-Previous } else { Remove-Folder $previousDir }
+}
 
 $previous = Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue |
   Where-Object { $_.UninstallString -like "*$installDir\*" }
 
 if ($previous -and (Test-Path $installDir)) {
-  Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path -like "$installDir\*" } |
-    Stop-Process -Force -ErrorAction SilentlyContinue
+  Stop-Spyder
 
   Write-Host "Moving Spyder $($previous.DisplayVersion) aside."
+  Set-ItemProperty -Path $uninstallKey -Name $savedVersionName -Value $previous.DisplayVersion -ErrorAction Stop
   Move-Folder $installDir $previousDir
 }
 
@@ -68,17 +98,20 @@ try {
   $exitCode = 1
 }
 
+$succeeded = $successCodes -contains $exitCode
+
 if (Test-Path $previousDir) {
-  if ($exitCode -eq 0) {
+  if ($succeeded) {
     Move-Folder $previousDir $discardedDir
     Remove-Folder $discardedDir
   } else {
     Write-Host "Restoring Spyder $($previous.DisplayVersion)."
     Restore-Previous
-    Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value $previous.DisplayVersion
   }
+  Remove-ItemProperty -Path $uninstallKey -Name $savedVersionName -ErrorAction SilentlyContinue
 }
 
+if ($succeeded) { Exit 0 }
 Exit $exitCode
 
 } catch {

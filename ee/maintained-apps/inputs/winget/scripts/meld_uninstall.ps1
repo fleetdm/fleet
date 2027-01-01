@@ -63,7 +63,7 @@ try {
 
             # Updating from 3.24.0 can leave its entry behind in the 32-bit registry
             # view, pointing to an uninstaller that is already gone.
-            if (-not (Test-Path $uninstaller)) {
+            if (-not (Test-Path -LiteralPath $uninstaller)) {
                 Write-Host "Removing the leftover entry for version $($entry.DisplayVersion)."
                 Remove-Item -Path $entry.PSPath -Recurse -Force -ErrorAction Stop
                 continue
@@ -87,9 +87,9 @@ try {
         # A leftover entry stays, but its uninstaller doesn't.
         while ((Test-Path $entry.PSPath) -and ((Get-RemainingMs) -gt 0)) {
             Start-Sleep -Seconds 5
-            if ($uninstaller -and -not (Test-Path $uninstaller)) { break }
+            if ($uninstaller -and -not (Test-Path -LiteralPath $uninstaller)) { break }
         }
-        if ((Test-Path $entry.PSPath) -and (-not $uninstaller -or (Test-Path $uninstaller))) {
+        if ((Test-Path $entry.PSPath) -and (-not $uninstaller -or (Test-Path -LiteralPath $uninstaller))) {
             Write-Host "'$($entry.DisplayName)' is still registered after ${removalTimeoutSeconds}s."
             Exit 1
         }

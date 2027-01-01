@@ -26,13 +26,13 @@ if (-not (Test-Path $env:INSTALLER_PATH)) {
 
 foreach ($key in $exeInstallKeys) {
   $entry = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
-  if (-not $entry -or $entry.UninstallString -notmatch '^\s*"?([^"]+?\.exe)') { continue }
+  if (-not $entry -or $entry.UninstallString -notmatch '^\s*"?([^"]+\.exe)') { continue }
   $uninstaller = $Matches[1]
 
-  if (Test-Path $uninstaller) {
-    $installDir = Split-Path $uninstaller
+  if (Test-Path -LiteralPath $uninstaller) {
+    $installDir = Split-Path -LiteralPath $uninstaller
     Get-Process -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -and $_.Path -like "$installDir\*" } |
+      Where-Object { $_.Path -and $_.Path.StartsWith("$installDir\", [StringComparison]::OrdinalIgnoreCase) } |
       Stop-Process -Force -ErrorAction SilentlyContinue
 
     # With _?= the uninstaller runs in place, so -Wait covers the whole removal.
@@ -40,10 +40,10 @@ foreach ($key in $exeInstallKeys) {
     Write-Host "Removing Inkscape $($entry.DisplayVersion), installed from the .exe installer."
     $process = Start-Process $uninstaller -ArgumentList "/S _?=$installDir" -PassThru -Wait
     Write-Host "Uninstall exit code: $($process.ExitCode)"
-    if ($process.ExitCode -ne 0) { Exit $process.ExitCode }
+    if ($successCodes -notcontains $process.ExitCode) { Exit $process.ExitCode }
 
     # An uninstaller that runs in place can't delete itself.
-    Remove-Item $uninstaller -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $uninstaller -Force -ErrorAction SilentlyContinue
   }
 
   if (Test-Path $key) { Remove-Item $key -Recurse -Force -ErrorAction Stop }
