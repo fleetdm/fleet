@@ -118,5 +118,5 @@ This is a [known bug](https://github.com/fleetdm/fleet/issues/60754). Don't rely
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="2026-12-31">
+<meta name="publishedOn" value="2027-01-01">
 <meta name="description" value="Review the commands AI coding agents ran and the files they touched on a host, and limit or turn off what Fleet collects.">
