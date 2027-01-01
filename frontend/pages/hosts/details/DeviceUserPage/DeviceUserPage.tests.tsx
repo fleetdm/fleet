@@ -2378,3 +2378,62 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
     );
   });
 });
+
+describe("Device User Page - Microsoft conditional access non-compliant banner", () => {
+  const renderPage = (platform: HostPlatform, isNonCompliant: boolean) => {
+    const host = createMockHost() as IHostDevice;
+    host.platform = platform;
+    mockServer.use(
+      customDeviceHandler({
+        host,
+        self_service: true,
+        microsoft_conditional_access_non_compliant: isNonCompliant,
+      })
+    );
+    mockServer.use(defaultDeviceCertificatesHandler);
+    mockServer.use(emptySetupExperienceHandler);
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    return render(
+      <DeviceUserPage
+        router={mockRouter}
+        params={{ device_auth_token: "testToken" }}
+        location={{
+          ...mockLocation,
+          pathname: PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken"),
+        }}
+      />
+    );
+  };
+
+  it.each<[HostPlatform, string]>([
+    ["ios", "iPhone"],
+    ["ipados", "iPad"],
+  ])(
+    "tells the end user of an %s host why work apps are blocked",
+    async (platform, deviceName) => {
+      renderPage(platform, true);
+
+      expect(
+        await screen.findByText(
+          `This ${deviceName} can't access work apps because it doesn't meet your organization's requirements.`
+        )
+      ).toBeInTheDocument();
+      const link = screen.getByRole("link", { name: /Learn how to fix it/ });
+      expect(link).toHaveAttribute(
+        "href",
+        "https://fleetdm.com/learn-more-about/entra-conditional-access-ios-blocked"
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+  );
+
+  it("doesn't show the banner when the host isn't reported as non-compliant", async () => {
+    const { container } = renderPage("ios", false);
+
+    await waitFor(() => {
+      expect(container.querySelector(".device-user-mobile")).not.toBeNull();
+    });
+    expect(screen.queryByText(/can't access work apps/)).toBeNull();
+  });
+});

@@ -731,6 +731,16 @@ func testAppleMobileConditionalAccessState(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 1 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
 
+	// Only a non-compliant report counts, and only for the current registration.
+	reported := func(compliant bool) {
+		_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE microsoft_compliance_partner_host_statuses SET compliant = ? WHERE host_id = ?", compliant, phone.ID)
+		require.NoError(t, err)
+	}
+	reported(true)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+	reported(false)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true, NonCompliant: true}, state(phone))
+
 	// A certificate renewal keeps the registration current.
 	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE microsoft_compliance_partner_host_statuses
 		SET created_at = NOW(6) - INTERVAL 1 HOUR WHERE host_id = ?`, phone.ID)
@@ -738,7 +748,7 @@ func testAppleMobileConditionalAccessState(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = NOW() - INTERVAL 2 HOUR WHERE id = ?", phone.ID)
 	require.NoError(t, err)
 	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, true))
-	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true, NonCompliant: true}, state(phone))
 
 	// Enrolling again without a checkout doesn't, but the sync still reports the old device ID.
 	phoneID := phone.ID

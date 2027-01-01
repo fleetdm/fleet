@@ -80,6 +80,7 @@ import BitLockerPinModal from "./BitLockerPinModal";
 import BypassModal from "./BypassModal";
 import DeviceUserBanners from "./components/DeviceUserBanners";
 import InfoButton from "./components/InfoButton";
+import MicrosoftNonCompliantBanner from "./components/MicrosoftNonCompliantBanner";
 import MicrosoftSignInPrompt from "./components/MicrosoftSignInPrompt";
 import SettingUpYourDevice from "./components/SettingUpYourDevice";
 import CreateLinuxKeyModal from "./CreateLinuxKeyModal";
@@ -889,6 +890,9 @@ const DeviceUserPage = ({
       return (
         <div className={`${baseClass} main-content`}>
           <div className="device-user-mobile">
+            {dupDetails?.microsoft_conditional_access_non_compliant && (
+              <MicrosoftNonCompliantBanner platform={host.platform} />
+            )}
             {showMicrosoftSignInPrompt && (
               <MicrosoftSignInPrompt
                 platform={host.platform}

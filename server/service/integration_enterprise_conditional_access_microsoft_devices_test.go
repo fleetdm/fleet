@@ -416,6 +416,53 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipAl
 	require.Equal(t, deviceID, m.deviceID(phone))
 }
 
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipNonCompliant() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	phone, other := m.newHost("ios", true), m.newHost("ipados", true)
+	nonCompliant := func(host *fleet.Host) any {
+		var resp map[string]any
+		res := s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+deviceToken(host), nil, http.StatusOK)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
+		return resp["microsoft_conditional_access_non_compliant"]
+	}
+	report := func(host *fleet.Host, compliant bool) {
+		m.execSQL(`UPDATE microsoft_compliance_partner_host_statuses SET managed = 1, compliant = ? WHERE host_id = ?`, compliant, host.ID)
+	}
+	for _, h := range []*fleet.Host{phone, other} {
+		require.Equal(t, false, nonCompliant(h), "not registered")
+		regToken := m.signIn(h)
+		require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+		require.Equal(t, false, nonCompliant(h), "nothing reported yet")
+	}
+
+	report(phone, false)
+	report(other, true)
+	require.Equal(t, true, nonCompliant(phone))
+	require.Equal(t, false, nonCompliant(other))
+
+	m.setEnabled(false)
+	require.Equal(t, false, nonCompliant(phone))
+	m.setEnabled(true)
+	require.Equal(t, true, nonCompliant(phone))
+
+	// A phone that enrolled again has to sign in first, so it doesn't get both.
+	m.execSQL(`UPDATE hosts SET last_enrolled_at = NOW() + INTERVAL 1 HOUR WHERE id = ?`, phone.ID)
+	require.True(t, m.signInRequired(phone))
+	require.Equal(t, false, nonCompliant(phone))
+	m.execSQL(`UPDATE hosts SET last_enrolled_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, phone.ID)
+
+	report(phone, true)
+	require.Equal(t, false, nonCompliant(phone))
+
+	// Macs are reported too, but their page doesn't show the banner.
+	mac := m.newHost("darwin", true)
+	_, err := s.ds.CreateHostConditionalAccessStatus(t.Context(), mac.ID, uuid.NewString(), "user@example.com", true)
+	require.NoError(t, err)
+	report(mac, false)
+	require.Equal(t, false, nonCompliant(mac))
+}
+
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRetryCap() {
 	t := s.T()
 	m := s.newMicrosoftDeviceTest()

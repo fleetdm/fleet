@@ -1678,9 +1678,10 @@ type Service interface {
 	// RegisterGoogleConditionalAccessDevice stores and marks the DeviceUsers fleetdm.com
 	// looked up for an iOS or iPadOS host. secret is the bearer token fleetdm.com sent.
 	RegisterGoogleConditionalAccessDevice(ctx context.Context, secret string, reg GoogleConditionalAccessRegistration) (GoogleConditionalAccessRegisterResult, error)
-	// MicrosoftConditionalAccessSignInRequired reports whether the Self-service web clip
-	// of an iOS or iPadOS host shows the "Sign in to Microsoft" prompt. It only reads.
-	MicrosoftConditionalAccessSignInRequired(ctx context.Context, host *Host) (bool, error)
+	// GetMicrosoftConditionalAccessWebClipState returns whether the Self-service web clip of an
+	// iOS or iPadOS host shows the "Sign in to Microsoft" prompt or the non-compliant banner.
+	// It only reads.
+	GetMicrosoftConditionalAccessWebClipState(ctx context.Context, host *Host) (MicrosoftConditionalAccessWebClipState, error)
 	// StartMicrosoftConditionalAccessSignIn creates a one-time token for the host and
 	// returns the fleetdm.com sign-in URL that carries it, when a sign-in is required and
 	// secret is the one in the host's web clip link.

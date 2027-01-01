@@ -4502,8 +4502,8 @@ type Datastore interface {
 	// that one that is never confirmed is sent again. It returns false if the registration has changed.
 	ClearAppleMobileConditionalAccessReport(ctx context.Context, status *HostConditionalAccessStatus) (bool, error)
 	// GetAppleMobileConditionalAccessState returns whether an iOS or iPadOS host is
-	// enrolled, by the sync's check, and whether it has a verified Entra device ID from its
-	// current enrollment.
+	// enrolled, by the sync's check, whether it has a verified Entra device ID from its
+	// current enrollment, and whether it was last reported as non-compliant.
 	GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*AppleMobileConditionalAccessState, error)
 	// VerifyEntraSignInSecret reports whether secret is the one in the host's current web clip link.
 	VerifyEntraSignInSecret(ctx context.Context, hostUUID, secret string) (bool, error)

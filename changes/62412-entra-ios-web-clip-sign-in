@@ -1,3 +1,4 @@
 - Added a "Sign in to Microsoft" button to the Self-service web clip on iOS and iPadOS hosts that Fleet doesn't have an Entra device ID for yet. After the end user signs in, Fleet stores the host's Entra device ID, so the host is reported to Entra without a manual database change.
 - Added the `$FLEET_VAR_ENTRA_SIGN_IN_SECRET` variable for the URL of the Self-service web clip, which the "Sign in to Microsoft" button requires.
 - Added an activity for when an end user's Microsoft sign-in saves or replaces the Entra device ID of an iOS or iPadOS host.
+- Added a banner to the Self-service web clip on iOS and iPadOS hosts that Fleet reported to Entra as non-compliant.

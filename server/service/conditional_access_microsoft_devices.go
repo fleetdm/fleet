@@ -29,43 +29,63 @@ const microsoftRegistrationTokenTTL = 15 * time.Minute
 
 const microsoftDeviceSignInPath = "/api/v1/microsoft-compliance-partner/device-sign-in"
 
-// microsoftConditionalAccessSignInRequired returns the integration when an iOS or iPadOS
-// host should sign in to Microsoft from the web clip, or nil. Every check made before a
-// one-time token is created belongs here. It only reads.
-func (svc *Service) microsoftConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+// appleMobileMicrosoftConditionalAccess returns the integration and the host's state when Entra
+// conditional access covers the iOS or iPadOS host, or a nil integration. It only reads.
+func (svc *Service) appleMobileMicrosoftConditionalAccess(
+	ctx context.Context, host *fleet.Host,
+) (*fleet.ConditionalAccessMicrosoftIntegration, fleet.AppleMobileConditionalAccessState, error) {
+	var none fleet.AppleMobileConditionalAccessState
 	if !fleet.IsAppleMobilePlatform(host.Platform) {
-		return nil, nil
+		return nil, none, nil
 	}
 	integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
 	if err != nil || integration == nil {
-		return nil, err
+		return nil, none, err
 	}
 	appConfig, err := svc.ds.AppConfig(ctx)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "load app config")
+		return nil, none, ctxerr.Wrap(ctx, err, "load app config")
 	}
 	if !appConfig.Integrations.EntraConditionalAccess.EnableIOSIPadOS {
-		return nil, nil
+		return nil, none, nil
 	}
 	state, err := svc.ds.GetAppleMobileConditionalAccessState(ctx, host.ID)
 	switch {
 	case fleet.IsNotFound(err):
-		return nil, nil
+		return nil, none, nil
 	case err != nil:
-		return nil, ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
+		return nil, none, ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
 	}
-	if !state.Enrolled || state.Registered {
-		return nil, nil
+	return integration, *state, nil
+}
+
+// microsoftConditionalAccessSignInRequired returns the integration when an iOS or iPadOS
+// host should sign in to Microsoft from the web clip, or nil. Every check made before a
+// one-time token is created belongs here or in microsoftSignInRequired. It only reads.
+func (svc *Service) microsoftConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+	integration, state, err := svc.appleMobileMicrosoftConditionalAccess(ctx, host)
+	if err != nil || integration == nil || !microsoftSignInRequired(state) {
+		return nil, err
 	}
 	return integration, nil
 }
 
-func (svc *Service) MicrosoftConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (bool, error) {
+func microsoftSignInRequired(state fleet.AppleMobileConditionalAccessState) bool {
+	return state.Enrolled && !state.Registered
+}
+
+func (svc *Service) GetMicrosoftConditionalAccessWebClipState(ctx context.Context, host *fleet.Host) (fleet.MicrosoftConditionalAccessWebClipState, error) {
 	// skipauth: The host is authenticated by its device token or UUID.
 	svc.authz.SkipAuthorization(ctx)
 
-	integration, err := svc.microsoftConditionalAccessSignInRequired(ctx, host)
-	return integration != nil, err
+	integration, state, err := svc.appleMobileMicrosoftConditionalAccess(ctx, host)
+	if err != nil || integration == nil {
+		return fleet.MicrosoftConditionalAccessWebClipState{}, err
+	}
+	return fleet.MicrosoftConditionalAccessWebClipState{
+		SignInRequired: microsoftSignInRequired(state),
+		NonCompliant:   state.NonCompliant,
+	}, nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -955,7 +955,7 @@ type GoogleConditionalAccessSignInRequiredFunc func(ctx context.Context, host *f
 
 type RegisterGoogleConditionalAccessDeviceFunc func(ctx context.Context, secret string, reg fleet.GoogleConditionalAccessRegistration) (fleet.GoogleConditionalAccessRegisterResult, error)
 
-type MicrosoftConditionalAccessSignInRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
+type GetMicrosoftConditionalAccessWebClipStateFunc func(ctx context.Context, host *fleet.Host) (fleet.MicrosoftConditionalAccessWebClipState, error)
 
 type StartMicrosoftConditionalAccessSignInFunc func(ctx context.Context, host *fleet.Host, secret string) (*fleet.MicrosoftConditionalAccessDeviceStatus, error)
 
@@ -2427,8 +2427,8 @@ type Service struct {
 	RegisterGoogleConditionalAccessDeviceFunc        RegisterGoogleConditionalAccessDeviceFunc
 	RegisterGoogleConditionalAccessDeviceFuncInvoked bool
 
-	MicrosoftConditionalAccessSignInRequiredFunc        MicrosoftConditionalAccessSignInRequiredFunc
-	MicrosoftConditionalAccessSignInRequiredFuncInvoked bool
+	GetMicrosoftConditionalAccessWebClipStateFunc        GetMicrosoftConditionalAccessWebClipStateFunc
+	GetMicrosoftConditionalAccessWebClipStateFuncInvoked bool
 
 	StartMicrosoftConditionalAccessSignInFunc        StartMicrosoftConditionalAccessSignInFunc
 	StartMicrosoftConditionalAccessSignInFuncInvoked bool
@@ -5804,11 +5804,11 @@ func (s *Service) RegisterGoogleConditionalAccessDevice(ctx context.Context, sec
 	return s.RegisterGoogleConditionalAccessDeviceFunc(ctx, secret, reg)
 }
 
-func (s *Service) MicrosoftConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (bool, error) {
+func (s *Service) GetMicrosoftConditionalAccessWebClipState(ctx context.Context, host *fleet.Host) (fleet.MicrosoftConditionalAccessWebClipState, error) {
 	s.mu.Lock()
-	s.MicrosoftConditionalAccessSignInRequiredFuncInvoked = true
+	s.GetMicrosoftConditionalAccessWebClipStateFuncInvoked = true
 	s.mu.Unlock()
-	return s.MicrosoftConditionalAccessSignInRequiredFunc(ctx, host)
+	return s.GetMicrosoftConditionalAccessWebClipStateFunc(ctx, host)
 }
 
 func (s *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host, secret string) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {

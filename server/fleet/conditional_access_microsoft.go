@@ -92,6 +92,18 @@ type AppleMobileConditionalAccessState struct {
 	// since it last enrolled. A wipe usually changes the ID, so an older one can't be trusted
 	// to be current.
 	Registered bool `db:"registered"`
+	// NonCompliant is true when Fleet's last report to Entra for that registration was
+	// non-compliant. It is false until something is reported.
+	NonCompliant bool `db:"non_compliant"`
+}
+
+// MicrosoftConditionalAccessWebClipState is what the Self-service web clip of an iOS or iPadOS
+// host shows about Microsoft. At most one of them is true.
+type MicrosoftConditionalAccessWebClipState struct {
+	// SignInRequired shows the "Sign in to Microsoft" prompt.
+	SignInRequired bool
+	// NonCompliant shows the banner that says why work apps are blocked.
+	NonCompliant bool
 }
 
 // MicrosoftConditionalAccessDeviceStatus is what the Self-service web clip of an iOS or

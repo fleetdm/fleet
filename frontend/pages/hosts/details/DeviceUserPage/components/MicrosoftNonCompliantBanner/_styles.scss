@@ -1,0 +1,8 @@
+.microsoft-non-compliant-banner {
+  .info-banner__info {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-small;
+    color: $ui-fleet-black-75;
+  }
+}

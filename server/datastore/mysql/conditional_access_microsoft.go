@@ -341,7 +341,9 @@ func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, h
 	err := sqlx.GetContext(ctx, ds.reader(ctx), &state, `
 		SELECT (`+appleMobileEnrolled+`) AS enrolled,
 			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s
-				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at) AS registered
+				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at) AS registered,
+			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s
+				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at AND s.compliant = 0) AS non_compliant
 		FROM hosts h
 		`+appleMobileEnrollmentJoins+`
 		WHERE h.id = ?`, fleet.MDMAppleStatusAcknowledged, hostID)

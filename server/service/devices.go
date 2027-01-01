@@ -235,6 +235,9 @@ type getDeviceHostResponse struct {
 	// MicrosoftConditionalAccessSignInRequired tells the Self-service web clip to show the
 	// "Sign in to Microsoft" prompt.
 	MicrosoftConditionalAccessSignInRequired bool `json:"microsoft_conditional_access_sign_in_required"`
+	// MicrosoftConditionalAccessNonCompliant tells the Self-service web clip to show the banner
+	// that says why work apps are blocked.
+	MicrosoftConditionalAccessNonCompliant bool `json:"microsoft_conditional_access_non_compliant"`
 }
 
 func (r getDeviceHostResponse) Error() error { return r.Err }
@@ -357,9 +360,9 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 	if err != nil {
 		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting google conditional access sign-in state")}, nil
 	}
-	microsoftSignInRequired, err := svc.MicrosoftConditionalAccessSignInRequired(ctx, host)
+	microsoftState, err := svc.GetMicrosoftConditionalAccessWebClipState(ctx, host)
 	if err != nil {
-		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting microsoft conditional access sign-in state")}, nil
+		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting microsoft conditional access web clip state")}, nil
 	}
 
 	deviceGlobalConfig := fleet.DeviceGlobalConfig{
@@ -400,7 +403,8 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		SelfService:         hasSelfService,
 	}
 	deviceResp.GoogleConditionalAccessSignInRequired = googleSignInRequired
-	deviceResp.MicrosoftConditionalAccessSignInRequired = microsoftSignInRequired
+	deviceResp.MicrosoftConditionalAccessSignInRequired = microsoftState.SignInRequired
+	deviceResp.MicrosoftConditionalAccessNonCompliant = microsoftState.NonCompliant
 	return deviceResp, nil
 }
 
