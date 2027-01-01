@@ -202,7 +202,9 @@ func (s *WindowsSystem) ConsoleUser() string {
 // OOBEAccountAtConsole reports whether the console is signed in as one of the accounts Windows setup runs as. Windows setup covers
 // that session's whole screen, so a window opened there stays hidden behind it.
 func OOBEAccountAtConsole() bool {
-	return oobeAccountSignedIn(sessionUser(activeConsoleSession()))
+	session := activeConsoleSession()
+	computer, _ := windows.ComputerName()
+	return oobeAccountSignedIn(sessionUser(session), sessionDomain(session), computer)
 }
 
 func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) error {
@@ -533,9 +535,19 @@ func activeConsoleSession() uint32 {
 // sessionUser returns the user signed in to the session, or "".
 func sessionUser(session uint32) string {
 	const wtsUserName = 5
+	return sessionInfo(session, wtsUserName)
+}
+
+// sessionDomain returns the domain of the user signed in to the session, which is the computer's name for a local account, or "".
+func sessionDomain(session uint32) string {
+	const wtsDomainName = 7
+	return sessionInfo(session, wtsDomainName)
+}
+
+func sessionInfo(session uint32, class uintptr) string {
 	var buf *uint16
 	var n uint32
-	r, _, _ := procWTSQuerySessionInformationW.Call(0, uintptr(session), wtsUserName, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	r, _, _ := procWTSQuerySessionInformationW.Call(0, uintptr(session), class, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
 	if r == 0 || buf == nil {
 		return ""
 	}

@@ -1402,23 +1402,25 @@ func TestSignInAccount(t *testing.T) {
 }
 
 func TestOOBEAccountSignedIn(t *testing.T) {
+	const computer = "DESKTOP-1"
 	for _, tc := range []struct {
-		name     string
-		signedIn string
-		want     bool
+		name   string
+		user   string
+		domain string
+		want   bool
 	}{
-		{name: "Windows setup's account", signedIn: "defaultuser0", want: true},
-		{name: "with the computer name", signedIn: `DESKTOP-1\defaultuser0`, want: true},
-		{name: "in another case", signedIn: "DefaultUser0", want: true},
-		{name: "another Windows setup account", signedIn: "defaultuser100000", want: true},
-		{name: "nobody signed in", signedIn: ""},
-		{name: "local account", signedIn: `DESKTOP-1\jane`},
-		{name: "Entra account", signedIn: `AzureAD\JaneDoe`},
-		{name: "account whose name only starts like setup's", signedIn: "defaultuser1"},
-		{name: "domain named like setup's account", signedIn: `defaultuser0\jane`},
+		{name: "Windows setup's account", user: "defaultuser0", domain: "DESKTOP-1", want: true},
+		{name: "in another case", user: "DefaultUser0", domain: "desktop-1", want: true},
+		{name: "another Windows setup account", user: "defaultuser100000", domain: "DESKTOP-1", want: true},
+		{name: "nobody signed in"},
+		{name: "local account", user: "jane", domain: "DESKTOP-1"},
+		{name: "Entra account", user: "JaneDoe", domain: "AzureAD"},
+		{name: "account whose name only starts like setup's", user: "defaultuser1", domain: "DESKTOP-1"},
+		{name: "domain account named like setup's", user: "defaultuser0", domain: "CONTOSO"},
+		{name: "Entra account named like setup's", user: "defaultuser100000", domain: "AzureAD"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, oobeAccountSignedIn(tc.signedIn))
+			require.Equal(t, tc.want, oobeAccountSignedIn(tc.user, tc.domain, computer))
 		})
 	}
 }
