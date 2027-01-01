@@ -9558,6 +9558,9 @@ func TestValidateEntraSignInSecretVariable(t *testing.T) {
 
 	replaceURL := func(from, to string) string { return profile(webClip(strings.Replace(goodURL, from, to, 1))) }
 	const fleetURL = "https://fleet.example.com"
+	// Parses to goodURL, but the text has no reference for Fleet to replace.
+	encodedGoodURL := strings.Replace(goodURL, secretVar, "&#36;"+strings.TrimPrefix(secretVar, "$"), 1)
+	const evilURL = "https://evil.example.com/?secret=" + secretVar
 	for _, tc := range []struct {
 		name      string
 		profile   string
@@ -9581,6 +9584,12 @@ func TestValidateEntraSignInSecretVariable(t *testing.T) {
 		{"another key of the web clip", profile(payload("com.apple.webClip.managed", "Label", goodURL)), appConfig, false},
 		{"another payload", profile(payload("com.apple.wifi.managed", "URL", goodURL)), appConfig, false},
 		{"also in another payload", profile(webClip(goodURL), payload("com.apple.dock", "Field", secretVar)), appConfig, false},
+		{"for another server, next to an encoded one", profile(webClip(encodedGoodURL), webClip(evilURL)), appConfig, false},
+		{
+			"for another server, before an encoded URL in the same web clip",
+			profile(strings.Replace(webClip(evilURL), "</dict>", "<key>URL</key><string>"+encodedGoodURL+"</string></dict>", 1)),
+			appConfig, false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vars, err := validateConfigProfileFleetVariables(tc.profile, premium, &fleet.GroupedCertificateAuthorities{}, tc.appConfig)

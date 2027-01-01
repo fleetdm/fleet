@@ -39,7 +39,7 @@ func (s *integrationEnterpriseTestSuite) newMicrosoftDeviceTest() *microsoftDevi
 	t.Cleanup(func() {
 		s.token = s.getTestAdminToken()
 		m.setEnabled(false)
-		require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.Background()))
+		require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.WithoutCancel(t.Context())))
 	})
 	m.setEnabled(true)
 	return m

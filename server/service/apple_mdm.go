@@ -466,27 +466,36 @@ func validatePSSORegistrationTokenVariable(contents string) error {
 // validateEntraSignInSecretVariable enforces that $FLEET_VAR_ENTRA_SIGN_IN_SECRET appears only at the end of the URL
 // of a web clip that opens a device page on this Fleet server, so that no other server or payload gets the secret.
 func validateEntraSignInSecretVariable(contents string, appConfig *fleet.AppConfig) error {
+	// Only a reference in the profile's text is replaced with the secret, while the parsed profile also shows one
+	// written with a character reference like &#36;. Marking the former keeps the latter from standing in for it.
+	marker := "entra-sign-in-secret-" + uuid.NewString()
+	references := 0
+	marked := fleet.FleetVarEntraSignInSecretRegexp.ReplaceAllStringFunc(contents, func(string) string {
+		references++
+		return marker
+	})
 	// Mirrors validatePSSORegistrationTokenVariable.
-	escaped := variables.ProfileDataVariableRegex.ReplaceAllStringFunc(contents, func(match string) string {
+	marked = variables.ProfileDataVariableRegex.ReplaceAllStringFunc(marked, func(match string) string {
 		return base64.StdEncoding.EncodeToString([]byte(match))
 	})
-	var prof struct {
-		PayloadContent []struct {
-			PayloadType string `plist:"PayloadType"`
-			URL         string `plist:"URL"`
-		} `plist:"PayloadContent"`
-	}
-	if err := plist.Unmarshal([]byte(escaped), &prof); err != nil {
+	var prof map[string]any
+	if err := plist.Unmarshal([]byte(marked), &prof); err != nil {
 		return &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse web clip payload with Fleet variables: %s", err.Error())}
 	}
 
 	validPlacements := 0
-	for _, p := range prof.PayloadContent {
-		if p.PayloadType == "com.apple.webClip.managed" && isDevicePageURLWithEntraSecret(p.URL, appConfig) {
+	payloads, _ := prof["PayloadContent"].([]any)
+	for _, p := range payloads {
+		payload, _ := p.(map[string]any)
+		payloadType, _ := payload["PayloadType"].(string)
+		webClipURL, _ := payload["URL"].(string)
+		if payloadType == "com.apple.webClip.managed" && isDevicePageURLWithEntraSecret(webClipURL, marker, appConfig) {
 			validPlacements++
 		}
 	}
-	if validPlacements != len(fleet.FleetVarEntraSignInSecretRegexp.FindAllString(contents, -1)) {
+	// A valid placement holds one reference, so equal counts leave none anywhere else. A reference missing from
+	// the parsed profile, like the first of two URLs in a web clip, is one a device could still read.
+	if validPlacements != references || countInPlist(prof, marker) != references {
 		secretVar := fleet.FleetVarEntraSignInSecret.WithPrefix()
 		return &fleet.BadRequestError{Message: fmt.Sprintf(
 			"Variable %s is only allowed at the end of a web clip's URL, and the URL must be on your Fleet server: %s/device/%s/self-service#%s%s",
@@ -497,10 +506,32 @@ func validateEntraSignInSecretVariable(contents string, appConfig *fleet.AppConf
 	return nil
 }
 
-func isDevicePageURLWithEntraSecret(rawURL string, appConfig *fleet.AppConfig) bool {
+// countInPlist counts substr in the keys and strings of a parsed plist.
+func countInPlist(v any, substr string) int {
+	switch v := v.(type) {
+	case string:
+		return strings.Count(v, substr)
+	case []any:
+		n := 0
+		for _, item := range v {
+			n += countInPlist(item, substr)
+		}
+		return n
+	case map[string]any:
+		n := 0
+		for key, value := range v {
+			n += strings.Count(key, substr) + countInPlist(value, substr)
+		}
+		return n
+	}
+	return 0
+}
+
+// isDevicePageURLWithEntraSecret reports whether rawURL is a device page on this Fleet server that ends with the
+// fragment for the sign-in secret, followed by secretRef.
+func isDevicePageURLWithEntraSecret(rawURL, secretRef string, appConfig *fleet.AppConfig) bool {
 	page, fragment, _ := strings.Cut(rawURL, "#")
-	secret, ok := strings.CutPrefix(fragment, fleet.EntraSignInSecretFragment)
-	if !ok || (secret != fleet.FleetVarEntraSignInSecret.WithPrefix() && secret != fleet.FleetVarEntraSignInSecret.WithBraces()) {
+	if fragment != fleet.EntraSignInSecretFragment+secretRef {
 		return false
 	}
 	u, err := url.Parse(page)
