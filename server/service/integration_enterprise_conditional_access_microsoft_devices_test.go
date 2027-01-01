@@ -416,6 +416,27 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipAl
 	require.Equal(t, deviceID, m.deviceID(phone))
 }
 
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipTurnedOffDuringSignIn() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	phone := m.newHost("ios", true)
+
+	regToken := m.signIn(phone)
+	idToken := m.idToken(regToken, uuid.NewString())
+	m.setEnabled(false)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, idToken))
+	require.Nil(t, m.status(phone))
+
+	// The refused token stays used after the setting is back on, but a new sign-in works.
+	m.setEnabled(true)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, idToken))
+	require.Nil(t, m.status(phone))
+	regToken = m.signIn(phone)
+	deviceID := uuid.NewString()
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, deviceID)))
+	require.Equal(t, deviceID, m.deviceID(phone))
+}
+
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipNonCompliant() {
 	t := s.T()
 	m := s.newMicrosoftDeviceTest()

@@ -80,6 +80,11 @@ func TestRegisterMicrosoftConditionalAccessDeviceFailures(t *testing.T) {
 			ds.ConsumeMicrosoftConditionalAccessRegistrationTokenFunc = func(ctx context.Context, tenantID string, tokenHash []byte) (string, error) {
 				return "host-uuid", nil
 			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				appConfig := &fleet.AppConfig{}
+				appConfig.Integrations.EntraConditionalAccess.EnableIOSIPadOS = true
+				return appConfig, nil
+			}
 			ds.HostByUUIDFunc = func(ctx context.Context, uuid string) (*fleet.Host, error) {
 				return &fleet.Host{ID: 1, UUID: uuid, Platform: "ios"}, nil
 			}

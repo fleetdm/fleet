@@ -4653,7 +4653,7 @@ Stores the host's Entra device ID and user principal name. Fleet reports the hos
 `result` tells fleetdm.com which page to show the end user:
 
 - `done`: the host's Entra device ID is stored.
-- `not_allowed`: the token is unknown, used, or expired, the host isn't an enrolled iOS or iPadOS host, the host is already registered, the ID token isn't valid for the connected tenant and Fleet's Microsoft app, its `nonce` doesn't match, or the Entra device ID belongs to another host.
+- `not_allowed`: the token is unknown, used, or expired, `enable_ios_ipados` was turned off after the sign-in started, the host isn't an enrolled iOS or iPadOS host, the host is already registered, the ID token isn't valid for the connected tenant and Fleet's Microsoft app, its `nonce` doesn't match, or the Entra device ID belongs to another host.
 - `error`: Fleet couldn't register the host. The reason is in the server logs.
 
 A wrong or missing secret returns `Status: 401`.

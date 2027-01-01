@@ -278,6 +278,14 @@ func (svc *Service) registerMicrosoftConditionalAccessDevice(
 	case err != nil:
 		return "", ctxerr.Wrap(ctx, err, "consume microsoft registration token")
 	}
+	// The setting can be turned off while the end user is signing in.
+	appConfig, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "load app config")
+	}
+	if !appConfig.Integrations.EntraConditionalAccess.EnableIOSIPadOS {
+		return refuse("iOS and iPadOS are turned off", "host_uuid", hostUUID)
+	}
 	host, err := svc.ds.HostByUUID(ctx, hostUUID)
 	switch {
 	case fleet.IsNotFound(err):
