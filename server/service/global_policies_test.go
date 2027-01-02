@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
@@ -445,6 +446,152 @@ func TestApplyPolicySpecsLabelsValidation(t *testing.T) {
 	})
 
 	require.Error(t, err)
+}
+
+func TestPoliciesRejectBuiltInLabels(t *testing.T) {
+	const builtInErr = "'macOS' label is built-in. Only custom labels are supported."
+
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
+		return &fleet.Team{ID: 1, Name: name}, nil
+	}
+	ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
+		labels := make(map[string]*fleet.Label, len(names))
+		for _, name := range names {
+			labelType := fleet.LabelTypeRegular
+			if name == fleet.BuiltinLabelNameMacOS || name == fleet.BuiltinLabelNameAllHosts {
+				labelType = fleet.LabelTypeBuiltIn
+			}
+			labels[name] = &fleet.Label{Name: name, LabelType: labelType}
+		}
+		return labels, nil
+	}
+	var stored fleet.ModifyPolicyPayload
+	policyTeamID := new(uint(1))
+	ds.PolicyFunc = func(ctx context.Context, id uint) (*fleet.Policy, error) {
+		return &fleet.Policy{
+			ID: id, TeamID: policyTeamID, Name: "p", Query: "SELECT 1",
+			LabelsIncludeAny: fleet.LabelNamesToIdents(stored.LabelsIncludeAny),
+			LabelsIncludeAll: fleet.LabelNamesToIdents(stored.LabelsIncludeAll),
+			LabelsExcludeAny: fleet.LabelNamesToIdents(stored.LabelsExcludeAny),
+			LabelsExcludeAll: fleet.LabelNamesToIdents(stored.LabelsExcludeAll),
+		}, nil
+	}
+	ds.SavePolicyFunc = func(ctx context.Context, p *fleet.Policy, shouldRemoveAll, shouldRemoveStats bool) error {
+		return nil
+	}
+	ds.NewGlobalPolicyFunc = func(ctx context.Context, authorID *uint, args fleet.PolicyPayload) (*fleet.Policy, error) {
+		return &fleet.Policy{}, nil
+	}
+	ds.NewTeamPolicyFunc = func(ctx context.Context, teamID uint, authorID *uint, args fleet.PolicyPayload) (*fleet.Policy, error) {
+		return &fleet.Policy{}, nil
+	}
+	ds.WebhooksAndTicketsByPolicyNameFunc = func(ctx context.Context, teamID *uint, names []string) (map[string]bool, error) {
+		return nil, nil
+	}
+	ds.ApplyPolicySpecsFunc = func(ctx context.Context, authorID uint, specs []*fleet.PolicySpec) error {
+		return nil
+	}
+
+	opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}}
+	svc, ctx := newTestService(t, ds, nil, nil, opts)
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, _ activity_api.ActivityDetails) error {
+		return nil
+	}
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	requireRejected := func(t *testing.T, err error) {
+		var badReq *fleet.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.ErrorContains(t, err, builtInErr)
+	}
+
+	labels := []string{"custom", fleet.BuiltinLabelNameMacOS}
+	for _, tc := range []struct {
+		name                                           string
+		includeAny, includeAll, excludeAny, excludeAll []string
+	}{
+		{name: "include any", includeAny: labels},
+		{name: "include all", includeAll: labels},
+		{name: "exclude any", excludeAny: labels},
+		{name: "exclude all", excludeAll: labels},
+	} {
+		modify := fleet.ModifyPolicyPayload{
+			LabelsIncludeAny: tc.includeAny, LabelsIncludeAll: tc.includeAll, LabelsExcludeAny: tc.excludeAny, LabelsExcludeAll: tc.excludeAll,
+		}
+		t.Run("create global "+tc.name, func(t *testing.T) {
+			_, err := svc.NewGlobalPolicy(ctx, fleet.PolicyPayload{
+				Name: "p", Query: "SELECT 1",
+				LabelsIncludeAny: tc.includeAny, LabelsIncludeAll: tc.includeAll, LabelsExcludeAny: tc.excludeAny, LabelsExcludeAll: tc.excludeAll,
+			})
+			requireRejected(t, err)
+		})
+		t.Run("create fleet "+tc.name, func(t *testing.T) {
+			_, err := svc.NewTeamPolicy(ctx, 1, fleet.NewTeamPolicyPayload{
+				Name: "p", Query: "SELECT 1",
+				LabelsIncludeAny: tc.includeAny, LabelsIncludeAll: tc.includeAll, LabelsExcludeAny: tc.excludeAny, LabelsExcludeAll: tc.excludeAll,
+			})
+			requireRejected(t, err)
+		})
+		t.Run("modify global "+tc.name, func(t *testing.T) {
+			policyTeamID, stored = nil, fleet.ModifyPolicyPayload{}
+			ds.SavePolicyFuncInvoked = false
+			_, err := svc.ModifyGlobalPolicy(ctx, 1, modify)
+			requireRejected(t, err)
+			require.False(t, ds.SavePolicyFuncInvoked)
+		})
+		t.Run("modify fleet "+tc.name, func(t *testing.T) {
+			policyTeamID, stored = new(uint(1)), fleet.ModifyPolicyPayload{}
+			ds.SavePolicyFuncInvoked = false
+			_, err := svc.ModifyTeamPolicy(ctx, 1, 1, modify)
+			requireRejected(t, err)
+			require.False(t, ds.SavePolicyFuncInvoked)
+		})
+		t.Run("modify with stored "+tc.name, func(t *testing.T) {
+			policyTeamID, stored = nil, modify
+			_, err := svc.ModifyGlobalPolicy(ctx, 1, modify)
+			require.NoError(t, err)
+		})
+		for _, team := range []string{"", "team1"} {
+			t.Run(fmt.Sprintf("apply spec fleet=%q %s", team, tc.name), func(t *testing.T) {
+				requireRejected(t, svc.ApplyPolicySpecs(ctx, []*fleet.PolicySpec{{
+					Name: "p", Query: "SELECT 1", Team: team,
+					LabelsIncludeAny: tc.includeAny, LabelsIncludeAll: tc.includeAll, LabelsExcludeAny: tc.excludeAny, LabelsExcludeAll: tc.excludeAll,
+				}}))
+			})
+		}
+	}
+
+	require.False(t, ds.NewGlobalPolicyFuncInvoked)
+	require.False(t, ds.NewTeamPolicyFuncInvoked)
+	require.False(t, ds.ApplyPolicySpecsFuncInvoked)
+
+	// The UI sends the stored labels back on every save, so a policy that already targets a built-in label must still save.
+	for _, tc := range []struct {
+		name    string
+		payload fleet.ModifyPolicyPayload
+		wantErr string
+	}{
+		{"stored label sent back", fleet.ModifyPolicyPayload{Description: new("new"), LabelsIncludeAny: []string{"macOS"}}, ""},
+		{"stored label with a new custom one", fleet.ModifyPolicyPayload{LabelsIncludeAny: []string{"macOS", "custom"}}, ""},
+		{"stored label removed", fleet.ModifyPolicyPayload{LabelsIncludeAny: []string{"custom"}}, ""},
+		{"another built-in label", fleet.ModifyPolicyPayload{LabelsIncludeAny: []string{"macOS", "All Hosts"}}, "'All Hosts' label is built-in."},
+	} {
+		t.Run("modify existing: "+tc.name, func(t *testing.T) {
+			policyTeamID, stored = nil, fleet.ModifyPolicyPayload{LabelsIncludeAny: []string{"macOS"}}
+			ds.SavePolicyFuncInvoked = false
+			_, err := svc.ModifyGlobalPolicy(ctx, 1, tc.payload)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantErr == "", ds.SavePolicyFuncInvoked)
+		})
+	}
 }
 
 func TestApplyPolicySpecsLabelScopeRequiresPremium(t *testing.T) {
