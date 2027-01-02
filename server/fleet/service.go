@@ -262,7 +262,7 @@ type Service interface {
 	ChangePassword(ctx context.Context, oldPass, newPass string) error
 
 	// RequestPasswordReset generates a password reset request for the user  specified by email. The request results
-	// in a token emailed to the user.
+	// in a token emailed to the user. The email is sent in the background, and failures to send it are only logged.
 	RequestPasswordReset(ctx context.Context, email string) (err error)
 
 	// RequirePasswordReset requires a password reset for the user  specified by ID (if require is true). It deletes

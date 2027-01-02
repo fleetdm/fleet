@@ -202,9 +202,9 @@ func (m mailService) sendMail(ctx context.Context, e fleet.Email, msg []byte) er
 
 	var client *smtp.Client
 	if e.SMTPSettings.SMTPEnableTLS {
-		client, err = dialTimeout(smtpHost, tlsConfig)
+		client, err = dialTimeout(ctx, smtpHost, tlsConfig)
 	} else {
-		client, err = dialTimeout(smtpHost, nil)
+		client, err = dialTimeout(ctx, smtpHost, nil)
 	}
 	if err != nil {
 		return fmt.Errorf("could not dial smtp host: %w", err)
@@ -269,7 +269,7 @@ const dialTimeoutDuration = 28 * time.Second
 
 // dialTimeout sets a timeout on net.Dial to prevent email from attempting to
 // send indefinitely.
-func dialTimeout(addr string, tlsConfig *tls.Config) (client *smtp.Client, err error) {
+func dialTimeout(ctx context.Context, addr string, tlsConfig *tls.Config) (client *smtp.Client, err error) {
 	// Ensure that errors are always returned after at least 5s to
 	// eliminate (some) timing attacks (in which a malicious user tries to
 	// port scan using the email functionality in Fleet)
@@ -304,8 +304,9 @@ func dialTimeout(addr string, tlsConfig *tls.Config) (client *smtp.Client, err e
 	if err != nil {
 		return nil, fmt.Errorf("SMTP connection error: %w", err)
 	}
-	// Clear deadlines
-	_ = conn.SetDeadline(time.Time{})
+	// Replace the deadline with the context's, or clear it if the context has none.
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
 
 	return client, nil
 }

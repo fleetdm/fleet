@@ -1,12 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/WatchBeam/clock"
@@ -956,38 +959,161 @@ func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {
 }
 
 func TestRequestPasswordResetStoresEmailedToken(t *testing.T) {
-	ds := new(mock.Store)
-	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{
-			ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"},
-			SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
-		}, nil
-	}
-	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
-		return &fleet.User{ID: 1, Email: email}, nil
-	}
-	var storedToken string
-	ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
-		storedToken = req.Token
-		return req, nil
-	}
-	var emailedToken string
-	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
-		emailedToken = e.Mailer.(*mail.PasswordResetMailer).Token
-		return nil
-	}}
-	svc := &Service{
-		ds:          ds,
-		config:      config.TestConfig(),
-		mailService: mailer,
-		clock:       clock.NewMockClock(),
-		authz:       authz.Must(),
-		logger:      discardLogger(),
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{
+				ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"},
+				SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
+			}, nil
+		}
+		ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+			return &fleet.User{ID: 1, Email: email}, nil
+		}
+		var storedToken string
+		ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
+			storedToken = req.Token
+			return req, nil
+		}
+		var emailedToken string
+		mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+			emailedToken = e.Mailer.(*mail.PasswordResetMailer).Token
+			return nil
+		}}
+		svc := &Service{
+			ds:          ds,
+			config:      config.TestConfig(),
+			mailService: mailer,
+			clock:       clock.NewMockClock(),
+			authz:       authz.Must(),
+			logger:      discardLogger(),
+		}
 
-	require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
-	require.NotEmpty(t, emailedToken)
-	assert.Equal(t, emailedToken, storedToken)
+		require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
+		synctest.Wait()
+		require.NotEmpty(t, emailedToken)
+		assert.Equal(t, emailedToken, storedToken)
+	})
+}
+
+// slowMailService takes delay to send an email, unless its context ends first.
+type slowMailService struct {
+	delay      time.Duration
+	err        error
+	panicValue any
+	sentTo     []string
+}
+
+func (m *slowMailService) CanSendEmail(fleet.SMTPSettings) bool { return true }
+
+func (m *slowMailService) SendEmail(ctx context.Context, e fleet.Email) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(m.delay):
+	}
+	if m.panicValue != nil {
+		panic(m.panicValue)
+	}
+	if m.err != nil {
+		return m.err
+	}
+	m.sentTo = append(m.sentTo, e.To...)
+	return nil
+}
+
+func TestRequestPasswordResetResponseTime(t *testing.T) {
+	const (
+		userEmail    = "user@example.com"
+		ssoEmail     = "sso@example.com"
+		unknownEmail = "unknown@example.com"
+	)
+	for _, tc := range []struct {
+		name      string
+		email     string
+		mailer    slowMailService
+		lookupErr error
+		insertErr error
+		wantSent  []string
+		wantLog   []string // substrings of the only log line, or empty for no log
+	}{
+		{name: "password user", email: userEmail, mailer: slowMailService{delay: 30 * time.Second}, wantSent: []string{userEmail}},
+		{name: "very slow send", email: userEmail, mailer: slowMailService{delay: 4 * time.Minute}, wantSent: []string{userEmail}},
+		{
+			name: "send never finishes", email: userEmail, mailer: slowMailService{delay: time.Hour},
+			wantLog: []string{"failed to send password reset request email", "user 42", context.DeadlineExceeded.Error()},
+		},
+		{name: "SSO user", email: ssoEmail},
+		{name: "unknown email", email: unknownEmail},
+		{
+			name: "send fails", email: userEmail, mailer: slowMailService{delay: 30 * time.Second, err: errors.New("mail server unreachable")},
+			wantLog: []string{"failed to send password reset request email", "user 42", "mail server unreachable"},
+		},
+		{
+			name: "send panics", email: userEmail, mailer: slowMailService{delay: 30 * time.Second, panicValue: "boom"},
+			wantLog: []string{"panic sending password reset request email", "boom", "slowMailService"},
+		},
+		{
+			name: "user lookup fails", email: userEmail, lookupErr: errors.New("lookup failed"),
+			wantLog: []string{"failed to send password reset request email", "lookup failed"},
+		},
+		{
+			name: "saving the token fails", email: userEmail, insertErr: errors.New("insert failed"),
+			wantLog: []string{"failed to send password reset request email", "user 42", "insert failed"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ds := new(mock.Store)
+				ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+					return &fleet.AppConfig{SMTPSettings: &fleet.SMTPSettings{SMTPConfigured: true}}, nil
+				}
+				ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+					if tc.lookupErr != nil {
+						return nil, tc.lookupErr
+					}
+					if email == unknownEmail {
+						return nil, &notFoundError{}
+					}
+					return &fleet.User{ID: 42, Email: email, SSOEnabled: email == ssoEmail}, nil
+				}
+				ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
+					return req, tc.insertErr
+				}
+				var logs bytes.Buffer
+				mailer := tc.mailer
+				svc := &Service{
+					ds:          ds,
+					config:      config.TestConfig(),
+					mailService: &mailer,
+					clock:       clock.NewMockClock(),
+					authz:       authz.Must(),
+					logger:      slog.New(slog.NewTextHandler(&logs, nil)),
+				}
+
+				ctx, cancel := context.WithCancel(t.Context())
+				start := time.Now()
+				require.NoError(t, svc.RequestPasswordReset(ctx, tc.email))
+				require.Equal(t, time.Second, time.Since(start))
+
+				// The email must still go out after the request ends.
+				cancel()
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+
+				assert.Equal(t, tc.wantSent, mailer.sentTo)
+				if len(tc.wantLog) == 0 {
+					assert.Empty(t, logs.String())
+					return
+				}
+				assert.Equal(t, 1, strings.Count(logs.String(), "\n"), logs.String())
+				for _, want := range tc.wantLog {
+					assert.Contains(t, logs.String(), want)
+				}
+				assert.NotContains(t, logs.String(), tc.email)
+			})
+		})
+	}
 }
 
 func TestPerformRequiredPasswordReset(t *testing.T) {
