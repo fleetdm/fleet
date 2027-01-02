@@ -126,7 +126,8 @@ const DeadlineBanner = ({ fleetId }: { fleetId?: number }) => {
   );
   return (
     <InfoBanner icon="error" iconColor="ui-fleet-black-50">
-      Patch is done silently when app is closed or forced on{" "}
+      Patch silently when app is closed. If it&apos;s open, end user is notified
+      and patch is forced on{" "}
       <b>
         {daysLabel || "---"}
         {timeLabel ? ` at ${timeLabel}` : ""}

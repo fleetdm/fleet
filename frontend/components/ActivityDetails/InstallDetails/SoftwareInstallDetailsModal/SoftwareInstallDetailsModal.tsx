@@ -196,7 +196,7 @@ export const StatusMessage = ({
 
     const getSkipCopy = () => {
       if (isDeadlineVariant) {
-        return "The app was open. Fleet will notify the end user 1 hour before the patch deadline.";
+        return "The app was open. Fleet will notify the end user about the patch deadline.";
       }
       if (isNotifyVariant) {
         return "The app was open. Fleet notifies the end user 1 hour before the patch is forced.";

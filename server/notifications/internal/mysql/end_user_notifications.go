@@ -30,6 +30,8 @@ func NewDatastore(conns *platform_mysql.DBConnections, logger *slog.Logger) *Dat
 
 var _ types.Datastore = (*Datastore)(nil)
 
+const patchNotificationDisplayCooldown = 10 * time.Minute
+
 const endUserNotificationColumns = `
 	eun.id,
 	eun.uuid,
@@ -113,6 +115,23 @@ func (ds *Datastore) GetEndUserNotificationByUUID(ctx context.Context, notificat
 		return nil, ctxerr.Wrap(ctx, err, "get end user notification by uuid")
 	}
 	return &notification, nil
+}
+
+// ListHostEndUserNotifications returns this host's notifications of a kind in any status, oldest first.
+func (ds *Datastore) ListHostEndUserNotifications(ctx context.Context, hostID uint, kind string) ([]*api.EndUserNotification, error) {
+	const listStmt = `
+SELECT ` + endUserNotificationColumns + `
+FROM notifications_end_user eun
+WHERE eun.host_id = ? AND eun.kind = ?
+ORDER BY eun.id
+`
+
+	var notifications []*api.EndUserNotification
+	// Scheduling must see rows created or displayed on the primary during this run.
+	if err := sqlx.SelectContext(ctx, ds.primary, &notifications, listStmt, hostID, kind); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list host end user notifications")
+	}
+	return notifications, nil
 }
 
 // GetNotificationAwaitingDisplay returns the host's notification of this kind
@@ -201,6 +220,11 @@ WHERE eun.status = ?
 	AND (eun.next_attempt_at IS NULL OR eun.next_attempt_at <= NOW(6))
 	AND eun.expires_at > NOW(6)
 	AND h.platform = 'darwin'
+	AND (eun.kind != ? OR NOT EXISTS (
+		SELECT 1 FROM notifications_end_user patch
+		WHERE patch.host_id = eun.host_id AND patch.kind = ?
+			AND (patch.status = ? OR patch.displayed_at > NOW(6) - INTERVAL ? SECOND)
+	))
 	AND NOT EXISTS (
 		-- Exclude hosts with a dispatched notification that hasn't displayed yet.
 		SELECT 1 FROM notifications_end_user neu
@@ -215,7 +239,10 @@ LIMIT ?
 	// primary, not the replica: the caller keeps calling this until it comes back
 	// empty, so it has to see the notifications it just marked dispatched
 	if err := sqlx.SelectContext(ctx, ds.primary, &due, listStmt,
-		api.EndUserNotificationPending, api.EndUserNotificationDispatched, limit,
+		api.EndUserNotificationPending,
+		api.EndUserNotificationKindPatchDeadlineEarly, api.EndUserNotificationKindPatch,
+		api.EndUserNotificationPending, int(patchNotificationDisplayCooldown/time.Second),
+		api.EndUserNotificationDispatched, limit,
 	); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "list end user notifications to dispatch")
 	}

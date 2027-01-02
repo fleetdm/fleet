@@ -45,6 +45,7 @@ const WIDE_LOGO_URL = `data:image/svg+xml;utf8,${encodeURIComponent(
 )}`;
 
 const BASE_VIEW: INotificationView = {
+  type: "patch_deadline",
   uuid: "storybook-notification",
   org_logo_url_light_mode: "",
   org_logo_url_dark_mode: "",

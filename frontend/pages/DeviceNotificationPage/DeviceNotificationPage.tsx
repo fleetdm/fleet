@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 
 import {
   INotificationAction,
+  INotificationActionResponse,
   INotificationView,
   isNotificationItemInstalling,
 } from "interfaces/device_notification";
@@ -144,7 +145,11 @@ const DeviceNotificationPage = ({
     mutate: postAction,
     isError: isPostError,
     isLoading: isPosting,
-  } = useMutation<INotificationView, Error, { action: INotificationAction }>(
+  } = useMutation<
+    INotificationActionResponse,
+    Error,
+    { action: INotificationAction }
+  >(
     ({ action }) =>
       deviceNotificationsAPI.postNotificationAction({
         deviceToken: device_auth_token,
@@ -153,9 +158,10 @@ const DeviceNotificationPage = ({
       }),
     {
       onSuccess: (updatedView) => {
-        // Server returns the post-action view; write it back so we re-render
-        // without a follow-up GET.
-        queryClient.setQueryData(queryKey, updatedView);
+        // Closing actions can return null items and actions.
+        if (updatedView.items && updatedView.actions) {
+          queryClient.setQueryData(queryKey, updatedView);
+        }
       },
     }
   );

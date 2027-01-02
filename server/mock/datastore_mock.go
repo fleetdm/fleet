@@ -24,6 +24,8 @@ import (
 
 var _ fleet.Datastore = (*DataStore)(nil)
 
+type WithHostLockFunc func(ctx context.Context, hostID uint, fn func(context.Context) error) error
+
 type AppConfigFunc func(ctx context.Context) (*fleet.AppConfig, error)
 
 type AppConfigUrlsFunc func(ctx context.Context) (*fleet.AppConfigUrls, error)
@@ -2713,6 +2715,9 @@ type SetAppleSCEPChallengeIssuedCertFunc func(ctx context.Context, challenge str
 type CleanupAppleSCEPChallengesFunc func(ctx context.Context) error
 
 type DataStore struct {
+	WithHostLockFunc        WithHostLockFunc
+	WithHostLockFuncInvoked bool
+
 	AppConfigFunc        AppConfigFunc
 	AppConfigFuncInvoked bool
 
@@ -6746,6 +6751,13 @@ type DataStore struct {
 	CleanupAppleSCEPChallengesFuncInvoked bool
 
 	mu sync.Mutex
+}
+
+func (s *DataStore) WithHostLock(ctx context.Context, hostID uint, fn func(context.Context) error) error {
+	s.mu.Lock()
+	s.WithHostLockFuncInvoked = true
+	s.mu.Unlock()
+	return s.WithHostLockFunc(ctx, hostID, fn)
 }
 
 func (s *DataStore) AppConfig(ctx context.Context) (*fleet.AppConfig, error) {

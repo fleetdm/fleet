@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// Notification kinds mirror server/fleet.
+const (
+	EndUserNotificationKindPatch              = "patch"
+	EndUserNotificationKindPatchDeadlineEarly = "patch_deadline_early"
+)
+
 // Where a notification is in its delivery. Whether it reached the end user is
 // displayed_at, not a status.
 const (
@@ -103,6 +109,7 @@ type NotificationAction struct {
 
 type NotificationView struct {
 	UUID                string               `json:"uuid"`
+	Type                string               `json:"type"`
 	OrgLogoURLLightMode string               `json:"org_logo_url_light_mode"`
 	OrgLogoURLDarkMode  string               `json:"org_logo_url_dark_mode"`
 	Title               string               `json:"title"`

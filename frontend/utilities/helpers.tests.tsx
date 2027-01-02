@@ -6,6 +6,7 @@ import type { IRegistrationFormData } from "interfaces/registration_form_data";
 import { getPastDate, getFutureDate } from "test/test-utils";
 
 import helpers, {
+  formatEarlyNotificationDeadline,
   getHostOSDisplayName,
   compareVersions,
   willExpireWithinXDays,
@@ -283,5 +284,77 @@ describe("helpers utilities", () => {
         /^The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore\. Trailing note\. Learn more$/
       );
     });
+  });
+});
+
+describe("formatEarlyNotificationDeadline", () => {
+  afterEach(() => jest.restoreAllMocks());
+  it.each([
+    [
+      "en-US",
+      "America/New_York",
+      "2026-12-04T22:00:00Z",
+      "Friday, December 4",
+      "5pm",
+    ],
+    [
+      "en-US",
+      "America/New_York",
+      "2026-12-04T22:30:00Z",
+      "Friday, December 4",
+      "5:30pm",
+    ],
+    [
+      "en-GB",
+      "Europe/London",
+      "2026-12-04T22:00:00Z",
+      "Friday 4 December",
+      "22:00",
+    ],
+    [
+      "en-AU",
+      "Australia/Sydney",
+      "2026-12-04T06:00:00Z",
+      "Friday 4 December",
+      "5pm",
+    ],
+  ])("formats %s in %s at %s", (locale, zone, iso, date, time) => {
+    jest.spyOn(window.navigator, "language", "get").mockReturnValue(locale);
+    expect(formatEarlyNotificationDeadline(iso, zone)).toEqual({ date, time });
+  });
+  it.each(["ko-KR", "zh-TW", "ar-EG", "hi-IN", "ms-MY", "es-MX", "en-CA"])(
+    "preserves native time formatting for %s",
+    (locale) => {
+      jest.spyOn(window.navigator, "language", "get").mockReturnValue(locale);
+      const iso = "2026-12-04T17:00:00Z";
+      const nativeTime = new Intl.DateTimeFormat(locale, {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: "UTC",
+      }).format(new Date(iso));
+      expect(formatEarlyNotificationDeadline(iso, "UTC")?.time).toBe(
+        nativeTime
+      );
+    }
+  );
+  it("defaults to the browser's timezone", () => {
+    const RealDateTimeFormat = Intl.DateTimeFormat;
+    // Simulates a browser in New York: Intl falls back to it when no timeZone is passed.
+    jest.spyOn(Intl, "DateTimeFormat").mockImplementation(
+      (locale, options) =>
+        new RealDateTimeFormat(locale, {
+          ...options,
+          timeZone: options?.timeZone ?? "America/New_York",
+        })
+    );
+    jest.spyOn(window.navigator, "language", "get").mockReturnValue("en-US");
+    // 03:00 UTC on December 5 is still December 4 in New York.
+    expect(formatEarlyNotificationDeadline("2026-12-05T03:00:00Z")).toEqual({
+      date: "Friday, December 4",
+      time: "10pm",
+    });
+  });
+  it("returns null for an invalid deadline", () => {
+    expect(formatEarlyNotificationDeadline("invalid")).toBeNull();
   });
 });

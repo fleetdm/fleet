@@ -1532,7 +1532,7 @@ type ActivityTypeNotifiedEndUserBeforePatching struct {
 	SoftwareTitles    []string              `json:"software_titles"`
 	Software          []NotifySoftwareTitle `json:"software,omitempty"`
 	PolicyIDs         []uint                `json:"policy_ids"`
-	TimeBefore        int                   `json:"time_before"`
+	TimeBefore        *int                  `json:"time_before"`
 	InstallAt         *time.Time            `json:"install_at"`
 	Status            string                `json:"status"`
 	ScriptExecutionID string                `json:"script_execution_id,omitempty"`

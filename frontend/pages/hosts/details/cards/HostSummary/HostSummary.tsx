@@ -1,12 +1,14 @@
 import classnames from "classnames";
 import { formatInTimeZone } from "date-fns-tz";
-import React from "react";
+import React, { useContext } from "react";
+import { browserHistory } from "react-router";
 
 import Button from "components/buttons/Button";
 import Card from "components/Card";
 import DataSet from "components/DataSet";
 import StatusIndicator from "components/StatusIndicator";
 import TooltipWrapper from "components/TooltipWrapper";
+import { AppContext } from "context/app";
 import { IHostMaintenanceWindow } from "interfaces/host";
 import { BootstrapPackageStatus } from "interfaces/mdm";
 import {
@@ -16,11 +18,14 @@ import {
 } from "interfaces/platform";
 import IssuesIndicator from "pages/hosts/components/IssuesIndicator";
 import { getHostStatus, getHostStatusTooltipText } from "pages/hosts/helpers";
+import PATHS from "router/paths";
 import {
   DATE_FNS_FORMAT_STRINGS,
   DEFAULT_EMPTY_CELL_VALUE,
 } from "utilities/constants";
 import { formatHostLocalDeadline } from "utilities/helpers";
+import { canWriteSoftware } from "utilities/permissions/permissions";
+import { getPathWithQueryParams } from "utilities/url";
 
 import BootstrapPackageIndicator from "./BootstrapPackageIndicator/BootstrapPackageIndicator";
 
@@ -52,6 +57,7 @@ const HostSummary = ({
   toggleOnlineHistoryModal,
   className,
 }: IHostSummaryProps): JSX.Element => {
+  const { currentUser } = useContext(AppContext);
   const classNames = classnames(baseClass, className);
 
   const { status, platform, mdm } = summaryData;
@@ -116,6 +122,8 @@ const HostSummary = ({
 
   const renderPatchDeadline = () => {
     const { patch_deadline_at, timezone } = summaryData;
+    const fleetId =
+      typeof summaryData.fleet_id === "number" ? summaryData.fleet_id : null;
     const hasDeadline =
       !!patch_deadline_at && patch_deadline_at !== DEFAULT_EMPTY_CELL_VALUE;
     const hasHostTimezone = !!timezone && timezone !== DEFAULT_EMPTY_CELL_VALUE;
@@ -135,7 +143,31 @@ const HostSummary = ({
       DEFAULT_EMPTY_CELL_VALUE
     );
 
-    return <DataSet title="Patch deadline" value={value} />;
+    return (
+      <DataSet
+        title={
+          <>
+            Patch deadline
+            {canWriteSoftware(currentUser, fleetId) && (
+              <Button
+                variant="subdued"
+                icon="pencil"
+                ariaLabel="Edit patch deadline"
+                onClick={() =>
+                  browserHistory.push(
+                    getPathWithQueryParams(
+                      PATHS.SOFTWARE_LIBRARY_SETTINGS_PATCH_DEADLINE,
+                      { fleet_id: fleetId ?? 0 }
+                    )
+                  )
+                }
+              />
+            )}
+          </>
+        }
+        value={value}
+      />
+    );
   };
 
   const renderMaintenanceWindow = ({

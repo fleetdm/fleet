@@ -1,4 +1,7 @@
-import { INotificationView } from "interfaces/device_notification";
+import {
+  INotificationView,
+  INotificationActionResponse,
+} from "interfaces/device_notification";
 import sendRequest from "services";
 import endpoints from "utilities/endpoints";
 
@@ -25,7 +28,7 @@ export default {
     deviceToken,
     notificationUuid,
     action,
-  }: IPostDeviceNotificationActionParams): Promise<INotificationView> => {
+  }: IPostDeviceNotificationActionParams): Promise<INotificationActionResponse> => {
     const { DEVICE_NOTIFICATION_ACTIONS } = endpoints;
     return sendRequest(
       "POST",

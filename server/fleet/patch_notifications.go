@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	PatchNotificationKind         = "patch"
-	PatchDeadlineNotificationKind = "patch_deadline"
+	PatchNotificationKind              = "patch"
+	PatchDeadlineNotificationKind      = "patch_deadline"
+	PatchDeadlineEarlyNotificationKind = "patch_deadline_early"
 )
 
 // A row of patch_notifications. InstallAt is null until the first toast reaches the end user.

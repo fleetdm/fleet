@@ -25,7 +25,8 @@ const NotifiedEndUserBeforePatchingActivityItem = ({
     status,
     time_before: timeBefore,
   } = details;
-  const timeLabel = formatNotifyTimeLabel(timeBefore);
+  const timeLabel =
+    timeBefore === null ? null : formatNotifyTimeLabel(timeBefore);
   const failed = isNotifyFailure(status);
   const verb = failed ? "failed to notify" : "notified";
   // Prefer the richer `software` field on new activities; fall back to the
@@ -41,8 +42,16 @@ const NotifiedEndUserBeforePatchingActivityItem = ({
       onCancel={onCancel}
       isSoloActivity={isSoloActivity}
     >
-      <strong>Fleet</strong> {verb} end user {timeLabel} before patching
-      {titleList && <> {titleList}</>} on this host.
+      <strong>Fleet</strong> {verb} end user{" "}
+      {timeBefore === null
+        ? "about the patch deadline"
+        : `${timeLabel} before patching`}
+      {titleList && (
+        <>
+          {timeBefore === null && " for"} {titleList}
+        </>
+      )}{" "}
+      on this host.
     </ActivityItem>
   );
 };

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -4376,6 +4377,10 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		}
 		hostIDsBatch := hostIDs[start:end]
 		var batchAffectedHostIDs []uint
+		// shortcut: pauses every host lock in this process for the batch, lock per host if transfers become frequent.
+		ds.hostTransferMu.Lock()
+		unlockTransfer := sync.OnceFunc(ds.hostTransferMu.Unlock)
+		defer unlockTransfer() // a recovered panic would otherwise block host locks for good
 		err := ds.withRetryTxx(
 			ctx, func(tx sqlx.ExtContext) error {
 				var err error
@@ -4394,10 +4399,6 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupUnreportedConditionalAccess(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
-				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
-					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cleanup patch notifications")
-				}
-
 				query, args, err := sqlx.In(`UPDATE hosts SET team_id = ? WHERE id IN (?)`, teamID, hostIDsBatch)
 				if err != nil {
 					return ctxerr.Wrap(ctx, err, "sqlx.In AddHostsToTeam")
@@ -4405,6 +4406,12 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 
 				if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 					return ctxerr.Wrap(ctx, err, "exec AddHostsToTeam")
+				}
+
+				// After the hosts update, so a transfer waits for WithHostLock before it locks notification rows. A
+				// host lock callback writes those rows on another connection, which InnoDB can't see as a deadlock.
+				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cleanup patch notifications")
 				}
 
 				if err := cleanupDiskEncryptionKeysOnTeamChangeDB(ctx, tx, hostIDsBatch, destDiskEncryption); err != nil {
@@ -4424,6 +4431,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				return nil
 			},
 		)
+		unlockTransfer()
 		if err != nil {
 			return err
 		}
@@ -8388,4 +8396,41 @@ var hostIssuesSelect = []hostFieldExpr{
 	{"failing_policies_count", "COALESCE(host_issues.failing_policies_count, 0) AS failing_policies_count"},
 	{"critical_vulnerabilities_count", "COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count"},
 	{"total_issues_count", "COALESCE(host_issues.total_issues_count, 0) AS total_issues_count"},
+}
+
+func hostLockConcurrency(maxOpenConns int) int {
+	if maxOpenConns <= 0 {
+		// Unlimited pools use the same cap as the default 50-connection configuration.
+		maxOpenConns = 50
+	}
+	if maxOpenConns == 1 {
+		// The lock's transaction would hold the only connection fn needs.
+		return 0
+	}
+	return max(1, maxOpenConns/4)
+}
+
+// WithHostLock keeps the host row locked while fn uses separate datastore connections.
+func (ds *Datastore) WithHostLock(ctx context.Context, hostID uint, fn func(context.Context) error) error {
+	if cap(ds.hostLockSlots) == 0 {
+		return ctxerr.New(ctx, "host locks need mysql.max_open_conns of at least 2")
+	}
+	select {
+	case ds.hostLockSlots <- struct{}{}:
+		defer func() { <-ds.hostLockSlots }()
+	case <-ctx.Done():
+		return ctxerr.Wrap(ctx, ctx.Err(), "wait for host lock capacity")
+	}
+	ds.hostTransferMu.RLock()
+	defer ds.hostTransferMu.RUnlock()
+	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+		var id uint
+		if err := sqlx.GetContext(ctx, tx, &id, "SELECT id FROM hosts WHERE id = ? FOR UPDATE", hostID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound("Host").WithID(hostID)
+			}
+			return ctxerr.Wrap(ctx, err, "lock host")
+		}
+		return fn(ctxdb.RequirePrimary(ctx, true))
+	})
 }

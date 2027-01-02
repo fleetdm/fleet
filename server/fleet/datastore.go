@@ -63,6 +63,9 @@ type CleanupExcessQueryResultRowsOptions struct {
 
 // Datastore combines all the interfaces in the Fleet DAL
 type Datastore interface {
+	// WithHostLock serializes work for a host. fn uses separate connections and must not write hosts.
+	WithHostLock(ctx context.Context, hostID uint, fn func(context.Context) error) error
+
 	GetsAppConfig
 	AccessesMDMConfigAssets
 	health.Checker

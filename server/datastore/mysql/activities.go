@@ -2375,13 +2375,16 @@ var policyAutomationTaskBranches = []policyAutomationTaskBranch{
 	},
 	{
 		activityType: "notified_end_user_before_patching",
+		// Match the activity's policy_ids, since apps join and leave a notification after a notice names them.
 		joins: `
-            INNER JOIN patch_notification_apps pna
-                ON  pna.notification_uuid = ap.details->>'$.patch_notification_uuid'
-                AND pna.policy_id         = ?`,
-		// Skip reading the patch notification activities of every policy when this policy has no patch notifications.
+            INNER JOIN JSON_TABLE(ap.details->'$.policy_ids', '$[*]' COLUMNS (policy_id INT UNSIGNED PATH '$')) notified
+                ON  notified.policy_id = ?`,
+		// Skip reading the patch notification activities of every policy when this policy can't have any. Pruned apps
+		// leave no patch_notification_apps rows, so the policy's notify settings also count.
 		// NO_SEMIJOIN keeps MySQL from joining it per activity row, so the check runs once before any row is read.
-		policyCond:  "EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM patch_notification_apps WHERE policy_id = ?)",
+		policyCond: `EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM policies p WHERE p.id = ? AND (
+            p.notify_before_patching = 1 OR p.patch_deadline = 1
+            OR EXISTS (SELECT 1 FROM patch_notification_apps pna WHERE pna.policy_id = p.id)))`,
 		errorCond:   "ap.details->>'$.status' = 'failed'",
 		successCond: "NOT (ap.details->>'$.status' <=> 'failed')",
 		statusCols: statusOutputCols{

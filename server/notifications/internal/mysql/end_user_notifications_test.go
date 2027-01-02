@@ -25,6 +25,7 @@ func TestEndUserNotifications(t *testing.T) {
 		{"ExpiryClamp", testNewEndUserNotificationExpiryClamp},
 		{"RescheduleAwaitingDispatch", testRescheduleEndUserNotificationsAwaitingDispatch},
 		{"ListToDispatch", testListEndUserNotificationsToDispatch},
+		{"ListHostNotifications", testListHostEndUserNotifications},
 		{"SetDispatched", testSetEndUserNotificationsDispatched},
 		{"DeferForHosts", testDeferEndUserNotificationsForHosts},
 		{"Expire", testExpireEndUserNotifications},
@@ -392,6 +393,107 @@ func testNewAndGetEndUserNotification(t *testing.T, env *testEnv) {
 func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 	ctx := t.Context()
 
+	t.Run("early notice waits behind a pending patch even when it is older", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "early-pending-patch", true)
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+		patchUUID := env.InsertNotification(t, hostID, api.EndUserNotificationKindPatch, nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		require.Len(t, due, 1)
+		assert.Equal(t, patchUUID, due[0].UUID)
+	})
+
+	for _, status := range []string{api.EndUserNotificationDispatched, api.EndUserNotificationActed} {
+		for _, minutesAgo := range []int{5, 11} {
+			t.Run(fmt.Sprintf("early notice after %s patch displayed %d minutes ago", status, minutesAgo), func(t *testing.T) {
+				defer env.TruncateTables(t)
+				hostID := newDarwinHost(t, env, "early-displayed-patch", true)
+				patchUUID := env.InsertNotification(t, hostID, api.EndUserNotificationKindPatch, nil, nil)
+				require.NoError(t, env.ds.SetEndUserNotificationsDispatched(ctx, withExecutionID(t, env, patchUUID, hostID)))
+				require.NoError(t, env.ds.VerifyEndUserNotification(ctx, patchUUID, time.Now().Add(-time.Duration(minutesAgo)*time.Minute)))
+				if status == api.EndUserNotificationActed {
+					acted, err := env.ds.ActOnEndUserNotification(ctx, patchUUID)
+					require.NoError(t, err)
+					require.True(t, acted)
+				}
+				earlyUUID := env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+
+				due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+				require.NoError(t, err)
+				if minutesAgo < 10 {
+					assert.Empty(t, due)
+				} else {
+					require.Len(t, due, 1)
+					assert.Equal(t, earlyUUID, due[0].UUID)
+				}
+			})
+		}
+	}
+
+	t.Run("older deadline notice precedes newer patch", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "deadline-before-patch", true)
+		deadlineUUID := env.InsertNotification(t, hostID, "patch_deadline", nil, nil)
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatch, nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		require.Len(t, due, 1)
+		assert.Equal(t, deadlineUUID, due[0].UUID)
+	})
+
+	t.Run("waiting early notice does not hold back other kinds", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "early-other-kind", true)
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+		otherUUID := env.InsertNotification(t, hostID, "other", nil, nil)
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatch, nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		require.Len(t, due, 1)
+		assert.Equal(t, otherUUID, due[0].UUID)
+	})
+
+	t.Run("early notice waits behind an undelivered other kind", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "early-undelivered", true)
+		otherUUID := env.InsertNotification(t, hostID, "other", nil, nil)
+		require.NoError(t, env.ds.SetEndUserNotificationsDispatched(ctx, withExecutionID(t, env, otherUUID, hostID)))
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		assert.Empty(t, due)
+	})
+
+	t.Run("early notice keeps oldest order with other kinds", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "early-oldest", true)
+		earlyUUID := env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+		env.InsertNotification(t, hostID, "other", nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		require.Len(t, due, 1)
+		assert.Equal(t, earlyUUID, due[0].UUID)
+	})
+
+	t.Run("another host's pending patch does not block an early notice", func(t *testing.T) {
+		defer env.TruncateTables(t)
+		hostID := newDarwinHost(t, env, "early-host", true)
+		otherHostID := newDarwinHost(t, env, "patch-host", true)
+		earlyUUID := env.InsertNotification(t, hostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+		patchUUID := env.InsertNotification(t, otherHostID, api.EndUserNotificationKindPatch, nil, nil)
+
+		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
+		require.NoError(t, err)
+		require.Len(t, due, 2)
+		assert.Equal(t, []string{earlyUUID, patchUUID}, []string{due[0].UUID, due[1].UUID})
+	})
+
 	t.Run("one per host, oldest first", func(t *testing.T) {
 		defer env.TruncateTables(t)
 		hostID := newDarwinHost(t, env, "dispatch-one-per-host", true)
@@ -554,6 +656,36 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 		require.NoError(t, err)
 		require.Len(t, due, 2)
 	})
+}
+
+func testListHostEndUserNotifications(t *testing.T, env *testEnv) {
+	ctx := t.Context()
+	hostID := env.InsertHost(t, "list-notifications", "darwin")
+	otherHostID := env.InsertHost(t, "list-other-host", "darwin")
+	statuses := []string{
+		api.EndUserNotificationPending, api.EndUserNotificationDispatched,
+		api.EndUserNotificationActed, api.EndUserNotificationFailed, api.EndUserNotificationExpired,
+	}
+	wantUUIDs := make([]string, len(statuses))
+	for i, status := range statuses {
+		wantUUIDs[i] = newHostNotification(t, env, hostID, api.EndUserNotificationKindPatchDeadlineEarly, status, 0, false)
+		env.InsertNotification(t, hostID, api.EndUserNotificationKindPatch, nil, nil)
+		env.InsertNotification(t, otherHostID, api.EndUserNotificationKindPatchDeadlineEarly, nil, nil)
+	}
+
+	got, err := env.ds.ListHostEndUserNotifications(ctx, hostID, api.EndUserNotificationKindPatchDeadlineEarly)
+	require.NoError(t, err)
+	require.Len(t, got, len(wantUUIDs))
+	for i, notification := range got {
+		assert.Equal(t, wantUUIDs[i], notification.UUID)
+		assert.Equal(t, statuses[i], notification.Status)
+		assert.Equal(t, hostID, notification.HostID)
+		assert.Equal(t, api.EndUserNotificationKindPatchDeadlineEarly, notification.Kind)
+	}
+
+	got, err = env.ds.ListHostEndUserNotifications(ctx, hostID, "missing-kind")
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
 // withExecutionID is the argument the dispatcher builds after queueing a script

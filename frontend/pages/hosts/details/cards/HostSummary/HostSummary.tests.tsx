@@ -1,5 +1,7 @@
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
+import { browserHistory } from "react-router";
 
 import { createMockHostSummary } from "__mocks__/hostMock";
 import createMockUser from "__mocks__/userMock";
@@ -10,6 +12,9 @@ import { createCustomRenderer, renderWithSetup } from "test/test-utils";
 import HostSummary from "./HostSummary";
 
 describe("Host Summary section", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
   describe("Issues data", () => {
     it("omit issues header if no issues", async () => {
       const render = createCustomRenderer({
@@ -391,4 +396,144 @@ describe("Host Summary section", () => {
       expect(screen.getByText("Bootstrap package")).toBeInTheDocument();
     });
   });
+
+  it.each([
+    "admin",
+    "maintainer",
+    "observer",
+    "observer_plus",
+    "technician",
+  ] as const)("gates deadline edit for %s", (role) => {
+    const render = createCustomRenderer({
+      context: { app: { currentUser: createMockUser({ global_role: role }) } },
+    });
+    render(
+      <HostSummary
+        summaryData={{
+          ...createMockHostSummary({ platform: "darwin" }),
+          fleet_id: 7,
+        }}
+        isPremiumTier
+        showPatchDeadline
+      />
+    );
+    expect(
+      !!screen.queryByRole("button", { name: "Edit patch deadline" })
+    ).toBe(role === "admin" || role === "maintainer");
+  });
+  it.each([7, null, "---"])(
+    "opens fleet deadline settings for %s",
+    async (fleetId) => {
+      const push = jest
+        .spyOn(browserHistory, "push")
+        .mockImplementation(jest.fn());
+      const render = createCustomRenderer({
+        context: {
+          app: {
+            currentUser: createMockUser(),
+            config: { gitops: { gitops_mode_enabled: true } },
+          },
+        },
+      });
+      render(
+        <HostSummary
+          summaryData={{
+            ...createMockHostSummary({ platform: "darwin" }),
+            fleet_id: fleetId,
+          }}
+          isPremiumTier
+          showPatchDeadline
+        />
+      );
+      const editButton = screen.getByRole("button", {
+        name: "Edit patch deadline",
+      });
+      expect(editButton.closest("dt")).toHaveTextContent("Patch deadline");
+      await userEvent.click(editButton);
+      expect(push).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `fleet_id=${typeof fleetId === "number" ? fleetId : 0}`
+        )
+      );
+    }
+  );
+
+  it.each([
+    "admin",
+    "maintainer",
+    "observer",
+    "observer_plus",
+    "technician",
+  ] as const)("gates fleet deadline edit for %s", (role) => {
+    const render = createCustomRenderer({
+      context: {
+        app: {
+          currentUser: createMockUser({
+            global_role: null,
+            fleets: [{ id: 7, name: "Fleet", role }],
+          }),
+        },
+      },
+    });
+    render(
+      <HostSummary
+        summaryData={{
+          ...createMockHostSummary({ platform: "darwin" }),
+          fleet_id: 7,
+        }}
+        isPremiumTier
+        showPatchDeadline
+      />
+    );
+    expect(
+      !!screen.queryByRole("button", { name: "Edit patch deadline" })
+    ).toBe(role === "admin" || role === "maintainer");
+  });
+  it("hides edit for an admin of another fleet", () => {
+    const render = createCustomRenderer({
+      context: {
+        app: {
+          currentUser: createMockUser({
+            global_role: null,
+            fleets: [{ id: 8, name: "Fleet", role: "admin" }],
+          }),
+        },
+      },
+    });
+    render(
+      <HostSummary
+        summaryData={{
+          ...createMockHostSummary({ platform: "darwin" }),
+          fleet_id: 7,
+        }}
+        isPremiumTier
+        showPatchDeadline
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Edit patch deadline" })
+    ).not.toBeInTheDocument();
+  });
+  it.each([
+    [false, "darwin", true],
+    [true, "windows", true],
+    [true, "darwin", false],
+  ] as const)(
+    "hides edit outside Premium admin macOS row",
+    (premium, platform, showPatchDeadline) => {
+      const render = createCustomRenderer({
+        context: { app: { currentUser: createMockUser() } },
+      });
+      render(
+        <HostSummary
+          summaryData={createMockHostSummary({ platform })}
+          isPremiumTier={premium}
+          showPatchDeadline={showPatchDeadline}
+        />
+      );
+      expect(
+        screen.queryByRole("button", { name: "Edit patch deadline" })
+      ).not.toBeInTheDocument();
+    }
+  );
 });
