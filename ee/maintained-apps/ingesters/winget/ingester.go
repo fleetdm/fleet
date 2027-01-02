@@ -529,6 +529,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "pre-processing install script")
 	}
+	if len(input.CloseAndReopenPaths) > 0 {
+		out.InstallScript, err = wrapCloseAndReopen(out.InstallScript, input.CloseAndReopenPaths, input.ReopenArguments)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "wrapping install script to close and reopen the app")
+		}
+	} else if input.ReopenArguments != "" {
+		return nil, ctxerr.New(ctx, "reopen_arguments requires close_and_reopen_paths")
+	}
 	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 
 	// create patch policy
@@ -700,6 +708,39 @@ func preProcessInstallScript(installScript, version string) (string, error) {
 	return packageVersionRegex.ReplaceAllLiteralString(installScript, "'"+version+"'"), nil
 }
 
+//go:embed close_and_reopen.ps1
+var closeAndReopenScript string
+
+// appPathRegex requires a full path, so that a pattern can't match an unrelated app with the
+// same filename. The only wildcard it allows is * in a folder name.
+var appPathRegex = regexp.MustCompile(`(?i)^(%[a-z()0-9]+%|[a-z]:)(\\[^\\/:"?<>|\[\]` + "`" + `]+)*\\[^\\/:"?<>|\[\]` + "`" + `*]+\.exe$`)
+
+// wrapCloseAndReopen returns installScript wrapped in a script that closes the app if it's
+// open, and reopens it for the same user after the install.
+func wrapCloseAndReopen(installScript string, appPaths []string, reopenArguments string) (string, error) {
+	quoted := make([]string, 0, len(appPaths))
+	for _, p := range appPaths {
+		if !appPathRegex.MatchString(p) {
+			return "", fmt.Errorf("close_and_reopen_paths: %q must be the full path of an .exe file", p)
+		}
+		quoted = append(quoted, quotePowerShell(p))
+	}
+	return strings.NewReplacer(
+		"__APP_PATHS__", strings.Join(quoted, ", "),
+		"__REOPEN_ARGUMENTS__", quotePowerShell(reopenArguments),
+		"__INSTALL_SCRIPT__", strings.TrimSpace(installScript),
+	).Replace(closeAndReopenScript), nil
+}
+
+// PowerShell also ends a single-quoted string at a curly single quote.
+var powerShellQuoteEscaper = strings.NewReplacer(
+	"'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b",
+)
+
+func quotePowerShell(s string) string {
+	return "'" + powerShellQuoteEscaper.Replace(s) + "'"
+}
+
 // these are installer types that correspond to software vendors, not the actual installer type
 // (like exe or msi).
 var vendorTypes = map[string]struct{}{
@@ -841,6 +882,13 @@ type inputApp struct {
 	// instead matches any process whose name starts with it (e.g. "onedrive"). Set at most one.
 	OpenProcessNames      []string `json:"open_process_names"`
 	OpenProcessNamePrefix string   `json:"open_process_name_prefix"`
+	// CloseAndReopenPaths makes the install script close the app if it's open and reopen it
+	// for the same user afterward. It lists the full paths of the .exe that the installer
+	// replaces.
+	CloseAndReopenPaths []string `json:"close_and_reopen_paths"`
+	// ReopenArguments are the command-line arguments to reopen the app with. MSIX apps
+	// ignore them.
+	ReopenArguments string `json:"reopen_arguments"`
 	// UseDisplayVersionForPatch makes the patch policy compare against the
 	// installer's registry DisplayVersion (from AppsAndFeaturesEntries) instead of
 	// the winget PackageVersion. Needed when the registry version format differs
