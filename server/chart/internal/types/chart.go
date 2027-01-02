@@ -155,6 +155,13 @@ type Datastore interface {
 		entityIDs []string,
 	) (int, error)
 
+	// ConvertOldSCDRows turns the host_scd_data rows of a snapshot dataset,
+	// written before its history moved to stored sets, into reference rows and
+	// stored sets holding their state at each UTC midnight from oldest on, then
+	// deletes them. It does nothing until a collection has written reference
+	// rows, and must not run beside a collection of the dataset.
+	ConvertOldSCDRows(ctx context.Context, dataset string, oldest time.Time) error
+
 	// GetHostIDsForFilter returns the host IDs that match the given host filter.
 	GetHostIDsForFilter(ctx context.Context, hostFilter *HostFilter) ([]uint, error)
 

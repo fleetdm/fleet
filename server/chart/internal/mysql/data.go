@@ -623,7 +623,19 @@ func (ds *Datastore) forEachOldRowLiveAt(
 	fn func(bitmap *roaring.Bitmap),
 ) error {
 	allow := scdAllowSet(entityIDs)
+	var inList []string
+	if allow == nil {
+		inList = entityIDs
+	}
+	return ds.streamSCDRows(ctx, oldRowsLiveAtQuery(dataset, inList), []any{at, at}, allow, func(_ string, bitmap *roaring.Bitmap, _, _ time.Time) {
+		fn(bitmap)
+	})
+}
 
+// oldRowsLiveAtQuery returns a query selecting the scdRow columns of every
+// host_scd_data row of dataset live at an instant, which it takes twice as
+// arguments. A non-nil inList restricts it to those entities.
+func oldRowsLiveAtQuery(dataset string, inList []string) string {
 	// An entity's rows don't overlap, so only its latest row starting before
 	// the instant can be live at it. Grouping by the unique key's prefix lets
 	// MySQL jump to that row in the index, one entity at a time, so the days
@@ -635,14 +647,14 @@ func (ds *Datastore) forEachOldRowLiveAt(
 	// entities instead. They are therefore written as hex literals, which
 	// cannot carry SQL.
 	var entityClause string
-	if entityIDs != nil && allow == nil {
-		literals := make([]string, len(entityIDs))
-		for i, id := range entityIDs {
+	if inList != nil {
+		literals := make([]string, len(inList))
+		for i, id := range inList {
 			literals[i] = scdHexLiteral(id)
 		}
 		entityClause = ` AND entity_id IN (` + strings.Join(literals, `, `) + `)`
 	}
-	query := `
+	return `
 		SELECT d.entity_id, d.host_bitmap, d.encoding_type, d.valid_from, d.valid_to
 		FROM (
 			SELECT dataset, entity_id, MAX(valid_from) AS valid_from
@@ -654,10 +666,6 @@ func (ds *Datastore) forEachOldRowLiveAt(
 		JOIN host_scd_data d
 			ON d.dataset = latest.dataset AND d.entity_id = latest.entity_id AND d.valid_from = latest.valid_from
 		WHERE d.valid_to >= ?`
-
-	return ds.streamSCDRows(ctx, query, []any{at, at}, allow, func(_ string, bitmap *roaring.Bitmap, _, _ time.Time) {
-		fn(bitmap)
-	})
 }
 
 // forEachSCDRef streams the reference rows of dataset that can be live at an
@@ -897,6 +905,27 @@ func (ds *Datastore) streamSCDRows(
 	allow map[string]struct{},
 	fn func(entityID string, bitmap *roaring.Bitmap, validFrom, validTo time.Time),
 ) error {
+	return ds.streamRawSCDRows(ctx, query, args, allow, func(r *scdRow) error {
+		rb, err := chart.DecodeBitmap(chart.Blob{Bytes: r.HostBitmap, Encoding: r.EncodingType})
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "decode bitmap for entity %q", r.EntityID)
+		}
+		fn(r.EntityID, rb, r.ValidFrom, r.ValidTo)
+		return nil
+	})
+}
+
+// streamRawSCDRows runs a query selecting the scdRow columns and calls fn once
+// per row as it arrives, skipping entities missing from a non-nil allow. The
+// row is reused: fn must copy what it keeps of it, but may keep its
+// HostBitmap, which each scan allocates anew.
+func (ds *Datastore) streamRawSCDRows(
+	ctx context.Context,
+	query string,
+	args []any,
+	allow map[string]struct{},
+	fn func(r *scdRow) error,
+) error {
 	expanded, expandedArgs, err := sqlx.In(query, args...)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "expand SCD query args")
@@ -921,11 +950,9 @@ func (ds *Datastore) streamSCDRows(
 				continue
 			}
 		}
-		rb, err := chart.DecodeBitmap(chart.Blob{Bytes: r.HostBitmap, Encoding: r.EncodingType})
-		if err != nil {
-			return ctxerr.Wrapf(ctx, err, "decode bitmap for entity %q", r.EntityID)
+		if err := fn(&r); err != nil {
+			return err
 		}
-		fn(r.EntityID, rb, r.ValidFrom, r.ValidTo)
 	}
 	if err := rows.Err(); err != nil {
 		return ctxerr.Wrap(ctx, err, "iterate SCD rows")
