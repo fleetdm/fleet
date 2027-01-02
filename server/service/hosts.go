@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 	"maps"
 	"net/http"
 	"reflect"
@@ -589,7 +590,13 @@ func (r deleteHostsResponse) Error() error { return r.Err }
 // Status implements statuser interface to send out custom HTTP success codes.
 func (r deleteHostsResponse) Status() int { return r.StatusCode }
 
-func deleteHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func makeDeleteHostsEndpoint(logger *slog.Logger) handlerFunc {
+	return func(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+		return deleteHostsEndpoint(ctx, request, svc, logger)
+	}
+}
+
+func deleteHostsEndpoint(ctx context.Context, request any, svc fleet.Service, logger *slog.Logger) (fleet.Errorer, error) {
 	req := request.(*deleteHostsRequest)
 
 	// Since bulk deletes can take a long time, after DeleteHostsTimeout, we will return a 202 (Accepted) status code
@@ -599,10 +606,6 @@ func deleteHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	ctx = context.WithoutCancel(ctx) // to make sure DB operations don't get killed after we return a 202
 	go func() {
 		err = svc.DeleteHosts(ctx, req.IDs, req.Filters)
-		if err != nil {
-			// logging the error for future debug in case we already sent http.StatusAccepted
-			logging.WithErr(ctx, err)
-		}
 		deleteDone <- true
 	}()
 	select {
@@ -616,6 +619,13 @@ func deleteHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 			// Only called during testing.
 			svc.(validationMiddleware).Service.(*Service).authz.SkipAuthorization(ctx)
 		}
+		// The request's log line is written with the 202, so log a later failure on its own.
+		go func() {
+			<-deleteDone
+			if err != nil {
+				logger.ErrorContext(ctx, "delete hosts failed after returning 202", "err", err)
+			}
+		}()
 		return deleteHostsResponse{StatusCode: http.StatusAccepted}, nil
 	}
 }

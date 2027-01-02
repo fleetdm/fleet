@@ -1,0 +1,1 @@
+- Fixed bulk host deletes that fail after the API returns 202 not being logged.
