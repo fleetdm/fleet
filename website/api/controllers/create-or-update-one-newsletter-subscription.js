@@ -35,7 +35,7 @@ module.exports = {
   fn: async function ({emailAddress}) {
 
     let emailDomain = emailAddress.split('@')[1];
-    if(_.includes(sails.config.custom.bannedEmailDomainsForWebsiteSubmissions, emailDomain.toLowerCase())){
+    if(_.includes(sails.config.custom.bannedEmailDomainsForContactFormSubmissions, emailDomain.toLowerCase())){
       throw 'invalidEmailDomain';
     }
     await NewsletterSubscription.create({emailAddress: emailAddress})
