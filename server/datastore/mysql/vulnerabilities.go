@@ -208,6 +208,7 @@ func (ds *Datastore) SoftwareByCVE(ctx context.Context, cve string, teamID *uint
 	selectStmt := `
 		SELECT
 			s.id,
+			s.title_id,
 			s.name,
 			s.version,
 			s.source,

@@ -315,6 +315,7 @@ type SoftwareLite struct {
 
 type VulnerableSoftware struct {
 	ID                uint    `json:"id" db:"id"`
+	TitleID           *uint   `json:"software_title_id,omitempty" db:"title_id"`
 	Name              string  `json:"name" db:"name"`
 	Version           string  `json:"version" db:"version"`
 	Source            string  `json:"source" db:"source"`

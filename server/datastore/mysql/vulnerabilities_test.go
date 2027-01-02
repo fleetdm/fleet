@@ -1327,6 +1327,7 @@ func testSoftwareByCVE(t *testing.T, ds *Datastore) {
 
 	expected := &fleet.VulnerableSoftware{
 		ID:                1,
+		TitleID:           new(uint(1)),
 		Name:              "Chrome",
 		Version:           "1.0.0",
 		Source:            "programs",
@@ -1386,6 +1387,8 @@ func testSoftwareByCVE(t *testing.T, ds *Datastore) {
 	require.Len(t, software, 2)
 	releaseByName := map[string]string{}
 	for _, sw := range software {
+		require.NotNil(t, sw.TitleID)
+		require.NotZero(t, *sw.TitleID)
 		releaseByName[sw.Name] = sw.Release
 	}
 	require.Equal(t, "go1.26.1", releaseByName["air"])
