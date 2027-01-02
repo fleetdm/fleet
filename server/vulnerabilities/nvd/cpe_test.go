@@ -1791,6 +1791,23 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Version: "0.6",
 			}, cpe: "",
 		},
+		// The "zstandard" Python package is python-zstandard, bindings with their own 0.x version
+		// scheme. NVD has no CPE for it, so it matched facebook:zstandard and every zstd CVE fixed
+		// in 1.x looked open (CVE-2021-24031, CVE-2019-11922), whatever libzstd it bundles.
+		{
+			software: fleet.Software{
+				Name:    "zstandard",
+				Source:  "python_packages",
+				Version: "0.25.0",
+			}, cpe: "",
+		},
+		{
+			software: fleet.Software{
+				Name:    "python3-zstandard",
+				Source:  "python_packages",
+				Version: "0.25.0",
+			}, cpe: "",
+		},
 		{ // checks vendor/product matching based on bundle name, including EAPs
 			software: fleet.Software{
 				Name:             "GoLand EAP.app",
