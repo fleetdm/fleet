@@ -3945,6 +3945,12 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft Store apps don't support configurations.`,
 				wantStatus: http.StatusUnprocessableEntity,
 			},
+			{
+				name:       "configuration on macOS",
+				payload:    fleet.VPPBatchPayload{AppStoreID: "100", Platform: fleet.MacOSPlatform, Configuration: json.RawMessage(`"<dict/>"`)},
+				want:       `Couldn't apply (app_store_id "100"). macOS App Store apps don't support configurations.`,
+				wantStatus: http.StatusUnprocessableEntity,
+			},
 		} {
 			for _, mode := range modes {
 				t.Run(tc.name+"/"+mode.name, func(t *testing.T) {

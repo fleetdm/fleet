@@ -243,12 +243,27 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 
 		var batchResp batchAssociateAppStoreAppsResponse
 
-		// iOS in the same batch proves the path actually ran, so a missing macOS row isn't a no-op.
+		// Unlike the single add and edit, the batch rejects a macOS configuration, even a malformed one.
+		requireMacConfigRejected := func(config string) {
+			res := s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch",
+				batchAssociateAppStoreAppsRequest{
+					Apps: []fleet.VPPBatchPayload{
+						{AppStoreID: iosAdamID, Platform: fleet.IOSPlatform, Configuration: asJSONString(validPlist)},
+						{AppStoreID: macosAdamID, Platform: fleet.MacOSPlatform, Configuration: asJSONString(config)},
+					},
+				}, http.StatusUnprocessableEntity, "fleet_name", batchTeam.Name)
+			require.Contains(t, extractServerErrorText(res.Body), "macOS App Store apps don't support configurations.")
+		}
+
+		requireMacConfigRejected(validPlist)
+		_, err = s.ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, iosAdamID, fleet.IOSPlatform, &batchTeam.ID)
+		require.True(t, fleet.IsNotFound(err), "expected the rejected batch to add nothing, got %v", err)
+
 		s.DoJSON("POST", "/api/latest/fleet/software/app_store_apps/batch",
 			batchAssociateAppStoreAppsRequest{
 				Apps: []fleet.VPPBatchPayload{
 					{AppStoreID: iosAdamID, Platform: fleet.IOSPlatform, Configuration: asJSONString(validPlist)},
-					{AppStoreID: macosAdamID, Platform: fleet.MacOSPlatform, Configuration: asJSONString(validPlist)},
+					{AppStoreID: macosAdamID, Platform: fleet.MacOSPlatform},
 				},
 			}, http.StatusOK, &batchResp, "fleet_name", batchTeam.Name)
 
@@ -257,10 +272,8 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 		require.NoError(t, err)
 		require.Equal(t, []byte(validPlist), iosCfg)
 
-		// macOS config silently dropped.
 		requireNoStoredConfig(fleet.MacOSPlatform, macosAdamID, batchTeam.ID)
 
-		// Sanity: macOS app IS associated — silent drop applies to config only, not the app association.
 		macMeta, err := s.ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, macosAdamID, fleet.MacOSPlatform, &batchTeam.ID)
 		require.NoError(t, err)
 		require.Equal(t, macosAdamID, macMeta.AdamID)
@@ -276,19 +289,7 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 		_, err = s.ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, macosAdamID, fleet.MacOSPlatform, &batchTeam.ID)
 		require.True(t, fleet.IsNotFound(err), "expected macOS app to be removed, got %v", err)
 
-		// Re-add macOS via batch with malformed plist → locks the silent-drop ordering for the batch path.
-		s.DoJSON("POST", "/api/latest/fleet/software/app_store_apps/batch",
-			batchAssociateAppStoreAppsRequest{
-				Apps: []fleet.VPPBatchPayload{
-					{AppStoreID: iosAdamID, Platform: fleet.IOSPlatform, Configuration: asJSONString(validPlist)},
-					{AppStoreID: macosAdamID, Platform: fleet.MacOSPlatform, Configuration: asJSONString(`not actually a plist`)},
-				},
-			}, http.StatusOK, &batchResp, "fleet_name", batchTeam.Name)
-
-		macMeta, err = s.ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, macosAdamID, fleet.MacOSPlatform, &batchTeam.ID)
-		require.NoError(t, err)
-		require.Equal(t, macosAdamID, macMeta.AdamID)
-		requireNoStoredConfig(fleet.MacOSPlatform, macosAdamID, batchTeam.ID)
+		requireMacConfigRejected(`not actually a plist`)
 	})
 }
 
