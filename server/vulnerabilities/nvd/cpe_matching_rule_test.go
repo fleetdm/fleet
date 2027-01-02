@@ -274,6 +274,18 @@ func TestGetKnownNVDBugRules(t *testing.T) {
 	require.True(t, ok)
 	require.False(t, rule.CPEMatches(pythonCPEMeta), "CVE-2023-36632 should be ignored for all Python versions")
 
+	// Test that CVE-2026-158277 (Laravel Boost) doesn't match the Boost C++ libraries.
+	rule, ok = cpeMatchingRules.FindMatch("CVE-2026-158277")
+	require.True(t, ok)
+
+	boostCPP, err := wfn.Parse("cpe:2.3:a:boost:boost:1.92.0:*:*:*:*:macos:*:*")
+	require.NoError(t, err)
+	require.False(t, rule.CPEMatches(boostCPP), "CVE-2026-158277 should not match the Boost C++ libraries")
+
+	laravelBoost, err := wfn.Parse("cpe:2.3:a:laravel:boost:2.11.1:*:*:*:*:*:*:*")
+	require.NoError(t, err)
+	require.True(t, rule.CPEMatches(laravelBoost), "CVE-2026-158277 should match Laravel Boost")
+
 	// Test that CVE-2024-3219 (Python socket.socketpair) only matches on Windows. See #35148.
 	rule, ok = cpeMatchingRules.FindMatch("CVE-2024-3219")
 	require.True(t, ok)
