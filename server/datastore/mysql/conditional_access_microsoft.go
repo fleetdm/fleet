@@ -370,11 +370,10 @@ func (ds *Datastore) findOrCreateEntraSignInSecret(ctx context.Context, hostUUID
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		// Inserted before it's read, so that concurrent deliveries get the same secret.
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO microsoft_conditional_access_registrations (host_uuid, web_clip_secret_hash, web_clip_secret_encrypted) VALUES (?, ?, ?)
+			INSERT INTO microsoft_conditional_access_registrations (host_uuid, web_clip_secret_encrypted) VALUES (?, ?)
 			ON DUPLICATE KEY UPDATE
-				web_clip_secret_hash = COALESCE(web_clip_secret_hash, VALUES(web_clip_secret_hash)),
 				web_clip_secret_encrypted = COALESCE(web_clip_secret_encrypted, VALUES(web_clip_secret_encrypted))`,
-			hostUUID, fleetcrypto.HashToken(string(newSecret)), newEncrypted); err != nil {
+			hostUUID, newEncrypted); err != nil {
 			return ctxerr.Wrap(ctx, err, "insert entra sign-in secret")
 		}
 		err := sqlx.GetContext(ctx, tx, &encrypted,
@@ -392,16 +391,23 @@ func (ds *Datastore) findOrCreateEntraSignInSecret(ctx context.Context, hostUUID
 }
 
 func (ds *Datastore) VerifyEntraSignInSecret(ctx context.Context, hostUUID, secret string) (bool, error) {
-	var hash []byte
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &hash,
-		`SELECT web_clip_secret_hash FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, hostUUID)
+	var encrypted []byte
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &encrypted,
+		`SELECT web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, hostUUID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, nil
 	case err != nil:
-		return false, ctxerr.Wrap(ctx, err, "get entra sign-in secret hash")
+		return false, ctxerr.Wrap(ctx, err, "get entra sign-in secret")
+	case len(encrypted) == 0:
+		// StartMicrosoftConditionalAccessRegistration can create the row without a secret.
+		return false, nil
 	}
-	return subtle.ConstantTimeCompare(hash, fleetcrypto.HashToken(secret)) == 1, nil
+	stored, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "decrypt entra sign-in secret")
+	}
+	return subtle.ConstantTimeCompare(stored, []byte(secret)) == 1, nil
 }
 
 // resetEntraSignIn makes the host's web clip link, and a sign-in started from it, unusable. The

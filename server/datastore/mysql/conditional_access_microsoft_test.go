@@ -915,15 +915,12 @@ func testEntraSignInSecret(t *testing.T, ds *Datastore) {
 	require.False(t, valid(phone, otherSecret))
 	require.False(t, valid(other, secret))
 
-	// Only a hash and an encrypted copy are stored.
-	var stored struct {
-		Hash      []byte `db:"web_clip_secret_hash"`
-		Encrypted []byte `db:"web_clip_secret_encrypted"`
-	}
-	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &stored,
-		`SELECT web_clip_secret_hash, web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, phone.UUID))
-	require.NotContains(t, string(stored.Hash), secret)
-	require.NotContains(t, string(stored.Encrypted), secret)
+	// It's stored encrypted.
+	var encrypted []byte
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &encrypted,
+		`SELECT web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, phone.UUID))
+	require.NotEmpty(t, encrypted)
+	require.NotContains(t, string(encrypted), secret)
 
 	// A resend, a certificate renewal and reconnecting Entra keep it, since the installed web clip still has it.
 	require.Equal(t, secret, deliver(phone))
@@ -941,6 +938,14 @@ func testEntraSignInSecret(t *testing.T, ds *Datastore) {
 	require.False(t, valid(phone, secret))
 	_, err = ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, "tenant", tokenHash)
 	require.True(t, fleet.IsNotFound(err))
+
+	// A row without a secret accepts nothing.
+	started, err = ds.StartMicrosoftConditionalAccessRegistration(ctx, phone.UUID, "tenant", tokenHash, time.Minute)
+	require.NoError(t, err)
+	require.True(t, started)
+	require.False(t, valid(phone, secret))
+	require.False(t, valid(phone, ""))
+
 	newSecret := deliver(phone)
 	require.NotEqual(t, secret, newSecret)
 	require.True(t, valid(phone, newSecret))

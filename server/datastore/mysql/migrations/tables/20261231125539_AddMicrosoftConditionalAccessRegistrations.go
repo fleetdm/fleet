@@ -22,7 +22,6 @@ func Up_20261231125539(tx *sql.Tx) error {
 			registration_token_expires_at DATETIME(6) NULL,
 			registration_attempts         INT UNSIGNED NOT NULL DEFAULT 0,
 			first_registration_attempt_at DATETIME(6) NULL,
-			web_clip_secret_hash          BINARY(32) NULL,
 			web_clip_secret_encrypted     VARBINARY(255) NULL,
 			created_at                    DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6),
 			updated_at                    DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

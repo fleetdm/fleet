@@ -2751,7 +2751,6 @@ CREATE TABLE `microsoft_conditional_access_registrations` (
   `registration_token_expires_at` datetime(6) DEFAULT NULL,
   `registration_attempts` int unsigned NOT NULL DEFAULT '0',
   `first_registration_attempt_at` datetime(6) DEFAULT NULL,
-  `web_clip_secret_hash` binary(32) DEFAULT NULL,
   `web_clip_secret_encrypted` varbinary(255) DEFAULT NULL,
   `created_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
