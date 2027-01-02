@@ -3,14 +3,19 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/datastore/redis"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/platform/logging/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -267,6 +272,133 @@ func TestAgentNotificationsResubscribe(t *testing.T) {
 		assert.NoError(c, notifier.NotifyOrbitConfigHosts(ctx, []uint{testHostIDOffset + 1}, fleet.AgentWSReasonActivity))
 		assert.Positive(c, received.Load())
 	}, 5*time.Second, 200*time.Millisecond)
+}
+
+func TestAgentNotificationsIdleSubscription(t *testing.T) {
+	runTest := func(t *testing.T, cluster bool) {
+		pool := redistest.SetupRedis(t, agentNotificationsChannel, cluster, false, false)
+		logs := testutils.NewTestHandler()
+		notifier := NewRedisAgentNotifier(pool, slog.New(logs))
+		// The receive gives up after 3 ping intervals without traffic.
+		notifier.pingInterval = 100 * time.Millisecond
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var delivered sync.Map
+		go notifier.Subscribe(ctx, recordDeliveredHosts(&delivered))
+		publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+1)
+
+		// Nothing is published for several receive timeouts.
+		time.Sleep(time.Second)
+		for _, r := range logs.Records() {
+			assert.Less(t, r.Level, slog.LevelError, "logged %q while idle", r.Message)
+		}
+
+		require.NoError(t, notifier.NotifyOrbitConfigHosts(ctx, []uint{testHostIDOffset + 2}, fleet.AgentWSReasonActivity))
+		require.Eventually(t, func() bool {
+			_, ok := delivered.Load(testHostIDOffset + 2)
+			return ok
+		}, 2*time.Second, 20*time.Millisecond)
+	}
+
+	t.Run("standalone", func(t *testing.T) { runTest(t, false) })
+	t.Run("cluster", func(t *testing.T) { runTest(t, true) })
+}
+
+func TestAgentNotificationsUnresponsiveRedis(t *testing.T) {
+	redistest.SetupRedis(t, agentNotificationsChannel, false, false, false) // skips without REDIS_TEST
+
+	var silent atomic.Bool
+	pool, err := redis.NewPool(redis.PoolConfig{Server: startReplyDroppingProxy(t, "127.0.0.1:6379", &silent)})
+	require.NoError(t, err)
+	logs := testutils.NewTestHandler()
+	notifier := NewRedisAgentNotifier(pool, slog.New(logs))
+	notifier.pingInterval = 100 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var delivered sync.Map
+	go notifier.Subscribe(ctx, recordDeliveredHosts(&delivered))
+	publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+1)
+
+	// Redis stops answering, so no pong arrives: the subscription fails
+	// within 3 ping intervals and is re-created.
+	silent.Store(true)
+	require.Eventually(t, func() bool {
+		for _, r := range logs.Records() {
+			if r.Message == "agent notifications subscription failed; resubscribing" &&
+				strings.Contains(fmt.Sprint(testutils.RecordAttrs(&r)["err"]), "i/o timeout") {
+				return true
+			}
+		}
+		return false
+	}, time.Second, 20*time.Millisecond)
+
+	silent.Store(false)
+	publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+2)
+}
+
+func recordDeliveredHosts(delivered *sync.Map) func(AgentNotification) {
+	return func(n AgentNotification) {
+		for _, id := range n.HostIDs {
+			delivered.Store(id, struct{}{})
+		}
+	}
+}
+
+// publishUntilDelivered publishes a notification for hostID until the
+// subscription delivers it. SUBSCRIBE returns before Redis registers the
+// subscription, so this is how a test knows it is live.
+func publishUntilDelivered(t *testing.T, notifier *RedisAgentNotifier, delivered *sync.Map, hostID uint) {
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoError(c, notifier.NotifyOrbitConfigHosts(t.Context(), []uint{hostID}, fleet.AgentWSReasonActivity))
+		_, ok := delivered.Load(hostID)
+		assert.True(c, ok)
+	}, 5*time.Second, 100*time.Millisecond)
+}
+
+// startReplyDroppingProxy forwards TCP connections to addr and drops
+// everything addr sends back while silent is set.
+func startReplyDroppingProxy(t *testing.T, addr string, silent *atomic.Bool) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			client, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", addr)
+			if err != nil {
+				client.Close()
+				continue
+			}
+			go func() {
+				_, _ = io.Copy(server, client)
+				server.Close()
+			}()
+			go func() {
+				defer client.Close()
+				buf := make([]byte, 4096)
+				for {
+					n, err := server.Read(buf)
+					if err != nil {
+						return
+					}
+					if silent.Load() {
+						continue
+					}
+					if _, err := client.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return ln.Addr().String()
 }
 
 func TestAgentNotificationsChunking(t *testing.T) {
