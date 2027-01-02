@@ -345,35 +345,61 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 			return ctxerr.Wrap(ctx, err, "bulk get android app configurations")
 		}
 
-		configsByAppID, err = profiles.SubstituteFleetVarsInAndroidAppConfigs(ctx, v.Datastore, configsByAppID, androidHostToSubstitutionHost(host))
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "substitute fleet vars in app configs")
+		// Substitute per app, so that an app this host can't supply a referenced value for
+		// doesn't keep the other setup apps from installing. The skipped app is saved as a
+		// failed PREINSTALLED install, so once the value is set its resend trigger makes the
+		// app reconciler install it.
+		substitutionHost := androidHostToSubstitutionHost(host)
+		sentAppIDs := make([]string, 0, len(appIDs))
+		skippedAppIDs := make(map[string]struct{})
+		for _, appID := range appIDs {
+			config, ok := configsByAppID[appID]
+			if !ok {
+				sentAppIDs = append(sentAppIDs, appID)
+				continue
+			}
+			substituted, err := profiles.SubstituteFleetVarsAndVitalsInAndroidAppConfig(ctx, v.Datastore, config, substitutionHost)
+			if err != nil {
+				if profiles.IsUnresolvableAndroidAppConfigForHost(err) {
+					v.Log.WarnContext(ctx, "skipping android setup experience app for host that can't supply a value referenced by its config",
+						"host_uuid", hostUUID, "application_id", appID, "err", err)
+					skippedAppIDs[appID] = struct{}{}
+					continue
+				}
+				return ctxerr.Wrapf(ctx, err, "substitute fleet vars in android app config for app %s", appID)
+			}
+			configsByAppID[appID] = substituted
+			sentAppIDs = append(sentAppIDs, appID)
 		}
 
-		appPolicies, err := profiles.BuildApplicationPoliciesWithConfig(ctx, appIDs, configsByAppID, android.AppStatusPreinstalled)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "building application policies with config")
-		}
-
-		// assign those apps to the host's Android policy
-		hostToPolicyRequest, err := v.AndroidModule.AddAppsToAndroidPolicy(ctx, enterpriseName, appPolicies, map[string]string{hostUUID: hostUUID})
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "add app store app: add app to android policy")
-		}
-
-		// if it succeeded, it's guaranteed that only one entry exists in that map (as there's only one host)
 		var policyRequest *android.MDMAndroidPolicyRequest
-		for _, req := range hostToPolicyRequest {
-			policyRequest = req
+		if len(sentAppIDs) > 0 {
+			appPolicies, err := profiles.BuildApplicationPoliciesWithConfig(ctx, sentAppIDs, configsByAppID, android.AppStatusPreinstalled)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "building application policies with config")
+			}
+
+			// assign those apps to the host's Android policy
+			hostToPolicyRequest, err := v.AndroidModule.AddAppsToAndroidPolicy(ctx, enterpriseName, appPolicies, map[string]string{hostUUID: hostUUID})
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "add app store app: add app to android policy")
+			}
+
+			// if it succeeded, it's guaranteed that only one entry exists in that map (as there's only one host)
+			for _, req := range hostToPolicyRequest {
+				policyRequest = req
+			}
 		}
 
 		var inPolicyVersion *int64
+		associatedEventID := "0"
 		if policyRequest != nil && policyRequest.PolicyVersion.Valid {
 			inPolicyVersion = &policyRequest.PolicyVersion.V
+			associatedEventID = fmt.Sprint(policyRequest.PolicyVersion.V)
 		}
 		installs := make([]fleet.HostAndroidSoftwareInstall, 0, len(setupApps))
 		for _, app := range setupApps {
-			installs = append(installs, fleet.HostAndroidSoftwareInstall{
+			install := fleet.HostAndroidSoftwareInstall{
 				HostID:          host.Host.ID,
 				AdamID:          app.AdamID,
 				VPPAppTeamID:    &app.AppTeamID,
@@ -381,7 +407,12 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 				Status:          fleet.AndroidSoftwareInstallStatusPending,
 				InPolicyVersion: inPolicyVersion,
 				PolicyBuiltAt:   policyBuiltAt,
-			})
+			}
+			if _, skipped := skippedAppIDs[app.AdamID]; skipped {
+				install.Status = fleet.AndroidSoftwareInstallStatusFailed
+				install.InPolicyVersion = nil
+			}
+			installs = append(installs, install)
 		}
 		// Save the installs before inserting the setup experience install rows, so a failure here won't make a retry
 		// insert those rows twice
@@ -390,7 +421,13 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 			return ctxerr.Wrap(ctx, err, "upsert host android software installs for setup experience")
 		}
 
+		// Insert a setup experience install for the skipped apps too, so the app reconciler keeps them PREINSTALLED.
+		// A skipped app gets no policy version, so status reports don't fail it before the reconciler sends it.
 		for _, app := range setupApps {
+			eventID := associatedEventID
+			if _, skipped := skippedAppIDs[app.AdamID]; skipped {
+				eventID = ""
+			}
 			// NOTE: there is a unique index on the command uuid, so we cannot use the
 			// Android request's UUID for this, as we currently add many apps in the same request
 			// per host. For the moment, this is fine as we don't store any response of the request
@@ -404,7 +441,7 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 				HostID:            host.Host.ID,
 				AdamID:            app.AdamID,
 				CommandUUID:       uuid.NewString(),
-				AssociatedEventID: fmt.Sprint(policyRequest.PolicyVersion.V),
+				AssociatedEventID: eventID,
 				VPPAppTeamID:      app.AppTeamID,
 			})
 			if err != nil {
