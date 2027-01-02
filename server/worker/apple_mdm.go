@@ -256,6 +256,16 @@ func (a *AppleMDM) runPostDEPEnrollment(ctx context.Context, args appleMDMArgs) 
 				awaitCmdUUIDs = append(awaitCmdUUIDs, bootstrapCmdUUID)
 			}
 		}
+
+		// Setup experience doesn't run during an MDM migration, but App Store apps must still be
+		// sent before DeviceConfigured or macOS removes the ones the previous MDM installed.
+		if args.FromMDMMigration && license.IsPremium(ctx) {
+			appCmdUUIDs, err := a.installSetupExperienceAppStoreAppsForMigration(ctx, args.HostUUID, args.TeamID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "installing App Store apps during MDM migration")
+			}
+			awaitCmdUUIDs = append(awaitCmdUUIDs, appCmdUUIDs...)
+		}
 	} else {
 		commandUUIDs, err := a.installSetupExperienceAppsOnIosIpadOS(ctx, args.HostUUID, ptr.ValOrZero(args.TeamID))
 		if err != nil {
@@ -530,10 +540,12 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		// reconciler dropped the install of a profile that no longer applies),
 		// so the device will never answer it and it must not hold the release.
 		// The exception is an install still waiting in the host's upcoming
-		// activities: it has no MDM command until it's activated. Only non-macOS
-		// hosts use upcoming activities in this flow, so macOS skips the lookup.
+		// activities: it has no MDM command until it's activated. macOS only uses
+		// upcoming activities in this flow for the App Store apps installed during
+		// an MDM migration (activated at most a few at a time), so other macOS
+		// enrollments skip the lookup.
 		completed := len(res) == 0
-		if completed && !isMacOS(args.Platform) {
+		if completed && (!isMacOS(args.Platform) || args.FromMDMMigration) {
 			if hostID == nil {
 				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
 				if err != nil {
@@ -833,6 +845,89 @@ func (a *AppleMDM) installSetupExperienceAppsOnIosIpadOS(ctx context.Context, ho
 	}
 
 	return commandUUIDs, nil
+}
+
+// installSetupExperienceAppStoreAppsForMigration sends the macOS App Store apps that install during setup
+// to a host migrating from another MDM. A failed app is logged and skipped so it can't block the release.
+func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Context, hostUUID string, teamID *uint) ([]string, error) {
+	apps, err := a.Datastore.GetVPPAppsToInstallDuringSetupExperience(ctx, teamID, string(fleet.MacOSPlatform))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "listing App Store apps to install during setup")
+	}
+	if len(apps) == 0 {
+		return nil, nil
+	}
+
+	host, err := a.Datastore.HostByUUID(ctx, hostUUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "retrieving host by UUID")
+	}
+
+	var cmdUUIDs []string
+	// Several versions of an app can be flagged; like setup experience, install only the first added.
+	seen := make(map[string]struct{}, len(apps))
+	for _, app := range apps {
+		if _, ok := seen[app.AdamID]; ok {
+			continue
+		}
+		seen[app.AdamID] = struct{}{}
+
+		// Activated one by one, only the first is sent until it reports back, which can be after the
+		// release fallback; queue them all and activate them as one batch below.
+		opts := fleet.HostSoftwareInstallOptions{ForSetupExperience: true, DeferActivation: true}
+		cmdUUID, err := a.installSoftwareFromVPP(ctx, host, &fleet.VPPApp{VPPAppTeam: app}, true, opts)
+		if err != nil {
+			a.Log.ErrorContext(ctx, "failed to send App Store app install during MDM migration",
+				"host_uuid", hostUUID, "adam_id", app.AdamID, "err", err)
+			a.newMigrationAppStoreInstallFailedActivity(ctx, host, teamID, app)
+			continue
+		}
+		cmdUUIDs = append(cmdUUIDs, cmdUUID)
+	}
+
+	if len(cmdUUIDs) > 0 {
+		// Failing the job here would queue a second, untracked set of installs on retry; keep these
+		// on the release wait list instead, so the release fallback still bounds the wait.
+		if err := a.Datastore.ActivateNextUpcomingActivityForHost(ctx, host.ID, ""); err != nil {
+			a.Log.ErrorContext(ctx, "failed to activate App Store app installs during MDM migration",
+				"host_uuid", hostUUID, "err", err)
+		}
+	}
+	return cmdUUIDs, nil
+}
+
+// newMigrationAppStoreInstallFailedActivity records the failed install for an app the service rejected
+// before queueing it (e.g. no licenses left), since no command result will ever report it.
+func (a *AppleMDM) newMigrationAppStoreInstallFailedActivity(ctx context.Context, host *fleet.Host, teamID *uint, app fleet.VPPAppTeam) {
+	if a.NewActivityFn == nil {
+		return
+	}
+	meta, err := a.Datastore.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, app.AdamID, app.Platform, teamID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up App Store app for MDM migration install failure activity", "err", err)
+		return
+	}
+	displayName, err := a.Datastore.GetSoftwareTitleDisplayName(ctx, teamID, meta.TitleID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up software display name for MDM migration install failure activity", "err", err)
+	}
+	vppToken, err := fleet.ActivityVPPTokenByID(ctx, a.Datastore, app.VPPTokenID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up VPP token for MDM migration install failure activity", "err", err)
+	}
+	if err := a.NewActivityFn(ctx, nil, fleet.ActivityInstalledAppStoreApp{
+		VPPToken:            vppToken,
+		HostID:              host.ID,
+		HostDisplayName:     host.DisplayName(),
+		SoftwareTitle:       meta.Name,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		AppStoreID:          app.AdamID,
+		Status:              string(fleet.SoftwareInstallFailed),
+		HostPlatform:        host.Platform,
+		FromSetupExperience: true,
+	}); err != nil {
+		a.Log.WarnContext(ctx, "failed to create activity for App Store app install failure during MDM migration", "err", err)
+	}
 }
 
 func (a *AppleMDM) installSoftwareFromVPP(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, appleDevice bool, opts fleet.HostSoftwareInstallOptions) (string, error) {

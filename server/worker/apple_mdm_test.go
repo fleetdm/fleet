@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,9 @@ type mockVPPInstaller struct {
 	installedApps       []*fleet.VPPApp
 	appInstallResponses map[string]installAppResponse
 	checkErr            error
+	// queueInDatastore queues the install as an upcoming activity, as the service does, so that
+	// activation (and the nano command it enqueues) is exercised.
+	queueInDatastore bool
 }
 
 func (m *mockVPPInstaller) CheckCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) error {
@@ -86,7 +90,9 @@ func (m *mockVPPInstaller) InstallVPPAppPostValidation(ctx context.Context, host
 	resp, ok := m.appInstallResponses[vppApp.AdamID]
 	require.True(m.t, ok)
 	m.installedApps = append(m.installedApps, vppApp)
-	if resp.Error == nil {
+	if resp.Error == nil && m.queueInDatastore {
+		require.NoError(m.t, m.ds.InsertHostVPPSoftwareInstall(ctx, host.ID, vppApp.VPPAppID, resp.CommandUUID, "", opts))
+	} else if resp.Error == nil {
 		mysqltest.ExecAdhocSQL(m.t, m.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
           INSERT INTO nano_commands (command_uuid, request_type, command)
@@ -1019,8 +1025,10 @@ func TestAppleMDM(t *testing.T) {
 		require.NoError(t, err)
 		hWaiting := createEnrolledHost(t, 1, &tm.ID, true, "ios")
 		hReleased := createEnrolledHost(t, 2, nil, true, "ios")
-		// macOS doesn't use upcoming activities in this flow, so they don't hold its release
+		// outside an MDM migration, macOS doesn't use upcoming activities in this flow, so they
+		// don't hold its release; during a migration its App Store app installs do
 		hMac := createEnrolledHost(t, 3, nil, true, "darwin")
+		hMacMigrating := createEnrolledHost(t, 4, nil, true, "darwin")
 
 		mdmWorker := &AppleMDM{
 			Datastore: ds,
@@ -1032,15 +1040,17 @@ func TestAppleMDM(t *testing.T) {
 
 		// an install queued behind another activity has no MDM command yet; the other
 		// host awaits a command that is neither queued nor upcoming
-		waitingExecID, releasedExecID, macExecID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+		waitingExecID, releasedExecID, macExecID, macMigratingExecID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
-				VALUES (?, 'vpp_app_install', ?, '{}'), (?, 'vpp_app_install', ?, '{}')`, hWaiting.ID, waitingExecID, hMac.ID, macExecID)
+				VALUES (?, 'vpp_app_install', ?, '{}'), (?, 'vpp_app_install', ?, '{}'), (?, 'vpp_app_install', ?, '{}')`,
+				hWaiting.ID, waitingExecID, hMac.ID, macExecID, hMacMigrating.ID, macMigratingExecID)
 			return err
 		})
 		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hWaiting.UUID, "ios", &tm.ID, "", false, true, waitingExecID))
 		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hReleased.UUID, "ios", nil, "", false, true, releasedExecID))
-		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hMac.UUID, "darwin", nil, "", false, true, macExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hMac.UUID, "darwin", nil, "", false, false, macExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hMacMigrating.UUID, "darwin", nil, "", false, true, macMigratingExecID))
 
 		runReleaseJobs := func() []*fleet.Job {
 			jobs, err := ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
@@ -1068,18 +1078,26 @@ func TestAppleMDM(t *testing.T) {
 		require.Empty(t, hostCommandTypes(hWaiting))
 		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
 		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hMac))
-		require.Len(t, jobs, 1)
-		require.Contains(t, string(*jobs[0].Args), hWaiting.UUID)
+		require.Empty(t, hostCommandTypes(hMacMigrating))
+		require.Len(t, jobs, 2)
+		var waitingHosts []string
+		for _, job := range jobs {
+			var args appleMDMArgs
+			require.NoError(t, json.Unmarshal(*job.Args, &args))
+			waitingHosts = append(waitingHosts, args.HostUUID)
+		}
+		require.ElementsMatch(t, []string{hWaiting.UUID, hMacMigrating.UUID}, waitingHosts)
 
 		// once it's no longer upcoming and has no MDM command, it no longer holds the release
 		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `DELETE FROM upcoming_activities WHERE execution_id = ?`, waitingExecID)
+			_, err := q.ExecContext(ctx, `DELETE FROM upcoming_activities WHERE execution_id IN (?, ?)`, waitingExecID, macMigratingExecID)
 			return err
 		})
 		jobs = runReleaseJobs()
 		require.Empty(t, jobs)
 		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hWaiting))
 		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hMacMigrating))
 	})
 
 	t.Run("automatic release waits for an install activated while it is checked", func(t *testing.T) {
@@ -2617,6 +2635,235 @@ func TestAppleMDMBootstrapPackageDuringMigration(t *testing.T) {
 		setup, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
 		require.NoError(t, err)
 		require.Equal(t, "custom-team-bootstrap", setup.BootstrapPackageName)
+	})
+}
+
+func TestAppleMDMAppStoreAppsDuringMigration(t *testing.T) {
+	ds := mysqltest.CreateMySQLDS(t)
+	mysqltest.TruncateTables(t, ds)
+	const testOrgName = "fleet-test"
+	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	log := slog.New(slog.DiscardHandler)
+	mdmStorage, err := ds.NewMDMAppleMDMStorage()
+	require.NoError(t, err)
+
+	insertApp := func(t *testing.T, teamID *uint, adamID string, platform fleet.InstallableDevicePlatform, installDuringSetup bool) *fleet.VPPApp {
+		app, err := ds.InsertVPPAppWithTeam(t.Context(), &fleet.VPPApp{
+			Name: adamID, LatestVersion: "1.0.0", BundleIdentifier: "com.example." + adamID,
+			AdamID: adamID, Platform: platform, InstallDuringSetup: new(installDuringSetup),
+		}, teamID, nil)
+		require.NoError(t, err)
+		return app
+	}
+
+	// activities recorded by the last runWith
+	var activities []fleet.ActivityDetails
+	runWith := func(ctx context.Context, t *testing.T, h *fleet.Host, teamID *uint, fromMDMMigration bool, vppInstaller *mockVPPInstaller) (*mockVPPInstaller, *fleet.Job) {
+		activities = nil
+		w := NewWorker(ds, log)
+		w.Register(&AppleMDM{
+			Datastore:    ds,
+			Log:          log,
+			Commander:    apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+			VPPInstaller: vppInstaller,
+			NewActivityFn: func(_ context.Context, _ *fleet.User, activity fleet.ActivityDetails) error {
+				activities = append(activities, activity)
+				return nil
+			},
+		})
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, log, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", teamID, "", true, fromMDMMigration))
+		require.NoError(t, w.ProcessJobs(ctx))
+
+		jobs, err := ds.GetQueuedJobs(t.Context(), 10, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		var releaseJob *fleet.Job
+		for _, job := range jobs {
+			if job.Name == appleMDMJobName && strings.Contains(string(*job.Args), string(AppleMDMPostDEPReleaseDeviceTask)) {
+				require.Nil(t, releaseJob)
+				releaseJob = job
+			}
+		}
+		require.NotNil(t, releaseJob)
+		return vppInstaller, releaseJob
+	}
+	run := func(ctx context.Context, t *testing.T, h *fleet.Host, teamID *uint, fromMDMMigration bool, responses map[string]installAppResponse) (*mockVPPInstaller, *fleet.Job) {
+		return runWith(ctx, t, h, teamID, fromMDMMigration, &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses})
+	}
+
+	installedAdamIDs := func(m *mockVPPInstaller) []string {
+		var ids []string
+		for _, app := range m.installedApps {
+			ids = append(ids, app.AdamID)
+		}
+		return ids
+	}
+
+	t.Run("installs the team's macOS setup apps and waits for them before release", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, true, "darwin")
+
+		insertApp(t, &tm.ID, "mac-setup-1", fleet.MacOSPlatform, true)
+		insertApp(t, &tm.ID, "mac-setup-2", fleet.MacOSPlatform, true)
+		insertApp(t, &tm.ID, "mac-not-setup", fleet.MacOSPlatform, false)
+		insertApp(t, &tm.ID, "ios-setup", fleet.IOSPlatform, true)
+		insertApp(t, nil, "mac-other-team", fleet.MacOSPlatform, true)
+
+		responses := map[string]installAppResponse{
+			"mac-setup-1": {CommandUUID: uuid.NewString()},
+			"mac-setup-2": {CommandUUID: uuid.NewString()},
+		}
+		vppInstaller, releaseJob := run(premiumCtx, t, h, &tm.ID, true, responses)
+
+		require.ElementsMatch(t, []string{"mac-setup-1", "mac-setup-2"}, installedAdamIDs(vppInstaller))
+		for _, app := range vppInstaller.installedApps {
+			require.NotNil(t, app.VPPTokenID)
+		}
+		for _, resp := range responses {
+			require.Contains(t, string(*releaseJob.Args), resp.CommandUUID)
+		}
+	})
+
+	t.Run("sends every setup app to the device at once", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		responses := map[string]installAppResponse{}
+		for _, adamID := range []string{"mac-setup-a", "mac-setup-b", "mac-setup-c"} {
+			insertApp(t, nil, adamID, fleet.MacOSPlatform, true)
+			responses[adamID] = installAppResponse{CommandUUID: uuid.NewString()}
+		}
+		runWith(premiumCtx, t, h, nil, true, &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses, queueInDatastore: true})
+
+		// None of the installs has reported back, yet all of them are queued for the device.
+		var queued []string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &queued,
+				`SELECT command_uuid FROM nano_enrollment_queue WHERE id = ? AND active = 1`, h.UUID)
+		})
+		for adamID, resp := range responses {
+			require.Contains(t, queued, resp.CommandUUID, adamID)
+		}
+	})
+
+	t.Run("release waits for setup apps beyond the first activation batch", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		responses := map[string]installAppResponse{}
+		// one more than the number of installs activated at once
+		for i := range 6 {
+			adamID := fmt.Sprintf("mac-setup-%d", i)
+			insertApp(t, nil, adamID, fleet.MacOSPlatform, true)
+			responses[adamID] = installAppResponse{CommandUUID: uuid.NewString()}
+		}
+		_, releaseJob := runWith(premiumCtx, t, h, nil, true, &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses, queueInDatastore: true})
+		for _, resp := range responses {
+			require.Contains(t, string(*releaseJob.Args), resp.CommandUUID)
+		}
+
+		// the device acknowledges every command it was sent; one install is still upcoming
+		var sent []string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &sent, `SELECT command_uuid FROM nano_enrollment_queue WHERE id = ?`, h.UUID)
+		})
+		var notSent int
+		for _, resp := range responses {
+			if !slices.Contains(sent, resp.CommandUUID) {
+				notSent++
+			}
+		}
+		require.Equal(t, 1, notSent)
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			for _, cmdUUID := range sent {
+				if _, err := q.ExecContext(t.Context(), `INSERT INTO nano_command_results (id, command_uuid, status, result)
+					VALUES (?, ?, 'Acknowledged', '<?xml')`, h.UUID, cmdUUID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+
+		releaseJob.NotBefore = time.Now().UTC().Add(-time.Minute)
+		_, err := ds.UpdateJob(t.Context(), releaseJob.ID, releaseJob)
+		require.NoError(t, err)
+		w := NewWorker(ds, log)
+		w.Register(&AppleMDM{Datastore: ds, Log: log, Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{})})
+		require.NoError(t, w.ProcessJobs(premiumCtx))
+
+		var types []string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &types, `SELECT nc.request_type FROM nano_enrollment_queue neq
+				JOIN nano_commands nc ON nc.command_uuid = neq.command_uuid WHERE neq.id = ?`, h.UUID)
+		})
+		require.NotContains(t, types, "DeviceConfigured")
+	})
+
+	t.Run("a failed install doesn't block the others or the release", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertApp(t, nil, "mac-fails", fleet.MacOSPlatform, true)
+		insertApp(t, nil, "mac-ok", fleet.MacOSPlatform, true)
+
+		responses := map[string]installAppResponse{
+			"mac-fails": {CommandUUID: uuid.NewString(), Error: errors.New("no licenses left")},
+			"mac-ok":    {CommandUUID: uuid.NewString()},
+		}
+		vppInstaller, releaseJob := run(premiumCtx, t, h, nil, true, responses)
+
+		require.ElementsMatch(t, []string{"mac-fails", "mac-ok"}, installedAdamIDs(vppInstaller))
+		require.Contains(t, string(*releaseJob.Args), responses["mac-ok"].CommandUUID)
+		require.NotContains(t, string(*releaseJob.Args), responses["mac-fails"].CommandUUID)
+
+		// the rejected install is recorded as failed, since no command result will report it
+		var failed []fleet.ActivityInstalledAppStoreApp
+		for _, act := range activities {
+			if a, ok := act.(fleet.ActivityInstalledAppStoreApp); ok {
+				failed = append(failed, a)
+			}
+		}
+		require.Len(t, failed, 1)
+		require.Equal(t, "mac-fails", failed[0].AppStoreID)
+		require.Equal(t, "mac-fails", failed[0].SoftwareTitle)
+		require.Equal(t, h.ID, failed[0].HostID)
+		require.Equal(t, string(fleet.SoftwareInstallFailed), failed[0].Status)
+		require.True(t, failed[0].FromSetupExperience)
+		require.NotNil(t, failed[0].VPPToken)
+	})
+
+	t.Run("does not install outside a migration", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertApp(t, nil, "mac-setup", fleet.MacOSPlatform, true)
+
+		vppInstaller, _ := run(premiumCtx, t, h, nil, false, nil)
+		require.Empty(t, vppInstaller.installedApps)
+	})
+
+	t.Run("does not install without a premium license", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertApp(t, nil, "mac-setup", fleet.MacOSPlatform, true)
+
+		vppInstaller, _ := run(t.Context(), t, h, nil, true, nil)
+		require.Empty(t, vppInstaller.installedApps)
 	})
 }
 
