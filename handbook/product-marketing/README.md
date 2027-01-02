@@ -184,6 +184,15 @@ When a new competitor or category of competitors is identified (for example, thr
 12. Finish and launch the ad set by following the ["LinkedIn workshop promotion"](https://docs.google.com/document/d/1Zgs093felMMJHNkYUZafLWoSsePPmg2ofl0zUYljx5Q/edit) steps (private Google doc).
 
 
+### Follow up after a workshop
+
+After every workshop, share a photo from the event to show how the Fleet community is growing and to thank the people who came.
+
+1. When you send out certificates, pick the best new photo from the workshop and add it to the image carousel on [fleetdm.com/workshops](https://fleetdm.com/workshops). To do this, paste the photo into Claude and ask it to open a pull request that adds it to the carousel.
+2. The instructor posts that photo on LinkedIn, thanking the participants for coming and the city for the welcome. At-mention as many attendees as possible, so they can join in and share the post with their networks.
+3. The instructor links their post in the [#help-product-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel and asks to have it boosted to the workshop's geographic area for a few days. Product Marketing requests permission to promote the post, then boosts it by following [Begin or modify an advertising campaign](https://fleetdm.com/handbook/product-marketing#begin-or-modify-an-advertising-campaign).
+
+
 ### Settle event strategy
 
 Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
