@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.9.3",
+      "version": "2.10.9",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WinDirStat %' AND publisher = 'WinDirStat Team') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WinDirStat %' AND publisher = 'WinDirStat Team' AND version_compare(version, '2.9.3') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WinDirStat %' AND publisher = 'WinDirStat Team' AND version_compare(version, '2.10.9') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'windirstat.exe');"
       },
-      "installer_url": "https://github.com/windirstat/windirstat/releases/download/release/v2.9.3/WinDirStat-arm64.msi",
+      "installer_url": "https://github.com/windirstat/windirstat/releases/download/release/v2.10.9/WinDirStat-arm64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "a16010a6",
-      "sha256": "4b6867dffbb0687cabfcf0a89031c95a0cbb40b36615bb73dad80e4804d59f71",
+      "sha256": "5f7f2c9e00a277483782a682ade1b64896b78d6f9d6eeb9c62d609f348c56dae",
       "default_categories": [
         "Utilities"
       ],
