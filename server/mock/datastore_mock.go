@@ -2038,7 +2038,7 @@ type GetSoftwareInstallersFunc func(ctx context.Context, tmID uint) ([]fleet.Sof
 
 type GetSoftwareInstallersPendingDeletionFunc func(ctx context.Context, tmID *uint, incoming []fleet.SoftwareTitleIdentifier) ([]fleet.DeletedSoftwarePackage, error)
 
-type HasSelfServiceSoftwareInstallersFunc func(ctx context.Context, platform string, teamID *uint) (bool, error)
+type HasSelfServiceSoftwareInstallersFunc func(ctx context.Context, host *fleet.Host) (bool, error)
 
 type CreateOrUpdateSoftwareTitleIconFunc func(ctx context.Context, payload *fleet.UploadSoftwareTitleIconPayload) (*fleet.SoftwareTitleIcon, error)
 
@@ -13797,11 +13797,11 @@ func (s *DataStore) GetSoftwareInstallersPendingDeletion(ctx context.Context, tm
 	return s.GetSoftwareInstallersPendingDeletionFunc(ctx, tmID, incoming)
 }
 
-func (s *DataStore) HasSelfServiceSoftwareInstallers(ctx context.Context, platform string, teamID *uint) (bool, error) {
+func (s *DataStore) HasSelfServiceSoftwareInstallers(ctx context.Context, host *fleet.Host) (bool, error) {
 	s.mu.Lock()
 	s.HasSelfServiceSoftwareInstallersFuncInvoked = true
 	s.mu.Unlock()
-	return s.HasSelfServiceSoftwareInstallersFunc(ctx, platform, teamID)
+	return s.HasSelfServiceSoftwareInstallersFunc(ctx, host)
 }
 
 func (s *DataStore) CreateOrUpdateSoftwareTitleIcon(ctx context.Context, payload *fleet.UploadSoftwareTitleIconPayload) (*fleet.SoftwareTitleIcon, error) {

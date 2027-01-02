@@ -39,7 +39,7 @@ func TestGetFleetDesktopSummary(t *testing.T) {
 		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 			return nil, nil
 		}
-		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, platform string, teamID *uint) (bool, error) {
+		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 			return false, nil
 		}
 		ds.FailingPoliciesCountFunc = func(ctx context.Context, host *fleet.Host) (uint, uint, error) {
@@ -87,8 +87,8 @@ func TestGetFleetDesktopSummary(t *testing.T) {
 			return uint(1), uint(1), nil
 		}
 		const expectedPlatform = "darwin"
-		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, platform string, teamID *uint) (bool, error) {
-			assert.Equal(t, expectedPlatform, platform)
+		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
+			assert.Equal(t, expectedPlatform, host.Platform)
 			return true, nil
 		}
 
@@ -205,7 +205,7 @@ func TestGetFleetDesktopSummary(t *testing.T) {
 		ds.FailingPoliciesCountFunc = func(ctx context.Context, host *fleet.Host) (uint, uint, error) {
 			return uint(1), uint(1), nil
 		}
-		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, platform string, teamID *uint) (bool, error) {
+		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 			return true, nil
 		}
 		cases := []struct {
@@ -323,7 +323,7 @@ func TestGetFleetDesktopSummary(t *testing.T) {
 			return &appCfg, nil
 		}
 
-		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, platform string, teamID *uint) (bool, error) {
+		ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 			return false, nil
 		}
 
@@ -560,7 +560,7 @@ func TestGetFleetDesktopSummary(t *testing.T) {
 				ds := new(mock.Store)
 				license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
 				svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
-				ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, platform string, teamID *uint) (bool, error) {
+				ds.HasSelfServiceSoftwareInstallersFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 					return false, nil
 				}
 				ds.FailingPoliciesCountFunc = func(ctx context.Context, host *fleet.Host) (uint, uint, error) { return 0, 0, nil }

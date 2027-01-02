@@ -6470,15 +6470,7 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 	// an admin knows that e.g. alien is installed and wants to push a package anyway. We also don't check software
 	// inventory for deb/rpm to match that way; this differs from the logic we use for auto-install queries for rpm/deb
 	// packages.
-	incompatibleExtensions := []string{"noop"}
-	if fleet.IsLinux(host.Platform) {
-		if !host.PlatformSupportsDebPackages() {
-			incompatibleExtensions = append(incompatibleExtensions, "deb")
-		}
-		if !host.PlatformSupportsRpmPackages() {
-			incompatibleExtensions = append(incompatibleExtensions, "rpm")
-		}
-	}
+	incompatibleExtensions := fleet.IncompatibleLinuxInstallerExtensions(host.Platform)
 
 	namedArgs := map[string]any{
 		"host_id":                 host.ID,
