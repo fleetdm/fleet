@@ -1,8 +1,10 @@
 package apple_mdm
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/xml"
 	"fmt"
 	"net/http"
 	"sort"
@@ -667,8 +669,22 @@ func (svc *MDMAppleCommander) DeviceNameSettingWithoutNotifications(ctx context.
 	return nil
 }
 
-func (svc *MDMAppleCommander) InstalledApplicationList(ctx context.Context, hostUUIDs []string, cmdUUID string, managedOnly bool) error {
-	raw := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+// RefetchAppsManagedOnly reports whether a refetch asks the host for managed apps only.
+func RefetchAppsManagedOnly(platform string, installedFromDEP, isPersonalEnrollment bool) bool {
+	if isPersonalEnrollment {
+		return true
+	}
+	// Deliberately Apple TV only: a company-owned iPhone or iPad reports all apps however it enrolled.
+	return fleet.IsAppleTVPlatform(platform) && !installedFromDEP
+}
+
+// InstalledApplicationListCommand returns the raw command Fleet sends to list a host's apps.
+func InstalledApplicationListCommand(cmdUUID string, managedOnly bool) []byte {
+	// The UUID of a custom command is chosen by an admin.
+	var escapedUUID bytes.Buffer
+	_ = xml.EscapeText(&escapedUUID, []byte(cmdUUID)) // writing to a bytes.Buffer never fails
+
+	return []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -689,9 +705,11 @@ func (svc *MDMAppleCommander) InstalledApplicationList(ctx context.Context, host
   <key>CommandUUID</key>
   <string>%s</string>
 </dict>
-</plist>`, managedOnly, cmdUUID)
+</plist>`, managedOnly, escapedUUID.String()))
+}
 
-	return svc.EnqueueCommand(ctx, hostUUIDs, raw)
+func (svc *MDMAppleCommander) InstalledApplicationList(ctx context.Context, hostUUIDs []string, cmdUUID string, managedOnly bool) error {
+	return svc.EnqueueCommand(ctx, hostUUIDs, string(InstalledApplicationListCommand(cmdUUID, managedOnly)))
 }
 
 // CertificateList sends the homonym [command][1] to the device to get a list of installed

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -266,12 +267,12 @@ func NewInstalledApplicationListResultsHandler(
 					return ctxerr.Wrap(ctx, err, "request refetch for host after vpp install verification")
 				}
 			default:
-				hostMDM, err := ds.GetHostMDMCheckinInfo(ctx, installedAppResult.HostUUID())
+				// The enrollment may have just changed, so don't risk a stale replica read.
+				hostMDM, err := ds.GetHostMDM(ctxdb.RequirePrimary(ctx, true), hostID)
 				if err != nil {
-					return ctxerr.Wrap(ctx, err, "get host mdm checkin info to refetch apps")
+					return ctxerr.Wrap(ctx, err, "get host mdm to refetch apps")
 				}
-				// BYOD devices are only queried for managed apps.
-				isBYOD := !hostMDM.InstalledFromDEP
+				managedOnly := apple_mdm.RefetchAppsManagedOnly(installedAppResult.HostPlatform(), hostMDM.InstalledFromDep, hostMDM.IsPersonalEnrollment)
 
 				// Track before enqueueing so a fast device ack can't race the
 				// insert and leave an orphaned row; on enqueue failure nothing
@@ -285,7 +286,7 @@ func NewInstalledApplicationListResultsHandler(
 					return ctxerr.Wrap(ctx, err, "add host mdm commands")
 				}
 
-				err = commander.InstalledApplicationList(ctx, []string{installedAppResult.HostUUID()}, cmdUUID, isBYOD)
+				err = commander.InstalledApplicationList(ctx, []string{installedAppResult.HostUUID()}, cmdUUID, managedOnly)
 				if err != nil {
 					if _, isNotifErr := errors.AsType[*apple_mdm.NotificationFailedError](err); !isNotifErr {
 						if rmErr := ds.RemoveHostMDMCommand(ctx, hostCmd); rmErr != nil {

@@ -1807,10 +1807,10 @@ func (svc *Service) RefetchHost(ctx context.Context, id uint) error {
 
 		cmdUUID := uuid.NewString()
 		if doAppRefetch {
-			isBYOD := !hostMDM.InstalledFromDep
+			managedOnly := apple_mdm.RefetchAppsManagedOnly(host.Platform, hostMDM.InstalledFromDep, hostMDM.IsPersonalEnrollment)
 			fullUUID := fleet.RefetchAppsCommandUUIDPrefix + cmdUUID
 			err = trackAndSend(fleet.RefetchAppsCommandUUIDPrefix, fullUUID, "refetch apps with MDM", func() error {
-				return svc.mdmAppleCommander.InstalledApplicationList(ctx, []string{host.UUID}, fullUUID, isBYOD)
+				return svc.mdmAppleCommander.InstalledApplicationList(ctx, []string{host.UUID}, fullUUID, managedOnly)
 			})
 			if err != nil {
 				return err
