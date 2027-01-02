@@ -129,9 +129,9 @@ The Fleet API doesn't return a Windows host's last MDM check-in, so the automati
 
 > **Note:** If [`mdm.windows_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-one-time-enroll-secrets) is on, Fleet refuses a fleet's enroll secret from a Windows host with MDM turned on. Enroll the host in MDM again instead, and Fleet installs fleetd with a new one-time enroll secret.
 
-## Wipe the host
+## Wipe or reset the host
 
-If MDM commands don't bring fleetd back, wipe the host from **Host details > Actions > Wipe**. This erases all data on the host. On Macs that support Erase All Content and Settings, the wipe doesn't reinstall macOS, so it's quick. With automatic enrollment, the host enrolls again and Fleet installs fleetd during setup.
+If MDM commands don't bring fleetd back, wipe macOS hosts with **Host details > Actions > Wipe** and reset Windows hosts with **Host details > Actions > Reset**. This erases all data on the host. On Macs that support Erase All Content and Settings, the wipe doesn't reinstall macOS, so it's quick. With automatic enrollment, the host enrolls again and Fleet installs fleetd during setup.
 
 ## Verify
 
