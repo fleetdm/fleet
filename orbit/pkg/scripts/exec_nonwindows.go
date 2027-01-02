@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -40,26 +41,35 @@ func ExecCmd(ctx context.Context, scriptPath string, env []string) (output []byt
 		}
 		cmd = exec.CommandContext(ctx, scriptPath)
 
-		// NixOS has no /bin/bash or /usr/bin/python3; run the script with the
-		// same-named interpreter from the system profile when the shebang's path
-		// is missing. PATH is deliberately not consulted since this runs as root.
-		if nixOS {
+		// Linux refuses to execute a file on a noexec mount, such as /tmp on a
+		// host hardened to the RHEL STIG, so run the interpreter with the script as
+		// its argument, like the kernel does. macOS splits shebang arguments, so it
+		// keeps direct execution.
+		if runtime.GOOS == "linux" {
 			interp, arg := shebangInterpreter(string(contents))
 			if interp == "" {
 				// unreachable: ValidateShebang only allows direct execution with an interpreter
 				return nil, -1, ctxerr.Errorf(ctx, "no shebang interpreter in script %s", scriptPath)
 			}
-			if _, statErr := os.Stat(interp); errors.Is(statErr, fs.ErrNotExist) {
-				resolved := filepath.Join(nixosSystemBinDir, filepath.Base(interp))
-				if _, err := os.Stat(resolved); err != nil {
-					return nil, -1, ctxerr.Wrapf(ctx, err, "shebang interpreter %s not found on this host", interp)
+
+			// NixOS has no /bin/bash or /usr/bin/python3; run the script with the
+			// same-named interpreter from the system profile when the shebang's path
+			// is missing. PATH is deliberately not consulted since this runs as root.
+			if nixOS {
+				if _, statErr := os.Stat(interp); errors.Is(statErr, fs.ErrNotExist) {
+					resolved := filepath.Join(nixosSystemBinDir, filepath.Base(interp))
+					if _, err := os.Stat(resolved); err != nil {
+						return nil, -1, ctxerr.Wrapf(ctx, err, "shebang interpreter %s not found on this host", interp)
+					}
+					interp = resolved
 				}
-				args := []string{scriptPath}
-				if arg != "" {
-					args = []string{arg, scriptPath}
-				}
-				cmd = exec.CommandContext(ctx, resolved, args...)
 			}
+
+			args := []string{scriptPath}
+			if arg != "" {
+				args = []string{arg, scriptPath}
+			}
+			cmd = exec.CommandContext(ctx, interp, args...)
 		}
 	}
 

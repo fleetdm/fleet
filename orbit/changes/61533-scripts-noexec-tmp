@@ -1,0 +1,1 @@
+- Fixed scripts, and software install, post-install and uninstall scripts, failing with `permission denied` on Linux hosts where `/tmp` is mounted with `noexec`. On Linux, fleetd now starts a script that has a shebang through its interpreter instead of executing the file.

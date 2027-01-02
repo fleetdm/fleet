@@ -90,6 +90,75 @@ func TestExecCmdNonWindows(t *testing.T) {
 	}
 }
 
+// Linux refuses to execute a file on a noexec mount, such as /tmp on a host
+// hardened to the RHEL STIG.
+func TestExecCmdNoexecMount(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux starts scripts through their interpreter")
+	}
+
+	// Mounting needs a private mount namespace, so the test runs itself again in one.
+	const dirEnv = "FLEET_TEST_NOEXEC_DIR"
+	dir := os.Getenv(dirEnv)
+	if dir == "" {
+		dir = t.TempDir()
+		mount := `mount -t tmpfs -o noexec tmpfs "$0"`
+		if out, err := exec.CommandContext(t.Context(), "unshare", "-rm", "sh", "-c", mount, dir).CombinedOutput(); err != nil {
+			t.Skipf("can't mount in a user namespace: %v: %s", err, out)
+		}
+		cmd := exec.CommandContext(t.Context(), "unshare", "-rm", "sh", "-c", mount+` && exec "$@"`, dir,
+			os.Args[0], "-test.run=^TestExecCmdNoexecMount$", "-test.v")
+		cmd.Env = append(os.Environ(), dirEnv+"="+dir)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		return
+	}
+
+	for _, tc := range []struct {
+		name, contents, output string
+		exitCode               int
+	}{
+		{"bash", "#!/bin/bash\necho \"$0\"\n", "SCRIPT\n", 0},
+		{"interpreter argument", "#!/bin/sh -e\nfalse\necho unreachable\n", "", 1},
+		{"env", "#!/usr/bin/env bash\necho \"$0\"\n", "SCRIPT\n", 0},
+		{"env with several arguments", "#!/usr/bin/env -S bash -e -u\necho \"$0\"\nexit 3\n", "SCRIPT\n", 3},
+		{"no shebang", "echo \"$0\"\n", "SCRIPT\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scriptPath := filepath.Join(dir, "script")
+			require.NoError(t, os.WriteFile(scriptPath, []byte(tc.contents), 0o600))
+
+			// The kernel has to refuse the file, or the mount proves nothing.
+			require.NoError(t, os.Chmod(scriptPath, 0o700)) // nolint:gosec // G302
+			require.ErrorIs(t, exec.CommandContext(t.Context(), scriptPath).Run(), fs.ErrPermission)
+
+			output, exitCode, err := ExecCmd(t.Context(), scriptPath, nil)
+			require.Equal(t, strings.ReplaceAll(tc.output, "SCRIPT", scriptPath), string(output))
+			require.Equal(t, tc.exitCode, exitCode)
+			if tc.exitCode == 0 {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestExecCmdCRLFShebang(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux starts scripts through their interpreter")
+	}
+	for _, shebang := range []string{"#!/bin/sh", "#!/bin/sh -e", "#!/usr/bin/env bash"} {
+		t.Run(shebang, func(t *testing.T) {
+			scriptPath := filepath.Join(t.TempDir(), "script")
+			require.NoError(t, os.WriteFile(scriptPath, []byte(shebang+"\r\necho 1\r\n"), 0o600))
+
+			output, exitCode, err := ExecCmd(t.Context(), scriptPath, nil)
+			require.NoError(t, err)
+			require.Equal(t, 0, exitCode)
+			require.Equal(t, "1\r\n", string(output))
+		})
+	}
+}
+
 func writeTestScript(content string) (string, error) {
 	tmpfile, err := ioutil.TempFile("", "testscript*.sh")
 	if err != nil {
@@ -253,6 +322,9 @@ func TestShebangInterpreter(t *testing.T) {
 }
 
 func TestExecCmdMissingInterpreterFallsBackToSystemProfile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("NixOS is Linux")
+	}
 	binDir := t.TempDir()
 	marker := filepath.Join(binDir, "NIXOS")
 	require.NoError(t, os.WriteFile(marker, nil, 0o600))
@@ -322,6 +394,7 @@ func TestExecCmdMissingInterpreterFallsBackToSystemProfile(t *testing.T) {
 
 		_, exitCode, err := ExecCmd(ctx, scriptPath, nil)
 		require.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorContains(t, err, "/nonexistent/fleet-test/python3")
 		require.Equal(t, -1, exitCode)
 	})
 }
