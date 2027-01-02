@@ -45,8 +45,22 @@ It can be useful to start the "same" hosts. This can be achieved with the
 go run agent.go --enroll_secret hgh4hk3434l2jjf --seed 0
 ```
 
-By using the same seed, along with other values, we usually get hosts that look
-the same to the server. This is not guaranteed, but it is a useful technique.
+With the same seed, `--host_count` and `--host_index_offset`, a restarted agent comes back as
+the same hosts: each host's UUID, serial, hostname, OS template, MDM device IDs and
+once-per-host choices (orbit, MDM, software versions) come from the seed and the host's index
+(counted from `--host_index_offset`). Fleet sees them check in again instead of enrolling new
+hosts. A few things don't survive a restart:
+
+- Apple and Windows MDM hosts re-enroll, so Fleet resends their profiles.
+- Hosts using HTTP message signatures can't re-enroll, because Fleet won't issue a second
+  host identity certificate for the same host. Use `--http_message_signature_prob 0` for
+  hosts you plan to restart.
+- Android hosts aren't covered: they get new device IDs and enroll as new hosts.
+- Software from the software database is drawn again, so a restarted host reports a different
+  inventory.
+
+Every process needs its own seed or its own `--host_index_offset` range, or two processes
+simulate the same hosts.
 
 By default, all hosts will simulate macOS hosts (specifically, macOS 10.14). To simulate hosts using other operating systems, use the `--os_templates` flag. This flag takes a comma-separated list of host template names and will start hosts by alternating in the list of OS templates when multiple templates are specified. For example:
 
