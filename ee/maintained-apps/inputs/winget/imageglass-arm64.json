@@ -4,6 +4,7 @@
   "package_identifier": "DuongDieuPhap.ImageGlass",
   "unique_identifier": "ImageGlass",
   "open_process_names": ["ImageGlass.exe"],
+  "close_and_reopen_paths": ["%ProgramFiles%\\WindowsApps\\DuongDieuPhap.ImageGlass_*\\ImageGlass\\ImageGlass.exe"],
   "installer_arch": "arm64",
   "installer_type": "msix",
   "installer_scope": "user",
