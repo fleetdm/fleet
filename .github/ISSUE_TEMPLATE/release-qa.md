@@ -42,7 +42,7 @@ Smoke tests are limited to core functionality and serve as a pre-release final r
 - [ ] Packs flow
 - [ ] Log destination flow
 - [ ] IdP Provisioning (SCIM)
-- [ ] GitOps and generate-gitops
+- [ ] GitOps and export to GitOps
 - [ ] Fleet Free
 
 <table>
@@ -129,11 +129,11 @@ Smoke tests are limited to core functionality and serve as a pre-release final r
 </tr>
 
 <tr>
-<td>GitOps and generate-gitops</td>
-<td>Verify <code>fleetctl generate-gitops</code> and GitOps functionality.</td>
+<td>GitOps and export to GitOps</td>
+<td>Verify export to GitOps with the AI skill and GitOps functionality.</td>
 <td>
 
-1. Generate-gitops from a version-matched fleetctl successfully outputs YAML from a brand new Fleet server (net of auto-populated fleets etc.).
+1. [Exporting Fleet to GitOps with the AI skill](https://fleetdm.com/guides/export-fleet-to-gitops-with-an-ai-agent), using a version-matched fleetctl, outputs YAML from a brand new Fleet server (net of auto-populated fleets etc.) and `fleetctl gitops --dry-run` shows no changes.
 2. Running GitOps either using the `gitops.sh` script directly (from the `fleet-gitops` repo) or by using the GitOps GitHub or GitLab workflow (attempting via one of these three is sufficient) succeeds.
 
 </td>
