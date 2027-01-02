@@ -4459,7 +4459,7 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 			if err != nil {
 				return err
 			}
-			return ds.MDMWindowsInsertCommandForHosts(ctx, []string{host.UUID}, cmd)
+			return ds.MDMWindowsInsertCommandForHostUnlessPending(ctx, host.UUID, cmd)
 		},
 	},
 	// Protectors can be deleted while BitLocker protection stays on. This also records whether a startup PIN is set, which
@@ -4563,7 +4563,7 @@ var tpmPINQueries = map[string]DetailQuery{
 				if err != nil {
 					return err
 				}
-				return ds.MDMWindowsInsertCommandForHosts(ctx, []string{host.UUID}, cmd)
+				return ds.MDMWindowsInsertCommandForHostUnlessPending(ctx, host.UUID, cmd)
 			}
 			return nil
 		},

@@ -1,0 +1,1 @@
+- Fixed Fleet creating a BitLocker policy command on every host detail refresh for Windows hosts that aren't enrolled in Fleet's MDM, or that haven't acknowledged the previous one.
