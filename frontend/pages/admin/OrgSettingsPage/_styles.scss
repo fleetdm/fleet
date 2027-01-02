@@ -87,6 +87,12 @@
       gap: $pad-small;
     }
 
+    .smtp-auth-method .Select-menu-outer {
+      // Keep the edge inside the scrollable box at the bottom of the page.
+      border: 1px solid $ui-fleet-black-10;
+      box-shadow: none;
+    }
+
     &__component-details {
       margin: 0 0 $pad-medium;
       font-size: $x-small;
