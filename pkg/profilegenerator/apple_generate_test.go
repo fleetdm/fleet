@@ -319,6 +319,16 @@ func TestAppleDeclarationSchemaForFleet(t *testing.T) {
 	assert.Empty(t, prompts.payloadTypesProvided)
 }
 
+func TestAppleManagedAppIdentityRuleOverridesTheCertificateRule(t *testing.T) {
+	for _, profileType := range []ProfileType{ProfileTypeDDM, ProfileTypeMobileconfig} {
+		prompts, err := applePromptsFor(testAppleSchemas(t), profileType, "Give a managed app a certificate for mTLS", nil, nil)
+		require.NoError(t, err)
+		certificateRule := strings.Index(prompts.system, "any request to enroll or install a certificate identity")
+		require.NotEqual(t, -1, certificateRule, profileType)
+		assert.Greater(t, strings.Index(prompts.system, appleManagedAppIdentityRule), certificateRule, profileType)
+	}
+}
+
 func TestAppleMobileconfigSchema(t *testing.T) {
 	prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeMobileconfig, "Add a web clip and turn off AirDrop", []string{"com.apple.webClip.managed", "com.apple.screensaver", "com.apple.applicationaccess"}, nil)
 	require.NoError(t, err)
