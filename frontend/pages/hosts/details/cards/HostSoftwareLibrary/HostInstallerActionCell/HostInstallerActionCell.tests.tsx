@@ -6,6 +6,7 @@ import {
   createMockHostAppStoreApp,
   createMockHostSoftware,
   createMockHostSoftwarePackage,
+  DEFAULT_INSTALLED_VERSION,
 } from "__mocks__/hostMock";
 import { createMockAppStoreApp } from "__mocks__/softwareMock";
 import { IHostAppStoreApp } from "interfaces/software";
@@ -451,6 +452,35 @@ describe("HostInstallerActionCell component", () => {
     );
     expect(screen.getByTestId("trash-icon")).toBeInTheDocument();
     expect(uninstallBtn).toHaveTextContent("Uninstall");
+  });
+
+  it("renders Install and no Uninstall when the only inventoried copy is fleetd's own under /opt/orbit", () => {
+    render(
+      <HostInstallerActionCell
+        software={{
+          ...defaultSoftware,
+          status: null,
+          ui_status: "uninstalled",
+          installed_versions: [
+            {
+              ...DEFAULT_INSTALLED_VERSION,
+              installed_paths: ["/opt/orbit/bin/mock/mock.app"],
+            },
+          ],
+        }}
+        onClickInstallAction={noop}
+        onClickUninstallAction={noop}
+        baseClass={baseClass}
+        hostScriptsEnabled
+        hostMDMEnrolled
+      />
+    );
+    const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
+    expect(installBtn).toHaveTextContent("Install");
+    expect(installBtn).not.toHaveTextContent("Reinstall");
+    expect(
+      screen.queryByTestId(`${baseClass}__uninstall-button--test`)
+    ).toBeNull();
   });
 
   it('renders retry and no uninstall for "failed_install" with no installed_versions', () => {

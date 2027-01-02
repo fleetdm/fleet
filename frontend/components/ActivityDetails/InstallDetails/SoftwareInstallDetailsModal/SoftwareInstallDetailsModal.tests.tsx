@@ -738,6 +738,44 @@ describe("SoftwareInstallDetailsModal", () => {
       ).toBeInTheDocument();
     });
 
+    // The row reads "Installed" because getUiStatus ignores fleetd's older copy
+    // under /opt/orbit, so the modal must not treat that copy as an update.
+    it("on admin, overrides a failed install to 'is installed' when the only older version is fleetd's own copy", async () => {
+      mockServer.use(getSoftwareInstallHandlerOnlyPreInstallOutput);
+      const renderWithServer = createCustomRenderer({ withBackendMock: true });
+
+      renderWithServer(
+        <SoftwareInstallDetailsModal
+          details={baseDetails}
+          hostSoftware={createMockHostSoftware({
+            id: 99,
+            name: "CoolApp",
+            package: createMockHostSoftwarePackage({
+              version: "2.0.0",
+            }),
+            installed_versions: [
+              {
+                ...DEFAULT_INSTALLED_VERSION,
+                version: "2.0.0",
+                installed_paths: ["/Applications/CoolApp.app"],
+              },
+              {
+                ...DEFAULT_INSTALLED_VERSION,
+                version: "1.0.0",
+                installed_paths: ["/opt/orbit/bin/coolapp/CoolApp.app"],
+              },
+            ],
+          })}
+          onCancel={noop}
+        />
+      );
+
+      expect(await screen.findByText(/is installed\./i)).toBeInTheDocument();
+      expect(screen.queryByText(/failed to install/)).not.toBeInTheDocument();
+      // The versions list still shows fleetd's copy.
+      expect(screen.getByText("1.0.0")).toBeInTheDocument();
+    });
+
     // Microsoft Store apps have no installer version, so the row can't tell
     // inventory is current and reads "Failed"; the modal must match.
     it("on admin, does not override a failed Microsoft Store install to 'is installed' when there's no installer version", async () => {

@@ -280,6 +280,16 @@ describe("SoftwareUpdateModal", () => {
       expect(screen.getByText(MULTIPLE_COPIES)).toBeInTheDocument();
     });
 
+    it("does not count fleetd's own copy under /opt/orbit", () => {
+      renderModal({
+        installed_versions: [
+          makeVersion("1.0.0", "/Applications/Slack.app"),
+          makeVersion("0.5.0", "/opt/orbit/bin/slack/Slack.app"),
+        ],
+      });
+      expect(screen.queryByText(MULTIPLE_COPIES)).not.toBeInTheDocument();
+    });
+
     it("does not show the note for a single copy", () => {
       renderModal({
         installed_versions: [makeVersion("1.0.0", "/Applications/Slack.app")],

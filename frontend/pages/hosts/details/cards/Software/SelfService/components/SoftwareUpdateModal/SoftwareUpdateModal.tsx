@@ -10,17 +10,21 @@ import {
   IHostSoftware,
   SoftwareInstallUninstallStatus,
 } from "interfaces/software";
+import { getStatusInstalledVersions } from "pages/hosts/details/cards/Software/helpers";
 import InventoryVersions from "pages/hosts/details/components/InventoryVersions";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 
 const baseClass = "software-update-modal";
 
 // Installers only replace the copy in /Applications, so other copies keep the
-// update showing.
+// update showing. fleetd's own copies don't, and must not be deleted.
 const hasMultipleMacAppCopies = (software: IHostSoftware) =>
   software.source === "apps" &&
   new Set(
-    flatMap(software.installed_versions || [], (iv) => iv.installed_paths)
+    flatMap(
+      getStatusInstalledVersions(software) || [],
+      (iv) => iv.installed_paths
+    )
   ).size > 1;
 
 const MultipleCopiesMessage = () => (
