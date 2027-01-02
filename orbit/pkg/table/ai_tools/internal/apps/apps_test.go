@@ -22,6 +22,17 @@ func TestMatchKnown(t *testing.T) {
 		{[]string{"Dia.app", "Dia", "company.thebrowser.dia"}, true, "dia", 0},
 		{[]string{"Perplexity.app", "Perplexity", "ai.perplexity.macos"}, true, "perplexity", 0},
 
+		// Cursor and Windsurf as each platform names them: macOS bundle, Windows
+		// uninstall entry, Linux .desktop file and AppImage.
+		{[]string{"Cursor.app", "Cursor", "com.todesktop.230313mzl4w4u92"}, true, "cursor", 0},
+		{[]string{"Cursor (User)"}, true, "cursor", 0},
+		{[]string{"cursor.desktop", "Cursor", "/usr/share/cursor/cursor %F"}, true, "cursor", 0},
+		{[]string{"Cursor-1.7.52-x86_64.AppImage"}, true, "cursor", 0},
+		{[]string{"Windsurf.app", "Windsurf", "com.exafunction.windsurf"}, true, "windsurf", 0},
+		{[]string{"Windsurf (User)"}, true, "windsurf", 0},
+		{[]string{"windsurf.desktop", "Windsurf", "/usr/share/windsurf/windsurf %F"}, true, "windsurf", 0},
+		{[]string{"xcursor-themes.AppImage"}, false, "", 0},
+
 		// Windows uninstall entries and MSIX packages carry a bare display name
 		// with no trailing delimiter; a genuine install must still match.
 		{[]string{"Dia"}, true, "dia", 0},
