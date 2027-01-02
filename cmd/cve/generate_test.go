@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -67,6 +68,42 @@ func TestGunzipFileToDisk(t *testing.T) {
 			require.Equal(t, payload, got)
 		})
 	}
+}
+
+func TestWriteYearlyFeeds(t *testing.T) {
+	dir := t.TempDir()
+	logger := slog.New(slog.DiscardHandler)
+	feed := []byte(`{"CVE_Items":[{"cve":{"CVE_data_meta":{"ID":"CVE-2026-0001"}}}]}`)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "nvdcve-1.1-2026.json"), feed, 0o600))
+
+	readFeed := func(year int) []byte {
+		f, err := os.Open(filepath.Join(dir, fmt.Sprintf("nvdcve-1.1-%d.json.gz", year)))
+		require.NoError(t, err)
+		defer f.Close()
+		gz, err := gzip.NewReader(f)
+		require.NoError(t, err)
+		defer gz.Close()
+		b, err := io.ReadAll(gz)
+		require.NoError(t, err)
+		return b
+	}
+
+	// 2027 has just started, so no CVE has been published for it.
+	writeYearlyFeeds(t.Context(), dir, 2027, logger)
+
+	require.Equal(t, feed, readFeed(2026))
+	require.JSONEq(t, emptyData, string(readFeed(2027)))
+	require.JSONEq(t, emptyData, string(readFeed(2028)))
+	for _, year := range []int{2026, 2027, 2028} {
+		require.FileExists(t, filepath.Join(dir, fmt.Sprintf("nvdcve-1.1-%d.meta", year)))
+	}
+	require.NoFileExists(t, filepath.Join(dir, "nvdcve-1.1-2025.meta"), "a missing past year isn't hidden")
+
+	// CVEs of next year can be published before it starts.
+	nextFeed := []byte(`{"CVE_Items":[{"cve":{"CVE_data_meta":{"ID":"CVE-2028-0001"}}}]}`)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "nvdcve-1.1-2028.json"), nextFeed, 0o600))
+	writeYearlyFeeds(t.Context(), dir, 2027, logger)
+	require.Equal(t, nextFeed, readFeed(2028))
 }
 
 func newRateLimitError(reset time.Time) error {

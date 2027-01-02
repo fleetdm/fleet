@@ -24,6 +24,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 var (
@@ -89,6 +90,30 @@ func TestCVE(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCVEFileListLastYear(t *testing.T) {
+	const release = "/fleetdm/vulnerabilities/releases/download/"
+	newYear := time.Date(2027, time.January, 1, 0, 5, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"release built last year", release + "cve-202612312350/", "nvdcve-1.1-2026.meta"},
+		{"release built this year", release + "cve-202701010012/", "nvdcve-1.1-2027.meta"},
+		{"release built ahead of the local clock", release + "cve-202801010012/", "nvdcve-1.1-2027.meta"},
+		{"other source", "/feeds/json/cve/1.1/", "nvdcve-1.1-2027.meta"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := cveFileList(cve11jsonGz, lastFeedYear(SourceConfig{CVEFeedPath: tc.path}, newYear))
+			// The recent and modified feeds come after the yearly ones.
+			if got := files[len(files)-3].MetaFile; got != tc.want {
+				t.Fatalf("last yearly feed: got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

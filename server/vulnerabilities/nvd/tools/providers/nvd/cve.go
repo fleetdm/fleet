@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,7 +136,7 @@ func (c CVE) version() string {
 // Sync synchronizes the CVE feed to a local directory.
 func (c CVE) Sync(ctx context.Context, src SourceConfig, localdir string) error {
 	var err error
-	files := cveFileList(c)
+	files := cveFileList(c, lastFeedYear(src, time.Now()))
 	for _, f := range files {
 		if err = f.Sync(ctx, src, localdir); err != nil {
 			return err
@@ -144,7 +145,22 @@ func (c CVE) Sync(ctx context.Context, src SourceConfig, localdir string) error 
 	return nil
 }
 
-func cveFileList(c CVE) []cveFile {
+// rxCVERelease matches the end of a fleetdm/vulnerabilities release URL, whose tag is the UTC time it was built.
+var rxCVERelease = regexp.MustCompile(`/cve-(\d{4})\d{8}/?$`)
+
+// lastFeedYear returns the last year src has a feed for. A release built last year may not have this year's feed.
+// Skipping any missing feed instead would hide an incomplete release.
+func lastFeedYear(src SourceConfig, now time.Time) int {
+	year := now.Year()
+	if m := rxCVERelease.FindStringSubmatch(src.CVEFeedPath); m != nil {
+		if releaseYear, err := strconv.Atoi(m[1]); err == nil {
+			year = min(year, releaseYear)
+		}
+	}
+	return year
+}
+
+func cveFileList(c CVE, lastYear int) []cveFile {
 	filefmt := func(version, suffix, encoding, compression string) string {
 		s := fmt.Sprintf("nvdcve-%s-%s.%s", version, suffix, encoding)
 		if compression != "" {
@@ -155,12 +171,11 @@ func cveFileList(c CVE) []cveFile {
 
 	// nvd data feeds start in 2002
 	const startingYear = 2002
-	currentYear := time.Now().Year()
-	if currentYear < startingYear {
+	if lastYear < startingYear {
 		panic("system date is in the past, cannot continue")
 	}
 
-	entries := (currentYear - startingYear) + 1
+	entries := (lastYear - startingYear) + 1
 	f := make([]cveFile, entries+2) // +recent +modified
 
 	version := c.version()
