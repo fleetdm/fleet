@@ -49,7 +49,7 @@ GitHub issue: [#38504](https://github.com/fleetdm/fleet/issues/38504)
 
 _Available in Fleet Premium_
 
-Security Engineers can now filter the [vulnerability exposure chart](https://fleetdm.com/guides/dashboard-vulnerability-exposure) by software category (operating system, browsers, Microsoft Office, or Adobe apps), EPSS exploit probability, known active exploits (CISA KEV), and specific CVEs to exclude, so the chart reflects the risk registry they actually track instead of every vulnerability Fleet detects. These default filters can now be set and persisted via [GitOps (YAML)](https://fleetdm.com/docs/configuration/yaml-files#features), so they load automatically the next time the chart opens. Filters changed directly in the Fleet UI aren't saved, whether GitOps mode is on or off.
+Security Engineers can now filter the [vulnerability exposure chart](https://fleetdm.com/guides/dashboard-vulnerability-exposure) by software category (operating system, browsers, Microsoft Office, or Adobe apps), EPSS exploit probability, known active exploits (CISA KEV), and specific CVEs to exclude, so the chart reflects the risk registry they actually track instead of every vulnerability Fleet detects. These default filters can now be set and persisted via [GitOps (YAML)](https://fleetdm.com/docs/configuration/yaml-files#vulnerability-exposure-historical-reporting), so they load automatically the next time the chart opens. Filters changed directly in the Fleet UI aren't saved, whether GitOps mode is on or off.
 
 GitHub issues: [#44746](https://github.com/fleetdm/fleet/issues/44746), [#47327](https://github.com/fleetdm/fleet/issues/47327)
 

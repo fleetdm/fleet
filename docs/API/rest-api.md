@@ -2327,10 +2327,14 @@ None.
     "activity_expiry_window": 0,
     "preserve_host_activities_on_reenrollment": false
   },
-  "features": {
+  "host_data_collection": {
     "enable_host_users": true,
     "enable_software_inventory": true,
     "additional_queries": null
+  },
+  "historical_data": {
+    "uptime": true,
+    "vulnerabilities": false
   },
   "mdm": {
     "apple_business_enabled_and_configured": true,
@@ -2610,7 +2614,8 @@ Modifies the Fleet's configuration with the supplied information.
 | gitops                   | object  | body  | See [gitops](#gitops).                                                                                                               |
 | mdm                      | object  | body  | See [mdm](#mdm).                                                                                                                     |
 | conditional_access       | object  | body  | See [conditional_access](#conditional-access).    |
-| features                 | object  | body  | See [features](#features).                                                                                                           |
+| host_data_collection                 | object  | body  | See [host_data_collection](#host-data-collection).                                                                                                           |
+| historical_data                      | object  | body  | See [historical_data](#historical-data).                                                                                                                     |
 | yara_rules               | array   | body  | A list of YARA rule files to add.                                                                                                    |
 | force                    | boolean | query | Whether to force-apply the agent options even if there are validation errors.                                                        |
 | dry_run                  | boolean | query | Whether to validate the configuration and return any validation errors **without** applying changes.                                 |
@@ -2697,10 +2702,14 @@ Modifies the Fleet's configuration with the supplied information.
     "activity_expiry_window": 0,
     "preserve_host_activities_on_reenrollment": false
   },
-  "features": {
+  "host_data_collection": {
     "enable_host_users": true,
     "enable_software_inventory": true,
     "additional_queries": null
+  },
+  "historical_data": {
+    "uptime": true,
+    "vulnerabilities": false
   },
   "license": {
     "tier": "free",
@@ -2806,7 +2815,7 @@ Modifies the Fleet's configuration with the supplied information.
     "databases_path": ""
   },
   "fleet_desktop": {
-    "transparency_url": "https://fleetdm.com/better",
+    "about_url": "https://fleetdm.com/better",
     "alternative_browser_host": "fleet-desktop.example.com",
     "sso_enabled": false
   },
@@ -3081,7 +3090,7 @@ _Available in Fleet Premium._
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | -------------------------------------------------------------------------------- |
-| transparency_url                  | string  | The URL used to display transparency information to users of Fleet Desktop.      |
+| about_url                  | string  | The URL used to display information about Fleet Desktop to end users.      |
 | alternative_browser_host          | string  | The hostname used to navigate Fleet Desktop traffic through.                     |
 | sso_enabled                       | boolean | Whether end users must [sign in via SSO](https://fleetdm.com/guides/fleet-desktop#single-sign-on-sso-for-fleet-desktop-authenticated-routes) before accessing Fleet Desktop. Requires an IdP configured. |
 
@@ -3094,7 +3103,7 @@ _Available in Fleet Premium._
 ```json
 {
   "fleet_desktop": {
-    "transparency_url": "https://fleetdm.com/better",
+    "about_url": "https://fleetdm.com/better",
     "alternative_browser_host": "fleet-desktop.example.com",
     "sso_enabled": false
   }
@@ -3635,18 +3644,36 @@ _Available in Fleet Premium._
 }
 ```
 
-#### features
+#### host_data_collection
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | enable_host_users                 | boolean | Whether to enable the users feature in Fleet. (Default: `true`)                                                                          |
 | enable_software_inventory         | boolean | Whether to enable the software inventory feature in Fleet. (Default: `true`)                                                             |
 | additional_queries                | object | `additional_queries` adds extra host details. This information will be updated at the same time as other host details and is returned by the API when host objects are returned. (Default: `null`)                                                                         |
-| historical_data                   | object | Per-dataset toggles for historical data collection used by the dashboard charts. See [Historical data](#historical-data) below.        |
 
-##### features.historical_data
+<br/>
 
-`features.historical_data` controls whether each dashboard chart's
+##### Example request body
+
+```json
+{
+  "host_data_collection": {
+    "enable_host_users": true,
+    "enable_software_inventory": true,
+    "additional_queries": {
+      "time": "SELECT * FROM time",
+      "macs": "SELECT mac FROM interface_details"
+    }
+  }
+}
+```
+
+<br/>
+
+#### historical_data
+
+`historical_data` controls whether each dashboard chart's
 historical data is collected. Both sub-keys default to `true`. A dataset
 is collected for a given host only when both the global sub-key AND the
 host's fleet sub-key are `true`.
@@ -3662,17 +3689,9 @@ host's fleet sub-key are `true`.
 
 ```json
 {
-  "features": {
-    "enable_host_users": true,
-    "enable_software_inventory": true,
-    "additional_queries": {
-      "time": "SELECT * FROM time",
-      "macs": "SELECT mac FROM interface_details"
-    },
-    "historical_data": {
-      "uptime": true,
-      "vulnerabilities": false
-    }
+  "historical_data": {
+    "uptime": true,
+    "vulnerabilities": false
   }
 }
 ```
@@ -4930,6 +4949,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "operation_type": "install",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": "",
           "self_service": true,
           "hidden": false
@@ -4941,6 +4961,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "operation_type": "install",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": "",
           "self_service": false,
           "hidden": true
@@ -4952,8 +4973,27 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "operation_type": "",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": "",
           "self_service": true,
+          "hidden": false
+        },
+        {
+          "profile_uuid": "954ec5ea-a334-4825-87b3-937e7e389abc",
+          "name": "profile4",
+          "status": "verified",
+          "operation_type": "install",
+          "scope": "user",
+          "managed_local_account": "annachao",
+          "users": [
+            {
+              "username": "annachao",
+              "status": "verified",
+              "detail": ""
+            }
+          ],
+          "detail": "",
+          "self_service": false,
           "hidden": false
         }
       ]
@@ -4963,6 +5003,14 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
 ```
 
 A profile with `"status": null` is a self-service profile the host can install but hasn't yet. Once the end user or an IT admin installs it, `status` follows the same values as any other profile.
+
+> `managed_local_account` is deprecated as of Fleet 5.3.0. It is maintained for backwards compatibility. Please use `users` instead. On Windows hosts, `managed_local_account` is always `null`.
+
+`scope` is `"user"` for a user-scoped profile (macOS and Windows hosts) and `"device"` for a device-scoped profile. For a user-scoped profile, `users` lists each user the profile applies to and its status for that user: `verified`, `verifying`, `pending`, or `failed`. `detail` contains the error if the profile failed for that user.
+
+On macOS, `users` has one user. On Windows, `users` has every user who has signed in since the profile was created, so a user who hasn't signed in yet isn't listed.
+
+For a user-scoped profile, `status` is the status for the host as a whole. It's `failed` if the profile failed for any user. Once the profile is `verified` for the first user, `status` stays `verified`.
 
 #### Example (company-owned iOS/iPadOS)
 `GET /api/v1/fleet/hosts/121`
@@ -5285,6 +5333,7 @@ A profile with `"status": null` is a self-service profile the host can install b
           "operation_type": "install",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": ""
         }
       ]
@@ -5483,6 +5532,7 @@ A profile with `"status": null` is a self-service profile the host can install b
           "operation_type": "install",
           "scope": null,
           "managed_local_account": null,
+          "users": null,
           "detail": ""
         }
       ]
@@ -5509,7 +5559,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
-> Note: `patch_deadline_at` is the next time Fleet patches apps on the host at the fleet's [patch deadline](#update-patch-deadline-settings). It's `null` when no patch is waiting for a deadline, and for hosts that aren't macOS.
+> Note: `patch_deadline_at` is the next time Fleet patches apps on the host at the fleet's [patch deadline](#update-patch-deadline-settings). It's `null` when no patch is waiting for a deadline, and for hosts that aren't macOS or Windows.
 
 > Note: `installed_paths` may be blank depending on installer package. For example, on Linux, RPM-installed packages do not provide installed path information.
 
@@ -5773,6 +5823,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
           "operation_type": "install",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": "",
           "self_service": true,
           "hidden": false
@@ -5784,6 +5835,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
           "operation_type": "",
           "scope": "device",
           "managed_local_account": "",
+          "users": null,
           "detail": "",
           "self_service": true,
           "hidden": false
@@ -5795,6 +5847,8 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
 ```
 
 The `extension_for` field is included when set and when empty. It shows the browser or Visual Studio Code fork associated with the extension, allowing for differentiation between e.g. an extension installed on Visual Studio Code and one installed on Grok Build.
+
+`profiles` has the same `scope` and `users` fields as ["Get host"](#get-host). `managed_local_account` is deprecated as of Fleet 5.3.0. Please use `users` instead.
 
 A profile with `"status": null` is a self-service profile the host can install but hasn't yet.
 
@@ -7081,7 +7135,7 @@ requested by a web browser.
 
 Some cell values are escaped so that spreadsheet applications treat them as text. Numbers are not modified.
 
-`GET /api/v1/fleet/hosts/report`
+`GET /api/v1/fleet/hosts/csv`
 
 #### Parameters
 
@@ -7130,7 +7184,7 @@ If `mdm_id`, `mdm_name` or `mdm_enrollment_status` is specified, then Windows Se
 
 #### Example
 
-`GET /api/v1/fleet/hosts/report?software_version_id=123&format=csv&columns=hostname,primary_ip,platform`
+`GET /api/v1/fleet/hosts/csv?software_version_id=123&format=csv&columns=hostname,primary_ip,platform`
 
 ##### Default response
 
@@ -9057,6 +9111,7 @@ List all configuration profiles for macOS and Windows hosts enrolled to Fleet's 
       "description": "Configures passcode settings",
       "platform": "darwin",
       "identifier": "com.example.profile",
+      "scope": "System",
       "created_at": "2023-03-31T00:00:00Z",
       "updated_at": "2023-03-31T00:00:00Z",
       "checksum": "dGVzdAo=",
@@ -9076,6 +9131,7 @@ List all configuration profiles for macOS and Windows hosts enrolled to Fleet's 
       "name": "Example Windows profile",
       "payload_display_name": "Windows profile",
       "platform": "windows",
+      "scope": "device",
       "description": "Configures firewall rules",
       "created_at": "2023-04-31T00:00:00Z",
       "updated_at": "2023-04-31T00:00:00Z",
@@ -9100,6 +9156,8 @@ List all configuration profiles for macOS and Windows hosts enrolled to Fleet's 
   }
 }
 ```
+
+For macOS profiles, `scope` is `"System"` for a profile that applies to the host and `"User"` for a profile that applies to users on the host. For Windows profiles, `scope` is `"device"` or `"user"`. A Windows profile is user-scoped if any of its `<LocURI>` elements target `./User`.
 
 If one or more assigned labels are deleted the profile is considered broken (`broken: true`). It won’t be applied to new hosts.
 
@@ -9133,6 +9191,7 @@ If one or more assigned labels are deleted the profile is considered broken (`br
   "description": "Configures passcode settings",
   "platform": "darwin",
   "identifier": "com.example.profile",
+  "scope": "System",
   "created_at": "2023-03-31T00:00:00Z",
   "updated_at": "2023-03-31T00:00:00Z",
   "checksum": "dGVzdAo=",
@@ -9152,6 +9211,8 @@ If one or more assigned labels are deleted the profile is considered broken (`br
   "activation": "eyJldmVudCI6..."
 }
 ```
+
+`scope` has the same values as in [List configuration profiles](#list-configuration-profiles).
 
 #### Example (download a profile)
 
@@ -11443,7 +11504,7 @@ Content-Type: application/octet-stream
   "token": {
     "id": 1,
     "org_name": "Fleet Device Management Inc.",
-    "location": "Fleet Device Management Inc.",
+    "organization_unit": "Fleet Device Management Inc.",
     "country_code": "us",
     "renew_date": "2027-10-20T00:00:00Z",
     "created_at": "2026-10-20T14:02:11Z",
@@ -11478,7 +11539,7 @@ None.
     {
       "id": 1,
       "org_name": "Fleet Device Management Inc.",
-      "location": "https://example.com/mdm/apple/mdm",
+      "organization_unit": "Fleet Device Management Inc.",
       "country_code": "us",
       "renew_date": "2023-11-29T00:00:00Z",
       "created_at": "2022-11-29T14:02:11Z",
@@ -11504,6 +11565,8 @@ None.
   ]
 }
 ```
+
+`organization_unit` is the name of the organization unit in Apple Business that's associated with the VPP token. Apple previously called this "location."
 
 ### Update Volume Purchasing Program (VPP) token's fleets
 
@@ -11547,7 +11610,7 @@ When a VPP token is removed from a fleet, App Store apps that were added to that
   "token": {
     "id": 1,
     "org_name": "Fleet Device Management Inc.",
-    "location": "Fleet Device Management Inc.",
+    "organization_unit": "Fleet Device Management Inc.",
     "country_code": "us",
     "renew_date": "2027-10-20T00:00:00Z",
     "created_at": "2026-10-20T14:02:11Z",
@@ -12667,6 +12730,7 @@ For example, a policy might ask "Is Gatekeeper enabled on macOS devices?" This p
       "type": "dynamic",
       "automation_type": "calendar",
       "continuous_automations_enabled": false,
+      "force_patch": false,
       "patch_when_closed": false,
       "notify_before_patching": false,
       "patch_deadline": false,
@@ -12698,6 +12762,7 @@ For example, a policy might ask "Is Gatekeeper enabled on macOS devices?" This p
       "type": "dynamic",
       "automation_type": "webhook_or_ticket",
       "continuous_automations_enabled": false,
+      "force_patch": false,
       "patch_when_closed": false,
       "notify_before_patching": false,
       "patch_deadline": false,
@@ -12831,9 +12896,10 @@ Returns the policy specified by ID.
 | labels_exclude_any | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **any of these** labels. |
 | labels_exclude_all | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **all of these** labels. |
 | type | string | body | The type of the policy. Options are `"dynamic"` (classic policy with an editable query) or `"patch"` (tied to `software_title_id` and automatically updated to include the newest Fleet-maintained app version). If not specified, defaults to `"dynamic"`. |
+| force_patch | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet patches the app the next time the policy fails, whether or not the app is open. |
 | patch_when_closed | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet adds a read-only pre-install condition that skips the automated install while the app is open. Requires `continuous_automations_enabled` to be `true`. |
-| notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported on macOS hosts with Fleet Desktop installed (available as Fleet-maintained app). |
-| patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
+| notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
+| patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies if `type` is `patch` and `automation_type` is `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Requires `continuous_automations_enabled` to be `true`. Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. If omitted, the policy has no automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. If `software_title_id` is specified and the software has `labels_include_any` or `labels_exclude_any` defined, the policy will inherit this target in addition to specified `platform`. If `type` is `patch`, this is the Fleet-maintained app the policy checks. **Required if `automation_type` is `"software"` or `type` is `"patch"`.** |
 | software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. |
@@ -12846,13 +12912,12 @@ Returns the policy specified by ID.
 
 If `automation_type` is `"webhook_or_ticket"`, Fleet uses the failing policies webhook, Jira, or Zendesk destination configured for the policy's fleet (or the global destination for "All fleets" policies). See [Update configuration](#update-configuration) and [Update fleet](#update-fleet).
 
-If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet installs the update the next time the policy fails, whether or not the app is open. If `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
+If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `force_patch`, `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet uses `force_patch`. If one of them is `true` and `automation_type` isn't set, Fleet sets `automation_type` to `"software"`. If none of them is `true` and `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
 
 Only one set of label targets (`labels_include_any`/`labels_include_all`) and one set of label exclusions (`labels_exclude_any`/`labels_exclude_all`) can be specified. If none are set, all hosts on the specified `platform` are targeted.
 
 > `patch_when_closed`, `notify_before_patching`, and `patch_deadline` are only supported for patch policies tied to a Fleet-maintained app (`software_title_id` refers to a title added via [Add Fleet-maintained app](#add-fleet-maintained-app)). Enabling these options overrides any `pre_install_query` previously set on that software title — see [Update package](#update-package). When this is enabled, Fleet won't retry software install when pre-install condition fails.
 
-Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `false` after it was `true` removes the read-only pre-install condition Fleet added. `pre_install_query` becomes editable again on the software title.
 
 #### Example
 
@@ -12956,9 +13021,10 @@ Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `f
 | labels_include_all              | array    | body | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will run on hosts that match **all of these** labels. |
 | labels_exclude_any | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **any of these** labels. |
 | labels_exclude_all | array | form | _Available in Fleet Premium_. Labels, specified by label name, to target with this policy. If specified, the policy will **not** run on hosts that match **all of these** labels. |
+| force_patch | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app the next time the policy fails, whether or not the app is open. |
 | patch_when_closed | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet adds a read-only pre-install condition that skips the automated install while the app is open. Setting this to `true` also sets `continuous_automations_enabled` to `true`. |
-| notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be updated, waits 1 hour, and then installs. A reminder is shown 5 minutes before the install. Nothing is installed until the end user has been notified and the hour has elapsed. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported on macOS hosts with Fleet Desktop installed. |
-| patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
+| notify_before_patching | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet shows the end user a notification listing the apps that will be updated, waits 1 hour, and then installs. A reminder is shown 5 minutes before the install. Nothing is installed until the end user has been notified and the hour has elapsed. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
+| patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation, so setting a new value replaces the policy's current automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. Set this to `null` to remove the policy's automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. **Required when setting `automation_type` to `"software"`**, except on a patch policy (`type` is `patch`), where it's the app the policy checks and can't be changed. |
 | software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. To go back to installing the title's first-added package, set `software_package_id` to `null` (or leave it out), and also send `automation_type: "software"` and `software_title_id`. |
@@ -12971,11 +13037,11 @@ A policy can't be moved to a different fleet.
 
 `software_title_id`, `script_id`, and `profile_uuid` are only accepted with the matching `automation_type`. The exception is `software_title_id` on a patch policy, where it's the app the policy checks.
 
-If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet installs the update the next time the policy fails, whether or not the app is open. If `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
+If `type` is `patch` and `automation_type` is `"software"`, Fleet patches the app when a host fails the policy. Only one of `force_patch`, `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. If none of them is `true`, Fleet uses `force_patch`. If one of them is `true` and `automation_type` isn't set, Fleet sets `automation_type` to `"software"`. If none of them is `true` and `automation_type` isn't set, the patch policy only reports hosts that aren't running the latest version, and Fleet doesn't patch the app.
 
 Only one set of label targets (`labels_include_any`/`labels_include_all`) and one set of label exclusions (`labels_exclude_any`/`labels_exclude_all`) can be specified. If none are set, all hosts on the specified `platform` are targeted.
 
-Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `false` after it was `true`, or removing the policy's software automation, removes the read-only pre-install condition Fleet added. `pre_install_query` becomes editable again on the software title.
+Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `false` after it was `true`, switching to `force_patch`, or removing the policy's software automation, removes the read-only pre-install condition Fleet added. `pre_install_query` becomes editable again on the software title.
 
 #### Example
 
@@ -15077,9 +15143,8 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Get operating system version](#get-operating-system-version)
 - [Add package](#add-package)
 - [Update package](#update-package)
-- [Update software icon](#update-software-icon)
+- [Update software appearance](#update-software-appearance)
 - [Download software icon](#download-software-icon)
-- [Delete software icon](#delete-software-icon)
 - [List Apple App Store apps](#list-apple-app-store-apps)
 - [Add app store app](#add-app-store-app)
 - [Update app store app](#update-app-store-app)
@@ -15698,7 +15763,7 @@ For example:
       "vpp_token": {
         "id": 1,
         "org_name": "Fleet Device Management Inc.",
-        "location": "Fleet Device Management Inc.",
+        "organization_unit": "Fleet Device Management Inc.",
         "country_code": "us"
       }
     },
@@ -15733,7 +15798,7 @@ For example:
       "vpp_token": {
         "id": 1,
         "org_name": "Fleet Device Management Inc.",
-        "location": "Fleet Device Management Inc.",
+        "organization_unit": "Fleet Device Management Inc.",
         "country_code": "us"
       }
     }
@@ -16086,7 +16151,6 @@ Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
 | fleet_id         | integer | body | **Required**. The fleet ID. Updates a software package in the specified fleet. |
-| display_name    | string  | body | Optional override for the default `name`. |
 | categories        | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | install_script  | string | body | Command that Fleet runs to install software. If not specified Fleet runs the [default install command](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type. Not supported for `.sh`, `.py`, and `.ps1`. |
 | uninstall_script  | string | body | Script that Fleet runs to uninstall software. If set to an empty string, Fleet runs the [default uninstall script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz` and `.exe` (no default script). |
@@ -16098,12 +16162,14 @@ Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. Only one of either `labels_include_any` or `labels_exclude_any` can be specified. |
 | labels_exclude_any | array | body | Target hosts that don't have any label, specified by label name, in the array. |
 | patch | boolean | body | _Available for Fleet-maintained apps only._ Enables or disables "Patch": a policy that triggers a software install when the installed version is outdated. Set to `false` to remove the policy (and its managed `pre_install_query`, if `patch_when_closed` was enabled). |
-| patch_when_closed | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true` (default), Fleet adds a read-only pre-install condition that skips the automated install while the app is open. If `false` ("Force patch"), Fleet installs the update the next time the policy fails, whether or not the app is open. |
-| notify_before_patching | boolean | body |_Available for Fleet-maintained apps only. Only applies when `patch` is `true`. If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported on macOS hosts with Fleet Desktop installed (available as Fleet-maintained app). |
-| patch_deadline | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet notifies the end user and patches it at the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
+| patch_when_closed | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true` (default), Fleet adds a read-only pre-install condition that skips the automated install while the app is open. |
+| notify_before_patching | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true`, Fleet shows the end user a notification listing the apps that will be patched in 1 hour. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
+| patch_deadline | boolean | body | _Available for Fleet-maintained apps only. Only applies when `patch` is `true`._ If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet notifies the end user and patches it at the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). Only supported for macOS and Windows apps, on hosts with the Fleet Desktop app installed (available as a Fleet-maintained app). |
 | version | string | body | Only available for Fleet-maintained apps. Pins the app to a specific or major version. Available versions are listed in the Fleet UI under **Actions > Versions**. To pin to a major version, use a caret (`^`) constraint and specify only the major version, without the minor and patch versions. For example, `"^147"` means Fleet continuously updates to the latest version until the app reaches 148.0. Set `version` to an empty string (`""`) to switch back to automatically updating to the latest version found in [Fleet's catalog](https://fleetdm.com/software-catalog). `version` can't be changed in the same request as other fields; omit it to leave the current pin unchanged. |
 
-> `patch`, `patch_when_closed`, `notify_before_patching`, and `patch_deadline` are only available for Fleet-maintained apps.
+> `patch`, `patch_when_closed`, `notify_before_patching`, and `patch_deadline` are only available for Fleet-maintained apps. Only one of `patch_when_closed`, `notify_before_patching`, or `patch_deadline` can be `true`.
+
+> This endpoint doesn't support `force_patch`. To force patch, set `patch_when_closed`, `notify_before_patching`, and `patch_deadline` to `false`. Fleet then installs the update the next time the policy fails, whether or not the app is open.
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
@@ -16170,35 +16236,39 @@ post_install_script="sudo /Applications/Falcon.app/Contents/Resources/falconctl 
 }
 ```
 
-### Update software icon
+### Update software appearance
 
 ((Admin)) ((Maintainer)) ((GitOps))
 
 _Available in Fleet Premium._
 
-Icon will be displayed in Fleet and on **Fleet Desktop > Self-service**. In the UI for the specified team, overriding the default icon built into Fleet, as well as the Apple-sourced icon if the software has an associated VPP app.
+Update how a software title looks in Fleet and on **Fleet Desktop > Self-service** for the specified fleet: its display name and icon. The icon overrides the default icon built into Fleet, as well as the Apple-sourced icon if the software has an associated VPP app.
+
+Only the fields included in the request are updated.
 
 > You need to send a request of type `multipart/form-data`.
 
-`PUT /api/v1/fleet/software/titles/:id/icon`
+`PATCH /api/v1/fleet/software/titles/:software_title_id/appearance`
 
 #### Parameters
 
 | Name        | Type    | In   | Description                                      |
 | ----        | ------- | ---- | --------------------------------------------     |
-| id          | integer | path | ID of the software title being updated. |
-| fleet_id     | integer | query | **Required**. The fleet ID. Updates a software icon in the specified fleet. |
-| icon        | file    | body | Must be PNG format. It must be square with dimensions between 120x120 px and 1024x1024 px, and 100 KB or smaller. |
+| software_title_id | integer | path | **Required**. The ID of the software title. |
+| fleet_id     | integer | query | **Required**. The fleet ID. Updates the software title's appearance in the specified fleet. |
+| display_name | string | body | Override for the software title's default `name`. Set to `""` to use the default `name`. |
+| icon        | file    | body | Must be PNG format. It must be square with dimensions between 120x120 px and 1024x1024 px, and 100 KB or smaller. Set to an empty value (`icon=""`) to remove the custom icon and go back to the default icon. |
 | hash_sha256 | string  | body | SHA256 hash of an already-uploaded icon to use. If provided, `filename` is required and `icon` should be omitted. |
 | filename    | string  | body | Filename to record for the icon image, if `hash_sha256` was supplied. |
 
 #### Example
 
-`PUT /api/v1/fleet/software/titles/33/icon?fleet_id=2`
+`PATCH /api/v1/fleet/software/titles/33/appearance?fleet_id=2`
 
 ##### Request body
 
 ```http
+display_name="CrowdStrike Falcon"
 icon="crowdstrike-icon-512x512.png"
 ```
 
@@ -16208,6 +16278,7 @@ icon="crowdstrike-icon-512x512.png"
 
 ```json
 {
+  "display_name": "CrowdStrike Falcon",
   "icon_url": "/api/latest/fleet/software/titles/33/icon?fleet_id=2"
 }
 ```
@@ -16218,7 +16289,7 @@ icon="crowdstrike-icon-512x512.png"
 
 _Available in Fleet Premium._
 
-Download the icon added via [Update software icon](#update-software-icon) or icon from the Apple App Store (VPP). **This endpoint requires authentication.**
+Download the icon added via [Update software appearance](#update-software-appearance) or icon from the Apple App Store (VPP). **This endpoint requires authentication.**
 
 `GET /api/v1/fleet/software/titles/:id/icon`
 
@@ -16247,31 +16318,6 @@ Content-Length: 124567
 
 <BINARY_IMAGE_DATA>
 ```
-
-### Delete software icon
-
-((Admin)) ((Maintainer)) ((GitOps))
-
-_Available in Fleet Premium._
-
-Delete a custom icon added via [Update software icon](#update-software-icon). This will revert to using the software title's built-in icon.
-
-`DELETE /api/v1/fleet/software/titles/:id/icon`
-
-#### Parameters
-
-| Name            | Type    | In   | Description                                      |
-| ----            | ------- | ---- | --------------------------------------------     |
-| id              | integer | path | ID of the software title being updated. |
-| fleet_id         | integer | query | **Required**. The fleet ID. Deletes the software icon in the specified fleet. |
-
-#### Example
-
-`DELETE /api/v1/fleet/software/titles/33/icon?fleet_id=2`
-
-##### Default response
-
-`Status: 204`
 
 ### List Apple App Store apps
 
@@ -16440,7 +16486,6 @@ A software title can have more than one version of the same App Store app on a f
 | fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store or Google Play Store app from the specified fleet.  |
 | version_id | integer | body | ID of the version of the app to update. **Required when the title has more than one version** on the fleet. |
 | name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
-| display_name    | string  | body | Optional override for the default `name`. |
 | self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS and Android apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
 | categories | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | auto_update_enabled | boolean | body | Whether to enable automatic updates for iOS/iPadOS App Store (VPP) apps. |
@@ -17808,7 +17853,8 @@ _Available in Fleet Premium_
 | integrations                                            | object  | body | Integrations settings for the fleet. See [integrations](#integrations3) for details. Note that integrations referenced here must already exist globally, created by a call to [Modify configuration](#modify-configuration).                               |
 | mdm                                                     | object  | body | MDM settings for the fleet. See [mdm](#mdm2) for details.                                                                                                                                                                                |
 | host_expiry_settings                                    | object  | body | Host expiry settings for the fleet. See [host_expiry_settings](#host-expiry-settings2) for details.   |
-| features                                                | object  | body | Per-fleet feature toggles. Accepts only certain sub-fields; other `features` sub-fields are writable per-fleet only via GitOps. See [features](#features2) below. |
+| host_data_collection                                                | object  | body | Host data collection settings for the fleet. See [host_data_collection](#host-data-collection2) below. |
+| historical_data                                                     | object  | body | Per-fleet historical data collection settings. See [historical_data](#historical-data2) below. |
 
 #### Example (transfer hosts to a fleet)
 
@@ -18222,47 +18268,50 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 }
 ```
 
-#### features
+<br/>
+
+#### host_data_collection
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | enable_software_inventory         | boolean  | Whether to enable software inventory for this fleet. If this key is omitted, the previously-configured value does not change. |
-| historical_data         | object  | See [features.historical_data](#features-historical-data). |
 
-##### features.historical_data
+<br/>
 
-`features.historical_data` is an object with the following structure:
+##### Example request body
+
+```json
+{
+  "host_data_collection": {
+    "enable_software_inventory": true
+  }
+}
+```
+
+<br/>
+
+#### historical_data
+
+`historical_data` is an object with the following structure:
 
 | Name              | Type    | Description                                                                                                |
 | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
 | uptime            | boolean | Whether to collect host-uptime samples for hosts in this fleet. (Default: `true`)                          |
 | vulnerabilities   | boolean | Whether to collect CVE samples for hosts in this fleet. (Default: `true`)                                  |
 
-Sub-keys mirror the global `features.historical_data` shape and default to
+Sub-keys mirror the global `historical_data` shape and default to
 `true`. A dataset is collected for a host in this fleet only when both the
 global sub-key AND this fleet's sub-key are `true`. Sub-keys omitted from
 the PATCH body retain their current stored value.
 
-###### Example request body
+<br/>
+
+##### Example request body
 
 ```json
 {
-  "features": {
-    "historical_data": {
-      "vulnerabilities": false
-    }
-  }
-}
-```
-
-###### Example request body
-
-```json
-{
-  "features": {
-    "historical_data": {
-      "vulnerabilities": false
-    }
+  "historical_data": {
+    "vulnerabilities": false
   }
 }
 ```

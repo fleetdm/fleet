@@ -629,7 +629,7 @@ You can add any other options listed under Device/SCEP in the [Microsoft ClientC
 </Exec>
 ```
 
-To create a **user-scope** profile, replace `./Device/` with `./User/` in all `<LocURI>` elements. User-scope profiles require the Windows device to have an Azure AD (Entra ID) user association. Devices with device-only MDM enrollment cannot process user-scope commands.
+To create a **user-scope** profile, replace `./Device/` with `./User/` in all `<LocURI>` elements. Fleet delivers user-scoped profiles after an end user signs in to the host.
 
 </details>
 
@@ -1348,7 +1348,7 @@ You can deploy a user-scoped certificate on macOS and Windows hosts using a user
 
 For macOS hosts, user-scoped certificates only work if the `login` keychain is unlocked. If it's locked, MDM commands to install the certificate configuration profile will always return `NotNow`. To check whether the `login` keychain is unlocked, open Keychain Access on the Mac. An unlocked icon should appear to the left of the `login` keychain under **Default keychains**. If it's locked, right-click on the `login` keychain to unlock it.
 
-For Windows hosts, user-scoped profiles require the device to have an Azure AD (Entra ID) user association. Devices with device-only MDM enrollment do not have a user context and will reject all `./User/` CSP commands. Azure AD-joined devices with user enrollment support user-scope profiles.
+For Windows hosts, Fleet delivers user-scoped profiles after an end user signs in to the host. Learn more in [Device and user scope](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope).
 
 ### Editing certificate configuration profiles on Apple (macOS, iOS, iPadOS) hosts
 

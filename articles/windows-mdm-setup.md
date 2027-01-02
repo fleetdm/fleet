@@ -71,7 +71,7 @@ With Windows MDM turned on, enroll a Windows host to Fleet by installing [Fleet'
 
 Windows MDM turns on after an end user signs in to the host. Windows completes MDM enrollment in the context of a signed-in user, so a host with no interactive user session (for example, a freshly imaged, kiosk, or shared device waiting at the lock screen) reports MDM as "Off", and any pending commands, configuration profiles, and disk encryption stay queued. Fleet retries enrollment automatically and finishes within about 30 seconds of the next sign-in.
 
-Windows ties the MDM enrollment to the user who is signed in when MDM turns on. That user is the only one who receives [user-scoped configuration profiles](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope). If you install fleetd while signed in as an IT admin, MDM turns on for the IT admin's account. Deleting that user's account and profile removes the host from MDM, and Fleet still shows MDM as "On" for the host.
+Windows ties the MDM enrollment to the user who is signed in when MDM turns on. If you install fleetd while signed in as an IT admin, MDM turns on for the IT admin's account. Deleting that user's account and profile removes the host from MDM, and Fleet still shows MDM as "On" for the host.
 
 > Windows [tamper protection](https://learn.microsoft.com/en-us/defender-endpoint/prevent-changes-to-security-settings-with-tamper-protection) is disabled on a host when MDM is turned on.
 
@@ -404,7 +404,7 @@ A host is assigned to the default fleet only when it enrolls in MDM before Fleet
 
 _Available in Fleet Premium_
 
-Fleet can read your tenant's Windows Autopilot registry and show every registered device as a **Pending** host before anyone unboxes it. Fleet also records each device's Autopilot group tag and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
+Fleet can read your tenant's Windows Autopilot devices and show each one as a **Pending** host before anyone unboxes it. Devices that use Autopilot device preparation (v2) show up too, if Intune knows about them before they enroll. Fleet also records the Autopilot group tag of devices that have one and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
 
 Fleet reads the registry through the Microsoft Graph API, which needs its own Entra app registration. This is not the same as the tenant IDs and client IDs from [automatic enrollment](#step-2-connect-fleet-to-microsoft-entra-id). Those authorize your Windows hosts to enroll into Fleet. This credential is what Fleet authenticates as when it calls Microsoft.
 

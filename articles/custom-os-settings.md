@@ -4,15 +4,15 @@ In Fleet you can use configuration profiles to enforce OS settings like security
 
 ## Create configuration profile
 
-Describe the setting you want, and Fleet's AI-native profile builder writes the Apple or Windows profile. Learn how in [Enforce](#enforce). Support for [Android](https://github.com/fleetdm/fleet/issues/54801) and [BYO AI](https://github.com/fleetdm/fleet/issues/51815) is coming soon.
+Describe the setting you want, and Fleet's AI-native profile builder writes the Apple, Windows, or Android profile. Learn how in [Enforce](#enforce).
+
+By default, the builder uses Fleet's AI. To use your company's approved LLM instead, see [Bring your own (BYO) AI](https://fleetdm.com/guides/byo-ai).
 
 You can also [use your own AI tool](https://fleetdm.com/guides/build-configuration-profiles-with-ai), like Copilot or Claude.
 
 For third-party macOS apps, like Google Chrome or Zoom, use [iMazing Profile Editor](https://imazing.com/profile-editor). Builder support is [coming soon](https://github.com/fleetdm/fleet/issues/57412).
 
 Fleet signs Apple profiles for you. If you have self-signed profiles, run this command to unsign them: `/usr/bin/security cms -D -i  /path/to/profile/profile.mobileconfig | xmllint --format -`
-
-For Android hosts, copy this [Android configuration profile template](https://fleetdm.com/learn-more-about/example-android-profile) and update the profile using the options available in [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#resource:-policy). To learn how, watch [this video](https://youtu.be/Jk4Zcb2sR1w). To learn more about the different settings availabe for fully managed vs. BYOD Android devices, see [Google's documentation](https://support.google.com/work/android/topic/9621435?hl=en&ref_topic=6151012,6090502,6090491,&sjid=13375704519136380831-NA).
 
 > When you add or edit a configuration profile, Fleet checks that each setting it recognizes has a value of the expected type. For example, a setting Apple or Microsoft documents as a number must be a number. Settings and payload types Fleet doesn't recognize are allowed.
 > To skip this check, turn off **Profile validation** in **Organization settings > Advanced options**.
@@ -93,7 +93,7 @@ Fleet UI:
   - To add an asset, select **Advanced** (next to **Add profile**) and choose your asset in the **Add asset** modal.
 
 4. Create the profile with AI or manually:
-  - **With AI (Apple and Windows):** choose the **Platform**, describe the setting you want in **Instructions** (for example, "Require a passcode with at least 8 characters"), and select the arrow to generate the profile. Fleet fills in the name, description, and profile contents. You can edit the name and description while the profile generates. To stop, select the stop button. To change your instructions and generate again, edit them below the profile and select **Retry**.
+  - **With AI:** choose the **Platform**, describe the setting you want in **Instructions** (for example, "Require a passcode with at least 8 characters"), and select the arrow to generate the profile. The **Platform** dropdown lists only the platforms with MDM turned on. Fleet fills in the name, description, and profile contents. You can edit the name and description while the profile generates. To stop, select the stop button. To change your instructions and generate again, edit them below the profile and select **Retry**.
   - **Manually:** select **Create manually**. Then select **Upload a profile** or paste your profile into the editor. Fleet detects the profile type from its contents. You can enter a **Name** and **Description** (optional). If you leave **Name** empty, Fleet uses the profile's `PayloadDisplayName` (.mobileconfig) or file name (.json and .xml).
 
   > Write your instructions in English. Other languages aren't supported, and the generated profile might not do what you asked.
@@ -127,7 +127,6 @@ Fleet API: Use the [Create configuration profile endpoint](https://fleetdm.com/d
 
 - **Generative AI** is turned off in **Settings > Organization settings > Advanced options**. Learn more about [what Fleet sends to the LLM](#what-fleet-sends-to-the-llm).
 - [GitOps mode](https://fleetdm.com/learn-more-about/ui-gitops-mode) is on.
-- Only Android MDM is turned on. AI generation supports Apple and Windows profiles. The **Platform** dropdown lists only the platforms with MDM turned on.
 
 If generation takes longer than 10 seconds, Fleet opens the manual view so you can upload or paste a profile instead. This is common for requests that name a third-party app. Select your browser's back button to return to the AI view.
 
@@ -135,7 +134,7 @@ Some requests are declined, for example a certificate (SCEP) request or Platform
 
 ### What Fleet sends to the LLM
 
-When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
+When you generate a profile, your Fleet server sends only your instructions and the platform you chose to fleetdm.com, which uses a large language model (LLM) to write the profile. Fleet doesn't send host data, labels, or your existing profiles, and it doesn't use this data to train models. If you [bring your own AI](https://fleetdm.com/guides/byo-ai), Fleet sends them to your provider instead. For the model provider and full details, see [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
 
 To turn off AI profile generation, turn off **Generative AI** in **Settings > Organization settings > Advanced options**. This also turns off [AI-assisted policy descriptions and resolutions](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions). In GitOps, set `server_settings.ai_features_disabled: true`.
 
@@ -187,10 +186,7 @@ Currently, on macOS and Windows hosts, Fleet supports enforcing OS settings at t
 
 If a macOS host is automatically enrolled (via [ADE](https://support.apple.com/en-us/102300)), user-scoped profiles are delivered to the user that was created during first time setup. For Macs that enrolled and turned on MDM manually, user-scoped profiles are delivered to the user that turned on MDM on the **Fleet Desktop > My device** page.
 
-On Windows, Fleet delivers each user-scoped profile to one user per host. Fleet doesn't support user-scoped profiles for every user of a host shared by multiple users. Which user receives them depends on how the host enrolled:
-
-- **Hosts enrolled through Microsoft Entra ID** (Windows Autopilot, Entra join, or **Settings > Accounts > Access work or school**): Fleet delivers user-scoped profiles after an Entra user signs in. Windows applies them to the Entra user who is signed in when Fleet delivers them. Entra users who sign in later don't receive profiles that Fleet already delivered. Local (non-Entra) accounts on the host never receive user-scoped profiles.
-- **Hosts enrolled by installing fleetd**: Windows ties the MDM enrollment to the local account that was signed in when MDM turned on. Only that account receives user-scoped profiles, and they stay **Pending** while that account isn't signed in. Other accounts on the host, including accounts created later, don't receive them. If an IT admin was signed in when MDM turned on, the IT admin's account receives the user-scoped profiles, not the end user's.
+On Windows, Fleet delivers user-scoped profiles to every end user who signs in to the host after the profile is created. User-scoped settings are only applied to a user who's signed in, so a user who hasn't signed in since the profile was created doesn't have the profile yet.
 
 > On hosts enrolled by installing fleetd, deleting the account and profile of the user that MDM was turned on for removes the host from MDM. Windows deletes the enrollment, stops enforcing the settings Fleet applied, and removes the certificates Fleet installed. Fleet still shows MDM as "On" for the host.
 
@@ -240,7 +236,7 @@ Here's an example DDM (`com.apple.configuration.*`) snippet:
 
 2. To make your Windows configuration profiles user scoped, replace `./Device` with `./User` in all `<LocURI>` elements.
 
-Fleet delivers user-scoped profiles after an end user signs in to the host. Until then, they show **Pending**. Which user receives them depends on how the host enrolled. Learn more in [Device and user scope](#device-and-user-scope). If a profile includes both `./Device` and `./User` settings, Fleet delivers the whole profile after an end user signs in, so put device-scoped settings in a separate profile to deliver them right away.
+Fleet delivers user-scoped profiles after an end user signs in to the host, and again for each user who signs in later. Until the first user signs in, the profile shows **Pending**. If a profile includes both `./Device` and `./User` settings, Fleet delivers the whole profile after an end user signs in, so put device-scoped settings in a separate profile to deliver them right away.
 
 #### Upgrading from below 4.71.0
 
@@ -317,6 +313,12 @@ To see the status of a specific setting, hover over the setting's row in the **C
 When editing a profile via Fleet's GitOps workflow, the profile's status will begin updating to "Pending" within 30 seconds. In larger installations, it may take a few minutes for the status to apply to all hosts.
 
 Editing a profile's labels sets the status to "Pending" for newly targeted hosts.
+
+On the **Controls > OS settings** tab, a user icon marks user-scoped profiles in the **Configuration profiles** table.
+
+To see the status of a user-scoped profile for each user, head to **Hosts**, select a host, and select the **Controls** tab. Hover over the **User-scoped** tag next to the profile name to see the users it's **Verified for**, **Pending for**, and **Failed for**. Select the profile's row to see the error for each user.
+
+On Windows, a user-scoped profile is "Failed" if it failed for any user. After the profile is "Verified" for the first user, it stays "Verified" while other users wait to sign in. **Pending for** only lists users who signed in since the profile was created.
 
 ### Verified
 
