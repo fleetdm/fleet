@@ -40,7 +40,7 @@ func printNextSteps(w io.Writer, outputDir string) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  2. Create a Fleet GitOps user and get an API token:")
 	fmt.Fprintln(w, "       fleetctl user create --name GitOps --email gitops@example.com \\")
-	fmt.Fprintln(w, "         --password <password> --global-role gitops --api-only")
+	fmt.Fprintln(w, "         --global-role gitops --api-only")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  3. Add FLEET_URL and FLEET_API_TOKEN as secrets (GitHub) or CI/CD variables (GitLab).")
 	fmt.Fprintln(w, "")
