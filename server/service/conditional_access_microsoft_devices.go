@@ -136,9 +136,9 @@ func (svc *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, h
 	}
 	// Checked before the attempt is counted, so that someone who only knows the host's UUID
 	// can't use up its attempts.
-	validSecret, err := svc.ds.VerifyEntraSignInSecret(ctx, host.UUID, secret)
+	validSecret, err := svc.ds.VerifyWebClipSecret(ctx, host.UUID, secret)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "verify entra sign-in secret")
+		return nil, ctxerr.Wrap(ctx, err, "verify web clip secret")
 	}
 	if !validSecret {
 		// Nothing else tells an admin that the web clip's profile has to be fixed or resent.

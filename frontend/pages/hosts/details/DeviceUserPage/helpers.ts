@@ -146,47 +146,47 @@ export const clearDeviceSSOAttempt = (deviceAuthToken: string): boolean => {
   }
 };
 
-const ENTRA_SECRET_FRAGMENT = "#entra_sign_in_secret=";
+const WEB_CLIP_SECRET_FRAGMENT = "#web_clip_secret=";
 
-const entraSecretKey = (deviceAuthToken: string) =>
-  `fleet-entra-sign-in-secret:${deviceAuthToken}`;
+const webClipSecretKey = (deviceAuthToken: string) =>
+  `fleet-web-clip-secret:${deviceAuthToken}`;
 
-const parseEntraSignInSecret = (hash: string): string =>
-  hash.startsWith(ENTRA_SECRET_FRAGMENT)
-    ? hash.slice(ENTRA_SECRET_FRAGMENT.length)
+const parseWebClipSecret = (hash: string): string =>
+  hash.startsWith(WEB_CLIP_SECRET_FRAGMENT)
+    ? hash.slice(WEB_CLIP_SECRET_FRAGMENT.length)
     : "";
 
 /** Remembers the secret in the web clip's link for the tab, since the page can
  * load again without it after an SSO redirect. Returns whether there was one
  * and it was stored, so it can be taken out of the URL. */
-export const storeEntraSignInSecret = (
+export const storeWebClipSecret = (
   deviceAuthToken: string,
   hash: string
 ): boolean => {
-  const secret = parseEntraSignInSecret(hash);
+  const secret = parseWebClipSecret(hash);
   if (!secret) {
     return false;
   }
   try {
-    sessionStorage.setItem(entraSecretKey(deviceAuthToken), secret);
+    sessionStorage.setItem(webClipSecretKey(deviceAuthToken), secret);
     return true;
   } catch {
     return false;
   }
 };
 
-/** Returns the secret the Microsoft sign-in requires, from the URL or the one
+/** Returns the secret in the web clip's link, from the URL or the one
  * remembered for the tab, or an empty string. */
-export const getEntraSignInSecret = (
+export const getWebClipSecret = (
   deviceAuthToken: string,
   hash: string
 ): string => {
-  const secret = parseEntraSignInSecret(hash);
+  const secret = parseWebClipSecret(hash);
   if (secret) {
     return secret;
   }
   try {
-    return sessionStorage.getItem(entraSecretKey(deviceAuthToken)) ?? "";
+    return sessionStorage.getItem(webClipSecretKey(deviceAuthToken)) ?? "";
   } catch {
     return "";
   }

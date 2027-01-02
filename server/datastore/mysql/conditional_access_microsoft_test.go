@@ -26,7 +26,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"AppleMobileDeleteHosts", testAppleMobileConditionalAccessDeleteHosts},
 		{"AppleMobileState", testAppleMobileConditionalAccessState},
 		{"MicrosoftRegistration", testMicrosoftConditionalAccessRegistration},
-		{"EntraSignInSecret", testEntraSignInSecret},
+		{"WebClipSecret", testWebClipSecret},
 	}
 
 	for _, c := range cases {
@@ -872,7 +872,7 @@ func testMicrosoftConditionalAccessRegistration(t *testing.T, ds *Datastore) {
 	require.True(t, start("host-c", hash(22), time.Minute))
 	require.EqualValues(t, 1, attempts("host-c"))
 
-	// A row goes with its host, and disconnecting the integration resets the others.
+	// A row goes with its host, and disconnecting the integration removes the others.
 	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
 	require.True(t, start(phone.UUID, hash(30), time.Minute))
 	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
@@ -880,25 +880,27 @@ func testMicrosoftConditionalAccessRegistration(t *testing.T, ds *Datastore) {
 	require.False(t, ok, "host deleted")
 	require.EqualValues(t, 1, attempts("host-c"))
 	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
-	require.Zero(t, attempts("host-c"))
+	var rows int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rows, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
+	require.Zero(t, rows)
 	_, ok = consume(tenant, hash(22))
 	require.False(t, ok, "integration disconnected")
 }
 
-func testEntraSignInSecret(t *testing.T, ds *Datastore) {
+func testWebClipSecret(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	// deliver expands the profile the way the phone gets it, and returns the secret in the link.
 	deliver := func(h *fleet.Host) string {
-		doc, err := ds.ExpandHostSecrets(ctx, `<string>https://fleet.example.com/device/x/self-service#entra_sign_in_secret=`+
-			fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret)+`</string>`, h.UUID)
+		doc, err := ds.ExpandHostSecrets(ctx, `<string>https://fleet.example.com/device/x/self-service#web_clip_secret=`+
+			fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)+`</string>`, h.UUID)
 		require.NoError(t, err)
-		_, secret, ok := strings.Cut(strings.TrimSuffix(doc, "</string>"), "#entra_sign_in_secret=")
+		_, secret, ok := strings.Cut(strings.TrimSuffix(doc, "</string>"), "#web_clip_secret=")
 		require.True(t, ok)
 		require.NotContains(t, secret, "FLEET_")
 		return secret
 	}
 	valid := func(h *fleet.Host, secret string) bool {
-		ok, err := ds.VerifyEntraSignInSecret(ctx, h.UUID, secret)
+		ok, err := ds.VerifyWebClipSecret(ctx, h.UUID, secret)
 		require.NoError(t, err)
 		return ok
 	}
@@ -918,7 +920,7 @@ func testEntraSignInSecret(t *testing.T, ds *Datastore) {
 	// It's stored encrypted.
 	var encrypted []byte
 	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &encrypted,
-		`SELECT web_clip_secret_encrypted FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, phone.UUID))
+		`SELECT secret_encrypted FROM host_web_clip_secrets WHERE host_uuid = ?`, phone.UUID))
 	require.NotEmpty(t, encrypted)
 	require.NotContains(t, string(encrypted), secret)
 
@@ -938,14 +940,6 @@ func testEntraSignInSecret(t *testing.T, ds *Datastore) {
 	require.False(t, valid(phone, secret))
 	_, err = ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, "tenant", tokenHash)
 	require.True(t, fleet.IsNotFound(err))
-
-	// A row without a secret accepts nothing.
-	started, err = ds.StartMicrosoftConditionalAccessRegistration(ctx, phone.UUID, "tenant", tokenHash, time.Minute)
-	require.NoError(t, err)
-	require.True(t, started)
-	require.False(t, valid(phone, secret))
-	require.False(t, valid(phone, ""))
-
 	newSecret := deliver(phone)
 	require.NotEqual(t, secret, newSecret)
 	require.True(t, valid(phone, newSecret))

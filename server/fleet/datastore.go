@@ -4505,8 +4505,8 @@ type Datastore interface {
 	// enrolled, by the sync's check, whether it has a verified Entra device ID from its
 	// current enrollment, and whether it was last reported as non-compliant.
 	GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*AppleMobileConditionalAccessState, error)
-	// VerifyEntraSignInSecret reports whether secret is the one in the host's current web clip link.
-	VerifyEntraSignInSecret(ctx context.Context, hostUUID, secret string) (bool, error)
+	// VerifyWebClipSecret reports whether secret is the one in the host's current web clip link.
+	VerifyWebClipSecret(ctx context.Context, hostUUID, secret string) (bool, error)
 	// StartMicrosoftConditionalAccessRegistration counts a web clip sign-in attempt and
 	// stores the hash of its one-time token, which expires after tokenTTL. It stores
 	// nothing and returns false when the host already made

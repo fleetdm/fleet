@@ -74,10 +74,6 @@ type AppleMobileConditionalAccessHost struct {
 	LatestOSVersion string `db:"-"`
 }
 
-// EntraSignInSecretFragment precedes the secret in the web clip's URL. Browsers don't send the
-// part after "#" to servers, so the secret stays out of their logs.
-const EntraSignInSecretFragment = "entra_sign_in_secret=" // nolint:gosec // G101: URL fragment name, not a credential
-
 const (
 	// MicrosoftConditionalAccessMaxRegistrationAttempts is how many sign-ins an iOS or
 	// iPadOS host can start from the web clip without a register call within

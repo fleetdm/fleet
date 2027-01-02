@@ -2138,7 +2138,7 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
   const renderPage = (
     platform: HostPlatform,
     isSignInRequired = true,
-    hash = "#entra_sign_in_secret=s3cret"
+    hash = "#web_clip_secret=s3cret"
   ) => {
     serveDeviceDetails(platform, isSignInRequired);
     mockServer.use(defaultDeviceCertificatesHandler);
@@ -2191,13 +2191,13 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
       )
     );
 
-    const { rerender } = renderPage("ios", true, "#entra_sign_in_secret=old");
+    const { rerender } = renderPage("ios", true, "#web_clip_secret=old");
     rerender(pageAt(""));
     await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(assignLocation).not.toHaveBeenCalled();
 
-    rerender(pageAt("#entra_sign_in_secret=new"));
+    rerender(pageAt("#web_clip_secret=new"));
     rerender(pageAt(""));
     await userEvent.click(screen.getByRole("button", PROMPT_BUTTON));
     await waitFor(() =>

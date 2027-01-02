@@ -2502,7 +2502,7 @@ type ClearAppleMobileConditionalAccessReportFunc func(ctx context.Context, statu
 
 type GetAppleMobileConditionalAccessStateFunc func(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error)
 
-type VerifyEntraSignInSecretFunc func(ctx context.Context, hostUUID string, secret string) (bool, error)
+type VerifyWebClipSecretFunc func(ctx context.Context, hostUUID string, secret string) (bool, error)
 
 type StartMicrosoftConditionalAccessRegistrationFunc func(ctx context.Context, hostUUID string, tenantID string, tokenHash []byte, tokenTTL time.Duration) (bool, error)
 
@@ -6438,8 +6438,8 @@ type DataStore struct {
 	GetAppleMobileConditionalAccessStateFunc        GetAppleMobileConditionalAccessStateFunc
 	GetAppleMobileConditionalAccessStateFuncInvoked bool
 
-	VerifyEntraSignInSecretFunc        VerifyEntraSignInSecretFunc
-	VerifyEntraSignInSecretFuncInvoked bool
+	VerifyWebClipSecretFunc        VerifyWebClipSecretFunc
+	VerifyWebClipSecretFuncInvoked bool
 
 	StartMicrosoftConditionalAccessRegistrationFunc        StartMicrosoftConditionalAccessRegistrationFunc
 	StartMicrosoftConditionalAccessRegistrationFuncInvoked bool
@@ -15441,11 +15441,11 @@ func (s *DataStore) GetAppleMobileConditionalAccessState(ctx context.Context, ho
 	return s.GetAppleMobileConditionalAccessStateFunc(ctx, hostID)
 }
 
-func (s *DataStore) VerifyEntraSignInSecret(ctx context.Context, hostUUID string, secret string) (bool, error) {
+func (s *DataStore) VerifyWebClipSecret(ctx context.Context, hostUUID string, secret string) (bool, error) {
 	s.mu.Lock()
-	s.VerifyEntraSignInSecretFuncInvoked = true
+	s.VerifyWebClipSecretFuncInvoked = true
 	s.mu.Unlock()
-	return s.VerifyEntraSignInSecretFunc(ctx, hostUUID, secret)
+	return s.VerifyWebClipSecretFunc(ctx, hostUUID, secret)
 }
 
 func (s *DataStore) StartMicrosoftConditionalAccessRegistration(ctx context.Context, hostUUID string, tenantID string, tokenHash []byte, tokenTTL time.Duration) (bool, error) {

@@ -147,6 +147,17 @@ func ProcessAndEnqueueProfiles(ctx context.Context,
 	return result, nil
 }
 
+// selfServiceURLTemplate returns the Self-service page of a host on the URL an end user's browser reaches Fleet on,
+// with a variable for the host's UUID and a placeholder for the secret of its web clip.
+func selfServiceURLTemplate(appConfig *fleet.AppConfig) string {
+	base := appConfig.ServerSettings.ServerURL
+	if browserURL, err := appConfig.FleetDesktopBrowserUrl(); err == nil {
+		base = browserURL.String()
+	}
+	return strings.TrimRight(base, "/") + "/device/" + fleet.FleetVarHostUUID.WithPrefix() + "/self-service#" +
+		fleet.WebClipSecretFragment + fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)
+}
+
 func preprocessProfileContents(
 	ctx context.Context,
 	appConfig *fleet.AppConfig,
@@ -195,17 +206,15 @@ func preprocessProfileContents(
 			continue
 		}
 
-		// The secret is the host's, but its placeholder is the same for every host, as
-		// for the PSSO device registration token below.
-		if slices.Contains(fleetVars, string(fleet.FleetVarEntraSignInSecret)) {
-			contentsStr = profiles.ReplaceFleetVariableInXML(fleet.FleetVarEntraSignInSecretRegexp, contentsStr,
-				fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret))
+		// The Self-service URL differs by host in its UUID and its secret. The UUID is filled in below like any
+		// other, and the secret when the command is sent (see ExpandHostSecrets), so the stored command never holds it.
+		if slices.Contains(fleetVars, string(fleet.FleetVarSelfServiceURL)) {
+			contentsStr = profiles.ReplaceFleetVariableInXML(fleet.FleetVarSelfServiceURLRegexp, contentsStr, selfServiceURLTemplate(appConfig))
 			fleetVars = slices.DeleteFunc(fleetVars, func(v string) bool {
-				return v == string(fleet.FleetVarEntraSignInSecret)
+				return v == string(fleet.FleetVarSelfServiceURL)
 			})
-			if len(fleetVars) == 0 && !hasHostVitals {
-				profileContents[profUUID] = mobileconfig.Mobileconfig(contentsStr)
-				continue
+			if !slices.Contains(fleetVars, string(fleet.FleetVarHostUUID)) {
+				fleetVars = append(fleetVars, string(fleet.FleetVarHostUUID))
 			}
 		}
 

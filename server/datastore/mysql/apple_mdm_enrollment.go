@@ -1559,8 +1559,8 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 		}
 
 		// The same goes for the secret in the web clip's link, and a sign-in started with it.
-		if err := resetEntraSignIn(ctx, tx, hostUUID); err != nil {
-			return ctxerr.Wrap(ctx, err, "resetting entra sign-in")
+		if err := resetWebClipSecret(ctx, tx, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "resetting web clip secret")
 		}
 
 		// Delete any stored disk encryption keys. This covers cases

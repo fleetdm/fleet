@@ -3,12 +3,12 @@ import { ISetupStep } from "interfaces/setup";
 import {
   canAutoInitiateDeviceSSO,
   clearDeviceSSOAttempt,
-  getEntraSignInSecret,
+  getWebClipSecret,
   isSoftwareScriptSetup,
   isSSORequiredError,
   recordDeviceSSOAttempt,
   shouldPollSetupStatus,
-  storeEntraSignInSecret,
+  storeWebClipSecret,
   toEndUserIssues,
 } from "./helpers";
 
@@ -26,29 +26,25 @@ describe("Entra sign-in secret", () => {
   });
 
   it("remembers the secret in the link for the host", () => {
-    expect(
-      storeEntraSignInSecret("uuid", "#entra_sign_in_secret=s3-cr_et")
-    ).toBe(true);
+    expect(storeWebClipSecret("uuid", "#web_clip_secret=s3-cr_et")).toBe(true);
 
-    expect(getEntraSignInSecret("uuid", "")).toBe("s3-cr_et");
-    expect(getEntraSignInSecret("other-uuid", "")).toBe("");
+    expect(getWebClipSecret("uuid", "")).toBe("s3-cr_et");
+    expect(getWebClipSecret("other-uuid", "")).toBe("");
   });
 
   it("prefers the secret in the link over the remembered one", () => {
-    storeEntraSignInSecret("uuid", "#entra_sign_in_secret=old");
+    storeWebClipSecret("uuid", "#web_clip_secret=old");
 
-    expect(getEntraSignInSecret("uuid", "#entra_sign_in_secret=new")).toBe(
-      "new"
-    );
+    expect(getWebClipSecret("uuid", "#web_clip_secret=new")).toBe("new");
   });
 
-  it.each(["", "#policies", "#entra_sign_in_secret="])(
+  it.each(["", "#policies", "#web_clip_secret="])(
     "ignores a link without a secret (%p)",
     (hash) => {
-      storeEntraSignInSecret("uuid", "#entra_sign_in_secret=s3cret");
+      storeWebClipSecret("uuid", "#web_clip_secret=s3cret");
 
-      expect(storeEntraSignInSecret("uuid", hash)).toBe(false);
-      expect(getEntraSignInSecret("uuid", hash)).toBe("s3cret");
+      expect(storeWebClipSecret("uuid", hash)).toBe(false);
+      expect(getWebClipSecret("uuid", hash)).toBe("s3cret");
     }
   );
 
@@ -57,9 +53,7 @@ describe("Entra sign-in secret", () => {
       throw new Error("blocked");
     });
 
-    expect(storeEntraSignInSecret("uuid", "#entra_sign_in_secret=s3cret")).toBe(
-      false
-    );
+    expect(storeWebClipSecret("uuid", "#web_clip_secret=s3cret")).toBe(false);
   });
 });
 

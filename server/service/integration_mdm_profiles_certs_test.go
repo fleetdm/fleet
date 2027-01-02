@@ -1039,14 +1039,14 @@ func (s *integrationMDMTestSuite) TestACMECertUserAndSystemScopedProfilesCoexist
 		"user-channel refetch must not clear the system keychain cert it cannot see")
 }
 
-// TestEntraSignInSecretProfileDelivery delivers a web clip with $FLEET_VAR_ENTRA_SIGN_IN_SECRET: the stored command holds
+// TestSelfServiceURLProfileDelivery delivers a web clip with $FLEET_VAR_SELF_SERVICE_URL: the stored command holds
 // only a placeholder, and the device gets the host's secret in the link.
-func (s *integrationMDMTestSuite) TestEntraSignInSecretProfileDelivery() {
+func (s *integrationMDMTestSuite) TestSelfServiceURLProfileDelivery() {
 	t := s.T()
 	ctx := t.Context()
 	host, mdmDevice := s.enrollHostDrainInitialProfiles(t)
 
-	webClip := func(serverURL string) []byte {
+	webClip := func(webClipURL string) []byte {
 		return fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -1056,29 +1056,30 @@ func (s *integrationMDMTestSuite) TestEntraSignInSecretProfileDelivery() {
 		<key>PayloadType</key><string>com.apple.webClip.managed</string>
 		<key>PayloadUUID</key><string>2917D390-12FB-4FBF-B19C-06BDEFBA201D</string>
 		<key>PayloadVersion</key><integer>1</integer>
-		<key>URL</key><string>%s/device/$FLEET_VAR_HOST_UUID/self-service#entra_sign_in_secret=$FLEET_VAR_ENTRA_SIGN_IN_SECRET</string>
+		<key>URL</key><string>%s</string>
 	</dict></array>
 	<key>PayloadDisplayName</key><string>Web clip</string>
 	<key>PayloadIdentifier</key><string>com.example.web-clip</string>
 	<key>PayloadType</key><string>Configuration</string>
 	<key>PayloadUUID</key><string>7404609C-9F8B-45CF-B5CC-9ADD7962EA72</string>
 	<key>PayloadVersion</key><integer>1</integer>
-</dict></plist>`, serverURL)
+</dict></plist>`, webClipURL)
 	}
+	const urlVar = "$FLEET_VAR_SELF_SERVICE_URL"
 	appConfig, err := s.ds.AppConfig(ctx)
 	require.NoError(t, err)
 	serverURL := strings.TrimRight(appConfig.ServerSettings.ServerURL, "/")
 
-	// Both ways to add a profile refuse a link to another server.
+	// Both ways to add a profile refuse the variable inside another URL.
 	upload := func(profile []byte, wantStatus int) {
 		body, headers := generateNewProfileMultipartRequest(t, "web-clip.mobileconfig", profile, s.token, nil)
 		s.DoRawWithHeaders("POST", "/api/latest/fleet/configuration_profiles", body.Bytes(), wantStatus, headers)
 	}
-	upload(webClip("https://evil.example.com"), http.StatusBadRequest)
+	upload(webClip("https://other.example.com/?next="+urlVar), http.StatusBadRequest)
 	s.Do("POST", "/api/latest/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{
-		Profiles: []fleet.MDMProfileBatchPayload{{Name: "Web clip", Contents: webClip("https://evil.example.com")}},
+		Profiles: []fleet.MDMProfileBatchPayload{{Name: "Web clip", Contents: webClip("https://other.example.com/?next=" + urlVar)}},
 	}, http.StatusBadRequest)
-	upload(webClip(serverURL), http.StatusOK)
+	upload(webClip(urlVar), http.StatusOK)
 	s.awaitTriggerProfileSchedule(t)
 
 	ok, cmdUUID := hostHasAppleProfileOp(t, s.ds, host.UUID, "com.example.web-clip", fleet.MDMOperationTypeInstall)
@@ -1087,8 +1088,8 @@ func (s *integrationMDMTestSuite) TestEntraSignInSecretProfileDelivery() {
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &stored, `SELECT command FROM nano_commands WHERE command_uuid = ?`, cmdUUID)
 	})
-	link := serverURL + "/device/" + host.UUID + "/self-service#entra_sign_in_secret="
-	require.Contains(t, stored, link+fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret)+"</string>")
+	link := serverURL + "/device/" + host.UUID + "/self-service#web_clip_secret="
+	require.Contains(t, stored, link+fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)+"</string>")
 
 	cmd, err := mdmDevice.Idle()
 	require.NoError(t, err)
@@ -1110,7 +1111,7 @@ func (s *integrationMDMTestSuite) TestEntraSignInSecretProfileDelivery() {
 	require.Len(t, delivered.PayloadContent, 1)
 	secret, ok := strings.CutPrefix(delivered.PayloadContent[0].URL, link)
 	require.True(t, ok, delivered.PayloadContent[0].URL)
-	valid, err := s.ds.VerifyEntraSignInSecret(ctx, host.UUID, secret)
+	valid, err := s.ds.VerifyWebClipSecret(ctx, host.UUID, secret)
 	require.NoError(t, err)
 	require.True(t, valid)
 	require.NotContains(t, stored, secret)

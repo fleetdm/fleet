@@ -99,7 +99,7 @@ func (m *microsoftDeviceTest) signInRequired(host *fleet.Host) bool {
 
 // secret returns the secret in the host's web clip link, as the delivery of its profile fills it in.
 func (m *microsoftDeviceTest) secret(host *fleet.Host) string {
-	secret, err := m.s.ds.ExpandHostSecrets(m.s.T().Context(), fleet.HostSecretPlaceholder(fleet.HostSecretEntraSignInSecret), host.UUID)
+	secret, err := m.s.ds.ExpandHostSecrets(m.s.T().Context(), fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret), host.UUID)
 	require.NoError(m.s.T(), err)
 	return secret
 }

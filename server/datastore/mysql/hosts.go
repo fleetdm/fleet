@@ -512,6 +512,7 @@ var additionalHostRefsByUUID = map[string]string{
 	"host_mdm_profile_opt_ins":              "host_uuid",
 
 	"microsoft_conditional_access_registrations": "host_uuid",
+	"host_web_clip_secrets":                      "host_uuid",
 }
 
 // additionalHostRefsSoftDelete are tables that reference a host but for which

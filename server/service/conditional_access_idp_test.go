@@ -216,7 +216,7 @@ func TestConditionalAccessGetIdPAppleProfile(t *testing.T) {
 		require.Regexp(t, `<key>URL</key>\s*<string>\$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL</string>`, profileStr)
 		require.Regexp(t, `<key>Challenge</key>\s*<string>\$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE</string>`, profileStr)
 		require.Contains(t, profileStr, "https://okta.fleet.example.com:8080")
-		vars, err := validateConfigProfileFleetVariables(profileStr, &fleet.LicenseInfo{Tier: fleet.TierPremium}, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
+		vars, err := validateConfigProfileFleetVariables(profileStr, &fleet.LicenseInfo{Tier: fleet.TierPremium}, &fleet.GroupedCertificateAuthorities{})
 		require.NoError(t, err)
 		require.ElementsMatch(t, []string{
 			string(fleet.FleetVarConditionalAccessSCEPURL),

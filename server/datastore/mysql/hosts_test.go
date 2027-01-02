@@ -11099,6 +11099,8 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 
 	_, err = ds.StartMicrosoftConditionalAccessRegistration(ctx, host.UUID, "tenant", make([]byte, 32), time.Minute)
 	require.NoError(t, err)
+	_, err = ds.ExpandHostSecrets(ctx, fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret), host.UUID)
+	require.NoError(t, err)
 
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {

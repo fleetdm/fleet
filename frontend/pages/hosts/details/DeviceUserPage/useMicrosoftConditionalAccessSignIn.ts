@@ -9,8 +9,8 @@ import deviceUserAPI, {
 
 import {
   assignLocation,
-  getEntraSignInSecret,
-  storeEntraSignInSecret,
+  getWebClipSecret,
+  storeWebClipSecret,
 } from "./helpers";
 
 interface IUseMicrosoftConditionalAccessSignInOptions {
@@ -39,7 +39,7 @@ const useMicrosoftConditionalAccessSignIn = ({
   // Takes the secret out of the address bar, so the link can't be copied from
   // there.
   useEffect(() => {
-    if (storeEntraSignInSecret(deviceAuthToken, hash)) {
+    if (storeWebClipSecret(deviceAuthToken, hash)) {
       router.replace(`${pathname}${search}`);
     }
   }, [deviceAuthToken, pathname, search, hash, router]);
@@ -67,7 +67,7 @@ const useMicrosoftConditionalAccessSignIn = ({
     setHasNoSignInURL(false);
     mutate({
       deviceAuthToken,
-      secret: getEntraSignInSecret(deviceAuthToken, hash),
+      secret: getWebClipSecret(deviceAuthToken, hash),
     });
   }, [mutate, deviceAuthToken, hash]);
 

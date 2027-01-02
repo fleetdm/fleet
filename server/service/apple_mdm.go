@@ -91,7 +91,7 @@ var fleetVarsSupportedInAppleConfigProfiles = []fleet.FleetVarName{
 	fleet.FleetVarSCEPRenewalID, fleet.FleetVarCertificateRenewalID,
 	fleet.FleetVarHostUUID, fleet.FleetVarHostPlatform,
 	fleet.FleetVarPSSODeviceRegistrationToken,
-	fleet.FleetVarEntraSignInSecret,
+	fleet.FleetVarSelfServiceURL,
 	fleet.FleetVarConditionalAccessSCEPURL, fleet.FleetVarConditionalAccessSCEPChallenge,
 }
 
@@ -230,11 +230,7 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
 	}
 
-	appConfig, err := svc.ds.AppConfig(ctx)
-	if err != nil {
-		return nil, nil, "", ctxerr.Wrap(ctx, err, "getting app config")
-	}
-	profileVars, err := validateConfigProfileFleetVariables(expanded, lic, groupedCAs, appConfig)
+	profileVars, err := validateConfigProfileFleetVariables(expanded, lic, groupedCAs)
 	if err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "validating fleet variables")
 	}
@@ -328,7 +324,7 @@ func CheckProfileIsNotSigned(data []byte) error {
 	return nil
 }
 
-func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo, groupedCAs *fleet.GroupedCertificateAuthorities, appConfig *fleet.AppConfig) ([]string, error) {
+func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo, groupedCAs *fleet.GroupedCertificateAuthorities) ([]string, error) {
 	if err := fleet.ValidateNoHostSecretVariables(contents); err != nil {
 		return nil, err
 	}
@@ -364,11 +360,11 @@ func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo
 		}
 	}
 
-	if slices.Contains(fleetVars, string(fleet.FleetVarEntraSignInSecret)) {
+	if slices.Contains(fleetVars, string(fleet.FleetVarSelfServiceURL)) {
 		if lic == nil || !lic.IsPremium() {
-			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Variable %s requires a Fleet Premium license.", fleet.FleetVarEntraSignInSecret.WithPrefix())}
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Variable %s requires a Fleet Premium license.", fleet.FleetVarSelfServiceURL.WithPrefix())}
 		}
-		if err := validateEntraSignInSecretVariable(contents, appConfig); err != nil {
+		if err := validateSelfServiceURLVariable(contents); err != nil {
 			return nil, err
 		}
 	}
@@ -463,14 +459,14 @@ func validatePSSORegistrationTokenVariable(contents string) error {
 	return nil
 }
 
-// validateEntraSignInSecretVariable enforces that $FLEET_VAR_ENTRA_SIGN_IN_SECRET appears only at the end of the URL
-// of a web clip that opens a device page on this Fleet server, so that no other server or payload gets the secret.
-func validateEntraSignInSecretVariable(contents string, appConfig *fleet.AppConfig) error {
-	// Only a reference in the profile's text is replaced with the secret, while the parsed profile also shows one
+// validateSelfServiceURLVariable enforces that $FLEET_VAR_SELF_SERVICE_URL is only the whole URL of a web clip, so that
+// the host's secret at the end of that URL reaches no other server or payload.
+func validateSelfServiceURLVariable(contents string) error {
+	// Only a reference in the profile's text is replaced with the URL, while the parsed profile also shows one
 	// written with a character reference like &#36;. Marking the former keeps the latter from standing in for it.
-	marker := "entra-sign-in-secret-" + uuid.NewString()
+	marker := "self-service-url-" + uuid.NewString()
 	references := 0
-	marked := fleet.FleetVarEntraSignInSecretRegexp.ReplaceAllStringFunc(contents, func(string) string {
+	marked := fleet.FleetVarSelfServiceURLRegexp.ReplaceAllStringFunc(contents, func(string) string {
 		references++
 		return marker
 	})
@@ -487,20 +483,15 @@ func validateEntraSignInSecretVariable(contents string, appConfig *fleet.AppConf
 	payloads, _ := prof["PayloadContent"].([]any)
 	for _, p := range payloads {
 		payload, _ := p.(map[string]any)
-		payloadType, _ := payload["PayloadType"].(string)
-		webClipURL, _ := payload["URL"].(string)
-		if payloadType == "com.apple.webClip.managed" && isDevicePageURLWithEntraSecret(webClipURL, marker, appConfig) {
+		if payload["PayloadType"] == "com.apple.webClip.managed" && payload["URL"] == marker {
 			validPlacements++
 		}
 	}
 	// A valid placement holds one reference, so equal counts leave none anywhere else. A reference missing from
 	// the parsed profile, like the first of two URLs in a web clip, is one a device could still read.
 	if validPlacements != references || countInPlist(prof, marker) != references {
-		secretVar := fleet.FleetVarEntraSignInSecret.WithPrefix()
 		return &fleet.BadRequestError{Message: fmt.Sprintf(
-			"Variable %s is only allowed at the end of a web clip's URL, and the URL must be on your Fleet server: %s/device/%s/self-service#%s%s",
-			secretVar, strings.TrimRight(appConfig.ServerSettings.ServerURL, "/"), fleet.FleetVarHostUUID.WithPrefix(),
-			fleet.EntraSignInSecretFragment, secretVar,
+			"Variable %s is only allowed as the URL of a web clip.", fleet.FleetVarSelfServiceURL.WithPrefix(),
 		)}
 	}
 	return nil
@@ -525,30 +516,6 @@ func countInPlist(v any, substr string) int {
 		return n
 	}
 	return 0
-}
-
-// isDevicePageURLWithEntraSecret reports whether rawURL is a device page on this Fleet server that ends with the
-// fragment for the sign-in secret, followed by secretRef.
-func isDevicePageURLWithEntraSecret(rawURL, secretRef string, appConfig *fleet.AppConfig) bool {
-	page, fragment, _ := strings.Cut(rawURL, "#")
-	if fragment != fleet.EntraSignInSecretFragment+secretRef {
-		return false
-	}
-	u, err := url.Parse(page)
-	if err != nil || u.User != nil {
-		return false
-	}
-	// The URLs a phone can reach this server on.
-	serverURLs := []string{appConfig.ServerSettings.ServerURL, appConfig.MDMUrl()}
-	if browserURL, err := appConfig.FleetDesktopBrowserUrl(); err == nil {
-		serverURLs = append(serverURLs, browserURL.String())
-	}
-	return slices.ContainsFunc(serverURLs, func(serverURL string) bool {
-		server, err := url.Parse(serverURL)
-		return err == nil && server.Host != "" &&
-			u.Scheme == server.Scheme && strings.EqualFold(u.Host, server.Host) &&
-			strings.HasPrefix(u.Path, strings.TrimRight(server.Path, "/")+"/device/")
-	})
 }
 
 // additionalDigiCertValidation checks that Password/ContentType fields match DigiCert Fleet variables exactly,

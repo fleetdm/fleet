@@ -9378,19 +9378,19 @@ func TestValidateConfigProfileFleetVariablesLicense(t *testing.T) {
 
 	// Test with free license
 	freeLic := &fleet.LicenseInfo{Tier: fleet.TierFree}
-	_, err := validateConfigProfileFleetVariables(profileWithVars, freeLic, nil, &fleet.AppConfig{})
+	_, err := validateConfigProfileFleetVariables(profileWithVars, freeLic, nil)
 	require.ErrorIs(t, err, fleet.ErrMissingLicense)
 
 	// Test with premium license
 	premiumLic := &fleet.LicenseInfo{Tier: fleet.TierPremium}
-	vars, err := validateConfigProfileFleetVariables(profileWithVars, premiumLic, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
+	vars, err := validateConfigProfileFleetVariables(profileWithVars, premiumLic, &fleet.GroupedCertificateAuthorities{})
 	require.NoError(t, err)
 	require.Contains(t, vars, "HOST_END_USER_IDP_USERNAME")
 
 	// A removed variable gets its Fleet 5 error whatever the license.
 	profileWithRemovedVar := strings.ReplaceAll(profileWithVars, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", "${FLEET_VAR_HOST_END_USER_EMAIL_IDP}")
 	for _, lic := range []*fleet.LicenseInfo{freeLic, premiumLic} {
-		_, err = validateConfigProfileFleetVariables(profileWithRemovedVar, lic, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
+		_, err = validateConfigProfileFleetVariables(profileWithRemovedVar, lic, &fleet.GroupedCertificateAuthorities{})
 		var removedErr *fleet.RemovedFleetVariableError
 		require.ErrorAs(t, err, &removedErr, lic.Tier)
 		require.ErrorContains(t, err, `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore.`)
@@ -9414,7 +9414,7 @@ func TestValidateConfigProfileFleetVariablesLicense(t *testing.T) {
 	</array>
 </dict>
 </plist>`
-	vars, err = validateConfigProfileFleetVariables(profileNoVars, freeLic, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
+	vars, err = validateConfigProfileFleetVariables(profileNoVars, freeLic, &fleet.GroupedCertificateAuthorities{})
 	require.NoError(t, err)
 	require.Empty(t, vars)
 }
@@ -9513,7 +9513,7 @@ func TestValidatePSSORegistrationTokenVariable(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			vars, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{})
+			vars, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, &fleet.GroupedCertificateAuthorities{})
 			if tc.errMsg != "" {
 				require.ErrorContains(t, err, tc.errMsg)
 				assert.Empty(t, vars)
@@ -9527,19 +9527,16 @@ func TestValidatePSSORegistrationTokenVariable(t *testing.T) {
 		freeLic := &fleet.LicenseInfo{Tier: fleet.TierFree}
 		_, err := validateConfigProfileFleetVariables(
 			pssoProfileForValidation(fleetExt, "$FLEET_VAR_PSSO_DEVICE_REGISTRATION_TOKEN", true, ""),
-			freeLic, &fleet.GroupedCertificateAuthorities{}, &fleet.AppConfig{},
+			freeLic, &fleet.GroupedCertificateAuthorities{},
 		)
 		assert.ErrorContains(t, err, "requires a Fleet Premium license")
 	})
 }
 
-func TestValidateEntraSignInSecretVariable(t *testing.T) {
+func TestValidateSelfServiceURLVariable(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secretVar = "$FLEET_VAR_ENTRA_SIGN_IN_SECRET" // nolint:gosec // G101: variable name, not a credential
-		goodURL   = "https://fleet.example.com/device/$FLEET_VAR_HOST_UUID/self-service#entra_sign_in_secret=" + secretVar
-	)
+	const urlVar = "$FLEET_VAR_SELF_SERVICE_URL"
 	payload := func(payloadType, key, value string) string {
 		return fmt.Sprintf("<dict><key>PayloadType</key><string>%s</string><key>%s</key><string>%s</string></dict>", payloadType, key, value)
 	}
@@ -9548,61 +9545,43 @@ func TestValidateEntraSignInSecretVariable(t *testing.T) {
 		return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>PayloadContent</key><array>` +
 			strings.Join(payloads, "") + `</array></dict></plist>`
 	}
-	appConfig := &fleet.AppConfig{}
-	appConfig.ServerSettings.ServerURL = "https://fleet.example.com"
-	prefixed, alternative := appConfig.Copy(), appConfig.Copy()
-	prefixed.ServerSettings.ServerURL = "https://example.com/fleet/"
-	alternative.MDM.AppleServerURL = "https://mdm.example.com"
-	alternative.FleetDesktop.AlternativeBrowserHost = "browser.example.com"
 	premium := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 
-	replaceURL := func(from, to string) string { return profile(webClip(strings.Replace(goodURL, from, to, 1))) }
-	const fleetURL = "https://fleet.example.com"
-	// Parses to goodURL, but the text has no reference for Fleet to replace.
-	encodedGoodURL := strings.Replace(goodURL, secretVar, "&#36;"+strings.TrimPrefix(secretVar, "$"), 1)
-	const evilURL = "https://evil.example.com/?secret=" + secretVar
+	// Parses to the variable, but the text has no reference for Fleet to replace.
+	encodedVar := "&#36;" + strings.TrimPrefix(urlVar, "$")
+	const otherURL = "https://other.example.com/?next=" + urlVar
 	for _, tc := range []struct {
-		name      string
-		profile   string
-		appConfig *fleet.AppConfig
-		ok        bool
+		name    string
+		profile string
+		ok      bool
 	}{
-		{"web clip", profile(webClip(goodURL)), appConfig, true},
-		{"braces", replaceURL(secretVar, "${FLEET_VAR_ENTRA_SIGN_IN_SECRET}"), appConfig, true},
-		{"next to another web clip", profile(webClip("https://other.example.com"), webClip(goodURL)), appConfig, true},
-		{"server URL with a path", replaceURL(fleetURL, "https://example.com/fleet"), prefixed, true},
-		{"Apple MDM server URL", replaceURL(fleetURL, "https://mdm.example.com"), alternative, true},
-		{"browser host", replaceURL(fleetURL, "https://browser.example.com"), alternative, true},
-		{"another server", replaceURL(fleetURL, "https://evil.example.com"), appConfig, false},
-		{"server URL as the user", replaceURL(fleetURL, "https://fleet.example.com@evil.example.com"), appConfig, false},
-		{"server URL as a subdomain", replaceURL(fleetURL, "https://fleet.example.com.evil.com"), appConfig, false},
-		{"variable in the host", replaceURL(fleetURL, "https://fleet.example.com$FLEET_VAR_HOST_UUID"), appConfig, false},
-		{"not encrypted", replaceURL(fleetURL, "http://fleet.example.com"), appConfig, false},
-		{"not the device page", replaceURL("/device/", "/other/"), appConfig, false},
-		{"sent to the server", replaceURL("#", "?"), appConfig, false},
-		{"another fragment", replaceURL("entra_sign_in_secret", "secret"), appConfig, false},
-		{"another key of the web clip", profile(payload("com.apple.webClip.managed", "Label", goodURL)), appConfig, false},
-		{"another payload", profile(payload("com.apple.wifi.managed", "URL", goodURL)), appConfig, false},
-		{"also in another payload", profile(webClip(goodURL), payload("com.apple.dock", "Field", secretVar)), appConfig, false},
-		{"for another server, next to an encoded one", profile(webClip(encodedGoodURL), webClip(evilURL)), appConfig, false},
+		{"web clip", profile(webClip(urlVar)), true},
+		{"braces", profile(webClip("${FLEET_VAR_SELF_SERVICE_URL}")), true},
+		{"next to another web clip", profile(webClip("https://other.example.com"), webClip(urlVar)), true},
+		{"inside another URL", profile(webClip(otherURL)), false},
+		{"with more after it", profile(webClip(urlVar + "?x=1")), false},
+		{"another key of the web clip", profile(payload("com.apple.webClip.managed", "Label", urlVar)), false},
+		{"another payload", profile(payload("com.apple.wifi.managed", "URL", urlVar)), false},
+		{"also in another payload", profile(webClip(urlVar), payload("com.apple.dock", "Field", urlVar)), false},
+		{"inside another URL, next to an encoded one", profile(webClip(encodedVar), webClip(otherURL)), false},
 		{
-			"for another server, before an encoded URL in the same web clip",
-			profile(strings.Replace(webClip(evilURL), "</dict>", "<key>URL</key><string>"+encodedGoodURL+"</string></dict>", 1)),
-			appConfig, false,
+			"inside another URL, before an encoded one in the same web clip",
+			profile(strings.Replace(webClip(otherURL), "</dict>", "<key>URL</key><string>"+encodedVar+"</string></dict>", 1)),
+			false,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			vars, err := validateConfigProfileFleetVariables(tc.profile, premium, &fleet.GroupedCertificateAuthorities{}, tc.appConfig)
+			vars, err := validateConfigProfileFleetVariables(tc.profile, premium, &fleet.GroupedCertificateAuthorities{})
 			if !tc.ok {
-				require.ErrorContains(t, err, "Variable "+secretVar+" is only allowed at the end of a web clip's URL")
+				require.ErrorContains(t, err, "Variable "+urlVar+" is only allowed as the URL of a web clip")
 				return
 			}
 			require.NoError(t, err)
-			require.Contains(t, vars, "ENTRA_SIGN_IN_SECRET")
+			require.Contains(t, vars, "SELF_SERVICE_URL")
 		})
 	}
 
-	_, err := validateConfigProfileFleetVariables(profile(webClip(goodURL)), &fleet.LicenseInfo{Tier: fleet.TierFree}, nil, appConfig)
+	_, err := validateConfigProfileFleetVariables(profile(webClip(urlVar)), &fleet.LicenseInfo{Tier: fleet.TierFree}, nil)
 	require.ErrorContains(t, err, "requires a Fleet Premium license")
 }
 
@@ -9986,7 +9965,7 @@ func TestValidateConfigProfileFleetVariables(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Pass a premium license for testing (we're not testing license validation here)
 			premiumLic := &fleet.LicenseInfo{Tier: fleet.TierPremium}
-			vars, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, groupedCAs, &fleet.AppConfig{})
+			vars, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, groupedCAs)
 			if tc.errMsg != "" {
 				require.ErrorContains(t, err, tc.errMsg)
 				assert.Empty(t, vars)
@@ -10132,7 +10111,7 @@ func TestApplePayloadValidatorsAreOptional(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, groupedCAs, &fleet.AppConfig{})
+			_, err := validateConfigProfileFleetVariables(tc.profile, premiumLic, groupedCAs)
 			require.NoError(t, err)
 		})
 	}
