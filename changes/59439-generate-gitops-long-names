@@ -1,0 +1,1 @@
+- Fixed `fleetctl generate-gitops` failing with "file name too long" when an entity name (such as a certificate authority DN or a fleet name) is too long to be used as a file name. Such file names are now truncated and end with a short hash.
