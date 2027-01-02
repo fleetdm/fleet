@@ -1,0 +1,1 @@
+- Fixed GitOps reporting success and adding software whose installer couldn't be stored. The run now fails without changing the fleet's software, and a retried upload stores the whole installer.
