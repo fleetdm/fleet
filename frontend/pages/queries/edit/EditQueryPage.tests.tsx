@@ -49,7 +49,10 @@ describe("EditQueryPage", () => {
             <EditQueryPage
               router={createMockRouter()}
               params={{ id: "999" }}
-              location={createMockLocation({ pathname: "/reports/999/edit" })}
+              location={{
+                ...createMockLocation({ pathname: "/reports/999/edit" }),
+                query: { host_id: "" },
+              }}
             />
           </QueryProvider>
         </ErrorBoundary>
