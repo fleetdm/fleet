@@ -1,0 +1,1 @@
+- Fixed first-time setup turning Apple MDM off until the next restart when Apple MDM was configured before setup.
