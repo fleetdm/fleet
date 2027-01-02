@@ -67,7 +67,8 @@ $borderless-focus-radius: $border-radius + 1px;
       background-color: $ui-fleet-black-5;
     }
 
-    &:active:not(.button--disabled) {
+    &.button--pressed:not(.button--disabled),
+    &:not(.button):active:not(.button--disabled) {
       background-color: $ui-fleet-black-10;
     }
 
@@ -79,8 +80,9 @@ $borderless-focus-radius: $border-radius + 1px;
       background-color: $hover;
     }
 
-    // Not nested in :hover, so pressing with the keyboard shows it too.
-    &:active:not(.button--disabled) {
+    // Explicit state clears on blur even when Safari leaves :active stuck.
+    &.button--pressed:not(.button--disabled),
+    &:not(.button):active:not(.button--disabled) {
       background-color: $active;
     }
 
@@ -92,8 +94,9 @@ $borderless-focus-radius: $border-radius + 1px;
       background-color: $hover;
     }
 
-    // Not nested in :hover, so pressing with the keyboard shows it too.
-    &:active:not(.button--disabled) {
+    // Explicit state clears on blur even when Safari leaves :active stuck.
+    &.button--pressed:not(.button--disabled),
+    &:not(.button):active:not(.button--disabled) {
       background-color: $active;
     }
 
@@ -213,7 +216,7 @@ $borderless-focus-radius: $border-radius + 1px;
     height: 24px;
 
     // The darker shared gray leaves too little contrast with the green text.
-    &:active:not(.button--disabled) {
+    &.button--pressed:not(.button--disabled) {
       background-color: $ui-fleet-black-5-down;
       box-shadow: inset 2px 2px 2px rgba(0, 0, 0, 0.25);
     }
@@ -279,7 +282,7 @@ $borderless-focus-radius: $border-radius + 1px;
       background-color: $ui-fleet-black-5;
     }
 
-    &:active:not(.button--disabled) {
+    &.button--pressed:not(.button--disabled) {
       background-color: $ui-fleet-black-10;
     }
 
