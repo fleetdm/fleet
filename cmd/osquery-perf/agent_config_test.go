@@ -26,6 +26,7 @@ func newTestAgent(configTLSETag bool) *agent {
 		configTLSETag:      configTLSETag,
 		scheduledQueryData: new(sync.Map),
 		hostIdentityClient: hostidentity.NewClient(hostidentity.Config{}, false, 0),
+		nodeKeyManager:     &nodeKeyManager{},
 	}
 	return a
 }
