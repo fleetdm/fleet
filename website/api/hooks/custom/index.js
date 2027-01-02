@@ -319,7 +319,7 @@ will be disabled and/or hidden in the UI.
 
             // If a user does not have a marketingAttriution cookie set, check for UTM parameters
             // API requests are skipped: they aren't page visits, and their URLs can carry single-use tokens.
-            if(!req.cookies.marketingAttribution && !req.path.startsWith('/api/')) {
+            if(!req.cookies.marketingAttribution && !req.path.toLowerCase().startsWith('/api/')) {
               let marketingAttributionCookieInformation = {
                 source: req.param('utm_source'),// will be undefined if this is not set
                 medium: req.param('utm_medium'),// will be undefined if this is not set

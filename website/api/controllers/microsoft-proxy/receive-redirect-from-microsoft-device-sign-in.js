@@ -71,7 +71,8 @@ module.exports = {
       if(!parsedFleetInstanceUrl
         || parsedFleetInstanceUrl.protocol !== 'https:'
         || parsedFleetInstanceUrl.username || parsedFleetInstanceUrl.password
-        || /[?#\\\s]/.test(informationAboutThisTenant.fleetInstanceUrl)
+        // Percent-encoding is refused because new URL() decodes it in the hostname, so the checks below wouldn't see it.
+        || /[?#%\\\s]/.test(informationAboutThisTenant.fleetInstanceUrl)
         // The request below parses its URL another way and ends the hostname at characters like ";".
         || !/^[a-z0-9._-]+$/i.test(parsedFleetInstanceUrl.hostname)
         || parsedFleetInstanceUrl.hostname.endsWith('.')
@@ -84,7 +85,8 @@ module.exports = {
       }
     }
 
-    // Errors from these requests are logged without inspecting them, because they can carry the code, the ID token, the one-time token, or a secret.
+    // Errors from these requests can carry the code, the ID token, the one-time token, or a secret, so only their exit, status and error code are logged.
+    // For Microsoft, the error code is the AADSTS code in the response body.
     let idToken;
     if(!error && code) {
       let tokenResponse = await sails.helpers.http.sendHttpRequest.with({
@@ -152,6 +154,7 @@ module.exports = {
     try {
       registrationResult = JSON.parse(registerResponse.body).result;
     } catch(unusedErr) {
+      sails.log.warn(`Could not parse the response from a Fleet instance (${informationAboutThisTenant.fleetInstanceUrl}) for a Microsoft device sign-in. Status: ${registerResponse.statusCode}`);
       return errorPageUrl;
     }
 
@@ -160,6 +163,9 @@ module.exports = {
     } else if(registrationResult === 'not_allowed') {
       return '/microsoft-conditional-access/not-allowed';
     } else {
+      // The result comes from the Fleet instance, so it's only logged if it looks like a result code.
+      let resultCode = _.isString(registrationResult) ? (registrationResult.match(/^[a-z_]{1,50}$/) || [])[0] : undefined;
+      sails.log.warn(`A Fleet instance (${informationAboutThisTenant.fleetInstanceUrl}) returned an unknown result for a Microsoft device sign-in. Status: ${registerResponse.statusCode}. Result: ${resultCode || 'none, or not a result code'}`);
       return errorPageUrl;
     }
 
