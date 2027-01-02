@@ -1,0 +1,1 @@
+- Fixed GitOps accepting the same Fleet-maintained app twice when the slugs differ only in capitalization. It now fails with the same duplicate slug error as identical slugs, both under `software.fleet_maintained_apps` and for patch policies.
