@@ -149,10 +149,10 @@ func gitopsCommand() *cli.Command {
 			var windowsEnrollmentFleetMissing bool
 			type missingVPPTeamWithApps struct {
 				config   *spec.GitOps
-				vppApps  []*fleet.TeamSpecAppStoreApp
 				filename string
 			}
 			var missingVPPTeamsWithApps []missingVPPTeamWithApps
+			var heldVPPFleets []string
 			// Fleets (name to ID, 0 for "No team") that configure a setup assistant in
 			// this run, for the post-run ABM coverage advisory.
 			setupAssistantFleets := make(map[string]uint)
@@ -554,10 +554,14 @@ func gitopsCommand() *cli.Command {
 										// rejects a config naming unknown fleets. Holding the key back entirely is
 										// not an option either: an absent key is normalized to an empty list (see
 										// DoGitOps), which the server takes as "clear every token's default fleets".
-										// So apply the config with only the missing fleet references blanked, keeping
-										// all existing assignments; the original config is applied after teams are
-										// processed.
-										mdmMap["apple_business"] = abmConfigWithoutMissingFleets(bmSettings, missingABMTeams)
+										// So each missing fleet reference keeps the token's current default fleet,
+										// which stays in place if the run fails; the original config is applied after
+										// teams are processed.
+										abmTokens, err := fleetClient.ListABTokens()
+										if err != nil {
+											return fmt.Errorf("listing Apple Business tokens: %w", err)
+										}
+										mdmMap["apple_business"] = abmConfigWithoutMissingFleets(bmSettings, missingABMTeams, abmTokens)
 									}
 								}
 							}
@@ -571,10 +575,15 @@ func gitopsCommand() *cli.Command {
 									if vppSettings, ok := vpp.([]any); ok {
 										originalVPPConfig = vppSettings
 										// Same idea as apple_business above: an absent key is normalized to an
-										// empty list, which wipes every token's fleet assignments. Apply the config
-										// with only the missing fleets filtered out, keeping assignments to existing
-										// fleets; the original config is applied after teams are processed.
-										mdmMap["volume_purchasing_program"] = vppConfigWithoutMissingFleets(vppSettings, missingVPPTeams)
+										// empty list, which wipes every token's fleet assignments. A token that
+										// references a missing fleet also keeps its current fleets, because
+										// unassigning one deletes its App Store apps; the original config is applied
+										// after teams are processed.
+										vppTokens, err := fleetClient.GetVPPTokens()
+										if err != nil {
+											return fmt.Errorf("listing VPP tokens: %w", err)
+										}
+										mdmMap["volume_purchasing_program"], heldVPPFleets = vppConfigWithoutMissingFleets(vppSettings, missingVPPTeams, vppTokens)
 									}
 								}
 							}
@@ -604,16 +613,36 @@ func gitopsCommand() *cli.Command {
 				// teams don't exist yet, the interim config applied above filters them
 				// out, so their token assignment only lands with the end-of-run re-apply.
 				// To avoid "No available VPP Token" errors in the meantime, defer
-				// app_store_apps for every team in the VPP config and re-apply them
-				// after tokens are reassigned.
+				// app_store_apps for every team in the VPP config and apply them after
+				// tokens are reassigned. Until then a team keeps its current apps.
+				var deferApps bool
 				if !isGlobalConfig && len(missingVPPTeams) > 0 && len(config.Software.AppStoreApps) > 0 {
-					if slices.Contains(vppTeams, *config.TeamName) {
+					deferApps = slices.Contains(vppTeams, *config.TeamName)
+					if !deferApps && vppFleetsCover(heldVPPFleets, *config.TeamName) && config.SoftwarePresent && hasAppleAppStoreApp(config.Software.AppStoreApps) {
+						// The end-of-run re-apply takes the held token off this fleet and deletes the apps added with
+						// it, so add them after that, with the token the fleet ends up on.
+						if !vppFleetsCover(vppTeams, *config.TeamName) {
+							return fmt.Errorf("%s: app_store_apps requires a VPP token, but volume_purchasing_program doesn't assign one to fleet %q", flFilename, *config.TeamName)
+						}
+						deferApps = true
+					}
+					if deferApps {
 						missingVPPTeamsWithApps = append(missingVPPTeamsWithApps, missingVPPTeamWithApps{
 							config:   config,
-							vppApps:  config.Software.AppStoreApps,
 							filename: flFilename,
 						})
-						config.Software.AppStoreApps = nil
+						// Policies are still applied now and must stay linked to the fleet's current apps.
+						teamID := teamIDLookup[*config.TeamName]
+						if config.IsNoTeam() {
+							teamID = new(uint(0))
+						}
+						if teamID != nil {
+							_, _, currentVPPApps, err := generateSoftwareForValidation(fleetClient, appConfig, *teamID)
+							if err != nil {
+								return fmt.Errorf("getting app store apps for fleet %q: %w", *config.TeamName, err)
+							}
+							teamsVPPApps[*config.TeamName] = currentVPPApps
+						}
 					}
 				}
 
@@ -646,7 +675,7 @@ func gitopsCommand() *cli.Command {
 					config,
 					flFilename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun, DeferAppStoreApps: deferApps},
 					teamDryRunAssumptions,
 					appConfig,
 					teamsSoftwareInstallers,
@@ -710,17 +739,16 @@ func gitopsCommand() *cli.Command {
 					return err
 				}
 			}
-			// Now that VPP tokens have been assigned, we can apply VPP apps to the new team.
-			// For simplicity, we simply re-apply the entire config. This only happens once when the team is created.
+			// Now that VPP tokens have been assigned, we can apply the deferred VPP apps.
+			// For simplicity, we simply re-apply the entire config of each team.
 			for _, teamWithApps := range missingVPPTeamsWithApps {
 				_, _ = fmt.Fprintf(c.App.Writer, ReapplyingTeamForVPPAppsMsg, *teamWithApps.config.TeamName)
-				teamWithApps.config.Software.AppStoreApps = teamWithApps.vppApps
 				_, err := fleetClient.DoGitOps(
 					c.Context,
 					teamWithApps.config,
 					teamWithApps.filename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun},
 					teamDryRunAssumptions,
 					appConfig,
 					teamsSoftwareInstallers,
@@ -778,7 +806,7 @@ func gitopsCommand() *cli.Command {
 					defaultNoTeamConfig,
 					noTeamFilename,
 					logf,
-					flDryRun,
+					service.DoGitOpsOptions{DryRun: flDryRun},
 					nil,
 					appConfig,
 					map[string][]fleet.SoftwarePackageResponse{},
@@ -1246,9 +1274,19 @@ func checkABMTeamAssignments(config *spec.GitOps, fleetClient *service.Client) (
 }
 
 // abmConfigWithoutMissingFleets returns a copy of the apple_business config with
-// references to not-yet-created fleets blanked out, so the initial apply keeps every
-// other token/fleet default intact.
-func abmConfigWithoutMissingFleets(bmSettings []any, missingTeams []string) []any {
+// references to not-yet-created fleets replaced by the token's current default for
+// that platform, so the initial apply doesn't clear a default it can't set yet.
+func abmConfigWithoutMissingFleets(bmSettings []any, missingTeams []string, tokens []*fleet.ABMToken) []any {
+	currentDefaults := make(map[string]map[string]fleet.ABMTokenTeam, len(tokens))
+	for _, tok := range tokens {
+		currentDefaults[norm.NFC.String(tok.OrganizationName)] = map[string]fleet.ABMTokenTeam{
+			"macos_fleet":  tok.MacOSTeam,
+			"ios_fleet":    tok.IOSTeam,
+			"ipados_fleet": tok.IPadOSTeam,
+			"tvos_fleet":   tok.TvOSTeam,
+			"byod_fleet":   tok.BYODTeam,
+		}
+	}
 	missing := make(map[string]struct{}, len(missingTeams))
 	for _, name := range missingTeams {
 		missing[name] = struct{}{}
@@ -1262,10 +1300,15 @@ func abmConfigWithoutMissingFleets(bmSettings []any, missingTeams []string) []an
 		}
 		cp := make(map[string]any, len(cfg))
 		maps.Copy(cp, cfg)
+		orgName, _ := cfg["organization_name"].(string)
 		for _, teamConfigKey := range []string{"macos_fleet", "ios_fleet", "ipados_fleet", "tvos_fleet", "byod_fleet"} {
 			if team, ok := cp[teamConfigKey].(string); ok {
 				if _, isMissing := missing[norm.NFC.String(team)]; isMissing {
 					cp[teamConfigKey] = ""
+					// ID 0 is Unassigned, which the config spells as "".
+					if current := currentDefaults[norm.NFC.String(orgName)][teamConfigKey]; current.ID != 0 {
+						cp[teamConfigKey] = current.Name
+					}
 				}
 			}
 		}
@@ -1274,15 +1317,39 @@ func abmConfigWithoutMissingFleets(bmSettings []any, missingTeams []string) []an
 	return interim
 }
 
+// vppFleetsCover reports whether a token's fleet names include fleetName. It matches as
+// the server does: exact names, except Unassigned, which matches in any letter case.
+func vppFleetsCover(names []string, fleetName string) bool {
+	return slices.ContainsFunc(names, func(name string) bool {
+		return name == fleet.DisplayNameAllTeams ||
+			norm.NFC.String(name) == norm.NFC.String(fleetName) ||
+			(fleet.IsUnassignedFleetName(name) && fleet.IsUnassignedFleetName(fleetName))
+	})
+}
+
+// hasAppleAppStoreApp reports whether any app needs a VPP token. An app without a
+// platform is an Apple app.
+func hasAppleAppStoreApp(apps []*fleet.TeamSpecAppStoreApp) bool {
+	return slices.ContainsFunc(apps, func(app *fleet.TeamSpecAppStoreApp) bool {
+		return app != nil && (app.Platform == "" || fleet.InstallableDevicePlatform(app.Platform).IsApplePlatform())
+	})
+}
+
 // vppConfigWithoutMissingFleets returns a copy of the volume_purchasing_program
-// config with not-yet-created fleets filtered out of each token's fleet list, so the
-// initial apply keeps every assignment to an existing fleet intact.
-func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string) []any {
+// config with not-yet-created fleets filtered out of each token's fleet list. A token
+// that references one also keeps its current fleets, so the initial apply doesn't
+// unassign a fleet before its replacement exists. held are the fleets kept only for
+// that reason, which the end-of-run re-apply unassigns.
+func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string, tokens []*fleet.VPPTokenDB) (interim []any, held []string) {
+	tokensByLocation := make(map[string]*fleet.VPPTokenDB, len(tokens))
+	for _, tok := range tokens {
+		tokensByLocation[norm.NFC.String(tok.Location)] = tok
+	}
 	missing := make(map[string]struct{}, len(missingTeams))
 	for _, name := range missingTeams {
 		missing[name] = struct{}{}
 	}
-	interim := make([]any, 0, len(vppSettings))
+	interim = make([]any, 0, len(vppSettings))
 	for _, item := range vppSettings {
 		cfg, ok := item.(map[string]any)
 		if !ok {
@@ -1293,19 +1360,35 @@ func vppConfigWithoutMissingFleets(vppSettings []any, missingTeams []string) []a
 		maps.Copy(cp, cfg)
 		if fleets, ok := cp["fleets"].([]any); ok {
 			kept := make([]any, 0, len(fleets))
+			var keptNames []string
 			for _, f := range fleets {
 				if name, ok := f.(string); ok {
 					if _, isMissing := missing[norm.NFC.String(name)]; isMissing {
 						continue
 					}
+					keptNames = append(keptNames, name)
 				}
 				kept = append(kept, f)
+			}
+			location, _ := cfg["location"].(string)
+			if tok := tokensByLocation[norm.NFC.String(location)]; tok != nil && len(kept) < len(fleets) {
+				if tok.Teams != nil && len(tok.Teams) == 0 {
+					// Non-nil and empty means All fleets, which can't be combined with specific fleets.
+					kept = []any{fleet.DisplayNameAllTeams}
+					held = append(held, fleet.DisplayNameAllTeams)
+				}
+				for _, tm := range tok.Teams {
+					if !vppFleetsCover(keptNames, tm.Name) {
+						kept = append(kept, tm.Name)
+						held = append(held, tm.Name)
+					}
+				}
 			}
 			cp["fleets"] = kept
 		}
 		interim = append(interim, cp)
 	}
-	return interim
+	return interim, held
 }
 
 // setupAssistantABMChecker is the subset of the API client used by

@@ -6272,6 +6272,201 @@ settings:
 	}
 }
 
+// default.yml assigns the Jungle token to a fleet that the same run creates. If that fleet fails to
+// apply, the apps of the fleets that already exist must stay as they were.
+func (s *enterpriseIntegrationGitopsTestSuite) TestVPPTokenMovesToNewFleet() {
+	const (
+		appleApp   = "software:\n  app_store_apps:\n    - app_store_id: \"2\"\n      platform: darwin\n"
+		desertApp  = appleApp + "      location: Desert\n"
+		windowsApp = "software:\n  app_store_apps:\n    - app_store_id: \"" + msChatGPTID + "\"\n      platform: windows\n"
+		noApps     = "software:\n"
+
+		setupApp      = "\n  setup_experience:\n    software:\n      - app_store_id: \"2\""
+		addedPolicy   = "\n  - name: Added policy\n    query: SELECT 1;"
+		installPolicy = "\n  - name: Install app\n    query: SELECT 1;\n    platform: darwin\n    install_software:\n      app_store_id: \"2\""
+	)
+
+	type assignments struct{ jungle, desert string }
+	for _, tc := range []struct {
+		name               string
+		fleetName          string
+		tokens, newTokens  assignments
+		software           string // in the fleet's file before
+		newSoftware        string // and in the run that creates New Fleet
+		controls, policies string
+		softwareExcepted   bool
+		// The fleet's apps with their token, and whether a policy or the setup experience installs them.
+		wantBefore, wantFailed, want []string
+	}{
+		{
+			name: "fleet stays on the token", fleetName: "Fleet A",
+			tokens: assignments{jungle: "Fleet A"}, newTokens: assignments{jungle: "Fleet A, New Fleet"},
+			software: appleApp, newSoftware: appleApp, controls: setupApp, policies: installPolicy,
+			wantBefore: []string{"Fleet A 2 Jungle policy setup"}, wantFailed: []string{"Fleet A 2 Jungle policy setup"}, want: []string{"Fleet A 2 Jungle policy setup"},
+		},
+		{
+			name: "Unassigned stays on the token", fleetName: "Unassigned",
+			tokens: assignments{jungle: "Unassigned"}, newTokens: assignments{jungle: "Unassigned, New Fleet"},
+			software: appleApp, newSoftware: appleApp, policies: installPolicy,
+			wantBefore: []string{"Unassigned 2 Jungle policy"}, wantFailed: []string{"Unassigned 2 Jungle policy"}, want: []string{"Unassigned 2 Jungle policy"},
+		},
+		{
+			name: "app is on another token", fleetName: "Fleet A",
+			tokens: assignments{jungle: "Fleet A", desert: "All fleets"}, newTokens: assignments{jungle: "New Fleet", desert: "All fleets"},
+			software: desertApp, newSoftware: desertApp,
+			wantBefore: []string{"Fleet A 2 Desert"}, wantFailed: []string{"Fleet A 2 Desert"}, want: []string{"Fleet A 2 Desert"},
+		},
+		{
+			name: "another token covers All fleets", fleetName: "Fleet A",
+			tokens: assignments{jungle: "Fleet A"}, newTokens: assignments{jungle: "New Fleet", desert: "All fleets"},
+			software: appleApp, newSoftware: appleApp, policies: installPolicy,
+			wantBefore: []string{"Fleet A 2 Jungle policy"}, wantFailed: []string{"Fleet A 2 Jungle policy"}, want: []string{"Fleet A 2 Desert policy"},
+		},
+		{
+			name: "another token covers unassigned", fleetName: "Unassigned",
+			tokens: assignments{jungle: "Unassigned"}, newTokens: assignments{jungle: "New Fleet", desert: "unassigned"},
+			software: appleApp, newSoftware: appleApp,
+			wantBefore: []string{"Unassigned 2 Jungle"}, wantFailed: []string{"Unassigned 2 Jungle"}, want: []string{"Unassigned 2 Desert"},
+		},
+		{
+			name: "software excepted from GitOps", fleetName: "Fleet A",
+			tokens: assignments{jungle: "Fleet A"}, newTokens: assignments{jungle: "New Fleet"},
+			software: appleApp, softwareExcepted: true,
+			wantBefore: []string{"Fleet A 2 Jungle"}, wantFailed: []string{"Fleet A 2 Jungle"},
+		},
+		{
+			name: "Windows app needs no token", fleetName: "Fleet A",
+			tokens: assignments{jungle: "Fleet A"}, newTokens: assignments{jungle: "New Fleet"},
+			software: noApps, newSoftware: windowsApp,
+			wantFailed: []string{"Fleet A " + msChatGPTID + " -"}, want: []string{"Fleet A " + msChatGPTID + " -"},
+		},
+	} {
+		s.Run(tc.name, func() {
+			t := s.T()
+			defer s.TearDownTest()
+			ctx := t.Context()
+			startFakeMicrosoftStore(t)
+			testing_utils.StartAndServeVPPServer(t)
+			t.Setenv("FLEET_URL", s.Server.URL)
+			cfg := s.createFleetctlConfig(t, s.createGitOpsUser(t)).Name()
+
+			test.CreateInsertGlobalVPPToken(t, s.DS) // Jungle
+			desert, err := test.CreateVPPTokenData(time.Now().Add(24*time.Hour), "Diddy Kong", "Desert")
+			require.NoError(t, err)
+			_, err = s.DS.InsertVPPToken(ctx, desert)
+			require.NoError(t, err)
+
+			dir := t.TempDir()
+			write := func(name, body string) string {
+				path := filepath.Join(dir, name)
+				require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+				return path
+			}
+			global := func(tokens assignments) string {
+				return write("default.yml", fmt.Sprintf(`agent_options:
+controls:
+org_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+  - secret: foobar
+  mdm:
+    volume_purchasing_program:
+      - location: Jungle
+        fleets: [%s]
+      - location: Desert
+        fleets: [%s]
+policies:
+reports:
+`, tokens.jungle, tokens.desert))
+			}
+			fleetFile := func(policies, software string) string {
+				if tc.fleetName == "Unassigned" {
+					return write("unassigned.yml", fmt.Sprintf("name: Unassigned\ncontrols:%s\npolicies:%s\n%s", tc.controls, policies, software))
+				}
+				return write("fleet-a.yml", fmt.Sprintf(`name: %s
+controls:%s
+policies:%s
+reports:
+agent_options:
+settings:
+  secrets: [{"secret":"fleet-a"}]
+%s`, tc.fleetName, tc.controls, policies, software))
+			}
+			newFleetFile := func(hostExpiryWindow int, software string) string {
+				return write("new-fleet.yml", fmt.Sprintf(`name: New Fleet
+controls:
+policies:
+reports:
+agent_options:
+settings:
+  secrets: [{"secret":"new-fleet"}]
+  host_expiry_settings:
+    host_expiry_enabled: true
+    host_expiry_window: %d
+%s`, hostExpiryWindow, software))
+			}
+			run := func(files ...string) error {
+				args := []string{"gitops", "--config", cfg}
+				for _, f := range files {
+					args = append(args, "-f", f)
+				}
+				_, err := fleetctltest.RunAppNoChecks(args)
+				return err
+			}
+			requireApps := func(want []string) {
+				t.Helper()
+				var got []string
+				mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+					return sqlx.SelectContext(ctx, q, &got, `
+						SELECT CONCAT(COALESCE(t.name, 'Unassigned'), ' ', vat.adam_id, ' ', COALESCE(tok.location, '-'),
+							IF(EXISTS (SELECT 1 FROM policies p WHERE p.vpp_apps_teams_id = vat.id), ' policy', ''),
+							IF(vat.install_during_setup, ' setup', ''))
+						FROM vpp_apps_teams vat
+						LEFT JOIN teams t ON t.id = vat.team_id
+						LEFT JOIN vpp_tokens tok ON tok.id = vat.vpp_token_id`)
+				})
+				require.ElementsMatch(t, want, got)
+			}
+
+			if tc.fleetName != "Unassigned" {
+				_, err := s.DS.NewTeam(ctx, &fleet.Team{Name: tc.fleetName})
+				require.NoError(t, err)
+			}
+			require.NoError(t, run(global(tc.tokens), fleetFile(tc.policies, tc.software)))
+			requireApps(tc.wantBefore)
+
+			newFleetSoftware := noApps
+			if tc.softwareExcepted {
+				newFleetSoftware = ""
+				appConf, err := s.DS.AppConfig(ctx)
+				require.NoError(t, err)
+				appConf.GitOpsConfig.Exceptions.Software = true
+				require.NoError(t, s.DS.SaveAppConfig(ctx, appConf))
+				defer func() {
+					appConf.GitOpsConfig.Exceptions.Software = false
+					require.NoError(t, s.DS.SaveAppConfig(ctx, appConf))
+				}()
+			}
+			require.ErrorContains(t, run(global(tc.newTokens), fleetFile(tc.policies+addedPolicy, tc.newSoftware), newFleetFile(0, newFleetSoftware)),
+				"host expiry window must be a positive number")
+			requireApps(tc.wantFailed)
+			// Only the App Store apps wait for the token, the rest of the fleet's file is applied.
+			mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+				var added int
+				err := sqlx.GetContext(ctx, q, &added, `SELECT COUNT(*) FROM policies WHERE name = 'Added policy'`)
+				require.Equal(t, 1, added)
+				return err
+			})
+
+			require.NoError(t, run(global(tc.newTokens), fleetFile(tc.policies+addedPolicy, tc.newSoftware), newFleetFile(30, newFleetSoftware)))
+			requireApps(tc.want)
+		})
+	}
+}
+
 func (s *enterpriseIntegrationGitopsTestSuite) TestDisallowSoftwareSetupExperience() {
 	t := s.T()
 	ctx := context.Background()
