@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.8.1",
+      "version": "6.8.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.redlex.mellel.mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.redlex.mellel.mac' AND version_compare(bundle_short_version, '6.8.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.redlex.mellel.mac' AND version_compare(bundle_short_version, '6.8.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.redlex.mellel.mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d1riogbqt3a9uw.cloudfront.net/mellel_68101.dmg",
+      "installer_url": "https://d1riogbqt3a9uw.cloudfront.net/mellel_68204.dmg",
       "install_script_ref": "87062e74",
       "uninstall_script_ref": "5de086c9",
-      "sha256": "a5e09f2f8ec2157a721584f59bbd74a388181d20070f6d1d8cd0963ca21a53da",
+      "sha256": "eb28c122efba9260f29bcb1ae270f3ff62f50072ddea2d87a2a3b9125171b2da",
       "default_categories": [
         "Productivity"
       ]
