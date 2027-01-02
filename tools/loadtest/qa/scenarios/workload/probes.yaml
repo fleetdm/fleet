@@ -1,0 +1,23 @@
+# Changes to what the driver's own hosts should be served (-probe_fleets), for C-CONFIG-01 to follow. GitOps runs and
+# W-AO-01 already change reports and agent options; these are the host's own fleet and labels.
+kind: action
+id: W-PROBE-01
+feature: hosts
+title: Swap the fleets of two probe hosts
+verb: probes.change
+with: {change: fleet}
+rate: {start: 4/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 10s"}
+---
+kind: action
+id: W-PROBE-02
+feature: labels
+title: Add a probe host to a label that scopes a report, or remove it
+verb: probes.change
+with: {change: label, prefix: driver-gitops-label-}
+rate: {start: 8/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 2s"}

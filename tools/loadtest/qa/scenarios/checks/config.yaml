@@ -1,0 +1,8 @@
+# What Fleet serves an agent against what its API says the agent should get, seen by the driver's own hosts
+# (-probe_fleets; without it the metric is dropped). A breach is a finding: Fleet stays up while hosts run old config.
+# They ask once a minute, and Fleet's caches can hold a change back for about 2 minutes more.
+kind: check
+id: C-CONFIG-01
+title: Hosts get the config the API says they should
+metrics:
+  - {metric: config.staleness, window: 1m, budget: "<= 240s"}
