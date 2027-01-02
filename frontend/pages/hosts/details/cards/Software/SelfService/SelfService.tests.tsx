@@ -10,8 +10,10 @@ import {
 import {
   DEFAULT_INSTALLED_VERSION,
   DEFAULT_HOST_HOSTNAME,
+  createMockHostAppStoreApp,
   createMockHostSoftwarePackage,
 } from "__mocks__/hostMock";
+import { createMockSoftwareInstallResult } from "__mocks__/softwareMock";
 import { notify } from "components/ToastNotification";
 import { customDeviceSoftwareHandler } from "test/handlers/device-handler";
 import { emptyDeviceSelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
@@ -184,6 +186,93 @@ describe("SelfService", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     const moreText = screen.queryByText(/more/i);
     expect(moreText).not.toBeInTheDocument();
+  });
+
+  it("opens VPP install details for a failed update without a command UUID", async () => {
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            name: "Keynote",
+            status: "failed_install",
+            package: null,
+            installed_versions: [
+              { ...DEFAULT_INSTALLED_VERSION, version: "1.0.0" },
+            ],
+            app_store_app: createMockHostAppStoreApp({
+              platform: "darwin",
+              version: "2.0.0",
+              last_install: {
+                installed_at: "2025-08-10T12:00:00Z",
+              },
+            }),
+          }),
+        ],
+      })
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(<SelfService {...TEST_PROPS} />);
+
+    const updatesCard = await screen.findByTestId("updates-card");
+    await user.click(
+      within(updatesCard).getByRole("button", { name: "Failed" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === "SPAN" &&
+            element.textContent ===
+              "Fleet failed to install Keynote before sending the MDM command."
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("requests script results for a failed Microsoft Store update", async () => {
+    const getResults = jest.fn();
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            name: "Calculator",
+            status: "failed_install",
+            package: null,
+            installed_versions: [DEFAULT_INSTALLED_VERSION],
+            app_store_app: createMockHostAppStoreApp({
+              platform: "windows",
+              version: "2.0.0",
+              last_install: {
+                install_uuid: "script-id",
+                installed_at: "2025-08-10T12:00:00Z",
+              },
+            }),
+          }),
+        ],
+      }),
+      http.get(
+        baseUrl("/device/:token/software/install/script-id/results"),
+        () => {
+          getResults();
+          return HttpResponse.json({
+            results: createMockSoftwareInstallResult({
+              install_uuid: "script-id",
+              status: "failed_install",
+            }),
+          });
+        }
+      )
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(<SelfService {...TEST_PROPS} />);
+    const updatesCard = await screen.findByTestId("updates-card");
+    await user.click(
+      within(updatesCard).getByRole("button", { name: "Failed" })
+    );
+    await waitFor(() => expect(getResults).toHaveBeenCalled());
   });
 
   it("renders installed status and 'Install' action button and 'Retry uninstall' dropdown with 'failed_uninstall' API status and installed_versions detected", async () => {

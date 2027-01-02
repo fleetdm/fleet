@@ -5160,7 +5160,16 @@ func hostVPPInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTe
 			-- last_vpp_install
 			SELECT
 				vpp_apps.title_id AS id,
-				hvsi.command_uuid AS last_install_install_uuid,
+				-- Fleet-side pre-flight failures use verification_failed_at without a
+				-- verification command. Hide their internal UUID when no MDM command
+				-- exists; keep UUIDs for real commands, including expired results.
+				CASE
+					WHEN hvsi.platform != 'android'
+						AND hvsi.verification_failed_at IS NOT NULL
+						AND hvsi.verification_command_uuid IS NULL
+						AND nc.command_uuid IS NULL THEN ''
+					ELSE hvsi.command_uuid
+				END AS last_install_install_uuid,
 				hvsi.created_at AS last_install_installed_at,
 				hvsi.adam_id AS vpp_app_adam_id,
 				vat.self_service AS vpp_app_self_service,
@@ -5180,6 +5189,8 @@ func hostVPPInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTe
 				) hvsi
 			LEFT JOIN
 				nano_command_results ncr ON ncr.command_uuid = hvsi.command_uuid
+			LEFT JOIN
+				nano_commands nc ON nc.command_uuid = hvsi.command_uuid
 			INNER JOIN
 				-- use the install's version when it's on the host's fleet, else the first-added version there, such as for installs of a deleted version or from another fleet
 				vpp_apps_teams vat ON vat.id = (
@@ -5587,13 +5598,7 @@ func promoteSoftwareTitleVPPApp(softwareTitleRecord *hostSoftware) {
 	}
 	softwareTitleRecord.IconUrl = softwareTitleRecord.VPPAppIconURL
 
-	// promote the last install info to the proper destination fields
-	if softwareTitleRecord.LastInstallInstallUUID != nil && *softwareTitleRecord.LastInstallInstallUUID != "" {
-		softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(platform, *softwareTitleRecord.LastInstallInstallUUID)
-		if softwareTitleRecord.LastInstallInstalledAt != nil {
-			softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitleRecord.LastInstallInstalledAt
-		}
-	}
+	softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(platform, softwareTitleRecord)
 	// only Microsoft Store apps uninstall
 	if softwareTitleRecord.LastUninstallScriptExecutionID != nil && *softwareTitleRecord.LastUninstallScriptExecutionID != "" {
 		softwareTitleRecord.AppStoreApp.LastUninstall = &fleet.HostSoftwareUninstall{
@@ -5607,11 +5612,20 @@ func promoteSoftwareTitleVPPApp(softwareTitleRecord *hostSoftware) {
 
 // appStoreAppLastInstall identifies a Microsoft Store install by its install UUID, since fleetd runs it, and other
 // App Store installs by their MDM command UUID.
-func appStoreAppLastInstall(platform, installUUID string) *fleet.HostSoftwareInstall {
-	if platform == string(fleet.WindowsPlatform) {
-		return &fleet.HostSoftwareInstall{InstallUUID: installUUID}
+func appStoreAppLastInstall(platform string, record *hostSoftware) *fleet.HostSoftwareInstall {
+	if record == nil || record.LastInstallInstallUUID == nil {
+		return nil
 	}
-	return &fleet.HostSoftwareInstall{CommandUUID: installUUID}
+	installUUID := *record.LastInstallInstallUUID
+	installedAt := ptr.ValOrZero(record.LastInstallInstalledAt)
+	if platform == string(fleet.WindowsPlatform) {
+		if installUUID == "" {
+			return nil
+		}
+		return &fleet.HostSoftwareInstall{InstallUUID: installUUID, InstalledAt: installedAt}
+	}
+	// A VPP preflight failure is still an install attempt even if no MDM command was sent.
+	return &fleet.HostSoftwareInstall{CommandUUID: installUUID, InstalledAt: installedAt}
 }
 
 // softwareTitleRecord is the base record, we will be modifying it
@@ -6050,12 +6064,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 		}
 	}
 	if softwareTitleRecord.AppStoreApp != nil && softwareTitleRecord.AppStoreApp.LastInstall == nil {
-		if softwareTitle != nil && softwareTitle.LastInstallInstallUUID != nil && *softwareTitle.LastInstallInstallUUID != "" {
-			softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(softwareTitleRecord.AppStoreApp.Platform, *softwareTitle.LastInstallInstallUUID)
-			if softwareTitle.LastInstallInstalledAt != nil {
-				softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitle.LastInstallInstalledAt
-			}
-		}
+		softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(softwareTitleRecord.AppStoreApp.Platform, softwareTitle)
 	}
 
 	// This happens when there is a software installed on the host but it is

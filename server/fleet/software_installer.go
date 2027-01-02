@@ -1249,14 +1249,10 @@ type SoftwareSpec struct {
 // HostSoftwareInstall represents installation of software on a host from a
 // Fleet software installer.
 type HostSoftwareInstall struct {
-	// InstallUUID is the the UUID of the script execution issued to install the related software. This
-	// field is only used if the install we're describing was for an uploaded software installer.
-	// Empty if the install was for an App Store app.
+	// InstallUUID identifies the script execution for an uploaded package or Microsoft Store install.
 	InstallUUID string `json:"install_uuid,omitempty"`
 
-	// CommandUUID is the UUID of the MDM command issued to install the related software. This field
-	// is only used if the install we're describing was for an App Store app.
-	// Empty if the install was for an uploaded software installer.
+	// CommandUUID identifies the MDM install command. It is empty when the install failed before dispatch.
 	CommandUUID string    `json:"command_uuid,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
 }

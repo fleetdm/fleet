@@ -59,6 +59,8 @@ interface IGetStatusMessageProps {
   appName: string;
   hostDisplayName: string;
   commandUpdatedAt: string;
+  /** Empty when Fleet failed before sending the MDM install command. */
+  commandUuid?: string;
   activityCreatedAt?: string;
   platform?: string;
   vppVerifyTimeoutSeconds?: number;
@@ -93,6 +95,7 @@ export const getStatusMessage = ({
   appName,
   hostDisplayName,
   commandUpdatedAt,
+  commandUuid,
   activityCreatedAt,
   platform,
   vppVerifyTimeoutSeconds,
@@ -240,6 +243,22 @@ export const getStatusMessage = ({
       <>
         <b>{actor}</b> failed to install <b>{appName}</b>
         {!isMyDevicePage && <> on {formattedHost}</>}.
+      </>
+    );
+  }
+
+  // Host software responses omit commandUuid when Fleet failed before
+  // enqueueing the MDM command, so there is no command result to fetch.
+  if (
+    displayStatus === "failed_install" &&
+    !commandUuid &&
+    isAppleDevice(platform)
+  ) {
+    return (
+      <>
+        Fleet failed to install <b>{appName}</b>
+        {!isMyDevicePage && <> on {formattedHost}</>} before sending the MDM
+        command.
       </>
     );
   }
@@ -570,6 +589,7 @@ export const VppInstallDetailsModal = ({
     appName,
     hostDisplayName,
     commandUpdatedAt: vppCommandResult?.updated_at || "",
+    commandUuid,
     activityCreatedAt,
     platform,
     vppVerifyTimeoutSeconds: Number.isFinite(vppVerifyTimeoutSeconds)

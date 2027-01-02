@@ -1155,10 +1155,9 @@ export interface ISoftwareLastInstall {
   installed_at: string;
 }
 
-/** VPP/Apple App Store installs carry `command_uuid` (MDM command). Microsoft
- * Store installs carry `install_uuid` (fleetd script run) and leave command_uuid
- * empty. BE serializes both on `HostSoftwareInstall` with `omitempty`, so FE
- * must read whichever is set rather than assume one. */
+/** VPP/Apple App Store installs carry `command_uuid` unless the install failed
+ * before Fleet sent the MDM command. Microsoft Store installs carry
+ * `install_uuid` for the fleetd script run. Empty identifiers are omitted. */
 export interface IAppLastInstall {
   command_uuid?: string;
   install_uuid?: string;

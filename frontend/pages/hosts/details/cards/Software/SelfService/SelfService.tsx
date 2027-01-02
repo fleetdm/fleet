@@ -684,15 +684,16 @@ const SoftwareSelfService = ({
     const lastInstall = getLastInstall(hostSoftware);
 
     if (onShowInstallDetails && lastInstall) {
-      if ("command_uuid" in lastInstall) {
-        // vpp software
+      const appStoreLastInstall = hostSoftware.app_store_app?.last_install;
+      if ("install_uuid" in lastInstall) {
+        // Uploaded packages and Microsoft Store apps use script results.
+        onShowInstallDetails(hostSoftware);
+      } else if (appStoreLastInstall) {
+        // A failed VPP preflight has an install attempt but no MDM command.
         onShowVPPInstallDetails({
           ...hostSoftware,
-          commandUuid: lastInstall.command_uuid,
+          commandUuid: appStoreLastInstall.command_uuid,
         });
-      } else if ("install_uuid" in lastInstall) {
-        // other software
-        onShowInstallDetails(hostSoftware);
       } else {
         onShowInstallDetails(undefined);
       }
