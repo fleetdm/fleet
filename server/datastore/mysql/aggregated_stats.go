@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -24,70 +23,45 @@ const (
 	aggregatedStatsTypeMDMSolutionsPartial = "mdm_solutions"
 )
 
-// These queries are a bit annoyingly written. The main reason they are this way is that we want rownum sorted. There's
-// a slightly simpler version but that adds the rownum before sorting.
-
-const scheduledQueryPercentileQuery = `
-SELECT COALESCE((t1.%[1]s_total / t1.executions_total), 0)
-FROM (SELECT (@rownum := @rownum + 1) AS row_number_value, sum1.*
-      FROM (SELECT SUM(d.%[1]s) as %[1]s_total, SUM(d.executions) as executions_total
-            FROM scheduled_query_stats d
-            WHERE d.scheduled_query_id = ?
-              AND d.executions > 0
-            GROUP BY d.host_id) as sum1
-      ORDER BY (%[1]s_total / executions_total)) AS t1,
-     (SELECT @rownum := 0) AS r,
-     (SELECT COUNT(*) AS total_rows
-      FROM (SELECT COUNT(*)
-            FROM scheduled_query_stats d
-            WHERE d.scheduled_query_id = ?
-              AND d.executions > 0
-            GROUP BY d.host_id) as sum2) AS t2
-WHERE t1.row_number_value = FLOOR(total_rows * %[2]s) + 1`
-
-const (
-	scheduledQueryTotalExecutions = `SELECT coalesce(sum(executions), 0) FROM scheduled_query_stats WHERE scheduled_query_id=?`
+// scheduledQueryPerfStatsQuery groups a query's stats by host once and picks the p50/p95 of the per-host average
+// user and system time from that one result. The percentile is the value at row FLOOR(hosts * p) + 1 in ascending
+// order. With no executions it returns NULL percentiles and 0 total executions.
+const scheduledQueryPerfStatsQuery = `
+WITH per_host AS (
+	SELECT SUM(user_time) / SUM(executions) AS avg_user_time,
+		SUM(system_time) / SUM(executions) AS avg_system_time,
+		SUM(executions) AS host_executions
+	FROM scheduled_query_stats
+	WHERE scheduled_query_id = ? AND executions > 0
+	GROUP BY host_id
+), ranked AS (
+	SELECT avg_user_time, avg_system_time, host_executions,
+		ROW_NUMBER() OVER (ORDER BY avg_user_time) AS user_time_row,
+		ROW_NUMBER() OVER (ORDER BY avg_system_time) AS system_time_row,
+		COUNT(*) OVER () AS host_count
+	FROM per_host
 )
+SELECT
+	MAX(CASE WHEN user_time_row = FLOOR(host_count * 0.5) + 1 THEN avg_user_time END) AS user_time_p50,
+	MAX(CASE WHEN user_time_row = FLOOR(host_count * 0.95) + 1 THEN avg_user_time END) AS user_time_p95,
+	MAX(CASE WHEN system_time_row = FLOOR(host_count * 0.5) + 1 THEN avg_system_time END) AS system_time_p50,
+	MAX(CASE WHEN system_time_row = FLOOR(host_count * 0.95) + 1 THEN avg_system_time END) AS system_time_p95,
+	COALESCE(SUM(host_executions), 0) AS total_executions
+FROM ranked`
 
-func getPercentileQuery(aggregate fleet.AggregatedStatsType, time string, percentile string) string {
+func getPerfStatsQuery(aggregate fleet.AggregatedStatsType) string {
 	switch aggregate { //nolint:gocritic // ignore singleCaseSwitch
 	case fleet.AggregatedStatsTypeScheduledQuery:
-		return fmt.Sprintf(scheduledQueryPercentileQuery, time, percentile)
+		return scheduledQueryPerfStatsQuery
 	}
 	return ""
-}
-
-func setP50AndP95Map(
-	ctx context.Context, tx sqlx.QueryerContext, aggregate fleet.AggregatedStatsType, time string, id uint, statsMap map[string]interface{},
-) error {
-	var p50, p95 float64
-
-	err := sqlx.GetContext(ctx, tx, &p50, getPercentileQuery(aggregate, time, "0.5"), id, id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return ctxerr.Wrapf(ctx, err, "getting %s p50 for %s %d", time, aggregate, id)
-	}
-	statsMap[time+"_p50"] = p50
-	err = sqlx.GetContext(ctx, tx, &p95, getPercentileQuery(aggregate, time, "0.95"), id, id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return ctxerr.Wrapf(ctx, err, "getting %s p95 for %s %d", time, aggregate, id)
-	}
-	statsMap[time+"_p95"] = p95
-
-	return nil
 }
 
 func (ds *Datastore) UpdateQueryAggregatedStats(ctx context.Context) error {
 	// Only process queries that actually have execution data in
 	// scheduled_query_stats, instead of walking all query IDs (most of
 	// which are saved/unscheduled queries with no stats). This avoids
-	// running 5 expensive percentile queries per query that would all
-	// return no rows.
+	// running the expensive stats query for queries that have none.
 	rows, err := ds.reader(ctx).QueryxContext(ctx,
 		`SELECT q.id FROM queries q WHERE EXISTS (SELECT 1 FROM scheduled_query_stats sqs WHERE sqs.scheduled_query_id = q.id AND sqs.executions > 0)`)
 	if err != nil {
@@ -156,25 +130,30 @@ func (ds *Datastore) deleteQueryStatsInBatches(ctx context.Context, queryID uint
 // CalculateAggregatedPerfStatsPercentiles calculates the aggregated user/system time performance statistics for the given query.
 func (ds *Datastore) CalculateAggregatedPerfStatsPercentiles(ctx context.Context, aggregate fleet.AggregatedStatsType, queryID uint) error {
 	// Before calling this method to update stats after a live query, we make sure the reader (replica) is up-to-date with the latest stats.
-	// We are using the reader because the below SELECT queries are expensive, and we don't want to impact the performance of the writer.
-	reader := ds.reader(ctx)
-	var totalExecutions int
-	statsMap := make(map[string]interface{})
-
-	// many queries is not ideal, but getting both values and totals in the same query was a bit more complicated
-	// so I went for the simpler approach first, we can optimize later
-	if err := setP50AndP95Map(ctx, reader, aggregate, "user_time", queryID, statsMap); err != nil {
-		return err
+	// We are using the reader because the below SELECT query is expensive, and we don't want to impact the performance of the writer.
+	var perfStats struct {
+		UserTimeP50     sql.NullFloat64 `db:"user_time_p50"`
+		UserTimeP95     sql.NullFloat64 `db:"user_time_p95"`
+		SystemTimeP50   sql.NullFloat64 `db:"system_time_p50"`
+		SystemTimeP95   sql.NullFloat64 `db:"system_time_p95"`
+		TotalExecutions int             `db:"total_executions"`
 	}
-	if err := setP50AndP95Map(ctx, reader, aggregate, "system_time", queryID, statsMap); err != nil {
-		return err
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &perfStats, getPerfStatsQuery(aggregate), queryID); err != nil {
+		return ctxerr.Wrapf(ctx, err, "getting performance stats for %s %d", aggregate, queryID)
 	}
 
-	err := sqlx.GetContext(ctx, reader, &totalExecutions, getTotalExecutionsQuery(aggregate), queryID)
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "getting total executions for %s %d", aggregate, queryID)
+	// Percentiles are left out when there are no executions.
+	statsMap := map[string]any{"total_executions": perfStats.TotalExecutions}
+	for key, val := range map[string]sql.NullFloat64{
+		"user_time_p50":   perfStats.UserTimeP50,
+		"user_time_p95":   perfStats.UserTimeP95,
+		"system_time_p50": perfStats.SystemTimeP50,
+		"system_time_p95": perfStats.SystemTimeP95,
+	} {
+		if val.Valid {
+			statsMap[key] = val.Float64
+		}
 	}
-	statsMap["total_executions"] = totalExecutions
 
 	statsJson, err := json.Marshal(statsMap)
 	if err != nil {
@@ -197,12 +176,4 @@ func (ds *Datastore) CalculateAggregatedPerfStatsPercentiles(ctx context.Context
 		return ctxerr.Wrapf(ctx, err, "inserting stats for %s id %d", aggregate, queryID)
 	}
 	return nil
-}
-
-func getTotalExecutionsQuery(aggregate fleet.AggregatedStatsType) string {
-	switch aggregate { //nolint:gocritic // ignore singleCaseSwitch
-	case fleet.AggregatedStatsTypeScheduledQuery:
-		return scheduledQueryTotalExecutions
-	}
-	return ""
 }
