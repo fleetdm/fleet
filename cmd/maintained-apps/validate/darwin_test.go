@@ -242,3 +242,53 @@ func TestAssessGatekeeperSkipsNestedBundles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"/Applications/Syncovery.app", "/Applications/Syncovery Helper.app"}, assessed)
 }
+
+func TestAppExistsReadsPackageReceipts(t *testing.T) {
+	originalRunOsqueryi := runOsqueryi
+	t.Cleanup(func() { runOsqueryi = originalRunOsqueryi })
+
+	const existsQuery = "SELECT 1 FROM package_receipts WHERE package_id LIKE 'com.example.sdk.%';"
+	receipt := func(id, version string) string {
+		return fmt.Sprintf(`{"package_id":%q,"version":%q,"location":"usr/local/bin"}`, id, version)
+	}
+
+	testCases := []struct {
+		name       string
+		rows       []string
+		wantExists bool
+	}{
+		{name: "receipt at the version", rows: []string{receipt("com.example.sdk.2", "2.1.0")}, wantExists: true},
+		{name: "older receipt next to the version", rows: []string{receipt("com.example.sdk.1", "1.9.0"), receipt("com.example.sdk.2", "2.1.0")}, wantExists: true},
+		{name: "only an older receipt", rows: []string{receipt("com.example.sdk.1", "1.9.0")}},
+		{name: "longer form of the version", rows: []string{receipt("com.example.sdk.2", "2.1.0.0")}, wantExists: true},
+		{name: "shorter version isn't a match", rows: []string{receipt("com.example.sdk.2", "2.1")}},
+		{name: "another version with the same prefix", rows: []string{receipt("com.example.sdk.2", "2.1.01")}},
+		{name: "no receipt"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotQuery string
+			runOsqueryi = func(_ context.Context, query string) ([]byte, error) {
+				gotQuery = query
+				return []byte("[" + strings.Join(tc.rows, ",") + "]"), nil
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+			exists, reason, err := appExists(t.Context(), logger, "Example SDK", "com.example.sdk", "2.1.0", "", "", existsQuery)
+			require.NoError(t, err)
+			require.Empty(t, reason)
+			require.Equal(t, tc.wantExists, exists)
+			// The receipts table is read with the manifest's own match, not the apps table.
+			require.Equal(t, "SELECT package_id, version, location FROM package_receipts WHERE package_id LIKE 'com.example.sdk.%';", gotQuery)
+			require.Equal(t, len(tc.rows), strings.Count(logs.String(), "Found package receipt"))
+		})
+	}
+
+	// No app bundle means nothing for Gatekeeper to assess, and nothing to look up.
+	runOsqueryi = func(context.Context, string) ([]byte, error) {
+		t.Fatal("the Gatekeeper assessment shouldn't query osquery for an app detected by receipt")
+		return nil, nil
+	}
+	require.NoError(t, assessGatekeeper(t.Context(), slog.New(slog.DiscardHandler), "com.example.sdk", existsQuery))
+}

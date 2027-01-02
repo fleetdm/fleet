@@ -6,10 +6,26 @@
   "required": [
     "name",
     "unique_identifier",
-    "token",
-    "installer_format",
     "slug",
     "default_categories"
+  ],
+  "oneOf": [
+    {
+      "required": ["token", "installer_format"],
+      "not": {
+        "required": ["formula"]
+      }
+    },
+    {
+      "required": ["formula", "binaries"],
+      "not": {
+        "anyOf": [
+          {"required": ["token"]},
+          {"required": ["installer_format"]},
+          {"required": ["cask_path"]}
+        ]
+      }
+    }
   ],
   "properties": {
     "name": {
@@ -19,7 +35,7 @@
     },
     "unique_identifier": {
       "type": "string",
-      "description": "The platform-specific unique identifier for the app. On macOS, this is the app's bundle identifier.",
+      "description": "The platform-specific unique identifier for the app. On macOS, this is the app's bundle identifier. For an app with binaries, it's the identifier of the package the install script builds.",
       "minLength": 1
     },
     "token": {
@@ -29,8 +45,42 @@
     },
     "installer_format": {
       "type": "string",
-      "description": "The file format for the app's installer.",
-      "enum": ["zip", "dmg", "pkg"]
+      "description": "The file format for the app's installer. binary is a download that is the executable itself.",
+      "enum": ["zip", "dmg", "pkg", "binary"]
+    },
+    "formula": {
+      "type": "string",
+      "description": "The name of a homebrew/core formula to use instead of a cask, for a command-line tool that has no cask. Its arm64 bottle is the installer.",
+      "pattern": "^[a-z0-9][a-z0-9@._+-]*$"
+    },
+    "binaries": {
+      "type": "array",
+      "description": "The executables to install to /usr/local/bin, for a formula or a binary download. The install script wraps them in a package whose receipt Fleet detects.",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "receipt_id": {
+      "type": "string",
+      "description": "The package receipt that shows the app is installed, for a pkg that installs no .app bundle. A % makes it a LIKE pattern.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._%-]*$"
+    },
+    "side_by_side_versions": {
+      "type": "boolean",
+      "description": "With receipt_id: if true, each version installs next to the others with its own receipt, so the patch policy passes once any installed copy is current."
+    },
+    "open_process_paths": {
+      "type": "array",
+      "description": "With receipt_id: the full paths of the executables the app-is-open query matches.",
+      "items": {
+        "type": "string",
+        "pattern": "^/"
+      },
+      "minItems": 1,
+      "uniqueItems": true
     },
     "slug": {
       "type": "string",

@@ -1,0 +1,10 @@
+{
+  "name": "desktoppr",
+  "unique_identifier": "com.scriptingosx.desktoppr",
+  "token": "desktoppr",
+  "installer_format": "pkg",
+  "slug": "desktoppr/darwin",
+  "receipt_id": "com.scriptingosx.desktoppr",
+  "open_process_paths": ["/usr/local/bin/desktoppr"],
+  "default_categories": ["Utilities"]
+}

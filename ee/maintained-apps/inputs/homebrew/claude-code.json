@@ -1,0 +1,9 @@
+{
+  "name": "Claude Code",
+  "unique_identifier": "com.fleetdm.cli.claude-code",
+  "token": "claude-code",
+  "installer_format": "binary",
+  "slug": "claude-code/darwin",
+  "binaries": ["claude"],
+  "default_categories": ["Developer tools"]
+}

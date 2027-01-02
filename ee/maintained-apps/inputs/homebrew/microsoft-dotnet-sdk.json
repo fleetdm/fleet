@@ -1,0 +1,11 @@
+{
+  "name": "Microsoft .NET SDK",
+  "unique_identifier": "com.microsoft.dotnet.dev",
+  "token": "dotnet-sdk",
+  "installer_format": "pkg",
+  "slug": "microsoft-dotnet-sdk/darwin",
+  "receipt_id": "com.microsoft.dotnet.dev.%",
+  "side_by_side_versions": true,
+  "open_process_paths": ["/usr/local/share/dotnet/dotnet"],
+  "default_categories": ["Developer tools"]
+}
