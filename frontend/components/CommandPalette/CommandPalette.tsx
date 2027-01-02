@@ -72,8 +72,14 @@ type Page =
   | "view-report"
   | "view-policy";
 
-const CommandPalette = (): JSX.Element | null => {
-  const [open, setOpen] = useState(false);
+export interface ICommandPaletteProps {
+  defaultOpen?: boolean;
+}
+
+const CommandPalette = ({
+  defaultOpen = false,
+}: ICommandPaletteProps): JSX.Element | null => {
+  const [open, setOpen] = useState(defaultOpen);
   const [page, setPage] = useState<Page>("root");
   const [search, setSearch] = useState("");
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
