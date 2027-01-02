@@ -617,8 +617,8 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 	caID, _ := s.createTestCertificateAuthority(t, ctx)
 
 	// Insert an IdP account that the Android host will be associated with so the
-	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time. The '+' and ','
-	// are escaped differently in a subject name and in a SAN.
+	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time. The '+', ','
+	// and '=' are escaped differently in a subject name, inside its quotes, and in a SAN.
 	idpUsername := fmt.Sprintf("san+idp.%s@example.com,DNS=vpn.example.com", strings.ReplaceAll(uuid.NewString(), "-", ""))
 	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{
 		Username: idpUsername,
@@ -632,7 +632,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 	// Create the cert template with both subject_name and subject_alternative_name using the
 	// IdP-username variable. Both should expand at delivery time.
 	certTemplateName := strings.ReplaceAll(t.Name(), "/", "-") + "-CertTemplate"
-	subjectName := "CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME"
+	subjectName := `O="A\=B $FLEET_VAR_HOST_END_USER_IDP_USERNAME",CN=\"$FLEET_VAR_HOST_END_USER_IDP_USERNAME`
 	subjectAlternativeName := "DNS=wifi.example.com, UPN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME, EMAIL=$FLEET_VAR_HOST_END_USER_IDP_USERNAME"
 
 	var createResp createCertificateTemplateResponse
@@ -682,9 +682,10 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 
 	require.NotNil(t, getCertResp.Certificate)
 	require.Equal(t, fleet.CertificateTemplateDelivered, getCertResp.Certificate.Status)
-	subjectUsername := strings.NewReplacer("+", `\+`, ",", `\,`).Replace(idpUsername)
+	quotedUsername := strings.NewReplacer("+", `\+`, ",", `\,`).Replace(idpUsername)
+	unquotedUsername := strings.ReplaceAll(quotedUsername, "=", `\=`)
 	sanUsername := strings.ReplaceAll(idpUsername, ",", "%2C")
-	require.Equal(t, fmt.Sprintf("CN=%s", subjectUsername), getCertResp.Certificate.SubjectName)
+	require.Equal(t, fmt.Sprintf(`O="A\=B %s",CN=\"%s`, quotedUsername, unquotedUsername), getCertResp.Certificate.SubjectName)
 	require.Equal(t,
 		fmt.Sprintf("DNS=wifi.example.com, UPN=%s, EMAIL=%s", sanUsername, sanUsername),
 		getCertResp.Certificate.SubjectAlternativeName)

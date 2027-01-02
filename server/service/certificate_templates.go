@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -40,6 +41,16 @@ func escapeDNValue(s string) string {
 	}
 	return b.String()
 }
+
+// escapeUnquotedDNValue is escapeDNValue for a variable outside double quotes. In RFC 4514, '=' and '\=' in a value mean the
+// same thing, but the Android agent's parser (BouncyCastle) rejects the whole subject over a bare '='. Inside quotes it accepts
+// '=' and keeps backslashes.
+func escapeUnquotedDNValue(s string) string {
+	return strings.ReplaceAll(escapeDNValue(s), "=", `\=`)
+}
+
+// subjectNameRunRegex splits a subject name into its double-quoted and unquoted runs, the way the agent's parser reads them.
+var subjectNameRunRegex = regexp.MustCompile(`"[^"]*"?|(\\.|[^"])+`)
 
 // Fleet variables supported in certificate template subject names and SANs.
 var fleetVarsSupportedInCertificateTemplates = []fleet.FleetVarName{
@@ -160,7 +171,8 @@ func validateCertificateTemplateSubjectAlternativeName(san, certName string) err
 // same host to avoid re-fetching from the datastore. The IDP related variable is the only one
 // that triggers a DB round-trip; UUID and hardware serial come from the in-memory host struct.
 // escape is applied to every substituted value and must match the grammar of the field input
-// belongs to: escapeDNValue for subject_name, escapeSANValue for subject_alternative_name.
+// belongs to: escapeDNValue or escapeUnquotedDNValue for subject_name, escapeSANValue for
+// subject_alternative_name.
 func (svc *Service) replaceCertificateVariables(ctx context.Context, input string, host *fleet.Host, endUsersMemo *[]fleet.HostEndUser,
 	escape func(string) string,
 ) (string, error) {

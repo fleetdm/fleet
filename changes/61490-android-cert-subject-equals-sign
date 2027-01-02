@@ -1,0 +1,1 @@
+- Fixed Android certificates failing with "Invalid X.500 subject name" when the value of a Fleet variable in the certificate's subject name contains an equals sign (`=`).
