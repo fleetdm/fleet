@@ -13,7 +13,8 @@
       "sha256": "feb6287a6938a3bac507b8f03fe29cdfb6df63276f78b89029b5eb0148039422",
       "default_categories": [
         "Productivity"
-      ]
+      ],
+      "upgrade_code": "{AC76BA86-0000-0000-7760-7E8A45000000}"
     }
   ],
   "refs": {
