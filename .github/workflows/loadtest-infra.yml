@@ -85,6 +85,11 @@ on:
         type: boolean
         default: true
         required: false
+      osquery_config_caching:
+        description: "osquery config caching (ETags, Redis ETags and the in-memory cache), as on managed cloud. Uncheck to compare with load tests run without it."
+        type: boolean
+        default: true
+        required: false
       terraform_action:
         description: Dry run only? No "terraform apply"
         type: choice
@@ -125,6 +130,7 @@ env:
   TF_VAR_enable_apple_mdm: "${{ inputs.mock_apns_server_instance_count != 0 }}"
   TF_VAR_apple_apns_mock_instance_count: "${{ inputs.mock_apns_server_instance_count }}"
   TF_VAR_enable_websocket_transport: "${{ inputs.websocket_transport }}"
+  TF_VAR_enable_osquery_config_caching: "${{ inputs.osquery_config_caching }}"
 
 permissions: {}
 
