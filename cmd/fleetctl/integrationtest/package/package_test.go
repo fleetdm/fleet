@@ -155,6 +155,26 @@ func TestPackage(t *testing.T) {
 		)
 	})
 
+	t.Run("--zero-touch --outfile names the folder", func(t *testing.T) {
+		for _, tc := range []struct{ outfile, err string }{
+			{"kit.MSI", "--zero-touch generates a folder, so --outfile is the folder's name and can't end with .msi"},
+			{"kit.msi/", "--zero-touch generates a folder, so --outfile is the folder's name and can't end with .msi"},
+			{".", "--zero-touch generates a folder, so --outfile must be the folder's name"},
+			{"out/..", "--zero-touch generates a folder, so --outfile must be the folder's name"},
+			{"..", "--zero-touch generates a folder, so --outfile must be the folder's name"},
+			{"/", "--zero-touch generates a folder, so --outfile must be the folder's name"},
+		} {
+			fleetctltest.RunAppCheckErr(
+				t,
+				[]string{
+					"package", "--type=msi", "--zero-touch", "--fleet-url=https://fleet.example.com", "--enroll-secret=abc",
+					"--outfile=" + tc.outfile,
+				},
+				tc.err,
+			)
+		}
+	})
+
 	// fleet-windows-amd64.msi
 	// runAppForTest(t, []string{"package", "--type=msi", "--insecure"}) TODO: this is currently failing on Github runners due to permission issues
 	// info, err = os.Stat("orbit-osquery_0.0.3.msi")
