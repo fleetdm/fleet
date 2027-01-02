@@ -24,7 +24,8 @@ $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
 $msiArgs = "/quiet /norestart /lv `"${logFile}`" /i `"${env:INSTALLER_PATH}`""
 
 # The MSI only removes other versions the first time it's installed. If it's
-# already installed next to one, remove that one here, then repair this one.
+# already installed, remove them here, then repair it: they share a folder. Repair
+# even if there are none, in case an earlier run failed after removing them.
 $installed = @($installer.RelatedProducts($upgradeCode))
 if ($installed -contains $productCode) {
   foreach ($otherCode in ($installed | Where-Object { $_ -ne $productCode })) {
@@ -36,9 +37,8 @@ if ($installed -contains $productCode) {
       Write-Host "Removal exited $($removeProcess.ExitCode)"
       Exit $removeProcess.ExitCode
     }
-    $repairArgs = " REINSTALL=ALL REINSTALLMODE=amus"
   }
-  $msiArgs += $repairArgs
+  $msiArgs += " REINSTALL=ALL REINSTALLMODE=amus"
 }
 
 $installProcess = Start-Process msiexec.exe -ArgumentList $msiArgs -PassThru -Verb RunAs -Wait

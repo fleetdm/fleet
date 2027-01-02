@@ -69,9 +69,10 @@ try {
         ForEach-Object { $_.PSChildName })
     $otherCodes = @($installed | Where-Object { $_ -ne $productCode })
 
-    if ($otherCodes.Count -gt 0 -and $installed -contains $productCode) {
+    if ($installed -contains $productCode) {
         # The MSI only replaces other versions the first time it's installed. All
-        # versions share a folder, so remove the others, then repair this one.
+        # versions share a folder, so remove the others, then repair this one. Repair
+        # even if there are none, in case an earlier run failed after removing them.
         foreach ($otherCode in $otherCodes) {
             Write-Host "Removing Texmaker $($msi.ProductInfo($otherCode, 'VersionString')) ($otherCode)"
             $process = Start-Process msiexec.exe -ArgumentList "/quiet /norestart /x $otherCode" -Wait -PassThru -ErrorAction Stop

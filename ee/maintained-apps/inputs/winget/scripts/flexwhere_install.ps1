@@ -35,6 +35,13 @@ function New-NoLaunchTransform($msiPath, $transformPath) {
     return $created
 }
 
+# No user can see a copy that runs as SYSTEM.
+function Stop-SystemCopy {
+    Get-Process -Name 'Flexwhere for Desktop' -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq 0 } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 try {
     New-Item -ItemType Directory -Path $workDir -Force -ErrorAction Stop | Out-Null
     $msiArgs = "/quiet /norestart /lv `"$logFile`" /i `"$installerPath`""
@@ -44,12 +51,13 @@ try {
         Write-Host "This version of Flexwhere doesn't open itself after installing."
     }
 
-    # Stop a copy that an earlier install left running as SYSTEM. No user can see it.
-    Get-Process -Name 'Flexwhere for Desktop' -ErrorAction SilentlyContinue |
-        Where-Object { $_.SessionId -eq 0 } |
-        Stop-Process -Force -ErrorAction SilentlyContinue
+    # An earlier install may have left one running.
+    Stop-SystemCopy
 
     $process = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru -ErrorAction Stop
+    # Windows Installer ignores the transform if this version was installed without
+    # it, and opens Flexwhere again.
+    Stop-SystemCopy
     Get-Content -LiteralPath $logFile -Tail 500 -ErrorAction SilentlyContinue
     if ($successCodes -notcontains $process.ExitCode) {
         $exitCode = $process.ExitCode
