@@ -62,6 +62,12 @@ internal sealed class DeviceToken
         }
     }
 
+    /// <summary>Restores the full retry budget, for when a recovery is abandoned before it succeeds or gives up.</summary>
+    public void ResetRetries()
+    {
+        lock (_lock) _retryCount = 0;
+    }
+
     /// <summary>Reads a token file. Returns null when it's missing, unreadable or doesn't look like a device token.</summary>
     public static string? Read(string path)
     {

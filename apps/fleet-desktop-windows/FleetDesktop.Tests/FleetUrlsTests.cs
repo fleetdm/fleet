@@ -141,4 +141,36 @@ public class FleetUrlsTests
     {
         Assert.Equal(want, FleetUrls.TransparencyRedirectTarget(status, location)?.OriginalString);
     }
+
+    [Theory]
+    [InlineData("https://fleet.example.com/device/old/policies", "https://fleet.example.com/device/new/policies")]
+    [InlineData("https://fleet.example.com/device/old/self-service?category_id=3&page=1",
+        "https://fleet.example.com/device/new/self-service?category_id=3&page=1")]
+    [InlineData("https://fleet.example.com/device/old", "https://fleet.example.com/device/new")]
+    [InlineData("https://fleet.example.com/device/", null)]
+    [InlineData("https://fleet.example.com/device/sso-error", null)]
+    [InlineData("https://fleet.example.com/device/older/policies", null)]
+    [InlineData("https://fleet.example.com/api/v1/fleet/mdm/sso/callback", null)]
+    [InlineData("https://fleet.example.com/api/latest/fleet/device/old/transparency", null)]
+    [InlineData("http://fleet.example.com/device/old/policies", null)]
+    [InlineData("https://fleet.example.com:8443/device/old/policies", null)]
+    [InlineData("https://idp.example.com/device/old/policies", null)]
+    [InlineData("about:blank", null)]
+    public void WithToken(string page, string? want)
+    {
+        var home = new Uri("https://fleet.example.com/device/old/self-service");
+        Assert.Equal(want, FleetUrls.WithToken(home, new Uri(page), "new")?.AbsoluteUri);
+        Assert.Equal(want != null, FleetUrls.IsDevicePage(home, new Uri(page)));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/fleet", "/device/old/policies", "https://example.com/fleet/device/new/policies")]
+    [InlineData("https://example.com/device", "/device/old/policies", "https://example.com/device/device/new/policies")]
+    [InlineData("https://example.com/device/fleet", "/device/old", "https://example.com/device/fleet/device/new")]
+    public void WithTokenKeepsTheServersUrlPrefix(string baseUrl, string page, string want)
+    {
+        var home = FleetUrls.BuildDeviceUrl(baseUrl, "old", "self-service")!;
+        Assert.Equal(want, FleetUrls.WithToken(home, new Uri(baseUrl + page), "new")?.AbsoluteUri);
+        Assert.Null(FleetUrls.WithToken(home, new Uri("https://example.com/device/old/policies"), "new"));
+    }
 }

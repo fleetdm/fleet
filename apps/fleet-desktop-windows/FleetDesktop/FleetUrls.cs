@@ -56,6 +56,33 @@ internal static class FleetUrls
         return Uri.TryCreate(url, UriKind.Absolute, out var result) ? result : null;
     }
 
+    /// <summary>Whether <paramref name="page"/> is one of this device's pages. <paramref name="home"/> is the device page the app loaded
+    /// last, so it has the token in use.</summary>
+    internal static bool IsDevicePage(Uri home, Uri page) =>
+        IsFleetOrigin(home, page) && DeviceRoot(home) is { } root &&
+        (page.AbsolutePath == root || page.AbsolutePath.StartsWith(root + "/", StringComparison.Ordinal));
+
+    /// <summary>The same device page with another token, keeping the rest of the path and the query. Null when
+    /// <paramref name="page"/> isn't a device page.</summary>
+    internal static Uri? WithToken(Uri home, Uri page, string token)
+    {
+        if (!IsDevicePage(home, page) || DeviceRoot(home) is not { } root) return null;
+        var beforeToken = root[..(root.LastIndexOf('/') + 1)];
+        return new Uri(home, beforeToken + Uri.EscapeDataString(token) + page.AbsolutePath[root.Length..] + page.Query);
+    }
+
+    /// <summary>The path up to and including the token. Takes the last <c>/device/</c>, since the server's URL prefix can contain one
+    /// too.</summary>
+    private static string? DeviceRoot(Uri home)
+    {
+        const string marker = "/device/";
+        var path = home.AbsolutePath;
+        var start = path.LastIndexOf(marker, StringComparison.Ordinal);
+        if (start < 0) return null;
+        var tokenEnd = path.IndexOf('/', start + marker.Length);
+        return tokenEnd < 0 ? path : path[..tokenEnd];
+    }
+
     internal static Uri? BuildApiUrl(string? baseUrl, string? token, string suffix)
     {
         if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return null;
@@ -74,6 +101,10 @@ internal static class FleetUrls
     /// to.</summary>
     internal static bool IsSamlRequest(Uri uri) =>
         !string.IsNullOrEmpty(HttpUtility.ParseQueryString(uri.Query).Get("SAMLRequest"));
+
+    /// <summary>Whether Fleet sent the user back here because the sign-in failed. The page explains it and offers another try.</summary>
+    internal static bool HasSignInError(Uri uri) =>
+        !string.IsNullOrEmpty(HttpUtility.ParseQueryString(uri.Query).Get("sso_error"));
 
     /// <summary>Whether the path ends in Fleet's <c>/api/&lt;version&gt;/fleet/device/&lt;token&gt;/transparency</c>
     /// endpoint. Origin is checked separately.</summary>

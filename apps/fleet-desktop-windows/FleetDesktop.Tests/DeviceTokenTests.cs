@@ -53,6 +53,21 @@ public sealed class DeviceTokenTests : IDisposable
         Assert.Equal(TokenRecovery.GiveUp, token.OnLoadFailed("new"));
     }
 
+    [Fact]
+    public void ResetRetriesRestoresTheFullBudget()
+    {
+        var token = new DeviceToken();
+        token.Update("same");
+        token.OnLoadFailed("same");
+        token.OnLoadFailed("same");
+        token.ResetRetries();
+        for (var i = 0; i < DeviceToken.MaxRetryAttempts; i++)
+        {
+            Assert.Equal(TokenRecovery.Retry, token.OnLoadFailed("same"));
+        }
+        Assert.Equal(TokenRecovery.GiveUp, token.OnLoadFailed("same"));
+    }
+
     [Theory]
     [InlineData("abc-DEF_123", "abc-DEF_123")]
     [InlineData("abc123\r\n", "abc123")]

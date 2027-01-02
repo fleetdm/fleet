@@ -124,13 +124,15 @@ internal sealed class FleetService : IDisposable
         // ready the moment it exists: deep links arriving mid-startup are not dropped.
         var window = _browserWindow;
 
-        // Pick up a rotated token before building the link's URL. Otherwise showing the window would reload self-service with the
-        // new token, replacing the link's page.
-        var tokenRotated = UpdateCachedToken();
+        // Pick up a rotated token before building the link's URL. Otherwise showing the window would reload the current page with the
+        // new token, replacing the link's page. Links that don't navigate leave the token to RefreshTokenIfNeeded.
+        var navigates = link.Kind is FleetLinkKind.UpdateAll or FleetLinkKind.InstallAll || link.Page != null;
+        if (navigates) UpdateCachedToken();
 
         switch (link.Kind)
         {
             case FleetLinkKind.Refetch:
+                RefreshTokenIfNeeded();
                 bool hasConfig;
                 lock (_stateLock) { hasConfig = _baseUrl != null; }
                 if (hasConfig)
@@ -141,7 +143,6 @@ internal sealed class FleetService : IDisposable
                 {
                     _pending.Add(link);
                 }
-                ReloadIfTokenRotated(tokenRotated);
                 ShowWindow();
                 return;
 
@@ -159,10 +160,6 @@ internal sealed class FleetService : IDisposable
                 if (link.Page != null && TryBuildDeviceUrl(link.Page, out var target))
                 {
                     window.Reload(target!);
-                }
-                else
-                {
-                    ReloadIfTokenRotated(tokenRotated);
                 }
                 window.Show();
                 return;
@@ -409,34 +406,30 @@ internal sealed class FleetService : IDisposable
         _ = FetchDesktopDataAsync();
     }
 
+    /// <summary>Reloads the current page when the token rotated. Waits while the user is signing in, since a reload would start the
+    /// sign-in over. It must not cache the new token then, or no later check would see a change and the page would keep the old one. Fleet
+    /// usually accepts the previous token for up to an hour, and otherwise the next failed load picks up the new one.</summary>
     private void RefreshTokenIfNeeded()
     {
-        if (_browserWindow == null) return;
-        ReloadIfTokenRotated(UpdateCachedToken());
+        if (_browserWindow == null || _browserWindow.IsSigningIn) return;
+        if (UpdateCachedToken()) _browserWindow.ReloadWithToken(_token.Current!);
     }
 
     /// <summary>Re-reads the token file; returns true when the token changed.</summary>
     private bool UpdateCachedToken() => _token.Update(DeviceToken.Read(_tokenFile));
 
-    /// <summary>For a link that doesn't navigate but picked up a rotated token: once the cache has the new token, the refresh timer
-    /// and showing the window no longer see a change, so reload here or the page keeps the old token.</summary>
-    private void ReloadIfTokenRotated(bool tokenRotated)
-    {
-        if (tokenRotated && _browserWindow != null && TryBuildDeviceUrl("self-service", out var url))
-        {
-            _browserWindow.Reload(url!);
-        }
-    }
-
     private void OnNavigationError()
     {
+        // A retry can come due after the user has moved on to signing in. RefreshTokenIfNeeded picks up the token after that.
+        if (_browserWindow?.IsSigningIn == true)
+        {
+            _token.ResetRetries();
+            return;
+        }
         switch (_token.OnLoadFailed(DeviceToken.Read(_tokenFile)))
         {
             case TokenRecovery.Reload:
-                if (TryBuildDeviceUrl("self-service", out var url))
-                {
-                    _browserWindow?.Reload(url!);
-                }
+                _browserWindow?.ReloadWithToken(_token.Current!);
                 return;
             case TokenRecovery.Retry:
                 _ = Task.Run(async () =>
@@ -522,7 +515,8 @@ internal sealed class FleetService : IDisposable
     {
         string? baseUrl;
         lock (_stateLock) { baseUrl = _baseUrl; }
-        result = FleetUrls.BuildApiUrl(baseUrl, _token.Current, suffix);
+        // The newest token, which isn't cached yet if it rotated during a sign-in. See RefreshTokenIfNeeded.
+        result = FleetUrls.BuildApiUrl(baseUrl, DeviceToken.Read(_tokenFile) ?? _token.Current, suffix);
         return result != null;
     }
 

@@ -26,6 +26,12 @@ internal enum NavigationAction
 
     /// <summary>Cancel it and return to the Fleet device page.</summary>
     GoHome,
+
+    /// <summary>Cancel it and show the error page.</summary>
+    ShowError,
+
+    /// <summary>Cancel it and load <see cref="NavigationPolicy.SignInPage"/>.</summary>
+    ReturnToSignInPage,
 }
 
 /// <summary>How a finished main-window navigation is handled.</summary>
@@ -37,7 +43,7 @@ internal enum LoadResult
     /// <summary>Our own policy cancelled it, so it isn't a failure.</summary>
     Cancelled,
 
-    /// <summary>401/403: the device token was rejected, so re-read it and retry.</summary>
+    /// <summary>401/403 from Fleet: the device token was rejected, so re-read it and retry.</summary>
     TokenRejected,
 
     /// <summary>Any other failure: show the error overlay and retry.</summary>
@@ -81,13 +87,19 @@ internal sealed class NavigationPolicy
     public Uri? Home { get; set; }
 
     /// <summary>
-    /// Host of the external IdP page an SSO flow is on. Non-null while a flow is in progress: external redirects stay in the WebView
-    /// so the redirect chain completes in-app, but only on this host. Hops to a new host are allowed only through server redirects or
-    /// scripted navigations, such as auto-submitted SAML forms.
+    /// Host of the external IdP page an SSO flow is on, or null when there's no flow. It follows the flow from host to host.
     /// </summary>
     public string? SsoHost { get; private set; }
 
+    /// <summary>The page the last sign-in started from. Fleet always returns to the device page's default tab, so without this a link to
+    /// Policies, or to a button on Self-service, would lose its page.</summary>
+    public Uri? SignInPage { get; private set; }
+
+    /// <summary>Stays true after the flow expires, until the next navigation ends it. See <see cref="SsoFlowFresh"/>.</summary>
     public bool SsoFlowActive => SsoHost != null;
+
+    /// <summary>A flow is in progress and hasn't expired, so the user may still be signing in.</summary>
+    public bool SsoFlowFresh => SsoFlowActive && !SsoFlowExpired;
 
     /// <summary>Flows expire after <see cref="SsoFlowTimeout"/>, so the chromeless WebView can't render external sites
     /// indefinitely.</summary>
@@ -99,6 +111,18 @@ internal sealed class NavigationPolicy
         SsoHost = null;
         _ssoFlowStartedAt = null;
     }
+
+    /// <summary>Remembers <paramref name="page"/>, the one on screen when an SSO flow starts. Signing in again from Fleet's sign-in error
+    /// page keeps the page of the first try.</summary>
+    public void OnSignInStarted(Uri? page)
+    {
+        if (page != null && !FleetUrls.HasSignInError(page)) SignInPage = page;
+    }
+
+    /// <summary>Whether this is Fleet's redirect after a successful sign-in, and to another page than the one it started from.</summary>
+    private bool IsReturnToAnotherPage(Uri uri) =>
+        SsoFlowActive && SignInPage is { } page && FleetUrls.IsDevicePage(page, uri) && !FleetUrls.HasSignInError(uri) &&
+        uri.PathAndQuery != page.PathAndQuery;
 
     /// <summary>Case-insensitive check against the Fleet server host. Every policy decision goes through this one comparison.</summary>
     public bool IsFleetHost(string? host) =>
@@ -122,7 +146,7 @@ internal sealed class NavigationPolicy
     public static bool CanOpenExternally(Uri uri) => AllowedExternalSchemes.Contains(uri.Scheme ?? "");
 
     private bool IsAuthenticatorLaunch(Uri uri) =>
-        SsoFlowActive && !SsoFlowExpired && AuthenticatorSchemes.Contains(uri.Scheme ?? "");
+        SsoFlowFresh && AuthenticatorSchemes.Contains(uri.Scheme ?? "");
 
     private static NavigationAction External(Uri uri) => CanOpenExternally(uri) ? NavigationAction.OpenExternal : NavigationAction.Block;
 
@@ -138,13 +162,16 @@ internal sealed class NavigationPolicy
 
         // The device token is in the URL, so cleartext or another port on the Fleet host is refused rather than opened externally.
         // Not navigating home avoids a loop if the server itself redirects to HTTP.
-        if (IsFleetHost(uri.Host)) return IsFleetOrigin(uri) ? NavigationAction.Allow : NavigationAction.Block;
+        if (IsFleetHost(uri.Host))
+        {
+            if (!IsFleetOrigin(uri)) return NavigationAction.Block;
+            return isRedirected && IsReturnToAnotherPage(uri) ? NavigationAction.ReturnToSignInPage : NavigationAction.Allow;
+        }
         if (scheme == "about") return NavigationAction.Allow;
 
-        // During an SSO flow, IdP redirects stay in the WebView, but only over HTTPS, only while the flow is fresh, and only on the
-        // current IdP host. A server redirect or scripted navigation may move the flow to a new host (multi-host IdP chains,
-        // auto-submitted SAML forms); a user's link click to another host opens in the browser instead, so the chromeless WebView
-        // can't be steered to arbitrary sites.
+        // During an SSO flow, the WebView may go to any host, but only over HTTPS and only while the flow is fresh. Sign-ins move between
+        // hosts, and WebView2 also reports a submitted form, or a script that runs just after a click, as user-initiated: Entra ID sends a
+        // federated user to their company's IdP that way. So a link click can't be told apart, and opens in the WebView too.
         if (SsoFlowActive)
         {
             if (IsAuthenticatorLaunch(uri)) return NavigationAction.LaunchAuthenticator;
@@ -154,13 +181,8 @@ internal sealed class NavigationPolicy
                 ResetSsoFlow();
                 return NavigationAction.GoHome;
             }
-            if (IsCurrentSsoHost(uri.Host)) return NavigationAction.Allow;
-            if (isRedirected || !isUserInitiated)
-            {
-                SsoHost = uri.Host.ToLowerInvariant();
-                return NavigationAction.Allow;
-            }
-            return External(uri);
+            SsoHost = uri.Host.ToLowerInvariant();
+            return NavigationAction.Allow;
         }
 
         // SSO starts when a Fleet page, with no flow active, is sent to an external HTTPS host by something other than a user's
@@ -173,6 +195,9 @@ internal sealed class NavigationPolicy
             _ssoFlowStartedAt = _utcNow();
             return NavigationAction.Allow;
         }
+
+        // Something in front of Fleet, such as a login proxy, redirected the first load. Going home would get the same redirect forever.
+        if (string.IsNullOrEmpty(currentHost)) return NavigationAction.ShowError;
 
         // An external link from a Fleet page opens in the browser. A WebView stranded on an external page with no active flow (an
         // expired or abandoned SSO) goes home instead, or every scripted retry there would open another browser tab.
@@ -187,17 +212,35 @@ internal sealed class NavigationPolicy
     {
         if (IsTransparencyEndpoint(uri)) return NavigationAction.OpenTransparency;
         if (IsFleetHost(uri.Host) && !IsFleetOrigin(uri)) return NavigationAction.Block;
-        if (IsFleetOrigin(uri) || (SsoFlowActive && !SsoFlowExpired && IsCurrentSsoHost(uri.Host))) return NavigationAction.LoadInView;
+        if (IsFleetOrigin(uri) || (SsoFlowFresh && IsCurrentSsoHost(uri.Host))) return NavigationAction.LoadInView;
         if (IsAuthenticatorLaunch(uri)) return NavigationAction.LaunchAuthenticator;
         return External(uri);
     }
 
     /// <summary>
-    /// Classifies a finished navigation. WebView2 reports 4xx as unsuccessful, so an expired token is checked first; like the macOS
-    /// app, the token is re-read and the page retried rather than an error shown. Ends the SSO flow on anything but a cancellation.
+    /// What the error page's Try again loads: the URL that failed if it's a device page, otherwise <see cref="Home"/>. An SSO callback
+    /// accepts only POST, and an IdP page belongs to a flow that has ended, so neither can be loaded again.
     /// </summary>
-    public LoadResult OnNavigationCompleted(int? httpStatus, bool isSuccess, bool isCancelled, string? currentHost)
+    public Uri? RetryTarget(string? failedUrl) =>
+        Home != null && Uri.TryCreate(failedUrl, UriKind.Absolute, out var failed) && FleetUrls.IsDevicePage(Home, failed) ? failed : Home;
+
+    /// <summary>
+    /// Classifies a finished navigation. WebView2 reports 4xx as unsuccessful, so an expired token is checked first; like the macOS
+    /// app, the token is re-read and the page retried rather than an error shown. Ends the SSO flow on anything but a cancellation or
+    /// an IdP page. <paramref name="isBrowserErrorPage"/> is true when the browser shows its own error page instead of the server's.
+    /// </summary>
+    public LoadResult OnNavigationCompleted(int? httpStatus, bool isSuccess, bool isCancelled, string? currentHost,
+        bool isBrowserErrorPage = false)
     {
+        // An IdP's error page is for the user to read, and can be part of the sign-in: some IdPs answer a wrong password with 401 and the
+        // form. Without a body there is nothing to read, and the browser's own page has no Try again. A lower status on a failed load means
+        // the connection dropped partway, which is a failure on any host.
+        if (httpStatus >= 400 && SsoFlowActive && !IsFleetHost(currentHost))
+        {
+            if (!isBrowserErrorPage) return LoadResult.Loaded;
+            ResetSsoFlow();
+            return LoadResult.Failed;
+        }
         if (httpStatus is 401 or 403)
         {
             ResetSsoFlow();
