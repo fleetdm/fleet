@@ -8,11 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 )
 
-func scanApps(homesList []homes.Home) []App {
+func scanApps(homesList []homes.Home, _ *proc.Snapshot) []App {
 	seen := map[string]struct{}{}
 	var out []App
 

@@ -1179,7 +1179,7 @@ AI_APPS = {
     "claude-desktop": "Claude", "chatgpt": "ChatGPT", "ollama": "Ollama", "lm-studio": "LM Studio",
     "lm-studio-cli": "LM Studio", "jan": "Jan", "gpt4all": "GPT4All", "msty": "Msty", "anythingllm": "AnythingLLM",
     "comet": "Comet", "dia": "Dia", "perplexity": "Perplexity", "cursor": "Cursor", "windsurf": "Windsurf",
-    "antigravity": "Antigravity", "trae": "Trae",
+    "antigravity": "Antigravity", "trae": "Trae", "skydive": "ChatGPT Skydive",
 }
 AI_AGENTS = {
     "claude-code": "Claude Code", "gemini-cli": "Gemini CLI", "codex": "Codex", "aider": "Aider", "goose": "Goose",

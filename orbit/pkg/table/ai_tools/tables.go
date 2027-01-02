@@ -268,15 +268,6 @@ func (s *sharedInputs) get(ctx context.Context, needHomes, needProc, needWalks b
 	if (needHomes || needWalks) && !s.haveHomes {
 		s.homes, s.haveHomes = enumerateHomes(), true
 	}
-	if needProc && s.snap == nil {
-		snap := takeSnapshot(ctx)
-		// Take stops listing processes once ctx is cancelled, so the snapshot may
-		// be partial; the calls that follow must not reuse it.
-		if err := ctx.Err(); err != nil {
-			return nil, nil, nil, err
-		}
-		s.snap = snap
-	}
 	if needWalks && s.walks == nil {
 		walks := make(map[string][]fsutil.WalkedDir, len(s.homes))
 		for _, h := range s.homes {
@@ -286,6 +277,17 @@ func (s *sharedInputs) get(ctx context.Context, needHomes, needProc, needWalks b
 			walks[h.Dir] = walkHome(h.Dir, walkProbes)
 		}
 		s.walks = walks
+		// Home walks can outlive the snapshot's deferred-read window.
+		s.snap = nil
+	}
+	if needProc && s.snap == nil {
+		snap := takeSnapshot(ctx)
+		// Take stops listing processes once ctx is cancelled, so the snapshot may
+		// be partial; the calls that follow must not reuse it.
+		if err := ctx.Err(); err != nil {
+			return nil, nil, nil, err
+		}
+		s.snap = snap
 	}
 	// The window starts when the first call of a query has its inputs and isn't
 	// extended by the calls that reuse them, so queries arriving back to back

@@ -5,6 +5,7 @@
 package apps
 
 import (
+	"os"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
@@ -28,7 +29,8 @@ type App struct {
 	PID            int
 	SHA256         string // hash of the app's primary executable (best-effort, diffable identity)
 
-	execPath string // resolved executable file, set per-platform; hashed in Scan
+	hashHandled bool   // platform scan already hashed through a confined file handle
+	execPath    string // resolved executable file, set per-platform; hashed in Scan
 }
 
 type knownApp struct {
@@ -63,22 +65,34 @@ func knownApps() []knownApp {
 
 // Scan returns all detected AI apps with running state filled in.
 func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
-	out := scanApps(homesList) // platform-specific (build-tagged)
+	return enrichApps(scanApps(homesList, snap), snap)
+}
+
+// enrichApps preserves platform-resolved state while filling shared metadata.
+// Platform scanners return a nil slice when nothing is found; normalize to empty
+// so callers can index the result.
+func enrichApps(out []App, snap *proc.Snapshot) []App {
+	if out == nil {
+		out = []App{}
+	}
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.
 		if out[i].DisplayName == "" {
 			out[i].DisplayName = out[i].Name
 		}
+		// Platform-specific discoveries may already have precise running state.
 		k, ok := knownByName(out[i].Name)
-		if !ok {
-			continue
-		}
-		if k.apiPort > 0 {
+		if ok && k.apiPort > 0 {
 			out[i].ServesLocalAPI = 1
 			out[i].APIPort = k.apiPort
 		}
-		markRunning(&out[i], k, snap)
+		if ok {
+			markRunning(&out[i], k, snap)
+		}
+		if out[i].hashHandled {
+			continue
+		}
 		// Hash the primary executable (best-effort): per-platform execPath first,
 		// falling back to Path when it points directly at a file.
 		if h := fsutil.SHA256(out[i].execPath); h != "" {
@@ -157,9 +171,27 @@ func markRunning(a *App, k knownApp, snap *proc.Snapshot) {
 		}
 		for _, want := range k.processNames {
 			if pn == want || containsWordBoundary(pn, want) {
+				// ChatGPT Dot is a separate companion whose name also matches
+				// "chatgpt". When the bundle executable is known, require it.
+				if a.Name == "chatgpt" && a.execPath != "" && !sameExecutable(p.ExePath(), a.execPath) {
+					continue
+				}
 				a.Running, a.PID = 1, pid
 				return
 			}
 		}
 	}
+}
+
+// sameExecutable accepts alternate spellings (including symlinks) of one file.
+func sameExecutable(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
 }
