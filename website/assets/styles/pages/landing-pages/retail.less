@@ -1,0 +1,696 @@
+#retail-page {
+  @heading-lineheight: 120%;
+  @text-lineheight: 150%;
+
+  p {
+    margin-bottom: 0px;
+  }
+
+  [purpose='landing-page-container'] {
+    padding-left: 64px;
+    padding-right: 64px;
+  }
+  [purpose='landing-page-content'] {
+    max-width: 1072px;
+    min-width: 0px;
+    display: flex;
+    flex-direction: column;
+    gap: 160px;
+    margin: auto;
+  }
+  [purpose='landing-page-hero'] {
+    padding-top: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 48px;
+    align-self: stretch;
+  }
+  [purpose='hero-row'] {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 64px 48px;
+    align-self: stretch;
+  }
+  [purpose='page-hero-content'] {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    max-width: 560px;
+    flex: 1 1 0;
+    text-align: left;
+    [purpose='button-row'] {
+      justify-content: flex-start;
+    }
+  }
+  [purpose='hero-quote'] {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 24px;
+    max-width: 380px;
+    flex: 0 1 auto;
+    text-decoration: none;
+    color: unset;
+    &:hover {
+      text-decoration: none;
+      color: unset;
+    }
+    [purpose='hero-quote-profile-image'] {
+      flex-shrink: 0;
+      img {
+        height: 72px;
+        width: auto;
+      }
+    }
+    [purpose='quote-author-info'] {
+      display: flex;
+      flex-direction: column;
+      [purpose='quote-text'] {
+        color: @core-fleet-black-75;
+        font-size: 18px;
+        font-style: italic;
+        font-weight: 400;
+        line-height: @text-lineheight;
+        margin-bottom: 8px;
+      }
+      [purpose='quote-author-name'] {
+        color: @core-fleet-black;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: @text-lineheight;
+      }
+      [purpose='quote-author-title'] {
+        color: @core-fleet-black-75;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: @heading-lineheight;
+      }
+    }
+  }
+  [purpose='hero-logos'] {
+    align-self: stretch;
+    [parasails-component='logo-carousel'] {
+      margin-bottom: 0px;
+    }
+  }
+  [purpose='page-hero-headings'] {
+    h4 {
+      color: @core-fleet-black-75;
+      font-feature-settings: 'salt' on, 'ss01' on, 'ss02' on;
+      font-family: 'Roboto Mono';
+      font-size: 16px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+      text-transform: uppercase;
+      margin-bottom: 0px;
+    }
+    h1 {
+      color: @core-fleet-black;
+      text-align: left;
+      font-size: 48px;
+      font-weight: 800;
+      line-height: @heading-lineheight;
+    }
+  }
+  [purpose='page-hero-text'] {
+    p {
+      color: @core-fleet-black-75;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+    }
+  }
+
+  [purpose='landing-page-section'] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 48px;
+  }
+
+  [purpose='section-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 800px;
+    align-self: center;
+    text-align: center;
+    h2, h3 {
+      color: @core-fleet-black;
+      font-size: 32px;
+      font-weight: 800;
+      line-height: @heading-lineheight;
+      margin-bottom: 0px;
+    }
+    p {
+      color: @core-fleet-black-75;
+      font-size: 16px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+    }
+  }
+
+  // The story: short text in a narrow column, broken up by pictures.
+  [purpose='story-section'], [purpose='console-section'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 64px;
+  }
+  [purpose='story-text'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    max-width: 600px;
+    text-align: center;
+    h2 {
+      color: @core-fleet-black;
+      font-size: 40px;
+      font-weight: 800;
+      line-height: @heading-lineheight;
+      margin-bottom: 0px;
+    }
+    p {
+      color: @core-fleet-black-75;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+      a {
+        color: @core-fleet-black-75;
+        text-decoration: underline;
+      }
+    }
+    [purpose='kicker-image'] {
+      height: 28px;
+      width: auto;
+    }
+  }
+  [purpose='store-devices'] {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    gap: 16px;
+    align-self: stretch;
+    padding: 48px 32px;
+    border-radius: 24px;
+    background-color: @ui-off-white;
+  }
+  [purpose='store-device'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1 1 0;
+    min-width: 0px;
+    text-align: center;
+    img {
+      width: 100%;
+      max-width: 160px;
+      height: auto;
+      margin-bottom: 24px;
+    }
+    [purpose='device-name'] {
+      color: @core-fleet-black;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: @text-lineheight;
+    }
+    [purpose='device-os'] {
+      color: @core-fleet-black-75;
+      font-size: 16px;
+      line-height: @text-lineheight;
+      margin-bottom: 16px;
+    }
+    [purpose='device-tool'] {
+      padding: 4px 12px;
+      border-radius: 16px;
+      color: @core-fleet-black;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: @text-lineheight;
+      &.first-tool {
+        background-color: @core-vibrant-blue-25;
+      }
+      &.second-tool {
+        background-color: fade(@core-vibrant-green, 25%);
+      }
+      &.by-hand {
+        background-color: fade(@core-vibrant-red, 25%);
+      }
+    }
+  }
+
+  [purpose='story-banner'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 96px 48px;
+    border-radius: 24px;
+    background-color: @core-fleet-black;
+    text-align: center;
+    h2 {
+      max-width: 640px;
+      color: @accent-white;
+      font-size: 40px;
+      font-weight: 800;
+      line-height: @heading-lineheight;
+      margin-bottom: 0px;
+    }
+    p {
+      max-width: 600px;
+      color: @core-fleet-black-10;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+    }
+  }
+
+  [purpose='button-row'] {
+    display: flex;
+    flex-direction: row;
+    gap: 24px;
+  }
+  [purpose='cta-button'] {
+    .primary-button();
+    display: flex;
+    min-width: 140px;
+    gap: 4px;
+  }
+
+  [purpose='section-image'] {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    img {
+      max-width: 672px;
+      width: 100%;
+      height: auto;
+      border-radius: 16px;
+    }
+  }
+
+  [purpose='feature-rows'] {
+    display: flex;
+    flex-direction: column;
+    gap: 120px;
+  }
+  [purpose='feature-with-image'] {
+    .feature-with-image();
+    [purpose='feature-image'] {
+      flex: 1 1 0;
+    }
+    [purpose='feature-text'] {
+      flex: 1 1 0;
+      gap: 16px;
+      h3 {
+        margin-bottom: 0px;
+        color: @core-fleet-black;
+        font-size: 32px;
+        font-weight: 800;
+        line-height: @heading-lineheight;
+      }
+      p {
+        color: @core-fleet-black-75;
+        font-size: 20px;
+        font-weight: 400;
+        line-height: @text-lineheight;
+      }
+    }
+    // Matches the mixin's column breakpoint, where a zero flex-basis would apply to height.
+    @media (max-width: 768px) {
+      [purpose='feature-image'], [purpose='feature-text'] {
+        flex: none;
+        width: 100%;
+      }
+    }
+  }
+
+  [purpose='chat-graphic'] {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 378px;
+    padding: 32px;
+    border-radius: 16px;
+    background-color: @ui-off-white;
+    [purpose='chat-messages'] {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    [purpose='admin-message'], [purpose='fleet-message'] {
+      padding: 12px 16px;
+      border-radius: 12px;
+      color: @core-fleet-black;
+      font-size: 16px;
+      line-height: @text-lineheight;
+    }
+    [purpose='admin-message'] {
+      align-self: flex-end;
+      max-width: 85%;
+      background-color: @core-vibrant-blue-25;
+    }
+    [purpose='fleet-reply'] {
+      display: flex;
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 12px;
+      max-width: 85%;
+      img {
+        flex-shrink: 0;
+        width: 28px;
+        height: 28px;
+        border-radius: 0px;
+      }
+    }
+    [purpose='fleet-message'] {
+      border: 1px solid @core-fleet-black-10;
+      background-color: @accent-white;
+    }
+    [purpose='chat-link'] {
+      color: @core-vibrant-green;
+      font-weight: 700;
+    }
+  }
+
+  [purpose='faq'] {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 800px;
+    margin: 0 auto;
+    align-self: center;
+    [purpose='accordion'] {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      width: 100%;
+      [purpose='accordion-body'] {
+        [purpose='accordion-header'] {
+          .btn-reset();
+          width: 100%;
+          padding: 0;
+          text-align: left;
+          color: @core-fleet-black;
+          display: flex;
+          flex-direction: row;
+          justify-content: space-between;
+          align-items: center;
+          font-weight: 700;
+          font-size: 16px;
+          line-height: @text-lineheight;
+          span {
+            margin-left: 40px;
+            color: @core-fleet-black-50;
+            font-weight: 900;
+            transform: rotate(180deg);
+            transition: transform 0.2s ease;
+            font-size: 19px;
+          }
+          &.collapsed {
+            span {
+              transform: rotate(0deg);
+            }
+          }
+          // .btn-reset() removes the outline, so keyboard users need one back.
+          &:focus-visible {
+            outline: 2px solid @core-fleet-black-75;
+            outline-offset: 4px;
+          }
+        }
+        [purpose='accordion-item'] {
+          border-bottom: 1px solid @core-fleet-black-10;
+          margin-top: 24px;
+          padding-bottom: 16px;
+          &:first-child {
+            border-top: 1px solid @core-fleet-black-10;
+            padding-top: 24px;
+          }
+        }
+        [purpose='faq-answer'] {
+          margin-top: 12px;
+          margin-right: 40px;
+          margin-bottom: 8px;
+          color: @core-fleet-black-75;
+          font-size: 15px;
+          line-height: @text-lineheight;
+        }
+      }
+    }
+  }
+
+  [purpose='contact-note-row'] {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
+  }
+  [purpose='contact-note'] {
+    margin-top: 32px;
+    font-size: 14px;
+    color: @core-fleet-black-75;
+    line-height: @text-lineheight;
+  }
+
+  [purpose='tweets-container'] {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    max-width: 1072px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-top: 160px;
+    padding-left: 64px;
+    padding-right: 64px;
+    [purpose='section-heading'] {
+      margin-left: auto;
+      margin-right: auto;
+      h2 {
+        margin-bottom: 16px;
+      }
+    }
+  }
+  [parasails-component='scrollable-tweets'] {
+    [purpose='tweets'] {
+      margin-top: 40px;
+      margin-bottom: 0px;
+      padding-bottom: 128px;
+      padding-left: 64px;
+    }
+    [purpose='tweet-card'] {
+      [purpose='quote'] {
+        margin-bottom: 24px;
+      }
+    }
+  }
+
+  [purpose='bottom-cta'] {
+    text-align: center;
+    h2 {
+      color: @core-fleet-black;
+      text-align: center;
+      font-size: 32px;
+      font-weight: 800;
+      line-height: @heading-lineheight;
+      margin-bottom: 0px;
+    }
+    h4 {
+      color: @core-fleet-black-75;
+      font-feature-settings: 'salt' on, 'ss01' on, 'ss02' on;
+      font-family: 'Roboto Mono';
+      font-size: 16px;
+      font-weight: 400;
+      line-height: @text-lineheight;
+      text-transform: uppercase;
+      margin-bottom: 0px;
+    }
+  }
+
+  @media (max-width: 1200px) {
+    [purpose='landing-page-content'] {
+      gap: 120px;
+    }
+    [purpose='tweets-container'] {
+      padding-top: 120px;
+    }
+    [purpose='section-heading'] {
+      h3 {
+        font-size: 24px;
+      }
+    }
+  }
+
+  @media (max-width: 991px) {
+    [purpose='store-devices'] {
+      flex-wrap: wrap;
+      gap: 40px 16px;
+    }
+    [purpose='store-device'] {
+      flex: 0 0 30%;
+    }
+    [purpose='feature-rows'] {
+      gap: 80px;
+    }
+    [purpose='landing-page-container'] {
+      padding-left: 48px;
+      padding-right: 48px;
+    }
+    [purpose='landing-page-content'] {
+      gap: 80px;
+    }
+    [purpose='landing-page-hero'] {
+      padding-top: 48px;
+      padding-bottom: 40px;
+      gap: 40px;
+    }
+    [purpose='hero-row'] {
+      flex-direction: column;
+      align-items: center;
+      gap: 40px;
+    }
+    [purpose='page-hero-content'] {
+      align-items: center;
+      text-align: center;
+      max-width: 700px;
+      [purpose='button-row'] {
+        justify-content: center;
+      }
+    }
+    [purpose='page-hero-headings'] {
+      h1 {
+        text-align: center;
+      }
+    }
+    [purpose='hero-quote'] {
+      max-width: 480px;
+    }
+    [purpose='tweets-container'] {
+      padding-top: 80px;
+    }
+    [parasails-component='scrollable-tweets'] {
+      [purpose='tweets'] {
+        padding-bottom: 96px;
+      }
+    }
+  }
+
+  @media (max-width: 768px) {
+    [purpose='landing-page-container'] {
+      padding-left: 32px;
+      padding-right: 32px;
+    }
+    [purpose='landing-page-hero'] {
+      padding-top: 32px;
+      padding-bottom: 32px;
+    }
+    [purpose='page-hero-content'] {
+      max-width: 100%;
+    }
+    [purpose='feature-with-image'] {
+      [purpose='feature-text'] {
+        width: 100%;
+      }
+    }
+    [parasails-component='scrollable-tweets'] {
+      [purpose='tweets'] {
+        padding-bottom: 64px;
+      }
+    }
+  }
+
+  @media (max-width: 575px) {
+    [purpose='story-text'], [purpose='story-banner'] {
+      h2 {
+        font-size: 28px;
+      }
+      p {
+        font-size: 18px;
+      }
+    }
+    [purpose='story-section'], [purpose='console-section'] {
+      gap: 40px;
+    }
+    [purpose='store-devices'] {
+      padding: 32px 16px;
+    }
+    [purpose='store-device'] {
+      flex: 0 0 45%;
+    }
+    [purpose='story-banner'] {
+      padding: 64px 24px;
+    }
+    [purpose='feature-with-image'] [purpose='feature-text'] {
+      h3 {
+        font-size: 24px;
+      }
+      p {
+        font-size: 18px;
+      }
+    }
+    [purpose='chat-graphic'] {
+      min-height: 0px;
+      padding: 24px 16px;
+    }
+    [purpose='landing-page-container'] {
+      padding-left: 24px;
+      padding-right: 24px;
+    }
+    [purpose='tweets-container'] {
+      padding-left: 24px;
+      padding-right: 24px;
+    }
+    [parasails-component='scrollable-tweets'] {
+      [purpose='tweets'] {
+        padding-left: 24px;
+      }
+    }
+    [purpose='page-hero-headings'] {
+      h1 {
+        font-size: 32px;
+      }
+    }
+    [purpose='hero-quote'] {
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+      [purpose='quote-author-info'] {
+        align-items: center;
+      }
+    }
+    [purpose='button-row'] {
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      [purpose='cta-button'] {
+        width: 100%;
+      }
+    }
+    [purpose='section-heading'] {
+      h2 {
+        font-size: 24px;
+      }
+    }
+  }
+
+  @media (max-width: 375px) {
+    [purpose='tweets-container'] {
+      padding-left: 16px;
+      padding-right: 16px;
+    }
+    [parasails-component='scrollable-tweets'] {
+      [purpose='tweets'] {
+        margin-top: 32px;
+        padding-left: 16px;
+        padding-bottom: 32px;
+      }
+    }
+  }
+
+}
