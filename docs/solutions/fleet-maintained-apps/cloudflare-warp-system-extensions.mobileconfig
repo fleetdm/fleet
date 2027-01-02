@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>68WVV388M8</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>68WVV388M8</key>
+				<array>
+					<string>com.cloudflare.warp.PacketTunnel</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Cloudflare One system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.cloudflare-warp.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>71C0D0D8-D441-5875-801A-E9CC5DEB7303</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>68WVV388M8</key>
+				<array>
+					<string>com.cloudflare.warp.PacketTunnel</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Cloudflare One ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Cloudflare One - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.cloudflare-warp.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>B3A49B3F-ABBA-5F61-92A3-59682616F310</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

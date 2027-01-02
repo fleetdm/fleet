@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>97Z3HJWCRT</key>
+				<array>
+					<string>com.opalcamera.Opal.v2.opalCameraExtension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Opal Composer system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.opal-composer.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>A7A48965-4BC6-5DD6-948C-17F7B307098E</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>97Z3HJWCRT</key>
+				<array>
+					<string>com.opalcamera.Opal.v2.opalCameraExtension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Opal Composer ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Opal Composer - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.opal-composer.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>22FAE526-2DBF-52C5-9123-2A7A36B3BE23</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

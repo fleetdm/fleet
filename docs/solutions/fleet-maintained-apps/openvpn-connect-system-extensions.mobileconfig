@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>ACV7L3WCD8</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>ACV7L3WCD8</key>
+				<array>
+					<string>org.openvpn.client.app.nip</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>OpenVPN Connect system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.openvpn-connect.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>2694A3DC-322E-518E-A43E-5A5F43D37E40</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>ACV7L3WCD8</key>
+				<array>
+					<string>org.openvpn.client.app.nip</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that OpenVPN Connect ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>OpenVPN Connect - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.openvpn-connect.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>5152BE39-CF88-5030-BE6A-BB7640E333DA</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

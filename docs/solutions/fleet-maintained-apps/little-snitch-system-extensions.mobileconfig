@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>MLZF7K7B5R</key>
+				<array>
+					<string>EndpointSecurityExtension</string>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>MLZF7K7B5R</key>
+				<array>
+					<string>at.obdev.littlesnitch.endpointsecurity</string>
+					<string>at.obdev.littlesnitch.networkextension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Little Snitch system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.little-snitch.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>689092C4-BDCA-54F8-A8F9-D7728D0E2CFC</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>MLZF7K7B5R</key>
+				<array>
+					<string>at.obdev.littlesnitch.endpointsecurity</string>
+					<string>at.obdev.littlesnitch.networkextension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Little Snitch ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Little Snitch - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.little-snitch.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>425AC36A-8EFB-56AD-B26B-013F5D842B19</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>Y93VXCB8Q5</key>
+				<array>
+					<string>com.elgato.CameraHub.CameraExtension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Elgato Camera Hub system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.elgato-camera-hub.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>0285C86A-EC3A-59D6-B22B-2E28EFAABC02</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>Y93VXCB8Q5</key>
+				<array>
+					<string>com.elgato.CameraHub.CameraExtension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Elgato Camera Hub ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Elgato Camera Hub - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.elgato-camera-hub.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>B4E742D3-ED07-5CC5-A2E0-F6C415D80D73</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

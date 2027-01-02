@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>G43BCU2T37</key>
+				<array>
+					<string>DriverExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>G43BCU2T37</key>
+				<array>
+					<string>org.pqrs.Karabiner-DriverKit-VirtualHIDDevice</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Karabiner-Elements system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.karabiner-elements.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>98FFBA14-87BA-524D-B56E-FCD735DF3EC6</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>G43BCU2T37</key>
+				<array>
+					<string>org.pqrs.Karabiner-DriverKit-VirtualHIDDevice</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Karabiner-Elements ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Karabiner-Elements - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.karabiner-elements.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>BDD86F7F-1EDD-53EF-9D11-A9A98241BB92</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

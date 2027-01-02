@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>J6S6Q257EK</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>J6S6Q257EK</key>
+				<array>
+					<string>ch.protonvpn.mac.Transparent-Proxy</string>
+					<string>ch.protonvpn.mac.WireGuard-Extension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>ProtonVPN system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.protonvpn.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>4F3760A1-4EBB-52C1-B42F-9F6C6137E1A7</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>J6S6Q257EK</key>
+				<array>
+					<string>ch.protonvpn.mac.Transparent-Proxy</string>
+					<string>ch.protonvpn.mac.WireGuard-Extension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that ProtonVPN ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>ProtonVPN - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.protonvpn.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>E59A1D2F-18E9-5B8C-B5DA-5D79D0820FD3</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

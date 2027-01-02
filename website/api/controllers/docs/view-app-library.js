@@ -22,7 +22,8 @@ module.exports = {
       throw {badConfig: 'builtStaticContent.appLibrary'};
     }
 
-    let allApps = sails.config.builtStaticContent.appLibrary;
+    // Omit the configuration profiles, which are only used on the app details page.
+    let allApps = sails.config.builtStaticContent.appLibrary.map((app)=>_.omit(app, 'systemExtensionProfile'));
 
     let macOsApps = _.filter(allApps, (app)=>{
       return app.platform === 'darwin';

@@ -31,6 +31,20 @@
             </ol>
             <p>Don’t see <%- thisApp.name %> or the Fleet Desktop icon? Send a <a :href="'/software-catalog/'+thisApp.identifier">link to this page</a> to your IT team.</p>
           </div>
+          <%if(thisApp.systemExtensionProfile){%>
+          <div purpose="app-system-extensions">
+            <h3>Allow <%- thisApp.name %> system extensions</h3>
+            <p>On macOS, <%- thisApp.name %> uses a system extension. Without a configuration profile that allows it, macOS blocks the extension until the end user approves it in System Settings.</p>
+            <p>If you're an IT admin, deploy this profile before you install <%- thisApp.name %>:</p>
+            <ol>
+              <li>Download the configuration profile.</li>
+              <li>In Fleet, go to <strong>Controls &gt; OS settings &gt; Configuration profiles</strong> and select the fleet you install <%- thisApp.name %> on.</li>
+              <li>Add the profile. It only works when it's delivered by MDM, so opening it on a Mac won't install it.</li>
+            </ol>
+            <a purpose="download-profile-button" class="btn btn-primary" href="#" @click.prevent="clickDownloadSystemExtensionProfile()">Download configuration profile</a>
+            <p>The profile only allows the extension to load. macOS might still ask the end user for other permissions, such as adding a VPN configuration, filtering network content, or full disk access.</p>
+          </div>
+          <% }%>
           <div purpose="app-uninstall">
             <h3>Uninstall <%- thisApp.name %></h3>
             <%if(thisApp.platform === 'darwin'){%>

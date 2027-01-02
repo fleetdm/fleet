@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>6JQLCT6DRB</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>6JQLCT6DRB</key>
+				<array>
+					<string>com.radiosilenceapp.client.NetworkExtension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Radio Silence system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.radio-silence.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>27B2F8D5-593C-54CD-AD82-4EC4EC362C15</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>6JQLCT6DRB</key>
+				<array>
+					<string>com.radiosilenceapp.client.NetworkExtension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Radio Silence ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Radio Silence - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.radio-silence.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>F55C4BB4-7E04-568E-9604-F417F9728A90</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

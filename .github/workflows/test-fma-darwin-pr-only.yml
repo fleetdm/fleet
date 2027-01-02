@@ -7,6 +7,7 @@ on:
       - ee/maintained-apps/inputs/**
       - ee/maintained-apps/outputs/**
       - cmd/maintained-apps/validate/**
+      - docs/solutions/fleet-maintained-apps/**
       - .github/workflows/test-fma-darwin-pr-only.yml
       - .github/workflows/test-fma-darwin-validate.yml
       - .github/scripts/partition-fma-apps.sh

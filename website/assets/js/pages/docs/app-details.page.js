@@ -68,6 +68,14 @@ parasails.registerPage('app-details', {
   //  ║║║║ ║ ║╣ ╠╦╝╠═╣║   ║ ║║ ║║║║╚═╗
   //  ╩╝╚╝ ╩ ╚═╝╩╚═╩ ╩╚═╝ ╩ ╩╚═╝╝╚╝╚═╝
   methods: {
-    //…
+    clickDownloadSystemExtensionProfile: function() {
+      let profile = this.thisApp.systemExtensionProfile;
+      let profileUrl = URL.createObjectURL(new Blob([profile.contents], { type: 'application/x-apple-aspen-config' }));
+      let downloadLink = document.createElement('a');
+      downloadLink.href = profileUrl;
+      downloadLink.download = profile.filename;
+      downloadLink.click();
+      URL.revokeObjectURL(profileUrl);
+    },
   }
 });

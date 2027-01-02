@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>TC292Y5427</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>TC292Y5427</key>
+				<array>
+					<string>com.expressvpn.vpn.splittunnel</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>ExpressVPN system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.expressvpn.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>AA6C72EF-CD94-5B9F-85E6-0DE9A211B8F0</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>TC292Y5427</key>
+				<array>
+					<string>com.expressvpn.vpn.splittunnel</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that ExpressVPN ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>ExpressVPN - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.expressvpn.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>8B4EC399-0A5B-5A71-B316-C1FC276ECD68</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

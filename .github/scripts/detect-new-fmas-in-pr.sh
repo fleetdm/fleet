@@ -4,6 +4,7 @@
 # This script compares the PR branch with the base branch to find:
 # 1. New apps added to apps.json
 # 2. Apps with changed manifest files
+# 3. macOS apps with changed system extension profiles
 #
 # This script always exits successfully (0) when no changes are detected.
 # It only exits with error (1) for critical failures like missing jq.
@@ -70,6 +71,9 @@ extract_slugs_from_changed_manifests() {
             platform="${BASH_REMATCH[2]}"
             slug="${app_name}/${platform}"
             slugs+=("$slug")
+        # The macOS validator compares these profiles with the installed app.
+        elif [[ "$file" =~ ^docs/solutions/fleet-maintained-apps/(.+)-system-extensions\.mobileconfig$ ]]; then
+            slugs+=("${BASH_REMATCH[1]}/darwin")
         fi
     done <<< "$changed_files"
     
@@ -100,8 +104,9 @@ fi
 
 # Get changed files, handling errors gracefully
 CHANGED_FILES=""
-if git diff --name-only "$MERGE_BASE" HEAD -- "ee/maintained-apps/outputs/" &>/dev/null; then
-    CHANGED_FILES=$(git diff --name-only "$MERGE_BASE" HEAD -- "ee/maintained-apps/outputs/" 2>/dev/null || echo "")
+CHANGED_PATHS=("ee/maintained-apps/outputs/" "docs/solutions/fleet-maintained-apps/")
+if git diff --name-only "$MERGE_BASE" HEAD -- "${CHANGED_PATHS[@]}" &>/dev/null; then
+    CHANGED_FILES=$(git diff --name-only "$MERGE_BASE" HEAD -- "${CHANGED_PATHS[@]}" 2>/dev/null || echo "")
 else
     echo "Warning: Could not get changed files, assuming no changes"
     CHANGED_FILES=""

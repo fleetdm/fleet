@@ -1413,6 +1413,22 @@ module.exports = {
         // Read the same file as text. This is so we can determine the line number of apps to use in the edit page link.
         let appsJsonDataAsAString = await sails.helpers.fs.read(path.join(topLvlRepoPath, '/ee/maintained-apps/outputs/apps.json'));
         let linesInAppsJsonFile = appsJsonDataAsAString.split('\n');
+        // Get the configuration profiles that allow the system extensions some macOS apps ship.
+        let RELATIVE_PATH_TO_SYSTEM_EXTENSION_PROFILES = 'docs/solutions/fleet-maintained-apps';
+        let SYSTEM_EXTENSION_PROFILE_SUFFIX = '-system-extensions.mobileconfig';
+        let systemExtensionProfilePaths = await sails.helpers.fs.ls.with({
+          dir: path.join(topLvlRepoPath, RELATIVE_PATH_TO_SYSTEM_EXTENSION_PROFILES),
+          depth: 1,
+          includeDirs: false,
+          includeSymlinks: false,
+        });
+        let systemExtensionProfileFilenames = systemExtensionProfilePaths.map((profilePath)=>path.basename(profilePath)).filter((filename)=>filename.endsWith('.mobileconfig'));
+        for(let filename of systemExtensionProfileFilenames) {
+          let slugForThisProfile = filename.replace(SYSTEM_EXTENSION_PROFILE_SUFFIX, '/darwin');
+          if(!_.find(appsJsonData.apps, {slug: slugForThisProfile})) {
+            throw new Error(`Could not build software catalog configuration. A configuration profile (${RELATIVE_PATH_TO_SYSTEM_EXTENSION_PROFILES}/${filename}) does not match a macOS app in ee/maintained-apps/outputs/apps.json. To resolve, name the file "<app>${SYSTEM_EXTENSION_PROFILE_SUFFIX}", where "<app>" is the part of the app's slug before "/darwin", or delete the file if the app was removed.`);
+          }
+        }
         // Then for each item in the json, build a configuration object to add to the sails.builtStaticContent.appLibrary array.
         await sails.helpers.flow.simultaneouslyForEach(appsJsonData.apps, async(app)=>{
           // Validate that all FMA have the expected values.
@@ -1513,6 +1529,15 @@ module.exports = {
           // Note: we esacape the uninstall script to prevent issues when storing these values in the website's JSON configuration.
           appInformation.uninstallScript = scriptToUninstallThisApp;
           appInformation.version = latestVersionOfThisApp.version.split(',')[0];
+
+          // If this app ships a system extension, add the configuration profile that allows it.
+          let expectedSystemExtensionProfileFilename = app.slug.replace(/\/darwin$/, SYSTEM_EXTENSION_PROFILE_SUFFIX);
+          if(systemExtensionProfileFilenames.includes(expectedSystemExtensionProfileFilename)) {
+            appInformation.systemExtensionProfile = {
+              filename: expectedSystemExtensionProfileFilename,
+              contents: await sails.helpers.fs.read(path.join(topLvlRepoPath, RELATIVE_PATH_TO_SYSTEM_EXTENSION_PROFILES, expectedSystemExtensionProfileFilename)),
+            };
+          }
           appLibrary.push(appInformation);
         });
         builtStaticContent.appLibrary = appLibrary;

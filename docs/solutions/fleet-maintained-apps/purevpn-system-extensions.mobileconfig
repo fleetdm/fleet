@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>4H849Z7V2K</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>4H849Z7V2K</key>
+				<array>
+					<string>com.purevpn.app.mac.wireguard-packet-tunnel</string>
+					<string>com.purevpn.mac.packet-tunnel</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>PureVPN system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.purevpn.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>824E08EC-DD3E-574E-AC6A-F2C098A972E8</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>4H849Z7V2K</key>
+				<array>
+					<string>com.purevpn.app.mac.wireguard-packet-tunnel</string>
+					<string>com.purevpn.mac.packet-tunnel</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that PureVPN ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>PureVPN - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.purevpn.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>328747A2-DAA6-5D1F-84B7-FAB0A23B8D3C</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

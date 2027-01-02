@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>MJMRT6WJ8S</key>
+				<array>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>MJMRT6WJ8S</key>
+				<array>
+					<string>com.vpntracker.365mac.SysExt</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>VPN Tracker 365 system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.vpn-tracker-365.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>D720C30E-9A88-504C-B187-EF3B0B47750D</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>MJMRT6WJ8S</key>
+				<array>
+					<string>com.vpntracker.365mac.SysExt</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that VPN Tracker 365 ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>VPN Tracker 365 - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.vpn-tracker-365.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>1B483066-C5DB-5941-AD11-9A4399496C33</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

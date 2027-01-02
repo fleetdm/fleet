@@ -34,6 +34,8 @@
 
 8. If the app passes automated tests, it is approved and merged. The EM reviews the PR within 3 business days. The app should appear shortly in the Fleet-maintained apps section when adding new software to Fleet. The app icon will not appear in Fleet until the following release.
 
+If the app ships a system extension, the macOS validator fails until its configuration profile is in [`docs/solutions/fleet-maintained-apps`](../../docs/solutions/fleet-maintained-apps/README.md). Copy the profile from the job log. The app's page on fleetdm.com then offers it as a download.
+
 ### macOS input file schema
 
 | Name                    | Type | Description                                                                                                                                                                                                                                   |

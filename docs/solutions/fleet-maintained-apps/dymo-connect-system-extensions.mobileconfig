@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>N3S6676K3E</key>
+				<array>
+					<string>DriverExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>N3S6676K3E</key>
+				<array>
+					<string>com.dymo.dymo-connect.usb</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Dymo Connect system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.dymo-connect.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>E2557805-849E-5186-890B-3D4EBE9FAD8E</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>N3S6676K3E</key>
+				<array>
+					<string>com.dymo.dymo-connect.usb</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Dymo Connect ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Dymo Connect - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.dymo-connect.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>3177F783-175B-56FF-929B-CEF93E560381</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
