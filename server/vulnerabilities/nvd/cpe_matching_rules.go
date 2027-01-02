@@ -251,8 +251,9 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return cpeMeta.Vendor == "cline" && cpeMeta.Product == "cline"
 			},
 		},
-		// These vulnerabilities in the MongoDB client incorrectly match
-		// the VS Code extension.
+		// These MongoDB server vulnerabilities incorrectly match the VS Code
+		// extension. expandCPEAliases also tries target_sw=visual_studio for
+		// VS Code extensions, so both values have to be ignored.
 		CPEMatchingRule{
 			CVEs: map[string]struct{}{
 				"CVE-2012-6619": {},
@@ -260,9 +261,11 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				"CVE-2013-2132": {},
 				"CVE-2015-1609": {},
 				"CVE-2016-6494": {},
+				"CVE-2026-9753": {},
 			},
 			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
-				return cpeMeta.TargetSW == "visual_studio_code"
+				return cpeMeta.Vendor == "mongodb" && cpeMeta.Product == "mongodb" &&
+					(cpeMeta.TargetSW == "visual_studio_code" || cpeMeta.TargetSW == "visual_studio")
 			},
 		},
 		// When we're inventorying the Steam launcher for Dota, version recorded is 1.0,

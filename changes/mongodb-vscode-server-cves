@@ -1,0 +1,1 @@
+- Fixed MongoDB server CVEs (such as CVE-2012-6619 and CVE-2026-9753) being reported for the MongoDB for VS Code extension.
