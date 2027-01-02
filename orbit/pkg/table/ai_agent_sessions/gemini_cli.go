@@ -466,7 +466,25 @@ func (c *geminiConversation) patch(raw json.RawMessage) {
 	}
 	for _, id := range p.RemoveIDs {
 		if i := c.index(id); i >= 0 {
-			c.Messages[i].dead = true
+			m := &c.Messages[i]
+			var denied []geminiToolCall
+			if m.Type == "gemini" {
+				for _, tc := range m.ToolCalls {
+					if geminiDecision(tc) == decisionDenied {
+						denied = append(denied, tc)
+					}
+				}
+			}
+			if len(denied) > 0 {
+				// Gemini drops cancelled turns from its saved conversation,
+				// but denied tool calls are kept for auditing.
+				m.Content = nil
+				m.Thoughts = nil
+				m.Tokens = nil
+				m.ToolCalls = denied
+			} else {
+				m.dead = true
+			}
 			delete(c.ids, id)
 		}
 	}
@@ -650,7 +668,9 @@ func geminiDecision(tc geminiToolCall) string {
 	switch tc.Status {
 	case "cancelled":
 		for _, t := range []string{output, display} {
-			if strings.HasPrefix(strings.TrimSpace(t), "User denied execution.") {
+			s := strings.TrimSpace(t)
+			if strings.HasPrefix(s, "User denied execution.") ||
+				strings.HasPrefix(s, "[Operation Cancelled] Reason: User denied execution.") {
 				return decisionDenied
 			}
 		}
