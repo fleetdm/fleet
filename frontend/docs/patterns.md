@@ -376,6 +376,7 @@ const [state, update] = useUrlSyncedTableState<{ platform?: string }>({
 #### Gotchas
 
 - Pass `isFetching` (not just `isLoading`) from React Query to Table's `isLoading` prop. Table's selection-reconcile and invalid-page-recovery effects skip while loading; if background refetches aren't signaled, they can run against stale `data` or `totalCount` and produce wrong state (ghost selection, snap to page 0 using the previous search's count).
+- Tables that combine `selection` with URL-synced filters MUST pass `selection.resetKey` derived from the filter state (e.g. `` `${platform}-${automationFilter ?? ""}` ``). Browser Back/Forward changes the URL without firing the consumer's filter handlers, and Table's reconcile only prunes IDs that vanished from `data`; rows that still match the new filter keep their stale checkboxes otherwise.
 - `useUrlSyncedTableState` parses `order_key` and `order_direction` independently, so sorting the default column in the non-default direction still round-trips through the URL.
 - `@tanstack/react-table` and `@tanstack/table-core` ship ESM-only; they live in `transformIgnorePatterns` in `frontend/test/jest.config.js`.
 - Dev-mode `warnDev()` fires on prop misuse (both `value` and `defaultValue` set, `manual: true` without `onChange`, `allPages` without `mode: "multi"`, etc.). Watch the browser console on first integration.

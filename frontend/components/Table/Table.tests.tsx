@@ -474,6 +474,90 @@ describe("Table", () => {
       await user.click(screen.getByText("new-search"));
       expect(onSelectionChange).toHaveBeenLastCalledWith({});
     });
+
+    it("clears selection when selection.resetKey changes (e.g. URL-driven filter change)", async () => {
+      // Regression: filter changes via browser Back/Forward don't fire the
+      // consumer's handler. Reconcile only prunes vanished IDs, so rows that
+      // still match the new filter keep their stale checkboxes. The resetKey
+      // prop lets the consumer signal "treat the selection as invalidated"
+      // on URL-driven changes.
+      const onSelectionChange = jest.fn();
+      const Wrapper = () => {
+        const [key, setKey] = React.useState("darwin-");
+        const [sel, setSel] = React.useState<Record<string, true>>({
+          "1": true,
+          "2": true,
+        });
+        return (
+          <>
+            <button type="button" onClick={() => setKey("windows-")}>
+              change-key
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              selection={{
+                mode: "multi",
+                value: sel,
+                onChange: (next) => {
+                  setSel(next);
+                  onSelectionChange(next);
+                },
+                resetKey: key,
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("change-key"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith({});
+    });
+
+    it("does NOT clear selection on mount or stable-key re-render (StrictMode safe)", async () => {
+      // Regression: a boolean first-mount ref gets flipped to false after the
+      // first effect run; React 18 StrictMode's setup-cleanup-setup replay
+      // then sees the flag as false and proceeds to clear a valid initial
+      // selection. Prev-key ref pattern survives replay (prev === current on
+      // replay, early return). Wrapping in StrictMode here is load-bearing:
+      // without it the test passes even with the original buggy flag because
+      // the effect's deps never change on re-renders.
+      const onSelectionChange = jest.fn();
+      const Inner = () => {
+        const [, forceRender] = React.useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => forceRender((n) => n + 1)}>
+              re-render
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              selection={{
+                mode: "multi",
+                value: { "1": true },
+                onChange: onSelectionChange,
+                resetKey: "stable-key",
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(
+        <React.StrictMode>
+          <Inner />
+        </React.StrictMode>
+      );
+      await user.click(screen.getByText("re-render"));
+      await user.click(screen.getByText("re-render"));
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("search", () => {

@@ -307,6 +307,26 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, effectiveSearch, effectivePage.pageIndex]);
 
+  // Clear selection when the consumer-supplied resetKey changes. Consumers
+  // derive this from URL-synced filter state (e.g. `${platform}-${auto ?? ""}`)
+  // so browser Back/Forward + any filter change that doesn't fire a handler
+  // still drops stale checkboxes. Reconcile alone can't catch this: rows that
+  // still match the new filter keep their IDs, so there's nothing to prune.
+  // Prev-ref (not boolean) so React 18 StrictMode's setup-cleanup-setup
+  // replay doesn't wipe a valid initial selection on mount.
+  const prevResetKeyRef = useRef(selection?.resetKey);
+  useEffect(() => {
+    if (prevResetKeyRef.current === selection?.resetKey) return;
+    prevResetKeyRef.current = selection?.resetKey;
+    if (selection?.allPages?.isSelected) {
+      selection.allPages.onToggle(false);
+    }
+    if (Object.keys(effectiveSelection as Record<string, unknown>).length) {
+      handleSelectionChange({});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection?.resetKey]);
+
   useEffect(() => {
     warnDev(
       sort?.value !== undefined && sort?.defaultValue !== undefined,

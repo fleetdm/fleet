@@ -68,6 +68,10 @@ interface IPoliciesTableProps {
   // Selection state (owned by the page so delete handler can read it):
   selection: RowSelectionState;
   onSelectionChange: (next: RowSelectionState) => void;
+  /** Forwarded to Table's `selection.resetKey`. Derive from the page's
+   *  URL-synced filter state so browser Back/Forward on a filter change
+   *  drops stale checkboxes. */
+  selectionResetKey?: string;
 }
 
 const PoliciesTable = ({
@@ -97,6 +101,7 @@ const PoliciesTable = ({
   additionalHeaderControls,
   selection,
   onSelectionChange,
+  selectionResetKey,
 }: IPoliciesTableProps): JSX.Element => {
   const { config } = useContext(AppContext);
 
@@ -283,6 +288,7 @@ const PoliciesTable = ({
                   onClick: (rows) =>
                     onDeletePoliciesClick(rows.map((r) => r.id)),
                 },
+                resetKey: selectionResetKey,
               }
             : undefined
         }

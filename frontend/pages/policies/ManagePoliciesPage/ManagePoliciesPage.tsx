@@ -487,6 +487,24 @@ const ManagePolicyPage = ({
     setTableSelection({});
   }, [teamIdForApi]);
 
+  // Belt + suspenders over Table's `selection.resetKey`: when counts are
+  // loading, `selectionEnabled` falls to false and PoliciesTable omits the
+  // selection prop entirely, so Table's resetKey effect can't run during
+  // that window. An error then unmounts Table completely. If the user hits
+  // Back from an errored filter change, the page-level `tableSelection`
+  // state would otherwise survive both the loading gap and the unmount.
+  // Prev-ref not boolean so StrictMode replay doesn't wipe a valid initial
+  // selection on mount.
+  const prevFilterKeyRef = useRef(
+    `${targetedPlatformParam ?? ""}-${automationFilter ?? ""}`
+  );
+  useEffect(() => {
+    const nextKey = `${targetedPlatformParam ?? ""}-${automationFilter ?? ""}`;
+    if (prevFilterKeyRef.current === nextKey) return;
+    prevFilterKeyRef.current = nextKey;
+    setTableSelection({});
+  }, [targetedPlatformParam, automationFilter]);
+
   const onTeamChange = useCallback(
     (teamId: number) => {
       setSelectedPolicyIds([]);
@@ -573,10 +591,6 @@ const ManagePolicyPage = ({
   };
 
   const onTablePlatformChange = (next: string) => {
-    // Table's reconcile effect skips while isLoading is true; a filter change
-    // that completes the list before the count leaves ghost selection in
-    // place. Clear here so Delete can't fire against a stale set.
-    setTableSelection({});
     router?.push(
       getNextLocationPath({
         pathPrefix: PATHS.MANAGE_POLICIES,
@@ -617,9 +631,6 @@ const ManagePolicyPage = ({
   const onChangeAutomationFilter = (val: SingleValue<CustomOptionType>) => {
     const automationType = val?.value;
 
-    // See onTablePlatformChange: filter changes bypass Table's reconcile,
-    // so clear selection explicitly.
-    setTableSelection({});
     const locationPath = getNextLocationPath({
       pathPrefix: PATHS.MANAGE_POLICIES,
       queryParams: {
@@ -880,6 +891,9 @@ const ManagePolicyPage = ({
           }
           selection={tableSelection}
           onSelectionChange={setTableSelection}
+          selectionResetKey={`${targetedPlatformParam ?? ""}-${
+            automationFilter ?? ""
+          }`}
         />
       );
     }
@@ -927,6 +941,9 @@ const ManagePolicyPage = ({
           }
           selection={tableSelection}
           onSelectionChange={setTableSelection}
+          selectionResetKey={`${targetedPlatformParam ?? ""}-${
+            automationFilter ?? ""
+          }`}
         />
       </div>
     );
