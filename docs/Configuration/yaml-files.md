@@ -1122,6 +1122,39 @@ A `path:`/`paths:` file can define more than one app, so related apps can be gro
 
 Currently, managing users is only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api). Ticket destinations (Jira and Zendesk) for "All fleets" are managed in [`integrations`](#integrations). For specific fleets or "Unassigned" hosts, use the API.
 
+### ai_provider
+
+Set `org_settings.ai_provider` to generate configuration profiles and autofill policies with your own Anthropic or OpenAI account. In the Fleet UI, choose **Settings > Organization settings > AI and MCP > AI models > Custom**. Leave **Bedrock base URL** blank to contact Anthropic or OpenAI directly.
+
+To use Amazon Bedrock, set the regional HTTPS origin without a path. Supply a Bedrock API key for that destination and choose IDs for the selected API. For example, the following settings use Claude through Bedrock Runtime in `us-east-1`.
+
+```yaml
+org_settings:
+  ai_provider:
+    provider: anthropic
+    base_url: https://bedrock-runtime.us-east-1.amazonaws.com
+    api_key: $BEDROCK_API_KEY
+    low_model: us.anthropic.claude-haiku-4-5-20251001-v1:0
+    high_model: us.anthropic.claude-sonnet-5-5
+```
+
+Supply the key through your GitOps secret environment on every run. Fleet encrypts the key and masks it on reads. Changing the provider or URL requires a new key. For a direct Anthropic or OpenAI connection, `fleetctl generate-gitops` exports `base_url: ""`. Omitting `ai_provider` in GitOps restores Fleet's native AI.
+
+| Regional origin | Provider | Example model ID |
+| --- | --- | --- |
+| `https://bedrock-runtime.us-east-1.amazonaws.com` | `openai` | `us.openai.gpt-5.4` |
+| `https://bedrock-mantle.us-east-1.api.aws` | `anthropic` | `anthropic.claude-haiku-4-5` |
+| `https://bedrock-mantle.us-east-1.api.aws` | `openai` | `openai.gpt-5.4` or `openai.gpt-oss-20b` |
+
+Use a [model](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) that supports Anthropic Messages or OpenAI Responses on the selected endpoint. Enter the full model or inference profile ID, including the `us-gov.` prefix for GovCloud profiles. Fleet doesn't accept ARNs. A geographic or global inference profile can route data across regions.
+
+Fleet sends policy SQL or profile requests to the configured service, and generation incurs inference charges. Claude models that [require adaptive thinking](https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html) can take longer and use additional output tokens.
+
+Saving a change or running a GitOps dry run checks model metadata without generating text. Model access for generation is checked when you use the feature. Fleet requires a completed assistant answer and rejects a token-limited reply even if it contains valid JSON. The key needs [bearer token permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) for the chosen service.
+
+- Runtime uses the regional Bedrock control plane with `bedrock:GetInferenceProfile` for profile IDs or `bedrock:GetFoundationModel` for direct models. Grant `bedrock:InvokeModel` for inference, including the target profile and destination models.
+- Mantle uses `bedrock-mantle:GetModel` for lookups and `bedrock-mantle:CreateInference` for generation.
+
 ### features
 
 The `features` section of the configuration YAML lets you turn on/off Fleet features.

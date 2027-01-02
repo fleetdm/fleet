@@ -228,6 +228,7 @@ describe("AI and MCP settings — AI models", () => {
       server_settings: { ai_features_disabled: false, mcp_disabled: false },
       ai_provider: {
         provider: "anthropic",
+        base_url: "",
         api_key: "sk-ant-test",
         low_model: "claude-haiku-5-5",
         high_model: "claude-sonnet-5-5",
@@ -262,8 +263,42 @@ describe("AI and MCP settings — AI models", () => {
     await user.click(saveButton());
     expect(sentUpdate().ai_provider).toEqual({
       ...savedAnthropic,
+      base_url: "",
       high_model: "claude-opus-5-5",
     });
+  });
+
+  it("requires a fresh key when changing the Bedrock URL on Fleet Free", async () => {
+    const { user } = renderAiAndMcp({
+      tier: "free",
+      aiProvider: savedAnthropic,
+    });
+    const baseUrl = "https://bedrock-runtime.us-east-1.amazonaws.com";
+    fireEvent.change(screen.getByLabelText(/Bedrock base URL/), {
+      target: { value: baseUrl },
+    });
+    const apiKey = screen.getByLabelText("API key");
+    expect(apiKey).toHaveValue("");
+    await user.click(saveButton());
+    expect(updateMock).not.toHaveBeenCalled();
+    await user.type(apiKey, "new-bedrock-key");
+    await user.click(saveButton());
+    expect(sentUpdate().ai_provider).toMatchObject({
+      base_url: baseUrl,
+      api_key: "new-bedrock-key",
+    });
+  });
+
+  it("loads a saved Bedrock URL and clears it on a provider switch", async () => {
+    const baseUrl = "https://bedrock-mantle.us-east-1.api.aws";
+    const { user } = renderAiAndMcp({
+      aiProvider: { ...savedAnthropic, base_url: baseUrl },
+    });
+    expect(screen.getByLabelText(/Bedrock base URL/)).toHaveValue(baseUrl);
+    await user.click(screen.getByText("Anthropic"));
+    await user.click(screen.getByText("OpenAI"));
+    expect(screen.getByLabelText(/Bedrock base URL/)).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
   });
 
   it("empties the key and models and uses OpenAI placeholders when the provider changes", async () => {
@@ -323,6 +358,33 @@ describe("AI and MCP settings — AI models", () => {
       low_model: "",
       high_model: "",
     });
+  });
+
+  it("shows a rejected Bedrock URL inline and in the save toast", async () => {
+    const reason =
+      "Enter the regional HTTPS URL of Amazon Bedrock Runtime or Mantle without a path.";
+    const response = {
+      status: 422,
+      data: {
+        message: "Validation Failed",
+        errors: [{ name: "ai_provider.base_url", reason }],
+      },
+    };
+    updateMock.mockRejectedValueOnce(response);
+    const { user } = renderAiAndMcp({ aiProvider: savedAnthropic });
+    const url = screen.getByLabelText(/Bedrock base URL/);
+    fireEvent.change(url, {
+      target: { value: "http://bedrock-runtime.us-east-1.amazonaws.com" },
+    });
+    await user.type(screen.getByLabelText("API key"), "fresh-key");
+    await user.click(saveButton());
+
+    const message = `Couldn't update AI model settings. ${reason}`;
+    expect(notify.error).toHaveBeenCalledWith(message, { response });
+    await user.click(screen.getByLabelText("High"));
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    await user.clear(url);
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
   });
 
   it("shows the failed save as a toast naming the model", async () => {
@@ -414,6 +476,7 @@ describe("AI and MCP settings — while saving", () => {
 describe("AI and MCP settings — GitOps mode", () => {
   it("is read-only", () => {
     renderAiAndMcp({ gitOpsModeEnabled: true, aiProvider: savedAnthropic });
+    expect(screen.getByLabelText(/Bedrock base URL/)).toBeDisabled();
     expect(screen.getByLabelText(/Generative AI/)).toBeDisabled();
     expect(screen.getByLabelText(/MCP server/)).toBeDisabled();
     expect(screen.getByLabelText("Fleet's native AI")).toBeDisabled();

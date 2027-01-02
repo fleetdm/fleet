@@ -77,7 +77,7 @@ func (s *integrationGitopsTestSuite) SetupSuite() {
 		SCEPStorage: scepStorage,
 		Pool:        redisPool,
 		APNSTopic:   "com.apple.mgmt.External.10ac3ce5-4668-4e58-b69a-b2b5ce667589",
-		AIProviderClient: func(_ llm.Provider, key string) (llm.Client, error) {
+		AIProviderClient: func(_ llm.Provider, key, _ string) (llm.Client, error) {
 			s.aiProvider.checkedKeys = append(s.aiProvider.checkedKeys, key)
 			return s.aiProvider, nil
 		},

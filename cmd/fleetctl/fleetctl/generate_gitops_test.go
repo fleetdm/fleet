@@ -2213,6 +2213,7 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	require.NoError(t, err)
 	appConfig.AIProvider = fleet.AIProviderSettings{
 		Provider: fleet.AIProviderOpenAI,
+		BaseURL:  "https://bedrock-runtime.us-east-1.amazonaws.com",
 		APIKey:   fleet.MaskedPassword,
 		LowModel: "gpt-low", HighModel: "gpt-high",
 	}
@@ -2238,6 +2239,7 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	aiProvider, ok := orgSettings["ai_provider"].(map[string]any)
 	require.True(t, ok, "ai_provider must be emitted under org_settings")
 	assert.Equal(t, "openai", aiProvider["provider"])
+	assert.Equal(t, appConfig.AIProvider.BaseURL, aiProvider["base_url"])
 	assert.Equal(t, "gpt-low", aiProvider["low_model"])
 	assert.Equal(t, "gpt-high", aiProvider["high_model"])
 	key, ok := aiProvider["api_key"].(string)
@@ -2245,6 +2247,18 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	assert.Contains(t, key, "GITOPS_COMMENT", "the key must be a TODO comment, not a value")
 	assert.NotContains(t, key, fleet.MaskedPassword)
 	assert.Contains(t, cmd.Messages.SecretWarnings, SecretWarning{Filename: "default.yml", Key: "ai_provider.api_key"})
+
+	// A direct provider still exposes the empty URL to generate-gitops --key.
+	appConfig.AIProvider.BaseURL = ""
+	orgSettingsRaw, err = cmd.generateOrgSettings()
+	require.NoError(t, err)
+	b, err = yamlMarshalRenamed(map[string]any{"org_settings": orgSettingsRaw})
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, yaml.Unmarshal(b, &doc))
+	value, ok := getValueAtKey(doc, "org_settings.ai_provider.base_url")
+	require.True(t, ok)
+	assert.Equal(t, appConfig.AIProvider.BaseURL, value)
 
 	// Fleet's AI isn't written out: omitting ai_provider is what selects it.
 	appConfig.AIProvider = fleet.AIProviderSettings{}

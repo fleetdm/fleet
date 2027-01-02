@@ -1064,6 +1064,7 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 		aiT := reflect.TypeFor[fleet.AIProviderSettings]()
 		orgSettings[jsonFieldName(t, "AIProvider")] = map[string]any{
 			jsonFieldName(aiT, "Provider"):  aiProvider.Provider,
+			jsonFieldName(aiT, "BaseURL"):   aiProvider.BaseURL,
 			jsonFieldName(aiT, "APIKey"):    cmd.AddComment("default.yml", "TODO: Add your AI provider API key here"),
 			jsonFieldName(aiT, "LowModel"):  aiProvider.LowModel,
 			jsonFieldName(aiT, "HighModel"): aiProvider.HighModel,

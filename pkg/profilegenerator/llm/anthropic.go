@@ -21,6 +21,7 @@ type anthropicClient struct {
 	apiKey     string
 	baseURL    string
 	httpClient *http.Client
+	bedrock    bool
 }
 
 // anthropicModelInfos caches what each model supports, for the life of the process, so a model that doesn't support
@@ -189,6 +190,8 @@ type anthropicThinking struct {
 }
 
 type anthropicResponse struct {
+	Type    string `json:"type"`
+	Role    string `json:"role"`
 	Content []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -255,10 +258,10 @@ func (c *anthropicClient) buildRequest(req Request, info *anthropicModelInfo) (a
 	return body, headers
 }
 
-// Without the model's capabilities, these go by model name: Claude Haiku 4.5 doesn't accept effort.
+// Without capability metadata, omit effort on Haiku 4.5 and Sonnet 4.5, including dated model IDs.
 func anthropicSupportsEffort(model, effort string, info *anthropicModelInfo) bool {
 	if info == nil || info.Capabilities == nil {
-		return !strings.HasPrefix(model, "claude-haiku-4-5")
+		return !strings.HasPrefix(model, "claude-haiku-4-5") && !strings.HasPrefix(model, "claude-sonnet-4-5")
 	}
 	levels := info.Capabilities.Effort
 	switch effort {
@@ -272,15 +275,19 @@ func anthropicSupportsEffort(model, effort string, info *anthropicModelInfo) boo
 	return false
 }
 
-// anthropicThinkingOff is how to turn thinking off for the model, or empty when there's nothing to turn off. Claude
-// Sonnet 5.5 rejects "disabled" and turns thinking off with "between_tools", and Claude Haiku 4.5 only thinks when
-// asked to.
+// anthropicThinkingOff returns the lowest supported thinking mode, or empty to use the model's default.
 func anthropicThinkingOff(model string, info *anthropicModelInfo) string {
 	if info == nil || info.Capabilities == nil {
-		switch {
-		case model == "claude-sonnet-5-5":
+		if strings.HasPrefix(model, "claude-haiku-4-5") {
+			return "" // Haiku 4.5 only thinks when asked to.
+		}
+		switch model {
+		case "claude-sonnet-5-5":
 			return "between_tools"
-		case strings.HasPrefix(model, "claude-haiku-4-5"):
+		case "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6",
+			"claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+			"claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2":
+			// These models require adaptive thinking and reject "disabled".
 			return ""
 		}
 		return "disabled"
@@ -311,19 +318,31 @@ func (c *anthropicClient) prompt(ctx context.Context, req Request, body anthropi
 	if answer.StopReason == "refusal" {
 		return nil, &Error{Category: CategoryRefused, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
-	// With thinking on, the first block can be a thinking block rather than the answer.
+	usage := Usage{
+		InputTokens:      answer.Usage.InputTokens,
+		OutputTokens:     answer.Usage.OutputTokens,
+		CacheReadTokens:  answer.Usage.CacheReadInputTokens,
+		CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
+	}
+	if c.bedrock && (answer.Type != "message" || answer.Role != "assistant" ||
+		(answer.StopReason != "end_turn" && answer.StopReason != "stop_sequence")) {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	}
+	// Bedrock may split a single answer across text blocks interspersed with thinking.
+	var text strings.Builder
 	for _, block := range answer.Content {
 		if block.Type != "text" {
 			continue
 		}
-		return answerFrom(req, block.Text, Usage{
-			InputTokens:      answer.Usage.InputTokens,
-			OutputTokens:     answer.Usage.OutputTokens,
-			CacheReadTokens:  answer.Usage.CacheReadInputTokens,
-			CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
-		}, resp.statusCode)
+		if !c.bedrock {
+			return answerFrom(req, block.Text, usage, resp.statusCode)
+		}
+		text.WriteString(block.Text)
 	}
-	return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	if text.Len() == 0 {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	}
+	return answerFrom(req, text.String(), usage, resp.statusCode)
 }
 
 type anthropicErrorBody struct {

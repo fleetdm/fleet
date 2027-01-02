@@ -20,6 +20,7 @@ type openAIClient struct {
 	apiKey     string
 	baseURL    string
 	httpClient *http.Client
+	bedrock    bool
 }
 
 // OpenAI's model records don't say which models generate text, so models from families that can't are recognized by
@@ -170,7 +171,9 @@ type openAIResponse struct {
 }
 
 type openAIOutputItem struct {
-	Type string `json:"type"`
+	Type   string `json:"type"`
+	Role   string `json:"role"`
+	Status string `json:"status"`
 	// Phase is "commentary" for an interim message and "final_answer" for the answer, on models that send it.
 	Phase   string `json:"phase"`
 	Content []struct {
@@ -210,12 +213,22 @@ func (c *openAIClient) Prompt(ctx context.Context, req Request) (*Response, erro
 // promptWithSupportedSettings drops a reasoning, caching, or service tier setting the model rejects, and remembers that,
 // so the request still gets an answer and later requests don't fail first.
 func (c *openAIClient) promptWithSupportedSettings(ctx context.Context, req Request) (*Response, error) {
+	cacheKey := req.Model
+	if c.bedrock {
+		cacheKey = c.baseURL + "/" + req.Model
+	}
 	for {
 		var limits openAIModelLimits
-		if cached, ok := openAIModelSupport.Load(req.Model); ok {
+		if cached, ok := openAIModelSupport.Load(cacheKey); ok {
 			limits = cached.(openAIModelLimits)
 		}
+		if c.bedrock {
+			limits.noServiceTier, limits.noExplicitCache = true, true
+		}
 		body := c.buildRequest(req, limits)
+		if c.bedrock {
+			body.PromptCacheKey = ""
+		}
 		resp, err := c.prompt(ctx, req, body)
 		rejected, ok := errors.AsType[*openAISettingRejected](err)
 		if !ok {
@@ -241,7 +254,7 @@ func (c *openAIClient) promptWithSupportedSettings(ctx context.Context, req Requ
 		default:
 			learned.noReasoning = true
 		}
-		rememberModelLimits(req.Model, learned)
+		rememberModelLimits(cacheKey, learned)
 	}
 }
 
@@ -297,6 +310,14 @@ func (c *openAIClient) buildRequest(req Request, limits openAIModelLimits) openA
 			}
 		}
 		body.Instructions, body.Input = strings.Join(instructions, "\n\n"), promptText(req)
+		// Mantle's GPT OSS route accepts but ignores top-level instructions.
+		if c.bedrock && strings.HasPrefix(req.Model, "openai.gpt-oss-") && body.Instructions != "" {
+			body.Input = []openAIMessage{
+				{Type: "message", Role: "developer", Content: []openAIInputText{{Type: "input_text", Text: body.Instructions}}},
+				{Type: "message", Role: "user", Content: []openAIInputText{{Type: "input_text", Text: promptText(req)}}},
+			}
+			body.Instructions = ""
+		}
 	}
 	// Models before GPT-5.6 only reuse a cached prefix for requests that share a key.
 	if req.CachedSystemPrompt != "" {
@@ -357,9 +378,15 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 	if answer.IncompleteDetails != nil && answer.IncompleteDetails.Reason == "content_filter" {
 		return nil, &Error{Category: CategoryRefused, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
+	if c.bedrock && answer.Status != "completed" {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+	}
 	// The answer's text can come in more than one part.
 	var text strings.Builder
 	if message := answerMessage(answer.Output); message != nil {
+		if c.bedrock && (message.Role != "assistant" || message.Status != "completed") {
+			return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
+		}
 		for _, content := range message.Content {
 			switch content.Type {
 			case "refusal":
@@ -368,6 +395,9 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 				text.WriteString(content.Text)
 			}
 		}
+	}
+	if c.bedrock && text.Len() == 0 {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
 	response, err := answerFrom(req, text.String(), Usage{
 		InputTokens:      answer.Usage.InputTokens,

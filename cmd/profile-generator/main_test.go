@@ -284,6 +284,21 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
+func TestEvalRequiresProviderKey(t *testing.T) {
+	for key, args := range map[string][]string{
+		"ANTHROPIC_API_KEY": {"eval"},
+		"OPENAI_API_KEY":    {"eval", "--provider", "openai", "--low", "small", "--high", "big"},
+	} {
+		t.Run(key, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(t.Context(), args, strings.NewReader(""), &stdout, &stderr, func(string) string { return "" }, nil)
+			assert.Equal(t, 2, code)
+			assert.Empty(t, stdout.String())
+			assert.Contains(t, stderr.String(), key+" is not set")
+		})
+	}
+}
+
 func TestEval(t *testing.T) {
 	getenv := func(string) string { return "test-key" }
 	evaluate := func(client *fakeClient, args ...string) (int, string) {

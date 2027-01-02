@@ -36,15 +36,17 @@ func (c *fakeClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, 
 
 var settings = fleet.AIProviderSettings{
 	Provider: fleet.AIProviderOpenAI,
+	BaseURL:  "https://bedrock-runtime.us-east-1.amazonaws.com",
 	LowModel: "low-model", HighModel: "high-model",
 }
 
 func newGenerator(t *testing.T, answer any) (fleet.AIProfileGenerator, *fakeClient) {
 	t.Helper()
 	client := &fakeClient{answer: answer}
-	generator, err := New(func(provider llm.Provider, key string) (llm.Client, error) {
+	generator, err := New(func(provider llm.Provider, key, baseURL string) (llm.Client, error) {
 		assert.Equal(t, llm.ProviderOpenAI, provider)
 		assert.Equal(t, "test-key", key)
+		assert.Equal(t, settings.BaseURL, baseURL)
 		return client, nil
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))(settings, "test-key")
 	require.NoError(t, err)
@@ -110,7 +112,7 @@ func TestInterpretPolicy(t *testing.T) {
 }
 
 func TestNewClientFailure(t *testing.T) {
-	_, err := New(func(llm.Provider, string) (llm.Client, error) {
+	_, err := New(func(llm.Provider, string, string) (llm.Client, error) {
 		return nil, errors.New("no client")
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))(settings, "test-key")
 	require.ErrorContains(t, err, "no client")
