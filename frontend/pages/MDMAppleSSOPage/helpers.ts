@@ -1,34 +1,39 @@
-// The Windows sign-in screen's web view has no back button or address bar, so the callback page needs the start URL to
-// offer a fresh sign-in. sessionStorage lasts as long as the view and survives the round trip to the IdP.
-const SIGN_IN_SCREEN_START_KEY = "fleet_sign_in_screen_start";
+// The callback page needs the start URL to offer a fresh sign-in: the Windows sign-in screen's web view has no back button
+// or address bar, and fleetd can take up to a day to reopen the page in a browser. sessionStorage lasts as long as the view
+// or tab and survives the round trip to the IdP.
+const SIGN_IN_START_KEY = "fleet_sign_in_start";
 
 // Storage that's full or turned off throws. The sign-in goes on without it; the callback page then shows its usual error.
 // The error the screen opened with is dropped: a retry checks the IdP again.
-export const rememberSignInScreenStart = (url: string) => {
+export const rememberSignInStart = (url: string) => {
   try {
     const start = new URL(url);
     start.searchParams.delete("sign_in_error");
-    sessionStorage.setItem(SIGN_IN_SCREEN_START_KEY, start.toString());
+    sessionStorage.setItem(SIGN_IN_START_KEY, start.toString());
   } catch {
     // ignored, see above
   }
 };
 
-export const forgetSignInScreenStart = () => {
+export const forgetSignInStart = () => {
   try {
-    sessionStorage.removeItem(SIGN_IN_SCREEN_START_KEY);
+    sessionStorage.removeItem(SIGN_IN_START_KEY);
   } catch {
     // ignored, see above
   }
 };
 
-export const getSignInScreenStart = (): string | null => {
+export const getSignInStart = (): string | null => {
   try {
-    return sessionStorage.getItem(SIGN_IN_SCREEN_START_KEY);
+    return sessionStorage.getItem(SIGN_IN_START_KEY);
   } catch {
     return null;
   }
 };
+
+/** Only Windows zero-touch's sign-in screen has a sign-in token. The page fleetd opens in a browser on Windows and Linux doesn't. */
+export const isSignInScreenStart = (url: string): boolean =>
+  !!new URL(url).searchParams.get("sign_in_token");
 
 /** Why the server couldn't start the IdP sign-in: fleetd gets the same values in its config. */
 export type SignInStartError = "idp_not_configured" | "idp_unavailable";

@@ -13,10 +13,10 @@ import { IMdmSSOResponse } from "interfaces/mdm";
 import mdmAPI, { IMDMSSOParams } from "services/entities/mdm";
 
 import {
-  forgetSignInScreenStart,
+  forgetSignInStart,
   getSignInStartErrorMessage,
   getSignInStartErrorReason,
-  rememberSignInScreenStart,
+  rememberSignInStart,
 } from "./helpers";
 
 const baseClass = "mdm-apple-sso-page";
@@ -63,17 +63,10 @@ const DEPSSOLoginPage = ({
     }
   );
 
-  // Only the Windows sign-in screen's link carries a sign-in token. Any other start page in this tab is a different sign-in,
-  // whose callback mustn't offer to go back to that screen.
-  const isSignInScreen =
-    initiator === "setup_experience" && !!query.sign_in_token;
-  if (isSignInScreen) {
-    rememberSignInScreenStart(window.location.href);
-  } else {
-    forgetSignInScreenStart();
-  }
-
   if (initiator === "setup_experience") {
+    rememberSignInStart(window.location.href);
+    // The page fleetd opens in a browser on Windows and Linux has no sign-in token.
+    const isSignInScreen = !!query.sign_in_token;
     // Before the first attempt, the reason Fleet put in the link applies.
     const signInErrorReason = error
       ? getSignInStartErrorReason(error)
@@ -116,6 +109,9 @@ const DEPSSOLoginPage = ({
       </AuthenticationFormWrapper>
     );
   }
+
+  // This is a different sign-in, whose callback mustn't offer to go back to an earlier start page.
+  forgetSignInStart();
 
   return <div className={baseClass}>{error ? <SSOError /> : <Spinner />}</div>;
 };

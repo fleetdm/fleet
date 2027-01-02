@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -299,4 +300,16 @@ func TestGetUserXAuthority(t *testing.T) {
 		_, err := getUserXAuthority(procRoot, strconv.Itoa(os.Getuid()+1), ":0")
 		require.Error(t, err)
 	})
+}
+
+func TestStart(t *testing.T) {
+	require.Error(t, start(exec.Command("/nonexistent/browser"), 0))
+
+	require.NoError(t, start(exec.Command("sh", "-c", "exit 3"), 0), "doesn't wait by default")
+	require.ErrorContains(t, start(exec.Command("sh", "-c", "exit 3"), time.Minute), "exit status 3")
+	require.NoError(t, start(exec.Command("true"), time.Minute))
+
+	cmd := exec.Command("sleep", "60")
+	require.NoError(t, start(cmd, 10*time.Millisecond), "still running after the wait")
+	require.NoError(t, cmd.Process.Kill())
 }

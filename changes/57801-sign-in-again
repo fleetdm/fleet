@@ -1,0 +1,1 @@
+- Added a **Sign in again** button to the page end users see on Windows and Linux when end user authentication times out or fails during setup, so they can start over right away.

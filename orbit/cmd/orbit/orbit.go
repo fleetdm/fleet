@@ -1519,6 +1519,8 @@ func orbitAction(c *cli.Context) error {
 		return nil
 	})
 
+	orbitClient.SetLoginUserFunc(execuser.LoginUser)
+
 	setLinuxEntraIDTokenFunc(orbitClient, orbitHostInfo.HardwareUUID, bypassEndUserAuth)
 
 	// Set the EUA token from the MSI installer (Windows MDM enrollment).
@@ -3386,6 +3388,8 @@ func openBrowserWindow(browserURL string) error {
 		opts = append(opts, execuser.WithUser(*loggedInUser))
 		opts = append(opts, execuser.WithArg(browserURL, ""))
 		opts = append(opts, execuser.WithXDGSessionEnv())
+		// Without this, a browser that fails to open counts as opened, and the end user waits for the next reopen.
+		opts = append(opts, execuser.WithStartupWait(5*time.Second))
 		log.Debug().Str("browser", browserBin).Str("url", browserURL).Str("user", *loggedInUser).Msg("opening browser for setup experience")
 		if _, err := execuser.Run(browserBin, opts...); err != nil {
 			return fmt.Errorf("opening browser with %s: %w", browserBin, err)

@@ -1,14 +1,14 @@
-import { getSignInScreenStart, rememberSignInScreenStart } from "./helpers";
+import { getSignInStart, rememberSignInStart } from "./helpers";
 
-describe("sign-in screen start helpers", () => {
+describe("sign-in start helpers", () => {
   beforeEach(() => sessionStorage.clear());
   afterEach(() => jest.restoreAllMocks());
 
   it("remembers the start without the error the screen opened with", () => {
-    rememberSignInScreenStart(
+    rememberSignInStart(
       "https://fleet.example.com/mdm/sso?sign_in_token=t&sign_in_error=idp_unavailable"
     );
-    expect(getSignInScreenStart()).toBe(
+    expect(getSignInStart()).toBe(
       "https://fleet.example.com/mdm/sso?sign_in_token=t"
     );
   });
@@ -18,7 +18,7 @@ describe("sign-in screen start helpers", () => {
       throw new DOMException("full", "QuotaExceededError");
     });
     expect(() =>
-      rememberSignInScreenStart("https://fleet.example.com/mdm/sso")
+      rememberSignInStart("https://fleet.example.com/mdm/sso")
     ).not.toThrow();
   });
 
@@ -26,6 +26,6 @@ describe("sign-in screen start helpers", () => {
     jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");
     });
-    expect(getSignInScreenStart()).toBeNull();
+    expect(getSignInStart()).toBeNull();
   });
 });
