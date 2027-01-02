@@ -14262,6 +14262,9 @@ func newHostListFilterCases(t *testing.T, ds *Datastore) []hostListFilterCase {
 			LabelUpdatedAt:  now,
 			PolicyUpdatedAt: now,
 			SeenTime:        now.Add(-time.Duration(i%4) * 20 * 24 * time.Hour),
+			// With no intervals, hosts go offline after 60 seconds, which is less than a slow test run takes.
+			DistributedInterval: 3600,
+			ConfigTLSRefresh:    3600,
 		})
 		require.NoError(t, err)
 		hostIDs = append(hostIDs, h.ID)
