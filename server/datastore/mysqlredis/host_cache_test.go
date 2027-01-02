@@ -672,6 +672,7 @@ func hostFieldsGen() *rapid.Generator[*fleet.Host] {
 			// LoadHostByNodeKey leaves them nil. Either is a valid input.
 			DEPAssignedToFleet:        drawPtrBool("dep"),
 			DiskEncryptionEnabled:     drawPtrBool("enc"),
+			DisksUpdatedAt:            drawPtrTime("disks_updated"),
 			BitLockerProtectionStatus: rapid.Ptr(rapid.IntRange(0, 2), true).Draw(t, "bitlocker_protection_status"),
 			TPMPINSet:                 rapid.Bool().Draw(t, "tpm_pin_set"),
 			TeamName:                  drawPtrString("team_name"),

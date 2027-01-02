@@ -1414,6 +1414,10 @@ func (svc *Service) setDiskEncryptionNotifications(
 
 		needsEncryption := host.DiskEncryptionEnabled != nil && !*host.DiskEncryptionEnabled
 		keyWasDecrypted := encryptionKey != nil && encryptionKey.Decryptable != nil && *encryptionKey.Decryptable
+		// A report from the hour after the key was escrowed can predate the end of the encryption, and asking makes the agent rotate.
+		if keyWasDecrypted && host.DisksUpdatedAt != nil && host.DisksUpdatedAt.Before(encryptionKey.UpdatedAt.Add(time.Hour)) {
+			needsEncryption = false
+		}
 		encryptedWithoutKey := host.DiskEncryptionEnabled != nil && *host.DiskEncryptionEnabled && !keyWasDecrypted
 		// Only the agent can clear a reported error, by reporting a later success, so a host that has one has to keep
 		// being asked. The agent's own backoff bounds the retries.

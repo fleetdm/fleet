@@ -6002,6 +6002,7 @@ func TestSetDiskEncryptionNotifications(t *testing.T) {
 	ds := new(mock.Store)
 	ctx := context.Background()
 	svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler)}
+	keyEscrowedAt := time.Now().Add(-24 * time.Hour)
 
 	tests := []struct {
 		name                     string
@@ -6262,6 +6263,21 @@ func TestSetDiskEncryptionNotifications(t *testing.T) {
 				EnforceBitLockerEncryption: true,
 			},
 			expectedError: false,
+		},
+		{
+			name: "windows not encrypted in a report from the hour after the key",
+			host: &fleet.Host{
+				ID: 1, Platform: "windows", DiskEncryptionEnabled: new(false), DisksUpdatedAt: new(keyEscrowedAt.Add(59 * time.Minute)),
+				OsqueryHostID: new("foo"),
+			},
+			appConfig:                &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}},
+			diskEncryptionConfigured: true,
+			isConnectedToFleetMDM:    true,
+			mdmInfo:                  &fleet.HostMDM{IsServer: false},
+			getHostDiskEncryptionKey: func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
+				return &fleet.HostDiskEncryptionKey{Decryptable: new(true), UpdatedAt: keyEscrowedAt}, nil
+			},
+			expectedNotifications: &fleet.OrbitConfigNotifications{},
 		},
 	}
 

@@ -1,0 +1,1 @@
+- Fixed Windows hosts replacing their BitLocker recovery key about every 5 minutes after the disk finished encrypting, until osquery reported the disk as encrypted. No fleetd update is needed.
