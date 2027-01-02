@@ -341,6 +341,7 @@ const SoftwareSummaryCard = ({
           <SoftwareDetailsSummary
             displayName={softwareDisplayName}
             type={softwareType}
+            publisher={softwareTitle.vendor}
             versions={versionsCount}
             hostCount={softwareTitle.hosts_count}
             countsUpdatedAt={softwareTitle.counts_updated_at}
@@ -411,6 +412,7 @@ const SoftwareSummaryCard = ({
         <SoftwareDetailsSummary
           displayName={softwareDisplayName}
           type={softwareType}
+          publisher={softwareTitle.vendor}
           versions={versionsCount}
           hostCount={softwareTitle.hosts_count}
           countsUpdatedAt={softwareTitle.counts_updated_at}
@@ -471,6 +473,7 @@ const SoftwareSummaryCard = ({
             name: softwareDisplayName,
             titleName: softwareTitle.name,
             type: softwareType,
+            publisher: softwareTitle.vendor,
             source: softwareTitle.source,
             currentIconUrl: softwareTitle.icon_url,
             versions: softwareTitle.versions?.length ?? 0,

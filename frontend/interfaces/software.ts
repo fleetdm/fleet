@@ -272,6 +272,8 @@ export interface ISoftwareTitle {
   icon_url: string | null;
   versions_count: number;
   source: SoftwareSource;
+  /** Vendor of the title's version installed on the most hosts. `""` when unknown. */
+  vendor: string;
   extension_for?: SoftwareExtensionFor;
   hosts_count: number;
   versions: ISoftwareTitleVersion[] | null;
@@ -307,6 +309,8 @@ export interface ISoftwareTitleDetails {
   app_store_apps: IAppStoreAppVersion[] | null;
   source: SoftwareSource;
   extension_for?: SoftwareExtensionFor;
+  /** Vendor of the title's version installed on the most hosts. `""` when unknown. */
+  vendor: string;
   hosts_count: number;
   versions: ISoftwareTitleVersion[] | null;
   counts_updated_at?: string;

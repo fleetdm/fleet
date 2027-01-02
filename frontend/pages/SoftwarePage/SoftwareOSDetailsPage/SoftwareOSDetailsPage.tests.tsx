@@ -35,6 +35,18 @@ describe("SummaryCard", () => {
     expect(screen.getByText(/123/)).toBeInTheDocument();
     expect(screen.getByText(/Updated 2 days ago/)).toBeInTheDocument();
   });
+
+  it("doesn't show a publisher", () => {
+    render(
+      <SummaryCard
+        osVersion={createMockOSVersion({ hosts_count: 123 })}
+        countsUpdatedAt={undefined}
+        teamIdForApi={7}
+      />
+    );
+
+    expect(screen.queryByText("Publisher")).not.toBeInTheDocument();
+  });
 });
 
 describe("VulnerabilitiesCard", () => {

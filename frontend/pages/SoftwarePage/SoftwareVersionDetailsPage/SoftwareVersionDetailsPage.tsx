@@ -186,6 +186,7 @@ const SoftwareVersionDetailsPage = ({
                   softwareVersion.bundle_identifier
                 )}, ${formatSoftwareVersion(softwareVersion)}`}
                 type={formatSoftwareType(softwareVersion)}
+                publisher={softwareVersion.vendor}
                 hostCount={hostsCount}
                 queryParams={{
                   software_version_id: softwareVersion.id,
