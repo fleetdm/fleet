@@ -282,6 +282,20 @@ const PlatformWrapper = ({
         <>
           Run this on your computer, then deploy the generated package to your
           hosts. For ARM, use <code>--arch=arm64</code>
+          {hostType === "workstation" &&
+            !!config &&
+            config.license.tier !== "free" && (
+              <>
+                <br />
+                <br />
+                To use zero-touch, add <code>--zero-touch</code>{" "}
+                <CustomLink
+                  url={`${LEARN_MORE_ABOUT_BASE_LINK}/windows-zero-touch-package`}
+                  text="Learn more"
+                  newTab
+                />
+              </>
+            )}
         </>
       );
     } else {
