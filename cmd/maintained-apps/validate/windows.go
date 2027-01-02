@@ -66,6 +66,75 @@ func assessGatekeeper(_ context.Context, _ *slog.Logger, _, _ string) error {
 	return nil
 }
 
+// getAuthenticodeSignatureCommand prints the signature of the file at
+// $env:FMA_INSTALLER_PATH as JSON. For UnknownError, it adds the signer chain's
+// status flags to tell an untrusted root or an expired certificate from other
+// failures. The chain skips revocation so a CRL outage can't flip the verdict;
+// a revoked certificate whose chain is otherwise valid still fails, because its
+// chain status is then empty.
+// Non-ASCII is escaped so the console's code page doesn't mangle a signer.
+const getAuthenticodeSignatureCommand = `$ErrorActionPreference = 'Stop'
+$s = Get-AuthenticodeSignature -LiteralPath $env:FMA_INSTALLER_PATH
+$chainStatus = ''
+if ($s.Status -eq 'UnknownError' -and $s.SignerCertificate) {
+	$chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+	$chain.ChainPolicy.RevocationMode = 'NoCheck'
+	[void]$chain.Build($s.SignerCertificate)
+	$chainStatus = ($chain.ChainStatus | ForEach-Object { [string]$_.Status }) -join ','
+}
+$json = [pscustomobject]@{
+	status         = [string]$s.Status
+	status_message = $s.StatusMessage
+	signer         = $s.SignerCertificate.Subject
+	issuer         = $s.SignerCertificate.Issuer
+	chain_status   = $chainStatus
+} | ConvertTo-Json -Compress
+[regex]::Replace($json, '[^\x00-\x7f]', { '\u{0:x4}' -f [int][char]$args[0].Value })`
+
+// Hashing a multi-GB installer takes a while on a runner.
+const authenticodeTimeout = 2 * time.Minute
+
+// verifyInstallerSignature checks the downloaded installer's Authenticode
+// signature. It runs on the runner because Windows has Microsoft's code signing
+// roots, such as Azure Trusted Signing's, which the CA bundles osslsigncode uses
+// elsewhere don't. It returns true when the app only gets a warning.
+func verifyInstallerSignature(ctx context.Context, appLogger *slog.Logger, installerPath string) (bool, error) {
+	if strings.EqualFold(filepath.Ext(installerPath), ".zip") {
+		appLogger.InfoContext(ctx, "Skipping the Authenticode check: a zip archive isn't signed, and the install script picks the installer inside it")
+		return false, nil
+	}
+
+	execTimeout, cancel := context.WithTimeout(ctx, authenticodeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(execTimeout, "powershell", "-NoProfile", "-NonInteractive", "-Command", getAuthenticodeSignatureCommand)
+	// Passed in the environment so the path is never parsed as PowerShell.
+	cmd.Env = append(os.Environ(), "FMA_INSTALLER_PATH="+installerPath)
+	output, err := cmd.Output()
+	if err != nil {
+		if ctxErr := execTimeout.Err(); ctxErr != nil {
+			err = fmt.Errorf("no result after %s: %w", authenticodeTimeout, ctxErr)
+		} else if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+		}
+		return false, fmt.Errorf("checking the installer's Authenticode signature: %w", err)
+	}
+
+	sig, err := parseAuthenticodeSignature(output)
+	if err != nil {
+		return false, err
+	}
+	warning, err := authenticodeVerdict(sig)
+	switch {
+	case err != nil:
+		return false, err
+	case warning != "":
+		appLogger.WarnContext(ctx, "Installer Authenticode signature: "+warning)
+		return true, nil
+	}
+	appLogger.InfoContext(ctx, "Installer Authenticode signature: "+sig.String())
+	return false, nil
+}
+
 // normalizeVersion normalizes version strings for comparison
 // Handles cases like "11.2.1495.0" vs "11.2.1495" by padding with zeros
 func normalizeVersion(version string) string {
