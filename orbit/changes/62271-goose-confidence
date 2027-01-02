@@ -1,0 +1,1 @@
+- Fixed ai_tools reporting an unrelated goose executable as the Goose AI agent at full confidence.
