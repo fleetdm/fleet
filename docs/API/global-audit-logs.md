@@ -643,6 +643,7 @@ This activity contains the following fields:
 
 - [added_conditional_access_integration_microsoft](#added-conditional-access-integration-microsoft)
 - [deleted_conditional_access_integration_microsoft](#deleted-conditional-access-integration-microsoft)
+- [edited_conditional_access_integration_microsoft](#edited-conditional-access-integration-microsoft)
 - [added_conditional_access_okta](#added-conditional-access-okta)
 - [deleted_conditional_access_okta](#deleted-conditional-access-okta)
 - [added_conditional_access_integration_google](#added-conditional-access-integration-google)
@@ -664,6 +665,23 @@ This activity does not contain any detail fields.
 Generated when Microsoft Entra is integration is disconnected.
 
 This activity does not contain any detail fields.
+
+### edited_conditional_access_integration_microsoft
+
+Generated when a user changes the iOS and iPadOS settings for Microsoft Entra conditional access.
+
+This activity contains the following fields:
+- "enable_ios_ipados": Whether Fleet reports iOS and iPadOS hosts to Microsoft Entra.
+- "require_additional_checks": Whether iOS and iPadOS hosts must also pass the additional checks.
+
+#### Example
+
+```json
+{
+  "enable_ios_ipados": true,
+  "require_additional_checks": true
+}
+```
 
 ### added_conditional_access_okta
 
@@ -2875,6 +2893,10 @@ This activity contains the following fields:
 - [added_microsoft_graph_credential](#added-microsoft-graph-credential)
 - [edited_microsoft_graph_credential](#edited-microsoft-graph-credential)
 - [deleted_microsoft_graph_credential](#deleted-microsoft-graph-credential)
+- [added_servicenow_integration](#added-servicenow-integration)
+- [edited_servicenow_integration](#edited-servicenow-integration)
+- [deleted_servicenow_integration](#deleted-servicenow-integration)
+- [failed_servicenow_sync](#failed-servicenow-sync)
 
 ### enabled_vpp
 
@@ -2990,6 +3012,101 @@ This activity contains the following fields:
 ```json
 {
   "tenant_id": "5b1fc5b6-9502-4cf9-90cf-d0b656eaf7a4"
+}
+```
+
+### added_servicenow_integration
+
+Generated when the ServiceNow integration is added.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### edited_servicenow_integration
+
+Generated when the URL or the API key of the ServiceNow integration is edited.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance after the change.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### deleted_servicenow_integration
+
+Generated when the ServiceNow integration is deleted. Records already in ServiceNow aren't deleted.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance that was connected.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### failed_servicenow_sync
+
+Generated when Fleet's sync to ServiceNow fails. It's generated once when syncs start failing, not on every failed sync. After a sync succeeds, the next failure generates it again.
+
+This activity contains the following fields:
+- "error": The reason the sync failed.
+
+#### Example
+
+```json
+{
+  "error": "ServiceNow responded with status 401: User is not authenticated: Required to provide Auth information"
+}
+```
+
+## AI and MCP
+
+- [changed_ai_provider](#changed-ai-provider)
+- [edited_custom_ai_provider](#edited-custom-ai-provider)
+
+### changed_ai_provider
+
+Generated when the AI provider used for Fleet's AI features is changed, including switching between Fleet's built-in AI and a custom AI provider.
+
+This activity contains the following fields:
+- "provider": The new AI provider. Either `"fleet"`, `"anthropic"`, or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "anthropic"
+}
+```
+
+### edited_custom_ai_provider
+
+Generated when custom AI provider settings, such as the API key or models, are edited.
+
+This activity contains the following fields:
+- "provider": The custom AI provider. Either `"anthropic"` or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "openai"
 }
 ```
 
@@ -3739,7 +3856,7 @@ This activity contains the following fields:
 - "status": Whether notification is displayed or failed.
 - "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-fleet override).
 - "policy_ids": IDs of the patch policies included in the notification.
-- "time_before": Either 1 hour or 5 minutes before patch is forced.
+- "time_before": The time remaining before the patch is forced, in seconds (e.g. `3600` for 1 hour, `300` for 5 minutes). `null` for the notification Fleet shows as soon as the apps are outdated, for patch policies with `patch_deadline` set to `true`.
 - "install_at": Timestamp at which the apps will be installed if the end user doesn't update them first.
 - "script_execution_id": Execution ID of the script run that displayed the notification to the end user.
 - "exit_code": Exit code of the notification script. `0` on success; non-zero encodes the failure reason (e.g. `41` for a locked screen).

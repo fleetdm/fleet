@@ -219,7 +219,7 @@ Share [these guided instructions](https://fleetdm.com/guides/mdm-migration#how-t
 
 ### Custom disk encryption profiles
 
-If you need FileVault or BitLocker settings Fleet doesn't manage directly, you can upload your own configuration profile alongside or instead of Fleet's enforcement. See [Custom disk encryption profiles](https://fleetdm.com/guides/custom-disk-encryption-profiles).
+If you need FileVault or BitLocker settings Fleet doesn't manage directly, you can upload your own configuration profile instead of Fleet's enforcement. On Windows, a profile that only configures removable and fixed data drives can work alongside Fleet's enforcement. See [Custom disk encryption profiles](https://fleetdm.com/guides/custom-disk-encryption-profiles).
 
 ### BitLocker startup keys
 

@@ -8,7 +8,7 @@ Fleet's conditional access feature lets IT and security teams block access to th
 Fleet supports conditional access with:
 - [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) (macOS, Windows, iOS, iPadOS, and Android)
 - [Entra](https://fleetdm.com/guides/entra-conditional-access-integration) (macOS and Windows)
-- [Google](https://fleetdm.com/guides/google-conditional-access-integration) (iOS, iPadOS, and Android)
+- [Google](https://fleetdm.com/guides/google-conditional-access-integration) (macOS, Windows, Linux, iOS, iPadOS, and Android)
 - [PingFederate](https://fleetdm.com/guides/pingfederate-conditional-access-integration) (macOS, Windows, and Linux)
 - [Duo](https://fleetdm.com/guides/duo-conditional-access-integration) (macOS, Windows, and Linux)
 - [Cloudflare](https://fleetdm.com/guides/cloudflare-conditional-access-integration) (macOS, Windows, and Linux)

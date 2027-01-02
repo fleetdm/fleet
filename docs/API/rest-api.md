@@ -624,8 +624,9 @@ Returns a list of the activities that have been performed in Fleet. For a compre
 | Name | Type    | In   | Description                  |
 | ---- | ------- | ---- | ---------------------------- |
 | id   | integer | path | **Required**. The policy ID. |
-| status   | string | path | Optional filter by automation status. Either "success" or "error" |
-| query   | string | path | Search query to filter by. Can search by host's name. |
+| status   | string | query | Optional filter by automation status. Either "success" or "error" |
+| query   | string | query | Search query to filter by. Can search by host's name. |
+| host_id | integer | query | The ID of the host to filter activities by. |
 | page | integer | query | Page number of the results to fetch.|
 | per_page | integer | query | Results per page. Maximum is 10,000 records. If no pagination parameters are specified, defaults to 10,000.|
 | order_key | string | query | What to order results by. Allowed fields are `id`, `created_at`, and `activity_type`. |
@@ -1767,7 +1768,7 @@ None.
 
 _Available in Fleet Premium._
 
-Connects Fleet to Google to mark company-owned iOS, iPadOS, and Android hosts as managed, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet checks the service account's domain-wide delegation with Google before saving anything.
+Connects Fleet to Google to mark company-owned iOS, iPadOS, and Android hosts as managed, and macOS, Windows, and Linux hosts as compliant or non-compliant, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet checks the service account's domain-wide delegation with Google before saving anything.
 
 If Google is already connected, this replaces the settings and the key. To change only some of them, use [Update Google](#update-google).
 
@@ -2474,6 +2475,12 @@ None.
       "secrets": true
     }
   },
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "********",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  },
   "webhook_settings": {
     "host_status_webhook": {
       "enable_host_status_webhook": true,
@@ -2535,6 +2542,10 @@ None.
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
     },
     "jira": [],
     "zendesk": [],
@@ -2606,7 +2617,7 @@ Modifies the Fleet's configuration with the supplied information.
 | agent_options            | objects | body  | The agent_options spec that is applied to all hosts.  |
 | fleet_desktop            | object  | body  | See [fleet_desktop](#fleet-desktop).                                                                                                 |
 | webhook_settings         | object  | body  | See [webhook_settings](#webhook-settings).                                                                                           |
-| integrations             | object  | body  | See [integrations](#integrations).                                                                                           |
+| integrations             | object  | body  | See [integrations](#integrations).                                                                                                   |
 | gitops                   | object  | body  | See [gitops](#gitops).                                                                                                               |
 | mdm                      | object  | body  | See [mdm](#mdm).                                                                                                                     |
 | conditional_access       | object  | body  | See [conditional_access](#conditional-access).    |
@@ -2614,6 +2625,7 @@ Modifies the Fleet's configuration with the supplied information.
 | yara_rules               | array   | body  | A list of YARA rule files to add.                                                                                                    |
 | force                    | boolean | query | Whether to force-apply the agent options even if there are validation errors.                                                        |
 | dry_run                  | boolean | query | Whether to validate the configuration and return any validation errors **without** applying changes.                                 |
+| ai_provider              | object  | body  | See [ai_provider](#ai-provider).                                                                                                     |
 | overwrite                | boolean | query | Whether to replace, instead of merge, `features`, `sso_settings`, `mdm.end_user_authentication`, `mdm.apple_account_provisioning`, and `fleet_desktop.sso_enabled`. If `true`, settings in these objects that are missing from the request are reset to their defaults, and `mdm.enable_profile_validation` is set to `true` if it's missing. If SSO is enabled, `sso_settings` must also include `entity_id`, `idp_name`, and `metadata` or `metadata_url`, even if they're already saved. `fleetctl gitops` sets this to `true`. (Default: `false`) |
 
 
@@ -2859,6 +2871,10 @@ Modifies the Fleet's configuration with the supplied information.
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
     },
     "jira": [
       {
@@ -3143,6 +3159,60 @@ When an exception is `true`, you can edit the resource in the UI even when GitOp
 }
 ```
 
+#### ai_provider
+
+| Name                  | Type    | Description   |
+| --------------------- | ------- | -------------------------------------------------------------------------------- |
+| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet) and clears `api_key`, `low_model`, and `high_model`. |
+| api_key               | string  | The provider's API key. Required when you set or change `provider`. To keep the stored key, leave it out or send `********`. |
+| low_model             | string  | Model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required when `provider` is set. |
+| high_model            | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+When `provider`, `api_key`, or a model changes, Fleet checks the settings with the provider before saving, including when `dry_run` is `true`. The check doesn't spend tokens, so it doesn't confirm that the account has credits. Unchanged settings aren't checked.
+
+<br/>
+
+##### Example request body
+
+```json
+{
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "sk-ant-...",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  }
+}
+```
+
+##### AI provider errors
+
+`Status: 422 Unprocessable entity`
+
+Fleet doesn't save the settings, and returns `422`, when:
+
+- `provider` isn't `anthropic`, `openai`, or empty (`ai_provider.provider`).
+- `api_key` is left out or `********`, and there's no stored key to keep, because none is stored or `provider` changed (`ai_provider.api_key`).
+- A model is empty when `provider` is set (`ai_provider.low_model` or `ai_provider.high_model`).
+- The API key isn't valid, or doesn't have access (`ai_provider.api_key`).
+- A model isn't found, or can't generate text (`ai_provider.low_model` or `ai_provider.high_model`).
+- The provider is rate limiting requests, can't be reached, or sends a response Fleet can't read (`ai_provider`).
+- The Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`ai_provider.api_key`).
+
+```json
+{
+  "message": "Validation Failed",
+  "errors": [
+    {
+      "name": "ai_provider.high_model",
+      "reason": "Model not found. Check the model ID."
+    }
+  ]
+}
+```
+
 #### webhook_settings
 
 <!--
@@ -3248,6 +3318,8 @@ When an exception is `true`, you can edit the resource in the UI even when GitOp
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar). |
 | google_workspace | array | See [`integrations.google_workspace`](#integrations-google-workspace). |
 | google_conditional_access | object | See [`integrations.google_conditional_access`](#integrations-google-conditional-access). |
+| entra_conditional_access | object | See [`integrations.entra_conditional_access`](#integrations-entra-conditional-access). |
+| servicenow | object | See [`integrations.servicenow`](#integrations-servicenow). |
 
 <br/>
 
@@ -3314,7 +3386,7 @@ _Available in Fleet Premium._
 
 _Available in Fleet Premium._
 
-`integrations.google_conditional_access` is an object with the following structure. When set, Fleet marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
+`integrations.google_conditional_access` is an object with the following structure. When set, Fleet marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Fleet also marks macOS, Windows, and Linux hosts as compliant or non-compliant, based on the fleet's conditional access policies. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
 
 | Name         | Type   | Description |
 | ------------ | ------ | ----------- |
@@ -3325,6 +3397,38 @@ _Available in Fleet Premium._
 If `integrations.google_conditional_access` is omitted or `null`, the settings don't change. To turn it off, use [Delete Google](#delete-google). You can also set it with [Connect Google](#connect-google) and [Update Google](#update-google).
 
 The connection status is in the read-only `google` object in [`conditional_access`](#conditional-access).
+
+<br/>
+
+##### integrations.entra_conditional_access
+
+_Available in Fleet Premium._
+
+`integrations.entra_conditional_access` is an object with the following structure. It reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
+
+| Name                      | Type    | Description |
+| ------------------------- | ------- | ----------- |
+| enable_ios_ipados         | boolean | Reports iOS and iPadOS hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
+| require_additional_checks | boolean | Also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in `ios_updates` or `ipados_updates` (if the fleet has no minimum version, this check passes). Only applies when `enable_ios_ipados` is `true`. (Default: `false`.) |
+
+If `integrations.entra_conditional_access` is omitted or `null`, the settings don't change.
+
+<br/>
+
+##### integrations.servicenow
+
+_Available in Fleet Premium._
+
+`integrations.servicenow` is an object with the following structure. When set, Fleet syncs hosts and their software to ServiceNow every hour. Only global admins and GitOps users can set it.
+
+| Name    | Type   | Description |
+| ------- | ------ | ----------- |
+| url     | string | The URL of your ServiceNow instance (for example, `https://example.service-now.com`). Must start with `https://`. |
+| api_key | string | The API key of your ServiceNow integration user. If omitted, Fleet keeps the stored key. Required when `url` changes. Always returned as `"********"`. |
+
+Fleet tests the connection when `url` or `api_key` changes. If the test fails, the request is rejected and nothing is saved.
+
+If `integrations.servicenow` is omitted, the connection doesn't change. To disconnect, set it to `null`.
 
 <br/>
 
@@ -3361,6 +3465,14 @@ The connection status is in the read-only `google` object in [`conditional_acces
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "<API KEY JSON>"
+    },
+    "entra_conditional_access": {
+      "enable_ios_ipados": true,
+      "require_additional_checks": true
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "<API KEY>"
     }
   }
 }
@@ -3542,6 +3654,8 @@ _Available in Fleet Premium._
 | enable_disk_encryption                 | boolean | Windows hosts that are "Unassigned" will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                  | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
 
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if a custom disk encryption profile already exists for "Unassigned" hosts. Learn more in [Update disk encryption](#update-disk-encryption).
+
 <br/>
 
 ##### mdm.windows_automatic_enrollment
@@ -3685,7 +3799,7 @@ host's fleet sub-key are `true`.
 
 Returns the valid global enroll secrets.
 
-`GET /api/v1/fleet/spec/enroll_secret`
+`GET /api/v1/fleet/gitops/enroll_secret`
 
 #### Parameters
 
@@ -3693,7 +3807,7 @@ None.
 
 #### Example
 
-`GET /api/v1/fleet/spec/enroll_secret`
+`GET /api/v1/fleet/gitops/enroll_secret`
 
 ##### Default response
 
@@ -3777,7 +3891,7 @@ Delete a custom logo added via [Update organization logo](#update-organization-l
 
 Replaces all existing global enroll secrets.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 #### Parameters
 
@@ -3789,7 +3903,7 @@ Replaces all existing global enroll secrets.
 
 Replace all global enroll secrets with a new enroll secret.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 ##### Request body
 
@@ -3817,7 +3931,7 @@ Replace all global enroll secrets with a new enroll secret.
 
 Delete all global enroll secrets.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 ##### Request body
 
@@ -3975,6 +4089,723 @@ None.
 
 ---
 
+## Fleet's agent (fleetd)
+
+- [Enroll host](#enroll-host)
+
+Fleet's agent (fleetd) uses these endpoints. Hosts need network access to them.
+
+### Enroll host
+
+Used by fleetd to enroll a host. It's authenticated with the enroll secret and returns the node key that fleetd uses to authenticate its other requests.
+
+`POST /api/fleet/orbit/enroll`
+
+#### Parameters
+
+| Name            | Type   | In   | Description                                 |
+| --------------- | ------ | ---- | ------------------------------------------- |
+| enroll_secret   | string | body | **Required**. The enroll secret. It must be the first field in the request body. |
+| hardware_uuid   | string | body | The host's hardware UUID. |
+| hardware_serial | string | body | The host's serial number. |
+| hostname        | string | body | The host's hostname. |
+| platform        | string | body | The host's platform, as reported by osquery. |
+| platform_like   | string | body | The host's `platform_like`, as reported by osquery. |
+| entra_id_token  | string | body | _Available in Fleet Premium_. Linux only. A Microsoft Entra ID token for the logged-in end user, with the `deviceid` claim and the `nonce` from `entra_token_request` (see below). It authenticates the end user in place of the browser sign-in. |
+
+#### Example
+
+`POST /api/fleet/orbit/enroll`
+
+##### Request body
+
+```json
+{
+  "enroll_secret": "bhD5kiX2J+KBgZSk118qO61ZIdX/v8On",
+  "hardware_uuid": "4c4c4544-0051-3610-8036-b4c04f473433",
+  "hardware_serial": "4Q6G433",
+  "hostname": "ubuntu-laptop",
+  "platform": "ubuntu",
+  "platform_like": "debian"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/"
+}
+```
+
+##### End user authentication required
+
+When the fleet requires [end user authentication](https://fleetdm.com/guides/windows-linux-setup-experience#require-idp-authentication) and the host's end user hasn't authenticated, Fleet returns `Status: 401` with the `END_USER_AUTH_REQUIRED` message. fleetd then opens the sign-in page in the browser and retries.
+
+For Linux hosts, when Fleet Premium is connected to Microsoft Entra, the response also includes `entra_token_request`. On hosts joined to Entra with Himmelblau, fleetd uses its `tenant_id`, `client_id`, and `nonce` to get an Entra ID token for the logged-in end user, and sends it as `entra_id_token` in its next enroll request. Fleet verifies the token, maps the host to the token's user, and enrolls the host. If the token isn't valid, Fleet returns the same `Status: 401` response, and fleetd gets a new token and tries again. On these hosts, fleetd doesn't open the sign-in page in the browser.
+
+`Status: 401`
+
+```json
+{
+  "message": "END_USER_AUTH_REQUIRED",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "END_USER_AUTH_REQUIRED"
+    }
+  ],
+  "entra_token_request": {
+    "tenant_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "client_id": "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
+    "nonce": "4c4c4544-0051-3610-8036-b4c04f473433.kq0nKQ0yR3h0bG9yZW0taXBzdW0tZG9sb3I"
+  }
+}
+```
+
+---
+
+## GitOps
+
+- [Batch-apply fleets](#batch-apply-fleets)
+- [Batch-apply labels](#batch-apply-labels)
+- [List labels (GitOps)](#list-labels-gitops)
+- [Get label (GitOps)](#get-label-gitops)
+- [Batch-apply policies](#batch-apply-policies)
+- [Batch-apply reports](#batch-apply-reports)
+- [List reports (GitOps)](#list-reports-gitops)
+- [Get report (GitOps)](#get-report-gitops)
+- [Batch-apply certificate authorities (CAs)](#batch-apply-certificate-authorities-cas)
+- [List certificate authorities (GitOps)](#list-certificate-authorities-gitops)
+- [Batch-apply certificate templates](#batch-apply-certificate-templates)
+- [Batch-delete certificate templates](#batch-delete-certificate-templates)
+- [Batch-apply custom variables](#batch-apply-custom-variables)
+
+These endpoints apply or return many resources at once, in the same shape as [GitOps YAML files](https://fleetdm.com/docs/configuration/yaml-files). `fleetctl gitops` uses them, and you can use them to build your own GitOps tooling.
+
+Other endpoints under `/api/v1/fleet/gitops/` are documented with the resource they manage: [Get global enroll secrets](#get-global-enroll-secrets), [Update global enroll secrets](#update-global-enroll-secrets), and [Replace all custom host vitals](#replace-all-custom-host-vitals).
+
+> All `/api/v1/fleet/gitops/` endpoints were renamed from `/api/v1/fleet/spec/` in Fleet 5.2. The `/api/v1/fleet/spec/` endpoints are deprecated. They're maintained for backwards compatibility.
+
+### Batch-apply fleets
+
+((Admin)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Creates or updates the fleets in the list. If a fleet with the specified `name` exists, its settings are replaced with the settings in the request. Otherwise, a new fleet is created. Creating a fleet requires the global admin or global GitOps role.
+
+> This endpoint accepts a maximum request body size of 5MiB.
+
+`POST /api/v1/fleet/gitops/fleets`
+
+#### Parameters
+
+| Name    | Type    | In    | Description |
+| ------- | ------- | ----- | ----------- |
+| specs   | array   | body  | **Required.** A list of fleets. See [specs](#specs). |
+| force   | boolean | query | If `true`, apply the fleets even if there are ignorable validation errors (unknown keys and agent options validation errors). Default is `false`. |
+| dry_run | boolean | query | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+
+##### specs
+
+Each fleet is an object with the keys below. Each key, other than `name`, uses the same format as the matching key in a [fleet YAML file](https://fleetdm.com/docs/configuration/yaml-files) and the [Update fleet](#update-fleet) endpoint.
+
+| Name                 | Type   | Description |
+| -------------------- | ------ | ----------- |
+| name                 | string | **Required.** The fleet's name. |
+| agent_options        | object | The fleet's agent options. These completely override the global agent options. |
+| features             | object | The fleet's features. These completely override the global features. |
+| host_expiry_settings | object | The fleet's host expiry settings. |
+| secrets              | array  | The fleet's enroll secrets. Existing secrets are replaced with this list, or left unchanged if the list is empty. Maximum of 50 secrets. |
+| mdm                  | object | The fleet's MDM settings (OS updates, disk encryption, setup experience, etc.). |
+| webhook_settings     | object | The fleet's webhook settings. Only the webhooks provided are applied. Omitted webhooks are left unchanged. |
+| integrations         | object | The fleet's integrations. |
+| software             | object | The fleet's software. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/fleets`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Workstations",
+      "features": {
+        "enable_host_users": false,
+        "enable_software_inventory": true
+      },
+      "agent_options": {
+        "config": {
+          "options": {
+            "distributed_interval": 10
+          }
+        }
+      },
+      "secrets": [
+        {
+          "secret": "fTp52/twaxBU6gIi0J6PHp8o5Sm1k1kn"
+        }
+      ],
+      "mdm": {
+        "macos_updates": {
+          "minimum_version": "15.6",
+          "deadline": "2026-12-01"
+        }
+      }
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "fleet_ids_by_name": {
+    "Workstations": 1
+  }
+}
+```
+
+### Batch-apply labels
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
+
+Creates or updates the labels in the list. If a label with the specified `name` exists, it's updated. Otherwise, a new label is created.
+
+If `label_membership_type` is `dynamic`, `query` is required. If `label_membership_type` is `manual`, `hosts` is required: a list of host identifiers (`hardware_serial`, `uuid`, or `id`). Each label's `name` and `description` must be 255 characters or fewer.
+
+`POST /api/v1/fleet/gitops/labels`
+
+#### Parameters
+
+| Name           | Type    | In    | Description |
+| -------------- | ------- | ----- | ----------- |
+| fleet_id       | integer | query | _Available in Fleet Premium_. The ID of the fleet to apply labels to. If omitted, global labels are applied. |
+| specs          | array   | body  | **Required.** A list of labels. Each label uses the same keys as the [Add label](#add-label) endpoint. |
+| labels_to_move | array   | body  | A list of labels that are in `specs` and already exist on another fleet (or globally). Each item is an object with `name` and, optionally, `from_fleet_id`. Omit `from_fleet_id` to move a global label to the fleet specified by `fleet_id`. If you have permission to modify the existing labels, Fleet renames them so the new labels can be created. If any label can't be moved, the request fails and no changes are made. |
+
+When applying global labels, only the listed fleets' labels are renamed. If another fleet has a label with one of the names, the request fails with `409` and no labels are renamed. Names with no label to rename are skipped, since an earlier request in the same GitOps run may already have renamed it.
+
+#### Example
+
+`POST /api/v1/fleet/gitops/labels`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Ubuntu",
+      "description": "Filters Ubuntu hosts",
+      "query": "SELECT 1 FROM os_version WHERE platform = 'ubuntu';",
+      "label_membership_type": "dynamic"
+    },
+    {
+      "name": "local_machine",
+      "description": "Includes only my local machine",
+      "label_membership_type": "manual",
+      "hosts": ["C02XK1Z2JG5J"]
+    }
+  ],
+  "labels_to_move": [
+    {
+      "name": "local_machine",
+      "from_fleet_id": 2
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### List labels (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns labels in the same format accepted by [Batch-apply labels](#batch-apply-labels).
+
+`GET /api/v1/fleet/gitops/labels`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet to return labels from. If omitted, all labels you have access to are returned. Use `0` to return only global labels. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/labels?fleet_id=1`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": [
+    {
+      "id": 4663,
+      "name": "Workstations: g-software",
+      "description": "Workstations used by g-software",
+      "query": "",
+      "platform": "",
+      "label_type": "regular",
+      "label_membership_type": "manual",
+      "fleet_id": 1,
+      "fleet_name": "Workstations"
+    }
+  ]
+}
+```
+
+### Get label (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns the label with the specified name, in the same format accepted by [Batch-apply labels](#batch-apply-labels).
+
+Fleets can have labels with the same name. If the name matches labels on more than one fleet you can access, this endpoint returns `409` unless `fleet_id` is set.
+
+`GET /api/v1/fleet/gitops/labels/:name`
+
+#### Parameters
+
+| Name | Type   | In   | Description |
+| ---- | ------ | ---- | ----------- |
+| name | string | path | **Required.** The label's name. |
+| fleet_id | integer | query | _Available in Fleet Premium_. Looks the name up among the global labels and this fleet's labels. Use `0` to look it up among the global labels only. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/labels/local_machine`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": {
+    "id": 12,
+    "name": "local_machine",
+    "description": "Includes only my local machine",
+    "query": "",
+    "label_membership_type": "manual",
+    "fleet_id": null
+  }
+}
+```
+
+### Batch-apply policies
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+Creates or updates the policies in the list. If a policy with the specified `name` exists, it's updated. Otherwise, a new policy is created. When a policy is updated, `fleet` and `platform` are ignored.
+
+Each policy can have one automation. If a policy in the list has more than one, the request fails. Set `webhooks_and_tickets_enabled` to `true` to send the policy's failing hosts to the webhook, Jira, or Zendesk destination configured for the policy's fleet (or the global destination for "All fleets" policies).
+
+Fleets can have labels with the same name. If a global policy's label fields (`labels_include_any`, `labels_include_all`, `labels_exclude_any`, or `labels_exclude_all`) include a name that labels on more than one fleet use, this endpoint returns `409`.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/gitops/policies`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of policies. Each policy uses the same keys as the [Create policy](#create-policy) endpoint, plus `fleet`, the name of the fleet the policy belongs to. Omit `fleet` for a global policy, or use `"Unassigned"` for a policy that applies to hosts that aren't assigned to a fleet. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/policies`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Is FileVault enabled on macOS devices?",
+      "query": "SELECT 1 FROM disk_encryption WHERE user_uuid IS NOT '' AND filevault_status = 'on' LIMIT 1;",
+      "fleet": "Workstations",
+      "description": "Checks to make sure that the FileVault feature is enabled on macOS devices.",
+      "resolution": "Choose Apple menu > System Settings, then click Privacy & Security. Scroll to FileVault and click Turn On.",
+      "platform": "darwin",
+      "critical": true,
+      "script_id": 123
+    },
+    {
+      "name": "Is Adobe Acrobat installed and up to date?",
+      "query": "SELECT 1 FROM apps WHERE name = 'Adobe Acrobat Reader.app' AND version_compare(bundle_short_version, '23.001.20687') >= 0;",
+      "fleet": "Workstations",
+      "description": "Checks to make sure that Adobe Acrobat is installed and up to date.",
+      "platform": "darwin",
+      "software_title_id": 12
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-apply reports
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+Creates or updates the reports in the list. If a report with the specified `name` exists, it's updated. Otherwise, a new report is created. If a key is omitted, its default value is used (for example, `interval` defaults to `0` and `discard_data` defaults to `false`).
+
+Fleets can have labels with the same name. If a global report's `labels_include_any` or `labels_include_all` includes a name that labels on more than one fleet use, this endpoint returns `409`.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/gitops/reports`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of reports. Each report uses the same keys as the [Create report](#create-report) endpoint, plus `fleet`, the name of the fleet the report belongs to. Omit `fleet` for a global report. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/reports`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "osquery_info",
+      "description": "Returns osquery version and process info.",
+      "query": "SELECT * FROM osquery_info",
+      "interval": 3600
+    },
+    {
+      "name": "osquery_schedule",
+      "description": "Report performance stats for each report in the schedule.",
+      "query": "SELECT name, interval, executions, output_size, wall_time FROM osquery_schedule;",
+      "fleet": "Workstations"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### List reports (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns reports in the same format accepted by [Batch-apply reports](#batch-apply-reports).
+
+`GET /api/v1/fleet/gitops/reports`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet to return reports from. If omitted, global reports are returned. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/reports`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": [
+    {
+      "name": "osquery_info",
+      "description": "Returns osquery version and process info.",
+      "query": "SELECT * FROM osquery_info"
+    },
+    {
+      "name": "osquery_schedule",
+      "description": "Report performance stats for each report in the schedule.",
+      "query": "SELECT name, interval, executions, output_size, wall_time FROM osquery_schedule;"
+    }
+  ]
+}
+```
+
+### Get report (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns the report with the specified name, in the same format accepted by [Batch-apply reports](#batch-apply-reports).
+
+`GET /api/v1/fleet/gitops/reports/:name`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| name     | string  | path  | **Required.** The report's name. |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet the report belongs to. If omitted, a global report is returned. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/reports/osquery_info`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": {
+    "name": "osquery_info",
+    "description": "Returns osquery version and process info.",
+    "query": "SELECT * FROM osquery_info"
+  }
+}
+```
+
+### Batch-apply certificate authorities (CAs)
+
+((Global admin)) ((Global GitOps))
+
+_Available in Fleet Premium_
+
+Replaces all certificate authorities (CAs) with the CAs in the request. Existing CAs that aren't in the request are deleted, unless `skip_deletes` is `true`. When a CA's name moves to a CA of another type, the old CA is deleted (even if `skip_deletes` is `true`), together with the Android certificate templates that use it.
+
+`POST /api/v1/fleet/gitops/certificate_authorities`
+
+#### Parameters
+
+| Name                    | Type    | In   | Description |
+| ----------------------- | ------- | ---- | ----------- |
+| certificate_authorities | object  | body | **Required.** The CAs, grouped by type. Uses the same format as `certificate_authorities` in the [GitOps YAML file](https://fleetdm.com/docs/configuration/yaml-files#certificate-authorities). Supported keys: `custom_est_proxy`, `hydrant`, `digicert`, `ndes_scep_proxy`, `custom_scep_proxy`, `smallstep`, `ejbca`, and `google_cas`. |
+| dry_run                 | boolean | body | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+| skip_deletes            | boolean | body | If `true`, CAs that aren't in the request are left unchanged. Default is `false`. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/certificate_authorities`
+
+##### Request body
+
+```json
+{
+  "certificate_authorities": {
+    "custom_scep_proxy": [
+      {
+        "name": "SCEP_WIFI",
+        "url": "https://scep.example.com/scep",
+        "challenge": "********"
+      }
+    ]
+  }
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+The CAs that the request added, updated, and deleted, or would have with `dry_run`.
+
+```json
+{
+  "added": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "SCEP_WIFI"
+    }
+  ],
+  "updated": [],
+  "deleted": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "VPN"
+    }
+  ]
+}
+```
+
+### List certificate authorities (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Returns all certificate authorities (CAs), grouped by type, in the same format accepted by [Batch-apply certificate authorities (CAs)](#batch-apply-certificate-authorities-cas).
+
+`GET /api/v1/fleet/gitops/certificate_authorities`
+
+#### Parameters
+
+| Name            | Type    | In    | Description |
+| --------------- | ------- | ----- | ----------- |
+| include_secrets | boolean | query | If `true`, secrets (for example, challenges, passwords, and API tokens) are returned in plain text. Only available to the global admin and global GitOps roles. Default is `false`. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/certificate_authorities`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "certificate_authorities": {
+    "custom_est_proxy": [],
+    "hydrant": [],
+    "digicert": [],
+    "ndes_scep_proxy": null,
+    "custom_scep_proxy": [
+      {
+        "name": "SCEP_WIFI",
+        "url": "https://scep.example.com/scep",
+        "challenge": "********"
+      }
+    ],
+    "smallstep": [],
+    "ejbca": [],
+    "google_cas": []
+  }
+}
+```
+
+### Batch-apply certificate templates
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Creates or updates the certificate templates in the list. Existing templates with the same name are updated. Existing templates that aren't in the list are deleted. An empty list deletes all certificate templates.
+
+`POST /api/v1/fleet/gitops/certificates`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of certificate templates. Each template is an object with `name`, `fleet` (the fleet's name, or `"Unassigned"` for hosts in no fleet), `certificate_authority_id`, `subject_name`, and, optionally, `subject_alternative_name`. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/certificates`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "WIFI_CERTIFICATE",
+      "fleet": "Workstations",
+      "certificate_authority_id": 1,
+      "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
+    },
+    {
+      "name": "WIFI_CERTIFICATE_TEST",
+      "fleet": "Workstations (canary)",
+      "certificate_authority_id": 1,
+      "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-delete certificate templates
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Deletes the specified certificate templates. All templates must belong to the specified fleet.
+
+`DELETE /api/v1/fleet/gitops/certificates`
+
+#### Parameters
+
+| Name     | Type    | In   | Description |
+| -------- | ------- | ---- | ----------- |
+| ids      | array   | body | **Required.** The IDs of the certificate templates to delete. |
+| fleet_id | integer | body | The ID of the fleet the certificate templates belong to. If omitted, defaults to `0` ("Unassigned"). |
+
+#### Example
+
+`DELETE /api/v1/fleet/gitops/certificates`
+
+##### Request body
+
+```json
+{
+  "ids": [1, 2, 3, 4],
+  "fleet_id": 1
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-apply custom variables
+
+((Global admin)) ((Global maintainer)) ((Global GitOps))
+
+Creates or updates the [custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) in the list. Existing variables with the same name are updated.
+
+`PUT /api/v1/fleet/gitops/secret_variables`
+
+#### Parameters
+
+| Name    | Type    | In   | Description |
+| ------- | ------- | ---- | ----------- |
+| secrets | array   | body | **Required.** A list of custom variables. Each variable is an object with `name` (prefixed with `FLEET_SECRET_`) and `value`. |
+| dry_run | boolean | body | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+
+#### Example
+
+`PUT /api/v1/fleet/gitops/secret_variables`
+
+##### Request body
+
+```json
+{
+  "secrets": [
+    {
+      "name": "FLEET_SECRET_SOME_API_TOKEN",
+      "value": "971ef02b93c74ca9b22b694a9251f1d6"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+---
+
 ## Hosts
 
 - [List hosts](#list-hosts)
@@ -3985,6 +4816,8 @@ None.
 - [Delete host](#delete-host)
 - [Refetch host](#refetch-host)
 - [Refetch host by Fleet Desktop token](#refetch-host-by-fleet-desktop-token)
+- [Initiate Fleet Desktop single sign-on](#initiate-fleet-desktop-single-sign-on)
+- [Exchange Fleet Desktop single sign-on code](#exchange-fleet-desktop-single-sign-on-code)
 - [Update hosts' fleet](#update-hosts-fleet)
 - [Update hosts' fleet by filter](#update-hosts-fleet-by-filter)
 - [Turn off host's MDM](#turn-off-hosts-mdm)
@@ -4044,6 +4877,8 @@ the `software` table.
 - `detail_updated_at`: the last time Fleet updated host data (this includes updates to host associated tables, e.g. `host_users`). This only changes when the host's detail queries run, which is less frequent than policy queries, so it lags behind events (like a policy automation) that were triggered by a policy check alone.
 - `label_updated_at`: the last time Fleet updated the label membership for the host
 - `last_enrolled_at`: the last time the host enrolled to Fleet.
+- `last_mdm_checked_in_at`: the last time the host sent an MDM check-in to Fleet. Only Apple hosts.
+- `last_mdm_enrolled_at`: the last time the host turned on MDM. Only Apple hosts.
 - `policy_updated_at`: the last time we updated the policy results for the host. Policies can be checked, and policy automations triggered, much more often than the policy update interval ([learn more](https://fleetdm.com/guides/automations#policy-automations)).
 - `seen_time`: the last time the host contacted the fleet server, regardless of what operation it was for.
 - `software_updated_at`: the last time software changed for the host in any way.
@@ -4160,6 +4995,8 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
       "label_updated_at": "2020-11-05T05:14:51Z",
       "policy_updated_at": "2023-06-26T18:33:15Z",
       "last_enrolled_at": "2023-02-26T22:33:12Z",
+      "last_mdm_checked_in_at": "2023-02-26T22:33:12Z",
+      "last_mdm_enrolled_at": "2023-02-26T22:33:12Z",
       "seen_time": "2020-11-05T06:03:39Z",
       "hostname": "Annas-MacBook-Pro.local",
       "uuid": "392547dc-0000-0000-a87a-d701ff75bc65",
@@ -4260,6 +5097,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
+          "last_installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -4314,6 +5152,12 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "idp_groups": [
             "Product",
             "Designers"
+          ],
+          "idp_custom_attributes": [
+            {
+              "name": "costCenter",
+              "value": "4410"
+            }
           ],
           "other_emails": [
             {
@@ -4636,7 +5480,7 @@ Returns the information of the host specified using its `id`, `hardware_serial`,
 
 `GET /api/v1/fleet/hosts/:id`
 
-For iOS, iPadOS, and Android hosts, `google_device_id` is the host's device ID in Google. It's `""` until it's set with [Update host's Google device ID](#update-hosts-google-device-id).
+For macOS, Windows, Linux, iOS, iPadOS, and Android hosts, `google_device_id` is the host's device ID in Google. It's `""` until it's set with [Update host's Google device ID](#update-hosts-google-device-id).
 
 For Android hosts, `mdm.unlock_pin_available` is `true` when the host's current enrollment has an acknowledged Fleet lock with an unlock PIN. Use it to tell whether [Unlock host](#unlock-host) can return a PIN. It's only returned for Android hosts.
 
@@ -4777,6 +5621,12 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "Product",
           "Designers"
         ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
+        ],
         "other_emails": [
           {
             "email": "anna@example.com",
@@ -4865,6 +5715,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -4877,6 +5728,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5149,6 +6001,12 @@ A profile with `"status": null` is a self-service profile the host can install b
           "Product",
           "Designers"
         ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
+        ],
         "other_emails": [
           {
             "email": "anna2@example.com",
@@ -5237,6 +6095,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5249,6 +6108,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5408,6 +6268,12 @@ A profile with `"status": null` is a self-service profile the host can install b
           "Product",
           "Designers"
         ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
+        ],
         "other_emails": []
       }
     ],
@@ -5547,7 +6413,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 > Note: For iOS, iPadOS, and Android hosts with ⁠`mdm.enrollment_status` set to "On (personal)", ⁠`hardware_serial` and ⁠`uuid` represent a temporary enrollment ID. For Android work profile, this is what Google calls an [enterprise-specific ID](https://developer.android.com/work/versions/android-12#:~:text=An%20enrollment%2Dspecific%20ID%20provides%20a%20unique%20ID%20that%20identifies%20the%20work%20profile%20enrollment%20in%20a%20particular%20organization%2C%20and%20will%20remain%20stable%20across%20factory%20resets).
 
-> Note: `google_device_id` is only returned for iOS, iPadOS, and Android hosts. It's `""` when the host isn't registered with a device in Google. With [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) connected, Fleet sets it when the end user signs in to Google (iOS and iPadOS) and automatically after enrollment (Android). You can also set it with [Update host's Google device ID](#update-hosts-google-device-id).
+> Note: `google_device_id` is only returned for macOS, Windows, Linux, iOS, iPadOS, and Android hosts. It's `""` when the host isn't registered with a device in Google. With [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) connected, Fleet sets it when the end user signs in to Google (iOS and iPadOS), automatically after enrollment (Android), and after Endpoint Verification adds the host's device to Google (macOS, Windows, and Linux). You can also set it with [Update host's Google device ID](#update-hosts-google-device-id).
 
 ### Get host by Fleet Desktop token
 
@@ -5732,6 +6598,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -5878,6 +6745,104 @@ Same as [Refetch host](#refetch-host) except with the Fleet Desktop token instea
 ##### Default response
 
 `Status: 200`
+
+### Initiate Fleet Desktop single sign-on
+
+((Public with valid token))
+
+_Available in Fleet Premium_
+
+Starts single sign-on (SSO) for the **My device** page. When `fleet_desktop.sso_enabled` is `true` and the end user isn't signed in, the page calls this endpoint to get the identity provider (IdP) URL. In a browser, the page then goes to that URL.
+
+`POST /api/v1/fleet/device/:token/sso`
+
+#### Parameters
+
+| Name            | Type    | In    | Description |
+| --------------- | ------- | ----- | ----------- |
+| token           | string  | path  | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+| native_callback | boolean | query | If `true`, the sign-in finishes in the Fleet Desktop macOS app. See [Native callback](#native-callback). Default is `false`. |
+
+#### Example
+
+`POST /api/v1/fleet/device/abcdef012456789/sso`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "url": "https://idp.example.com/saml/sso?SAMLRequest=..."
+}
+```
+
+This endpoint sets the `__Host-FLEETSSOSESSIONID` cookie. After the end user signs in, the IdP sends them to `POST /api/v1/fleet/mdm/sso/callback`. This is the same callback URL that end user authentication uses during enrollment. Fleet checks the cookie, sets the `__Host-FLEET_DESKTOP_SESSION` cookie, and redirects to the **My device** page.
+
+If the sign-in fails after the IdP, Fleet redirects to the **My device** page with `sso_error` set to `sso_disabled` or `server_error`. If Fleet can't tell which host started the sign-in, it redirects to `/device/sso-error` with `reason` set to `error` or `session_expired`.
+
+Both cookies use the `__Host-` prefix, so the **My device** page and the callback must use the same host name. If `fleet_desktop.alternative_browser_host` or `mdm.apple_server_url` uses a different host name than `server_settings.server_url`, this endpoint returns `400`.
+
+##### Native callback
+
+The Fleet Desktop macOS app shows the **My device** page in a web view, where security keys (like YubiKeys) and passkeys don't work. Instead, the app opens the IdP in the system's web authentication session:
+
+1. The **My device** page calls this endpoint with `native_callback=true` and passes the IdP URL to the app. Fleet sets no cookie. The IdP URL's `RelayState` identifies the sign-in instead.
+2. The app opens the URL, and the end user signs in.
+3. Fleet redirects to `fleet://sso-callback?code=<code>`, and the app passes the code to the page. If the sign-in fails, Fleet redirects to `fleet://sso-callback?error=<reason>`, where `reason` is `session_expired`, `error`, `sso_disabled`, or `server_error`.
+4. The page sends the code to [Exchange Fleet Desktop single sign-on code](#exchange-fleet-desktop-single-sign-on-code), which sets the `__Host-FLEET_DESKTOP_SESSION` cookie. The page then reloads.
+
+##### Error responses
+
+| Status | When |
+| ------ | ---- |
+| `400`  | `fleet_desktop.sso_enabled` is `false`, no IdP is configured in `mdm.end_user_authentication`, the **My device** page and the callback use different host names, or Fleet can't get the IdP's metadata. |
+| `401`  | The Fleet Desktop token is invalid or expired. |
+| `402`  | Fleet Premium is required. |
+| `429`  | Too many requests. The limit is set by `auth.sso_rate_limit_per_minute` and defaults to 10 requests per minute. |
+
+### Exchange Fleet Desktop single sign-on code
+
+((Public with valid token))
+
+_Available in Fleet Premium_
+
+Finishes a sign-in started with `native_callback=true`. The **My device** page in the Fleet Desktop macOS app calls this endpoint to trade the one-time code for the `__Host-FLEET_DESKTOP_SESSION` cookie. Browsers don't use this endpoint, because the IdP callback sets the cookie.
+
+`POST /api/v1/fleet/device/:token/sso/exchange`
+
+#### Parameters
+
+| Name  | Type   | In   | Description |
+| ----- | ------ | ---- | ----------- |
+| token | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+| code  | string | body | **Required.** The `code` from the `fleet://sso-callback` redirect. |
+
+#### Example
+
+`POST /api/v1/fleet/device/abcdef012456789/sso/exchange`
+
+##### Request body
+
+```json
+{
+  "code": "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+This endpoint sets the `__Host-FLEET_DESKTOP_SESSION` cookie. Each code works once, for 2 minutes, and only with the Fleet Desktop token of the host that started the sign-in.
+
+##### Error responses
+
+| Status | When |
+| ------ | ---- |
+| `400`  | The code is missing, unknown, expired, already used, or belongs to another host. |
+| `401`  | The Fleet Desktop token is invalid or expired. |
+| `402`  | Fleet Premium is required. |
 
 ### Update hosts' fleet
 
@@ -6159,11 +7124,11 @@ _Available in Fleet Premium._
 
 `PUT /api/v1/fleet/hosts/:id/google_device_id`
 
-Registers a company-owned iOS, iPadOS, or Android host with its device in Google and marks the device as managed, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet marks every Google Workspace account on the device.
+Registers a macOS, Windows, or Linux host, or a company-owned iOS, iPadOS, or Android host, with its device in Google, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). On iOS, iPadOS, and Android, Fleet marks the device as managed. On macOS, Windows, and Linux, Fleet marks it as compliant or non-compliant based on the fleet's conditional access policies. Fleet marks every Google Workspace account on the device.
 
-You usually don't need this endpoint: Fleet registers hosts when the end user signs in to Google (iOS and iPadOS) and automatically after enrollment (Android).
+You usually don't need this endpoint: Fleet registers hosts when the end user signs in to Google (iOS and iPadOS), automatically after enrollment (Android), and after Endpoint Verification adds the host's device to Google (macOS, Windows, and Linux).
 
-Requires [Google to be connected](#connect-google) and a host with the **On (automatic)** MDM status. Setting the same ID again does nothing. Fleet refuses a different ID than the one already saved, and a device that's registered to another host. Once set, the ID stays until you remove it with [Delete host's Google device ID](#delete-hosts-google-device-id), or the host is deleted or unenrolled.
+Requires [Google to be connected](#connect-google). iOS, iPadOS, and Android hosts also need the **On (automatic)** MDM status. Setting the same ID again does nothing. Fleet refuses a different ID than the one already saved, and a device that's registered to another host. Once set, the ID stays until you remove it with [Delete host's Google device ID](#delete-hosts-google-device-id), or the host is deleted or unenrolled.
 
 #### Parameters
 
@@ -6717,6 +7682,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -6791,7 +7758,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -6842,7 +7810,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
@@ -6934,6 +7903,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -7006,7 +7977,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7057,7 +8029,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
@@ -8364,8 +9337,9 @@ If `query`, `criteria`, and `hosts` aren't specified, a manual label with no hos
 
 | Name                  | Type   | Description                                                                                                                                                                                                                                  |
 | --------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| vital                 | string | The type of host vital to use when creating a host vital label. Can be `"end_user_idp_group"`, `"end_user_idp_department"`, or `"custom_host_vital"`. |
+| vital                 | string | The type of host vital to use when creating a host vital label. Can be `"end_user_idp_group"`, `"end_user_idp_department"`, `"end_user_idp_custom_attribute"`, or `"custom_host_vital"`. |
 | custom_host_vital_id  | integer | The ID of the [custom host vital](https://fleetdm.com/guides/custom-host-vitals) to match on. Required when `vital` is `"custom_host_vital"`. |
+| idp_custom_attribute  | string | The name of the [IdP custom attribute](#scim) to match on, as your identity provider (IdP) sends it (for example, `costCenter`). Required when `vital` is `"end_user_idp_custom_attribute"`. |
 | value                 | string | Hosts with vital data matching this value will be added to the label. |
 
 
@@ -8427,6 +9401,8 @@ Updates the specified label. Note: Label queries, platforms, and fleets are immu
 | host_ids    | array   | body | If updating a manual label: the list of Fleet host IDs the label will apply to. The provided list fully replaces the previous list. Only one of either `hosts` or `host_ids` can be included in the request.
 
 `hosts` and `host_ids` can only be used to update a manual label. Including either one when updating a dynamic label returns an error, even if the list is empty.
+
+`hosts` and `host_ids` replace all hosts in the label. If a user with a fleet-level role updates a global label, only hosts in fleets where they can add and remove labels are replaced. Other hosts stay in the label, and including one returns a `403` error.
 
 #### Example
 
@@ -8775,6 +9751,8 @@ If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, or `os_settings
       "label_updated_at": "2021-02-03T21:58:10Z",
       "policy_updated_at": "2023-06-26T18:33:15Z",
       "last_enrolled_at": "2021-02-03T16:11:43Z",
+      "last_mdm_checked_in_at": "2021-02-03T16:11:43Z",
+      "last_mdm_enrolled_at": "2021-02-03T16:11:43Z",
       "software_updated_at": "2020-11-05T05:09:44Z",
       "seen_time": "2021-02-03T21:58:20Z",
       "refetch_requested": false,
@@ -8982,6 +9960,14 @@ For a self-service profile, labels decide which hosts can see the profile. The p
 
 If the response is `Status: 409 Conflict`, the body may include additional error details in the case
 of duplicate payload display name or duplicate payload identifier (macOS profiles).
+
+A profile with disk encryption settings (FileVault payloads for macOS, BitLocker settings for Windows) can't be added to a fleet that enforces disk encryption on that platform. The response is `Status: 400` with "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first." There are three exceptions:
+
+- For macOS, a `com.apple.MCX` payload only conflicts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- For macOS, if the fleet only escrows the recovery key (`enable_escrow_disk_encryption_key` without `enable_disk_encryption`), only profiles with an `FDERecoveryKeyEscrow` payload conflict.
+- For Windows, profiles that only include these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives don't conflict: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`.
+
+In Fleet Free, profiles with disk encryption settings are rejected with `Status: 402`.
 
 #### Example
 
@@ -9238,6 +10224,8 @@ You can upload a new profile file to replace the contents of the existing profil
 
 If a `.mobileconfig` or DDM profile doesn't have the required identifier, the request is rejected.
 
+If the new file includes disk encryption settings, the same rules as [Create configuration profile](#create-configuration-profile) apply.
+
 Renaming a profile doesn't change its `profile_uuid` or which hosts it targets, and doesn't reinstall it on hosts unless the contents changed too. If another configuration profile in the same fleet already uses the new name, the request is rejected with a `409` status.
 
 #### Example
@@ -9314,7 +10302,7 @@ This request doesn't count toward the [monthly generation limit](#autofill-confi
 
 | Name                          | Type   | In   | Description                                    |
 | ----------------------------- | ------ | ---- | ---------------------------------------------- |
-| natural_language_instructions | string | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string | body | **Required.** One of `apple` or `windows`.     |
 
 #### Example
@@ -9419,7 +10407,7 @@ On Fleet Free, or with an expired license, the Fleet server needs a [private key
 
 | Name                          | Type    | In   | Description                                    |
 | ----------------------------- | ------- | ---- | ---------------------------------------------- |
-| natural_language_instructions | string  | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string  | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string  | body | **Required.** One of `apple` or `windows`.     |
 | fleet_id                      | integer | body | _Available in Fleet Premium_. The fleet ID for the profile. Fleet checks the generated profile against this fleet's settings, like OS updates, before returning it. If not specified, Fleet checks against hosts that are "Unassigned". |
 
@@ -9662,6 +10650,8 @@ For requests with 100+ profiles, requests will take 5+ seconds.
 | hidden                  | boolean | Specifies if the profile should be hidden from end users on Fleet Desktop. `self_service` must be set to `false` (force install of profile) to use this option. |
 
 For each `profile`, `labels_exclude_any` can be combined with either `labels_include_all` or `labels_include_any`, but `labels_include_all` and `labels_include_any` cannot be combined with each other. If neither is set, all hosts on the specified platform are targeted.
+
+Profiles with disk encryption settings follow the same rules as [Create configuration profile](#create-configuration-profile), checked against the fleet's current disk encryption settings.
 
 > `display_name` is deprecated. Please use `name` instead.
 
@@ -10048,6 +11038,14 @@ _Available in Fleet Premium_
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------- |
 | enable_escrow_disk_encryption_key | boolean | Specifies whether Fleet stores the disk encryption recovery key without prompting users to turn on disk encryption. Set to true when a third-party tool handles enforcement. |
 
+Turning on disk encryption for a platform fails if the fleet already has a custom disk encryption profile for that platform. The response is `Status: 400` with "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first."
+
+- `macos_settings.enable_disk_encryption` conflicts with any profile with FileVault payloads. A `com.apple.MCX` payload only counts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- `macos_settings.enable_escrow_disk_encryption_key` only conflicts with profiles with an `FDERecoveryKeyEscrow` payload.
+- `windows_settings.enable_disk_encryption` conflicts with any profile with BitLocker settings, except profiles that only include removable drive and fixed data drive settings.
+- The deprecated `enable_disk_encryption` turns on all of these, so it conflicts with any of these profiles.
+
+Settings that are already on aren't checked again.
 
 #### Example
 
@@ -10160,7 +11158,7 @@ Sending an empty `name_template` clears the template. Clearing the template stop
 | fleet_id      | integer | body | The fleet ID to apply the host name template to. The template is applied to "Unassigned" hosts if the value is absent or `0`. |
 | name_template | string  | body | The host name template. Send an empty string to clear the template.                                                            |
 
-The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
+The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>`), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
 
 If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable or custom host vital must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
 
@@ -11478,7 +12476,7 @@ None.
     {
       "id": 1,
       "org_name": "Fleet Device Management Inc.",
-      "location": "https://example.com/mdm/apple/mdm",
+      "location": "Fleet Device Management Inc.",
       "country_code": "us",
       "renew_date": "2023-11-29T00:00:00Z",
       "created_at": "2022-11-29T14:02:11Z",
@@ -11762,6 +12760,8 @@ As part of this request, Fleet generates a token w/ 1,000 year expiry for the sp
 - [Get identity provider (IdP) details](#get-identity-provider-idp-details)
 
 Fleet's SCIM ([System for Cross-domain Identity Management](https://datatracker.ietf.org/doc/html/rfc7644)) API endpoints are used to [map end user's identity providers (IdPs) details](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to their hosts and automatically delete a user's Fleet account when the user is deleted or deactivated in the IdP.
+
+Fleet also collects every custom attribute your IdP sends for a user, like cost center or manager, without any setup in Fleet. To choose which attributes Fleet gets, add them to the Fleet app's attribute mappings in Okta or Microsoft Entra ID. With [Google Workspace](https://fleetdm.com/docs/configuration/yaml-files#google-workspace), Fleet collects your users' custom schema fields. Custom attributes show in each host's `end_users[].idp_custom_attributes`, by name as your IdP sends them, without the schema URN. Reference one as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`), or as `idp_custom_attribute` in a Host vitals label's [`criteria`](#criteria). Variables and labels are tied to the attribute's name. If you change the name your IdP sends (for example, the target attribute in the Fleet app's mapping in Okta), update the scripts, configuration profiles, and labels that use it. Until you do, scripts and configuration profiles that use it fail, with an error that names the attribute your IdP didn't send.
 
 SCIM resource type names (e.g. `Users`, `Groups`, `Schemas`) are defined by the [SCIM spec](https://datatracker.ietf.org/doc/html/rfc7644#section-2) and must be capitalized exactly as shown to work with identity providers. This is why they differ from Fleet's usual lowercase API naming convention.
 
@@ -15188,6 +16188,69 @@ Get a list of all software.
       "display_name": ""
     },
     {
+      "id": 3215,
+      "name": "Maccy",
+      "icon_url": null,
+      "source": "apps",
+      "ai_tool": false,
+      "extension_for": "",
+      "browser": "",
+      "hosts_count": 12,
+      "versions_count": 1,
+      "versions": [
+          {
+              "id": 708342,
+              "version": "2.6.1",
+              "vulnerabilities": null
+          }
+      ],
+      "packages": [
+          {
+              "name": "Maccy.app.zip",
+              "automatic_install_policies": [
+                  {
+                      "id": 87,
+                      "name": "macOS - Maccy up to date",
+                      "type": "patch",
+                      "patch_when_closed": true
+                  }
+              ],
+              "version": "2.6.1",
+              "platform": "darwin",
+              "self_service": false,
+              "package_url": "",
+              "patch_policy": {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "patch_when_closed": true,
+                  "notify_before_patching": false,
+                  "patch_deadline": false,
+                  "continuous_automations_enabled": true
+              }
+          }
+      ],
+      "software_package": {
+          "name": "Maccy.app.zip",
+          "automatic_install_policies": [
+              {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "type": "patch",
+                  "patch_when_closed": true
+              }
+          ],
+          "version": "2.6.1",
+          "platform": "darwin",
+          "self_service": false,
+          "last_install": null,
+          "last_uninstall": null,
+          "package_url": ""
+      },
+      "app_store_app": null,
+      "bundle_identifier": "org.p0deje.Maccy",
+      "display_name": ""
+    },
+    {
       "id": 3104,
       "name": "gopls",
       "icon_url": null,
@@ -15283,6 +16346,10 @@ Each entry in `versions` includes `release` when set. For `rpm_packages`, it's t
 A software title can have more than one package. The `packages` array lists all packages added for the title.
 
 A software title can have more than one App Store app version. The `app_store_apps` array lists all of them. Learn more in [Get software](#get-software).
+
+When `fleet_id` is specified, each package's `automatic_install_policies` lists the policies that install it. A patch policy (`"type": "patch"`) also includes `patch_when_closed`, `notify_before_patching`, and `patch_deadline` when they're `true`. If all three are omitted, Fleet patches as soon as the policy fails.
+
+`patch_policy` is included on Fleet-maintained app packages when the software title has a patch policy, including a patch policy that doesn't install the software (end user initiated). It's omitted otherwise.
 
 ### List software versions
 
@@ -15770,6 +16837,7 @@ Returns information about the specified software version.
 {
   "software": {
     "id": 425224,
+    "software_title_id": 1337,
     "name": "Firefox.app",
     "display_name": "Firefox",
     "version": "117.0",
@@ -16745,19 +17813,20 @@ icon="app-icon-512x512.png"
 
 _Available in Fleet Premium._
 
-`GET /api/v1/fleet/software/titles/:id/package?alt=media`
+`GET /api/v1/fleet/software/titles/:software_title_id/packages/:package_id?alt=media`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| id   | integer | path | **Required**. The ID of the software title to download software package.|
+| software_title_id   | integer | path | **Required**. The ID of the software title. |
+| package_id | integer | path | **Required**. The ID of the package to download. This is the `id` of the package in the `packages` array returned by [Get software](#get-software). |
 | fleet_id | integer | query | **Required**. The fleet ID. Downloads a software package added to the specified fleet. |
 | alt             | string | query | **Required**. If specified and set to `"media"`, downloads the specified software package. |
 
 #### Example
 
-`GET /api/v1/fleet/software/titles/123/package?alt=media&fleet_id=2`
+`GET /api/v1/fleet/software/titles/123/packages/36818?alt=media&fleet_id=2`
 
 ##### Default response
 
@@ -17267,6 +18336,7 @@ If no vulnerable OS versions or software were found, but Fleet is aware of the v
   "software": [
     {
       "id": 2363,
+      "software_title_id": 124,
       "name": "Docker Desktop",
       "version": "4.9.1",
       "source": "programs",
@@ -18134,6 +19204,9 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | ---------------------                   | ------- | -------------------------------------------------------------------------------------------------------|
 | enable_disk_encryption                  | boolean | Hosts that belong to this fleet will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                   | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
+
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if the fleet already has a custom disk encryption profile. Learn more in [Update disk encryption](#update-disk-encryption).
+
 <br/>
 
 ##### mdm.linux_settings
@@ -20450,7 +21523,7 @@ Sets a host's value for a custom host vital.
 
 Replaces all existing custom host vital definitions with the provided list. Existing vitals not included in the list are deleted, which fails if one of them is still referenced by a script, configuration profile, or Host vitals label.
 
-`PUT /api/v1/fleet/spec/custom_host_vitals`
+`PUT /api/v1/fleet/gitops/custom_host_vitals`
 
 #### Parameters
 
@@ -20463,7 +21536,7 @@ Replaces all existing custom host vital definitions with the provided list. Exis
 
 #### Example
 
-`PUT /api/v1/fleet/spec/custom_host_vitals`
+`PUT /api/v1/fleet/gitops/custom_host_vitals`
 
 ##### Request body
 

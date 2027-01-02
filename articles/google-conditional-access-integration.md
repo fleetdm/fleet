@@ -1,31 +1,24 @@
 # Conditional access: Google
 
-With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet. Google calls this Context-Aware Access.
+_Available in Fleet Premium_
 
-How it works:
+With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from:
+
+- iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet.
+- [macOS, Windows, and Linux](#macos-windows-and-linux) hosts that are failing your Fleet policies.
+
+Google calls this Context-Aware Access.
+
+How it works on iPhones, iPads, and Android:
 
 1. You connect Fleet to Google with a service account that you create and own.
 2. Fleet finds each company-owned host's device in Google and marks it as managed. On Android, this happens by itself after enrollment. On iPhones and iPads, the end user signs in to Google once, from the **Self-service** web clip.
 3. A Context-Aware Access level blocks sign-in from devices that aren't marked as managed.
 4. When a host is deleted or unenrolled, Fleet unmarks its device.
 
-## Prerequisites
-
-- Fleet Premium, with a [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key) configured. Fleet uses it to encrypt your service account key.
-- Google Workspace Enterprise Standard, Enterprise Plus, or Enterprise for Education, or Cloud Identity Premium.
-- A Google super admin account, to delegate access to the service account in [Step 3](#step-3-delegate-access-to-the-service-account).
-- A Google Cloud project, or permission to create one in your organization.
-- Company-owned hosts. Fleet only marks hosts with the **On (automatic)** MDM status:
-  - iPhones and iPads enrolled through [Apple Business](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab), with the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados).
-  - Android hosts enrolled as [company-owned](https://fleetdm.com/guides/enroll-hosts#ui) (fully managed).
-- Network access:
-  - Your Fleet server can reach `fleetdm.com`, `oauth2.googleapis.com`, and `cloudidentity.googleapis.com`. See [using a proxy](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access).
-  - fleetdm.com can reach `/api/*/fleet/google_conditional_access/*` on your Fleet server. See [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
-  - Your Fleet server URL uses HTTPS and a lowercase public hostname, like `https://fleet.example.com`, not an IP address or `localhost`.
-
-> **Note:** Personal (BYOD) hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
-
 ## Step 1: Set up Google Workspace
+
+You need a [Google edition that supports Context-Aware Access](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access), like Enterprise Standard or Cloud Identity Premium.
 
 In the [Google Admin console](https://admin.google.com):
 
@@ -91,12 +84,15 @@ With the first scope, the service account can list your devices and mark them as
 
 ## Step 4: Connect Fleet to Google
 
-1. In Fleet, head to **Settings > Integrations > Conditional access**.
-2. On the **Google** card, select **Connect**.
-3. For **Google customer ID**, paste the customer ID from Step 1, with its leading `C`.
-4. For **Admin email**, enter the user from Step 1.
-5. For **Service account JSON**, paste the full contents of the key file from Step 2.
-6. Select **Save**.
+1. Make sure your Fleet server has a [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key).
+2. Allow network access [from your Fleet server](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access) and [from fleetdm.com to your Fleet server](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
+3. Make sure your Fleet server URL uses HTTPS and a lowercase public hostname, like `https://fleet.example.com`, not an IP address or `localhost`.
+4. In Fleet, head to **Settings > Integrations > Conditional access**.
+5. On the **Google** card, select **Connect**.
+6. For **Google customer ID**, paste the customer ID from Step 1, with its leading `C`.
+7. For **Admin email**, enter the user from Step 1.
+8. For **Service account JSON**, paste the full contents of the key file from Step 2.
+9. Select **Save**.
 
 Fleet checks the delegation with Google before it saves anything. When it works, Fleet says "Successfully connected to Google." and the card reads **Google conditional access connected**.
 
@@ -109,6 +105,8 @@ To change the customer ID or the admin email later, or to replace the key, selec
 You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google). Learn [what GitOps does if the connection fails](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access).
 
 ## Step 5: Set up iPhones and iPads
+
+These steps are for company-owned iPhones and iPads, enrolled through [Apple Business](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab).
 
 Google only tells Fleet which device an end user is on when Gmail is installed by Fleet with two settings. One names Fleet, and the other carries the host's UUID.
 
@@ -137,7 +135,7 @@ Learn more about [managed configuration for App Store apps](https://fleetdm.com/
 
 ## Step 6: Set up Android hosts
 
-There's nothing to deploy on Android. Fleet registers each company-owned Android host by itself, with no sign-in and no step in the Fleet app.
+There's nothing to deploy on Android. Fleet registers each [company-owned](https://fleetdm.com/guides/enroll-hosts#ui) Android host by itself, with no sign-in and no step in the Fleet app.
 
 The end user's Google Workspace account has to be on the device. Fleet registers the host within minutes of that account's first check-in with Google.
 
@@ -149,29 +147,37 @@ If Google doesn't list the device yet, Fleet tries again every 5 minutes for the
 2. Select **Context conditions**, Google's name for access levels, and create one. Name it `Fleet managed device`, choose **Advanced**, and add this condition:
 
 ```
-device.vendors.exists(k, device.vendors[k].is_managed_device == true)
+(!(device.os_type in [OsType.IOS, OsType.ANDROID]) || device.vendors.exists(k, device.vendors[k].is_managed_device == true)) &&
+(device.os_type in [OsType.IOS, OsType.ANDROID] || device.vendors.exists(k, device.vendors[k].is_compliant_device == true))
 ```
 
-The level allows a device that any third-party service marks as managed in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
+The first line covers iPhones, iPads, and Android devices. The second line covers computers. If you only want to block iPhones, iPads, and Android devices, use the first line without the `&&` at the end.
+
+The level allows a device that any third-party service marks as managed (iPhones, iPads, and Android) or compliant (computers) in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
 
 3. Select **Create policy**, choose your end users' organizational units and the apps to protect, and assign the level. In **Policy settings**, select **Apply to Google desktop and mobile apps**.
 4. Choose **Monitor** first.
-5. After your devices show as managed, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
+5. If you use both lines, set up your computers as described in [macOS, Windows, and Linux](#macos-windows-and-linux) first. Otherwise, Google blocks them.
+6. After your devices show as managed or compliant, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
 
 > **Warning:** Don't assign the level to the Google Admin console, or to the organizational unit of the user from Step 1. You could lock yourself and Fleet out.
 
 ## Verify
 
-1. In Fleet, open a company-owned host's **Host details** page. It shows the **Google device ID**.
-2. In the Google Admin console, head to **Devices > Mobile & endpoints > Devices** and select the device. Its **Third-party services** panel shows `<customer ID>-fleet` as **Managed**.
-3. In Fleet's activity feed, each registration shows up as "marked [host] as company-owned in Google."
+1. In Fleet, open the host's **Host details** page. It shows the **Google device ID**.
+2. In the Google Admin console, head to **Devices > Mobile & endpoints > Devices** and select the device. Its **Third-party services** panel shows `<customer ID>-fleet` as managed (iPhones, iPads, and Android) or compliant (computers).
+3. For iPhones, iPads, and Android, check Fleet's activity feed. Each registration shows up as "marked [host] as company-owned in Google."
 
 | Device | Expected result |
 |---|---|
-| Company-owned, enrolled to Fleet, and registered | Sign-in succeeds |
+| Company-owned iPhone, iPad, or Android, registered | Sign-in succeeds |
 | Company-owned iPhone or iPad, **Self-service** not opened yet | Sign-in blocked |
-| Personal (BYOD) | Sign-in blocked |
-| Not enrolled to Fleet | Sign-in blocked |
+| Personal (BYOD) iPhone, iPad, or Android | Sign-in blocked |
+| Company-owned or personal (BYOD) computer that passes your Fleet policies, in Chrome | Sign-in succeeds |
+| Computer that fails a policy you selected | Sign-in blocked |
+| Any device that isn't enrolled to Fleet | Sign-in blocked |
+
+If you only use the first line of the condition in Step 7, computers aren't blocked.
 
 ## End user experience
 
@@ -198,6 +204,56 @@ If the end user closes the Google page 3 times without signing in, **Self-servic
 ### Android
 
 End users don't need to do anything.
+
+## macOS, Windows, and Linux
+
+On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Personal (BYOD) computers are supported too, as long as they're enrolled to Fleet. This is different from iPhones, iPads, and Android devices, which have to be company-owned.
+
+How it works:
+
+1. You turn on conditional access for a fleet and choose the policies that decide access. These are the same settings Okta and Entra use.
+2. Endpoint Verification tells Google about the host. Fleet finds the host's device in Google and saves its **Google device ID**.
+3. Fleet marks the device as non-compliant in Google when conditional access is turned on for the host's fleet and the host fails a policy you selected. Otherwise, Fleet marks it as compliant.
+4. A Context-Aware Access level blocks sign-in from devices that aren't compliant.
+
+First, follow [Steps 1 through 4](#step-1-set-up-google-workspace) to connect Fleet to Google.
+
+### Deploy Endpoint Verification
+
+1. In the Google Admin console, [force-install the Endpoint Verification extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) in Chrome for your end users. You don't need Google's helper app.
+2. Ask end users to sign in to Chrome with their work account.
+
+### Turn on conditional access
+
+1. In Fleet, head to **Policies**, select your fleet, and select **Manage automations > Conditional access**.
+2. Turn on conditional access, select the policies that should block access, and select **Save**.
+
+If Okta or Entra is also connected, the same policies apply to them.
+
+### Turn on blocking
+
+Follow [Step 7](#step-7-turn-on-blocking), and use both lines of the condition.
+
+> **Warning:** Google also blocks these, even if the host passes your Fleet policies:
+> - Browsers other than Chrome, like Safari, Edge, and Firefox. [Google can't check the device](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access) in other browsers.
+> - Linux hosts that don't run Debian or Ubuntu. Endpoint Verification doesn't support them.
+> - Chromebooks. Fleet doesn't mark them as compliant.
+
+As a best practice, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) to Google's blocked screen that tells end users how to restore access:
+
+```
+Your organization has blocked sign-in because your device is failing some security checks. To restore access on a computer, select the Fleet icon > My device, and follow the instructions for policies marked "Action required". Then select Refetch.
+```
+
+### End user experience
+
+Fleet sends each host's compliance to Google ahead of time, and Google decides whether to allow access, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
+
+Fleet updates Google when it checks policies on the host, about once an hour. To update it right away, the end user selects **Fleet icon > My device > Refetch**.
+
+1. **First time:** After the end user signs in to Chrome with their work account, Google blocks access until Fleet finds the device and marks it as compliant. This can take up to 10 minutes.
+2. **Blocked:** When a policy with conditional access starts failing, Google blocks its own apps, like Gmail and Drive, even if the end user is already signed in. SAML apps are [only blocked at the next sign-in](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access).
+3. **Restore access:** The end user selects **Fleet icon > My device**, follows the instructions for policies marked **Action required**, and selects **Refetch**. Once those policies pass and Fleet updates Google, they can try again.
 
 ## Google device ID and Google accounts
 
@@ -248,7 +304,7 @@ To connect again with the same settings, select **Edit** and **Save** on the **G
 - **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again. GitOps runs don't try again after this error.
 - **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"The connection attempt expired."**: Connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
-- **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
+- **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Step 4](#step-4-connect-fleet-to-google).
 - **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes.
 - **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com refused the request. Nothing changed. Try again.
 - **The Google card shows an error after it was connected**: Google refused Fleet's service account when Fleet last had a device to mark or unmark. The key was deleted in Google Cloud, the delegation was removed, or the admin user lost its role. Fix it in Google, or select **Edit** to upload a new key. Fleet checks again every 5 minutes and clears the error once Google accepts the service account. Devices stay managed in the meantime.
@@ -297,7 +353,7 @@ Devices that are already registered stay marked as managed. Within 5 minutes of 
 
 Your access level keeps working.
 
-#### Additional prerequisites
+#### Before you start
 
 - Google is connected in Fleet ([Steps 1 to 4](#step-1-set-up-google-workspace)), and blocking is set up ([Step 7](#step-7-turn-on-blocking)).
 - A Chrome Enterprise Premium license for each end user. Without it, IAP doesn't include the device ID.
@@ -730,4 +786,4 @@ The page says "You're done!" Check the result as described in [Verify](#verify).
 <meta name="authorGitHubUsername" value="juan-fdz-hawa">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-10-20">
-<meta name="description" value="Use Google for conditional access, blocking sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet.">
+<meta name="description" value="Use Google to block sign-in from iPhones, iPads, and Android devices that Fleet doesn't manage, and from computers that fail Fleet policies.">
