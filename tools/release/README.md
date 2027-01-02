@@ -75,6 +75,8 @@ Wait for publish process to complete.
 
 Update all Fleet version references in our [fleetdm/terraform](https://github.com/fleetdm/fleet-terraform) repo and submit a PR.
 
+Also set [`website/profile-generator/fleet-release`](https://github.com/fleetdm/fleet/blob/main/website/profile-generator/fleet-release) to the new release's tag (for example, `fleet-v4.80.0`) and submit a PR. fleetdm.com builds its profile generator from that release, and the PR's checks run that release's profile generator eval.
+
 
 **7. Merge milestone pull requests**
 
@@ -158,6 +160,8 @@ Wait for build to run, which typically takes about fifteen minutes.
 **7. Update the fleetdm/terraform repo**
 
 Update all Fleet version references in our [fleetdm/terraform](https://github.com/fleetdm/fleet-terraform) repo and submit a PR.
+
+Also set [`website/profile-generator/fleet-release`](https://github.com/fleetdm/fleet/blob/main/website/profile-generator/fleet-release) to the new release's tag (for example, `fleet-v4.80.0`) and submit a PR. fleetdm.com builds its profile generator from that release, and the PR's checks run that release's profile generator eval.
 
 **8. Announce the release**
 
