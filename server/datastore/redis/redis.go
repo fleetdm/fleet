@@ -64,6 +64,7 @@ type PoolConfig struct {
 	Server                    string
 	CacheName                 string // for ElastiCache IAM auth
 	Region                    string // for ElastiCache IAM auth
+	Serverless                bool   // for ElastiCache IAM auth, the cache is ElastiCache Serverless
 	Username                  string
 	Password                  string
 	Database                  int
@@ -295,7 +296,8 @@ func newCluster(conf PoolConfig) (*redisc.Cluster, error) {
 		var err error
 		region := conf.Region
 		cacheName := conf.CacheName
-		awsIAMTokenGen, err = newAWSIAMAuthTokenGenerator(cacheName, conf.Username, region, conf.StsAssumeRoleArn, conf.StsExternalID)
+		serverless := conf.Serverless || isElastiCacheServerlessEndpoint(conf.Server)
+		awsIAMTokenGen, err = newAWSIAMAuthTokenGenerator(cacheName, conf.Username, region, conf.StsAssumeRoleArn, conf.StsExternalID, serverless)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create AWS IAM token generator: %w", err)
 		}

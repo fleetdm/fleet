@@ -33,6 +33,7 @@ func buildRedisPoolConfig(cfg config.RedisConfig) redis.PoolConfig {
 		UseTLS:                    cfg.UseTLS,
 		Region:                    cfg.Region,
 		CacheName:                 cfg.CacheName,
+		Serverless:                cfg.Serverless,
 		StsAssumeRoleArn:          cfg.StsAssumeRoleArn,
 		StsExternalID:             cfg.StsExternalID,
 		ConnTimeout:               cfg.ConnectTimeout,

@@ -5,6 +5,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -19,6 +20,10 @@ const (
 	emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 	elastiCacheServiceName = "elasticache"
+
+	// elastiCacheServerlessResourceType is the ResourceType query parameter
+	// value that AWS requires in IAM auth tokens for ElastiCache Serverless caches.
+	elastiCacheServerlessResourceType = "ServerlessCache"
 )
 
 // awsIAMAuthTokenGenerator generates AWS IAM authentication tokens for ElastiCache
@@ -28,11 +33,13 @@ type awsIAMAuthTokenGenerator struct {
 	region       string
 	clusterName  string
 	userName     string
+	serverless   bool
 	tokenManager *aws_common.IAMAuthTokenManager
 }
 
-// newAWSIAMAuthTokenGenerator creates a new AWS IAM authentication token generator
-func newAWSIAMAuthTokenGenerator(clusterName, userName, region, assumeRoleArn, stsExternalID string) (*awsIAMAuthTokenGenerator, error) {
+// newAWSIAMAuthTokenGenerator creates a new AWS IAM authentication token generator.
+// serverless must be true when clusterName is an ElastiCache Serverless cache.
+func newAWSIAMAuthTokenGenerator(clusterName, userName, region, assumeRoleArn, stsExternalID string, serverless bool) (*awsIAMAuthTokenGenerator, error) {
 	// Load AWS configuration
 	cfg, err := aws_common.LoadAWSConfig(context.Background(), region, assumeRoleArn, stsExternalID)
 	if err != nil {
@@ -45,6 +52,7 @@ func newAWSIAMAuthTokenGenerator(clusterName, userName, region, assumeRoleArn, s
 		region:      region,
 		clusterName: clusterName,
 		userName:    userName,
+		serverless:  serverless,
 	}
 
 	// Create token manager with the generator's token generation function
@@ -69,6 +77,9 @@ func (g *awsIAMAuthTokenGenerator) generateNewToken(ctx context.Context) (string
 	values := req.URL.Query()
 	values.Set("Action", "connect")
 	values.Set("User", g.userName)
+	if g.serverless {
+		values.Set("ResourceType", elastiCacheServerlessResourceType)
+	}
 	req.URL.RawQuery = values.Encode()
 
 	creds, err := g.credentials.Retrieve(ctx)
@@ -89,4 +100,19 @@ func (g *awsIAMAuthTokenGenerator) generateNewToken(ctx context.Context) (string
 	authToken := strings.TrimPrefix(presignedURL, "https://")
 
 	return authToken, nil
+}
+
+// isElastiCacheServerlessEndpoint reports whether addr (host or host:port) is
+// the endpoint AWS assigns to an ElastiCache Serverless cache, such as
+// my-cache-abc123.serverless.use1.cache.amazonaws.com:6379.
+func isElastiCacheServerlessEndpoint(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if !strings.HasSuffix(host, ".cache.amazonaws.com") && !strings.HasSuffix(host, ".cache.amazonaws.com.cn") {
+		return false
+	}
+	return strings.Contains(host, ".serverless.")
 }

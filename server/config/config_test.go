@@ -172,6 +172,50 @@ func TestOsqueryConfigETagDefaults(t *testing.T) {
 	}
 }
 
+func TestRedisServerlessConfig(t *testing.T) {
+	cases := []struct {
+		desc    string
+		yaml    string
+		envVars []string
+		want    bool
+	}{
+		{
+			desc: "unset defaults to off",
+		},
+		{
+			desc:    "env var",
+			envVars: []string{"FLEET_REDIS_SERVERLESS=true"},
+			want:    true,
+		},
+		{
+			desc: "yaml",
+			yaml: "redis:\n  serverless: true\n",
+			want: true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.desc, func(t *testing.T) {
+			var cmd cobra.Command
+			cmd.PersistentFlags().StringP("config", "c", "", "Path to a configuration file")
+			man := NewManager(&cmd)
+			man.viper.SetConfigType("yaml")
+			require.NoError(t, man.viper.ReadConfig(strings.NewReader(c.yaml)))
+
+			testutils.SaveEnv(t)
+			os.Clearenv()
+			for _, env := range c.envVars {
+				kv := strings.SplitN(env, "=", 2)
+				t.Setenv(kv[0], kv[1])
+			}
+
+			loadedCfg, err := man.LoadConfig()
+			require.NoError(t, err)
+			require.Equal(t, c.want, loadedCfg.Redis.Serverless)
+		})
+	}
+}
+
 func TestServerConfigEndpointRequestSizeOverrides(t *testing.T) {
 	cases := []struct {
 		desc              string
