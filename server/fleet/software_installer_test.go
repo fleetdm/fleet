@@ -491,6 +491,55 @@ func TestValidateTitlePackages(t *testing.T) {
 	}
 }
 
+func TestValidateUniqueInstallers(t *testing.T) {
+	custom := func(title, hash, ext string) *UploadSoftwareInstallerPayload {
+		return &UploadSoftwareInstallerPayload{Title: title, StorageID: hash, Extension: ext, Source: "tgz_packages"}
+	}
+	word := &UploadSoftwareInstallerPayload{
+		Title: "Microsoft Word", BundleIdentifier: "com.microsoft.Word", StorageID: "office", Extension: "pkg", Source: "apps", FleetMaintainedAppID: new(uint(1)),
+	}
+	excel := &UploadSoftwareInstallerPayload{
+		Title: "Microsoft Excel", BundleIdentifier: "com.microsoft.Excel", StorageID: "office", Extension: "pkg", Source: "apps", FleetMaintainedAppID: new(uint(2)),
+	}
+	olderWord := *word
+	word.Version, olderWord.Version = "16.105", "16.104"
+	ipa := func(source string) *UploadSoftwareInstallerPayload {
+		return &UploadSoftwareInstallerPayload{Title: "App", BundleIdentifier: "com.app", StorageID: "ipa", Extension: "ipa", Source: source}
+	}
+	zip := func(title, platform, source string) *UploadSoftwareInstallerPayload {
+		return &UploadSoftwareInstallerPayload{Title: title, StorageID: "zip", Extension: "zip", Source: source, Platform: platform}
+	}
+
+	cases := []struct {
+		name     string
+		payloads []*UploadSoftwareInstallerPayload
+		wantErr  string
+	}{
+		{"same file on two titles", []*UploadSoftwareInstallerPayload{custom("tool.tar.gz", "a", "tar.gz"), custom("other", "b", "tar.gz"), custom("tool-copy.tar.gz", "a", "tar.gz")},
+			`cannot have multiple installers with the same hash "a" on one fleet: "tool.tar.gz" and "tool-copy.tar.gz"`},
+		{"same file on two Fleet-maintained apps", []*UploadSoftwareInstallerPayload{word, excel}, `"Microsoft Word" and "Microsoft Excel"`},
+		{"two versions of one title sharing a file", []*UploadSoftwareInstallerPayload{word, &olderWord}, ""},
+		{"one ipa on two platforms", []*UploadSoftwareInstallerPayload{ipa("ios_apps"), ipa("ipados_apps")}, ""},
+		{"one zip on two platforms", []*UploadSoftwareInstallerPayload{zip("Tool", "darwin", "apps"), zip("Tool", "windows", "programs")}, ""},
+		{"one zip twice on a platform", []*UploadSoftwareInstallerPayload{zip("Tool", "darwin", "apps"), zip("Tool", "windows", "programs"), zip("Tool copy", "windows", "programs")},
+			`"Tool" and "Tool copy"`},
+		{"a zip and another type with the same contents", []*UploadSoftwareInstallerPayload{
+			{Title: "Tool", StorageID: "zip", Extension: "msix", Source: "programs", Platform: "windows"}, zip("Tool", "darwin", "apps"),
+		}, `"Tool" and "Tool"`},
+		{"unknown hashes", []*UploadSoftwareInstallerPayload{custom("one", "", "tar.gz"), custom("two", "", "tar.gz")}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateUniqueInstallers(tc.payloads)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
 func TestHostSoftwareInstallOptionsIsFleetInitiated(t *testing.T) {
 	t.Parallel()
 

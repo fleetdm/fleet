@@ -300,21 +300,9 @@ func (ds *Datastore) MatchOrCreateSoftwareInstaller(ctx context.Context, payload
 		return 0, 0, ctxerr.Wrap(ctx, err, "get or generate software installer title ID")
 	}
 
-	// Script packages dedupe by content team-wide: identical bytes are the same script, so
-	// they can't be added under a different title. Same-title duplicates are already caught
-	// by the per-title hash check. Binary installers can legitimately ship the same content
-	// with different install scripts, so they are not deduped this way.
-	if payload.StorageID != "" && fleet.IsScriptPackage(payload.Extension) {
-		teamsByHash, err := ds.GetTeamsWithInstallerByHash(ctx, payload.StorageID, "")
-		if err != nil {
-			return 0, 0, ctxerr.Wrap(ctx, err, "check duplicate installer by hash")
-		}
-		if _, exists := teamsByHash[ptr.ValOrZero(payload.TeamID)]; exists {
-			return 0, 0, fleet.NewInvalidArgumentError(
-				"software",
-				"Couldn't add software. An installer with identical contents already exists on this fleet.",
-			)
-		}
+	// Checked again in the transaction below. This one fails before inventory moves to a title that won't be used.
+	if err := checkDuplicateInstallerContents(ctx, ds.writer(ctx), "add", payload.TeamID, titleID, payload.StorageID, payload.Extension, payload.Platform); err != nil {
+		return 0, 0, err
 	}
 
 	if err := ds.addSoftwareTitleToMatchingSoftware(ctx, titleID, payload); err != nil {
@@ -424,6 +412,10 @@ INSERT INTO software_installers (
 		id, _ := res.LastInsertId()
 		installerID = uint(id) //nolint:gosec // dismiss G115
 
+		if err := checkDuplicateInstallerContents(ctx, tx, "add", payload.TeamID, titleID, payload.StorageID, payload.Extension, payload.Platform); err != nil {
+			return err
+		}
+
 		if err := setOrUpdateSoftwareInstallerLabelsDB(ctx, tx, installerID, *payload.ValidatedLabels, softwareTypeInstaller); err != nil {
 			return ctxerr.Wrap(ctx, err, "upsert software installer labels")
 		}
@@ -471,6 +463,31 @@ INSERT INTO software_installers (
 	}
 
 	return installerID, titleID, nil
+}
+
+// checkDuplicateInstallerContents returns an error if another title in the fleet has an active installer with the same
+// contents. A .zip can be added once per platform. In a transaction, call it after writing the installer: of two
+// transactions writing the same contents, one then waits for the other's row, or loses a deadlock and is retried.
+// Through any other index the read locks all of the fleet's installers, so transactions writing different contents
+// deadlock too.
+func checkDuplicateInstallerContents(ctx context.Context, q sqlx.QueryerContext, action string, teamID *uint, titleID uint, storageID, extension, platform string) error {
+	if storageID == "" {
+		return nil
+	}
+	var installerID uint
+	err := sqlx.GetContext(ctx, q, &installerID, `
+SELECT id FROM software_installers FORCE INDEX (idx_software_installers_team_storage_id)
+WHERE global_or_team_id = ? AND storage_id = ? AND is_active = 1 AND NOT (title_id <=> ?)
+	AND NOT (extension = 'zip' AND ? = 'zip' AND platform <> ?)
+LIMIT 1 FOR SHARE`, ptr.ValOrZero(teamID), storageID, titleID, extension, platform)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return ctxerr.Wrap(ctx, err, "check duplicate installer contents")
+	default:
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("software", fmt.Sprintf(fleet.SoftwareIdenticalContentsMessage, action)))
+	}
 }
 
 func (ds *Datastore) getTeamName(ctx context.Context, teamID *uint) (string, error) {
@@ -1308,6 +1325,21 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "update software installer")
+		}
+
+		// Only a replaced file is checked, so a fleet that already has duplicates can still edit them.
+		if payload.InstallerFile != nil {
+			var saved struct {
+				Extension string `db:"extension"`
+				Platform  string `db:"platform"`
+			}
+			err := sqlx.GetContext(ctx, tx, &saved, `SELECT extension, platform FROM software_installers WHERE id = ?`, payload.InstallerID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, err, "get edited installer's platform")
+			}
+			if err := checkDuplicateInstallerContents(ctx, tx, "edit", payload.TeamID, payload.TitleID, payload.StorageID, saved.Extension, saved.Platform); err != nil {
+				return err
+			}
 		}
 
 		if payload.ValidatedLabels != nil {
@@ -4314,6 +4346,14 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 			}
 		}
 
+		// The reads above can miss a package that was added under one of these titles in the meantime. Checked last, so a
+		// file can move from a removed title to a new one.
+		for _, installer := range installers {
+			if err := checkDuplicateInstallerContents(ctx, tx, "add", tmID, titleIDByInstaller[installer], installer.StorageID, installer.Extension, installer.Platform); err != nil {
+				return err
+			}
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -5125,8 +5165,9 @@ WHERE
 
 // GetTeamsWithInstallerByHash retrieves all software installers and in-house apps
 // matching the given sha256 hash (storage_id) and optional URL, grouped by team ID.
-// Software installers can only have at most 1 installer per team for the given hash,
-// while in-house apps can have multiple (1 for ios and 1 for ipados).
+// In-house apps can have multiple per team (1 for ios and 1 for ipados). So can a .zip (1 per
+// platform), and software installers on a team that got duplicates before Fleet rejected them,
+// or from a new active version of a Fleet-maintained app.
 func (ds *Datastore) GetTeamsWithInstallerByHash(ctx context.Context, sha256, url string) (map[uint][]*fleet.ExistingSoftwareInstaller, error) {
 	stmt := `
 SELECT
@@ -5194,9 +5235,6 @@ WHERE
 		var tmID uint
 		if installer.TeamID != nil {
 			tmID = *installer.TeamID
-		}
-		if _, ok := byTeam[tmID]; ok && installer.Extension != "ipa" {
-			return nil, ctxerr.New(ctx, fmt.Sprintf("cannot have multiple installers with the same hash %q on one fleet", sha256))
 		}
 		if installer.PackageIDList != "" {
 			installer.PackageIDs = strings.Split(installer.PackageIDList, ",")
@@ -5346,8 +5384,8 @@ func (ds *Datastore) checkSoftwareConflictsByIdentifier(ctx context.Context, pay
 			return &fleet.BadRequestError{Message: fmt.Sprintf(fleet.SoftwarePackageTitleMismatchMessage, payload.Filename)}
 		}
 
-		// A package can't repeat the same bytes within its title. Scripts also dedupe
-		// team-wide in MatchOrCreateSoftwareInstaller.
+		// A package can't repeat the same bytes within its title. MatchOrCreateSoftwareInstaller
+		// and SaveInstallerUpdates check the fleet's other titles.
 		var dup bool
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &dup, `
 			SELECT EXISTS (

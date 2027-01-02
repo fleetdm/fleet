@@ -10563,7 +10563,7 @@ func testTeamPolicyAutomationFilter(t *testing.T, ds *Datastore) {
 		InstallScript:        "hello",
 		PreInstallQuery:      "SELECT 1",
 		PostInstallScript:    "world",
-		StorageID:            "storage1",
+		StorageID:            "storage-maintained1",
 		Filename:             "maintained1",
 		Title:                "Maintained1",
 		Version:              "1.0",

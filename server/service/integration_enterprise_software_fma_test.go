@@ -49,9 +49,7 @@ func (s *integrationEnterpriseTestSuite) TestMaintainedApps() {
 	t := s.T()
 	ctx := context.Background()
 
-	installerBytes := []byte("abc")
-
-	// Mock server to serve the "installers"
+	// Mock server to serve the "installers". Each path has its own contents, since a fleet can't have the same file twice.
 	installerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/badinstaller":
@@ -60,7 +58,7 @@ func (s *integrationEnterpriseTestSuite) TestMaintainedApps() {
 			time.Sleep(3 * time.Second)
 			_, _ = w.Write([]byte("timeout"))
 		default:
-			_, _ = w.Write(installerBytes)
+			_, _ = w.Write([]byte(r.URL.Path)) // nolint:gosec // G705: a test server answering with its own fixtures
 		}
 	}))
 	defer installerServer.Close()
@@ -81,24 +79,21 @@ func (s *integrationEnterpriseTestSuite) TestMaintainedApps() {
 	insertedApps := maintainedappstest.SyncApps(t, s.ds)
 	expectedApps := insertedApps
 
-	h := sha256.New()
-	_, err := h.Write(installerBytes)
-	require.NoError(t, err)
-	spoofedSHA := hex.EncodeToString(h.Sum(nil))
-
 	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		slug := strings.TrimPrefix(strings.TrimSuffix(r.URL.Path, ".json"), "/")
 
+		installerPath := "/" + slug + "/installer.zip"
+		installerSHA := sha256.Sum256([]byte(installerPath))
 		var versions []*ma.FMAManifestApp
 		versions = append(versions, &ma.FMAManifestApp{
 			Version: "1",
 			Queries: ma.FMAQueries{
 				Exists: "SELECT 1 FROM osquery_info;",
 			},
-			InstallerURL:       installerServer.URL + "/installer.zip",
+			InstallerURL:       installerServer.URL + installerPath,
 			InstallScriptRef:   "foobaz",
 			UninstallScriptRef: "foobaz",
-			SHA256:             spoofedSHA,
+			SHA256:             hex.EncodeToString(installerSHA[:]),
 			DefaultCategories:  []string{"Productivity"},
 		})
 
@@ -2979,7 +2974,7 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		}
 		states["/1password/darwin.json"] = &fmaTestState{
 			version:        "1.0",
-			installerBytes: []byte("xyz"),
+			installerBytes: []byte("onepassword"),
 			installerPath:  "/1password.pkg",
 			patchQuery:     "SELECT 1; --custom query 1.0",
 		}
@@ -3029,7 +3024,7 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 
 		// Pin FMA versions to 1.2, queries should update
 		resetFMAState(states["/zoom/windows.json"], "1.2", []byte("abc"), "")
-		resetFMAState(states["/1password/darwin.json"], "1.2", []byte("abc"), "SELECT 1; --custom query 1.2")
+		resetFMAState(states["/1password/darwin.json"], "1.2", []byte("onepassword-1.2"), "SELECT 1; --custom query 1.2")
 
 		s.DoJSON("POST", "/api/latest/fleet/software/batch",
 			batchSetSoftwareInstallersRequest{Software: []*fleet.SoftwareInstallerPayload{{Slug: new("zoom/windows")}, {Slug: new("1password/darwin")}}, TeamName: team2.Name},

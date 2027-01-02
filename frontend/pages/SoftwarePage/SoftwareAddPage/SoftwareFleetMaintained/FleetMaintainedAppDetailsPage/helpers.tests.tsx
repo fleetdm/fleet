@@ -32,6 +32,13 @@ describe("getErrorMessage", () => {
     );
   });
 
+  it("shows the duplicate contents message without another prefix", () => {
+    const reason =
+      "Couldn't add software. An installer with identical contents already exists on this fleet.";
+
+    expect(getErrorMessage(errWithReason(reason))).toBe(reason);
+  });
+
   it("prefixes a generic reason", () => {
     const err = errWithReason("Something went wrong");
 

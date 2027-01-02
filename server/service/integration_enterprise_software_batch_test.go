@@ -11,6 +11,7 @@ package service
 // and batch scripts (integration_enterprise_scripts_test.go).
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -2230,6 +2231,105 @@ func (s *integrationEnterpriseTestSuite) TestBatchSetInstallersScriptByHash() {
 	require.Equal(t, string(scriptBytes), installScript)
 }
 
+func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersDuplicateContents() {
+	t := s.T()
+	ctx := t.Context()
+
+	contents, err := os.ReadFile(filepath.Join("testdata", "software-installers", "test.tar.gz"))
+	require.NoError(t, err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(contents)
+	}))
+	t.Cleanup(srv.Close)
+	tool := func(name string) *fleet.SoftwareInstallerPayload {
+		return &fleet.SoftwareInstallerPayload{URL: srv.URL + "/" + name, InstallScript: "install", UninstallScript: "uninstall"}
+	}
+	apply := func(team *fleet.Team, dryRun string, software ...*fleet.SoftwareInstallerPayload) batchSetSoftwareInstallersResultResponse {
+		var resp batchSetSoftwareInstallersResponse
+		s.DoJSON("POST", "/api/latest/fleet/software/batch", batchSetSoftwareInstallersRequest{Software: software},
+			http.StatusAccepted, &resp, "fleet_name", team.Name, "dry_run", dryRun)
+		return waitBatchSetSoftwareInstallers(t, &s.withServer, team.Name, resp.RequestUUID)
+	}
+
+	teamA, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "A"})
+	require.NoError(t, err)
+	teamB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "B"})
+	require.NoError(t, err)
+
+	for _, dryRun := range []string{"true", "false"} {
+		result := apply(teamA, dryRun, tool("tool.tar.gz"), tool("tool-copy.tar.gz"))
+		require.Equal(t, fleet.BatchSetSoftwareInstallersStatusFailed, result.Status)
+		require.Contains(t, result.Message, "cannot have multiple installers with the same hash")
+		require.Contains(t, result.Message, `"tool.tar.gz" and "tool-copy.tar.gz"`)
+	}
+
+	result := apply(teamA, "false", tool("tool.tar.gz"))
+	require.Equal(t, fleet.BatchSetSoftwareInstallersStatusCompleted, result.Status, result.Message)
+	require.Len(t, result.Packages, 1)
+	hash := result.Packages[0].HashSHA256
+
+	// Fleet A got a duplicate before Fleet rejected them. That can't fail fleet B's apply.
+	_, _, err = s.ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		TeamID: &teamA.ID, Title: "tool-copy.tar.gz", Filename: "tool-copy.tar.gz", Extension: "tar.gz", Source: "tgz_packages", Platform: "linux",
+		StorageID: "to-be-duplicate", UserID: s.users["admin1@example.com"].ID, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers SET storage_id = ? WHERE storage_id = 'to-be-duplicate'`, hash)
+		return err
+	})
+	byHash := &fleet.SoftwareInstallerPayload{SHA256: hash, InstallScript: "install", UninstallScript: "uninstall"}
+	result = apply(teamB, "false", byHash)
+	require.Equal(t, fleet.BatchSetSoftwareInstallersStatusCompleted, result.Status, result.Message)
+	require.Len(t, result.Packages, 1)
+
+	result = apply(teamA, "false", byHash)
+	require.Equal(t, fleet.BatchSetSoftwareInstallersStatusFailed, result.Status)
+	require.Contains(t, result.Message, "cannot have multiple installers with the same hash")
+
+	// A .zip can be on a fleet once per platform. Its hash alone doesn't say which one to use.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers si JOIN software_titles st ON st.id = si.title_id
+			SET si.extension = 'zip', si.platform = IF(st.name = 'tool-copy.tar.gz', 'darwin', 'windows'),
+				st.source = IF(st.name = 'tool-copy.tar.gz', 'apps', 'programs'), si.filename = 'tool.zip'
+			WHERE si.team_id = ?`, teamA.ID)
+		return err
+	})
+	teamC, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "C"})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.DeleteTeam(ctx, teamB.ID))
+	for _, team := range []*fleet.Team{teamA, teamC} {
+		result = apply(team, "false", byHash)
+		require.Equal(t, fleet.BatchSetSoftwareInstallersStatusFailed, result.Status)
+		require.Contains(t, result.Message, "matches a .zip package for more than one platform")
+	}
+}
+
+func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersFMAZipOncePerPlatform() {
+	t := s.T()
+	ctx := t.Context()
+
+	shared := &fmaTestState{version: "1.0", installerBytes: []byte("shared-zip"), installerPath: "/shared.zip"}
+	startFMAServers(t, s.ds, map[string]*fmaTestState{"/acorn/darwin.json": shared, "/1password-cli/windows.json": shared})
+	teamA, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "A"})
+	require.NoError(t, err)
+	teamB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "B"})
+	require.NoError(t, err)
+
+	// The second and third apply find the file for both platforms, on the same fleet and on another one.
+	for _, team := range []*fleet.Team{teamA, teamA, teamB} {
+		var resp batchSetSoftwareInstallersResponse
+		s.DoJSON("POST", "/api/latest/fleet/software/batch",
+			batchSetSoftwareInstallersRequest{Software: []*fleet.SoftwareInstallerPayload{
+				{Slug: new("acorn/darwin")},
+				{Slug: new("1password-cli/windows"), InstallScript: "install", UninstallScript: "uninstall"},
+			}}, http.StatusAccepted, &resp, "fleet_name", team.Name)
+		result := waitBatchSetSoftwareInstallers(t, &s.withServer, team.Name, resp.RequestUUID)
+		require.Equal(t, fleet.BatchSetSoftwareInstallersStatusCompleted, result.Status, result.Message)
+		require.Len(t, result.Packages, 2)
+	}
+}
+
 func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersClearsFailedInstallCount() {
 	t := s.T()
 	ctx := context.Background()
@@ -2298,7 +2398,8 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareBatchDownloadProgressManyPa
 	teamName := "software-batch-download-progress"
 	const packageCount = 100
 
-	// One installer served under many names, instead of building an archive per package.
+	// One installer served under many names, instead of building an archive per package. An empty gzip member with the
+	// name makes each file different.
 	installer, err := os.ReadFile(filepath.Join("testdata", "software-installers", "test.tar.gz"))
 	require.NoError(t, err)
 	payloads := make([]*fleet.SoftwareInstallerPayload, 0, packageCount)
@@ -2314,6 +2415,9 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareBatchDownloadProgressManyPa
 			return
 		}
 		_, _ = w.Write(installer)
+		gz := gzip.NewWriter(w)
+		gz.Name = name
+		_ = gz.Close()
 	}))
 	t.Cleanup(srv.Close)
 

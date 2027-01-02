@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3149,7 +3150,7 @@ func testDeletePendingSoftwareInstallsForPolicy(t *testing.T, ds *Datastore) {
 	installerID2, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		InstallScript:   "install",
 		InstallerFile:   tfr0,
-		StorageID:       ins0,
+		StorageID:       "installer1.pkg",
 		Filename:        "installer.pkg",
 		Title:           "ins1",
 		Source:          "apps",
@@ -3258,7 +3259,7 @@ func testGetHostLastInstallData(t *testing.T, ds *Datastore) {
 	softwareInstallerID2, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		InstallScript:   "install2",
 		InstallerFile:   tfr0,
-		StorageID:       ins0,
+		StorageID:       "installer2.pkg",
 		Filename:        "installer2.pkg",
 		Title:           "ins2",
 		Source:          "apps",
@@ -4083,7 +4084,7 @@ func testMatchOrCreateSoftwareInstallerWithAutomaticPolicies(t *testing.T, ds *D
 		Platform:              "darwin",
 		Extension:             "dmg",
 		FleetMaintainedAppID:  ptr.Uint(fma.ID),
-		StorageID:             "storage1",
+		StorageID:             "storage-fma",
 		Filename:              "foobar1",
 		Title:                 "FooFMA",
 		Version:               "1.0",
@@ -5363,85 +5364,240 @@ func testGetSoftwarePackagesByTeamAndTitleID(t *testing.T, ds *Datastore) {
 }
 
 func testMatchOrCreateSoftwareInstallerDuplicateHash(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
-
+	ctx := t.Context()
 	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
-
-	teamA, err := ds.NewTeam(ctx, &fleet.Team{Name: "Team A"})
+	word, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{Name: "Microsoft Word", Slug: "microsoft-word/darwin", Platform: "darwin", UniqueIdentifier: "com.microsoft.Word"})
 	require.NoError(t, err)
-	teamB, err := ds.NewTeam(ctx, &fleet.Team{Name: "Team B"})
+	excel, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{Name: "Microsoft Excel", Slug: "microsoft-excel/darwin", Platform: "darwin", UniqueIdentifier: "com.microsoft.Excel"})
 	require.NoError(t, err)
 
-	const sameHash = "dup-hash-001"
-
-	mkPayload := func(teamID *uint, filename, title string) *fleet.UploadSoftwareInstallerPayload {
-		tfr, err := fleet.NewTempFileReader(strings.NewReader("same-bytes"), t.TempDir)
+	newTeam := func(t *testing.T) *uint {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + uuid.NewString()})
 		require.NoError(t, err)
-		return &fleet.UploadSoftwareInstallerPayload{
-			InstallerFile:   tfr,
-			Extension:       "sh",
-			StorageID:       sameHash,
-			Filename:        filename,
-			Title:           title,
-			Version:         "1.0",
-			Source:          "apps",
-			Platform:        "darwin",
-			UserID:          user.ID,
-			ValidatedLabels: &fleet.LabelIdentsWithScope{},
-			TeamID:          teamID,
+		return &team.ID
+	}
+	type installer = fleet.UploadSoftwareInstallerPayload
+	add := func(teamID *uint, title string, p installer) (installerID, titleID uint, err error) {
+		p.TeamID, p.Title = teamID, title
+		if p.Filename == "" {
+			p.Filename = title
 		}
+		p.Version, p.UserID, p.ValidatedLabels = "1.0", user.ID, &fleet.LabelIdentsWithScope{}
+		return ds.MatchOrCreateSoftwareInstaller(ctx, &p)
+	}
+	requireRejected := func(t *testing.T, err error, action string) {
+		var invalid *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalid)
+		require.Equal(t, "Couldn't "+action+" software. An installer with identical contents already exists on this fleet.", invalid.Invalid()[0]["reason"])
+	}
+	requireDuplicate := func(t *testing.T, err error) { requireRejected(t, err, "add") }
+	tarGz := func(hash string) installer {
+		return installer{Extension: "tar.gz", Source: "tgz_packages", Platform: "linux", StorageID: hash}
 	}
 
-	// Create on Team A → success
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(&teamA.ID, "a.sh", "title-a"))
-	require.NoError(t, err)
-
-	// Duplicate on Team A with different name/title but same hash → reject
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(&teamA.ID, "b.sh", "title-b"))
-	var iae *fleet.InvalidArgumentError
-	require.ErrorAs(t, err, &iae)
-
-	// Same hash on different team → allowed
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(&teamB.ID, "c.sh", "title-c"))
-	require.NoError(t, err)
-
-	// Global scope first time → allowed
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(nil, "global1.sh", "title-g1"))
-	require.NoError(t, err)
-
-	// Global scope second time (duplicate hash) → reject
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(nil, "global2.sh", "title-g2"))
-	var iae2 *fleet.InvalidArgumentError
-	require.ErrorAs(t, err, &iae2)
-
-	// Test that binary packages (.pkg) with duplicate hash ARE allowed
-	mkPkgPayload := func(teamID *uint, filename, title string) *fleet.UploadSoftwareInstallerPayload {
-		tfr, err := fleet.NewTempFileReader(strings.NewReader("same-binary-bytes"), t.TempDir)
-		require.NoError(t, err)
-		return &fleet.UploadSoftwareInstallerPayload{
-			InstallerFile:   tfr,
-			Extension:       "pkg",
-			StorageID:       "same-pkg-hash",
-			Filename:        filename,
-			Title:           title,
-			Version:         "1.0",
-			Source:          "apps",
-			Platform:        "darwin",
-			UserID:          user.ID,
-			ValidatedLabels: &fleet.LabelIdentsWithScope{},
-			TeamID:          teamID,
-		}
+	edit := func(teamID *uint, titleID, installerID uint, hash string, file *fleet.TempFileReader) error {
+		return ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TeamID: teamID, TitleID: titleID, InstallerID: installerID, StorageID: hash, Filename: "edited", Version: "1.0", InstallerFile: file,
+			InstallScript: new("install"), UninstallScript: new("uninstall"), PreInstallQuery: new(""), SelfService: new(true), UserID: user.ID,
+		})
 	}
 
-	// Binary packages with same hash on same team → allowed
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPkgPayload(&teamA.ID, "pkg1.pkg", "title-pkg1"))
-	require.NoError(t, err)
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPkgPayload(&teamA.ID, "pkg2.pkg", "title-pkg2"))
-	require.NoError(t, err, "binary packages with same hash should be allowed on same team")
+	for _, tc := range []struct {
+		name                    string
+		firstTitle, secondTitle string
+		first, second           installer
+	}{
+		{"script", "setup.sh", "setup-copy.sh", installer{Extension: "sh", Source: "sh_packages", Platform: "linux", StorageID: "script"}, installer{Extension: "sh", Source: "sh_packages", Platform: "linux", StorageID: "script"}},
+		{"custom package", "tool.tar.gz", "tool-copy.tar.gz", tarGz("tarball"), tarGz("tarball")},
+		{
+			"Fleet-maintained app", "Microsoft Word", "Microsoft Excel",
+			installer{Filename: "Microsoft_Office.pkg", Extension: "pkg", Source: "apps", Platform: "darwin", StorageID: "office", BundleIdentifier: "com.microsoft.Word", FleetMaintainedAppID: &word.ID},
+			installer{Filename: "Microsoft_Office.pkg", Extension: "pkg", Source: "apps", Platform: "darwin", StorageID: "office", BundleIdentifier: "com.microsoft.Excel", FleetMaintainedAppID: &excel.ID},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			teamA, teamB := newTeam(t), newTeam(t)
+			for _, teamID := range []*uint{teamA, teamB, nil} {
+				_, _, err := add(teamID, tc.firstTitle, tc.first)
+				require.NoError(t, err)
+				_, _, err = add(teamID, tc.secondTitle, tc.second)
+				requireDuplicate(t, err)
+			}
+			// the same title keeps its own error
+			_, _, err := add(teamA, tc.firstTitle, tc.first)
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "identical contents")
+		})
+	}
 
-	// Same title and hash on the same team → rejected by the within-title hash check
-	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, mkPayload(&teamA.ID, "a.sh", "title-a"))
-	require.ErrorContains(t, err, "same SHA-256 hash")
+	t.Run("added at once", func(t *testing.T) {
+		for round := range 5 {
+			teamID := newTeam(t)
+			errs := make([]error, 4)
+			var wg sync.WaitGroup
+			for i := range errs {
+				wg.Go(func() {
+					_, _, errs[i] = add(teamID, fmt.Sprintf("tool-%d-%d.tar.gz", round, i), tarGz("at-once"))
+				})
+			}
+			wg.Wait()
+			var added int
+			for _, err := range errs {
+				if err == nil {
+					added++
+					continue
+				}
+				requireDuplicate(t, err)
+			}
+			require.Equal(t, 1, added)
+		}
+	})
+
+	t.Run("adding a file doesn't wait for other installers", func(t *testing.T) {
+		teamID := newTeam(t)
+		installerID, _, err := add(teamID, "busy.tar.gz", tarGz("busy"))
+		require.NoError(t, err)
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback() //nolint:errcheck
+		_, err = tx.ExecContext(ctx, `UPDATE software_installers SET self_service = 1 WHERE id = ?`, installerID)
+		require.NoError(t, err)
+
+		addCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		p := tarGz("idle")
+		p.TeamID, p.Title, p.Filename, p.UserID, p.ValidatedLabels = teamID, "idle.tar.gz", "idle.tar.gz", user.ID, &fleet.LabelIdentsWithScope{}
+		_, _, err = ds.MatchOrCreateSoftwareInstaller(addCtx, &p)
+		require.NoError(t, err)
+	})
+
+	t.Run("edit", func(t *testing.T) {
+		teamID := newTeam(t)
+		_, _, err := add(teamID, "one.tar.gz", tarGz("one"))
+		require.NoError(t, err)
+		installerID, titleID, err := add(teamID, "two.tar.gz", tarGz("two"))
+		require.NoError(t, err)
+		storageID := func() (hash string) {
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(ctx, q, &hash, `SELECT storage_id FROM software_installers WHERE id = ?`, installerID)
+			})
+			return hash
+		}
+
+		requireRejected(t, edit(teamID, titleID, installerID, "one", &fleet.TempFileReader{}), "edit")
+		require.Equal(t, "two", storageID())
+		require.NoError(t, edit(teamID, titleID, installerID, "three", &fleet.TempFileReader{}))
+		require.Equal(t, "three", storageID())
+
+		// A fleet that got a duplicate before Fleet rejected them can still edit it, and doesn't affect other fleets.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE software_installers SET storage_id = 'one' WHERE id = ?`, installerID)
+			return err
+		})
+		require.NoError(t, edit(teamID, titleID, installerID, "one", nil))
+		otherTeamID := newTeam(t)
+		_, _, err = add(otherTeamID, "one.tar.gz", tarGz("one"))
+		require.NoError(t, err)
+		byTeam, err := ds.GetTeamsWithInstallerByHash(ctx, "one", "")
+		require.NoError(t, err)
+		require.Len(t, byTeam[*teamID], 2)
+		require.Len(t, byTeam[*otherTeamID], 1)
+	})
+
+	t.Run("zip once per platform", func(t *testing.T) {
+		teamID := newTeam(t)
+		mac := installer{Filename: "tool.zip", Extension: "zip", Source: "apps", Platform: "darwin", StorageID: "zip"}
+		windows := installer{Filename: "tool.zip", Extension: "zip", Source: "programs", Platform: "windows", StorageID: "zip"}
+		_, _, err := add(teamID, "Tool", mac)
+		require.NoError(t, err)
+		// other package types don't get this exception
+		msix := installer{Filename: "tool.msix", Extension: "msix", Source: "programs", Platform: "windows", StorageID: "zip"}
+		_, _, err = add(teamID, "Tool", msix)
+		requireDuplicate(t, err)
+		msixTeamID := newTeam(t)
+		_, _, err = add(msixTeamID, "Tool", msix)
+		require.NoError(t, err)
+		_, _, err = add(msixTeamID, "Tool", mac)
+		requireDuplicate(t, err)
+		_, _, err = add(teamID, "Tool", windows)
+		require.NoError(t, err)
+		for _, again := range []installer{mac, windows} {
+			_, _, err = add(teamID, "Tool copy", again)
+			requireDuplicate(t, err)
+		}
+
+		mac.StorageID, windows.StorageID = "mac-only", "windows-only"
+		_, _, err = add(teamID, "Mac only", mac)
+		require.NoError(t, err)
+		_, _, err = add(teamID, "Windows only", windows)
+		require.NoError(t, err)
+		mac.StorageID = "edited"
+		installerID, titleID, err := add(teamID, "Edited", mac)
+		require.NoError(t, err)
+		requireRejected(t, edit(teamID, titleID, installerID, "mac-only", &fleet.TempFileReader{}), "edit")
+		require.NoError(t, edit(teamID, titleID, installerID, "windows-only", &fleet.TempFileReader{}))
+
+		var batch []*installer
+		for _, p := range []installer{mac, windows} {
+			p.TeamID, p.Title, p.StorageID, p.UserID, p.ValidatedLabels = teamID, "Tool", "batch-zip", user.ID, &fleet.LabelIdentsWithScope{}
+			batch = append(batch, &p)
+		}
+		_, err = ds.BatchSetSoftwareInstallers(ctx, teamID, batch)
+		require.NoError(t, err)
+		byTeam, err := ds.GetTeamsWithInstallerByHash(ctx, "batch-zip", "")
+		require.NoError(t, err)
+		require.Len(t, byTeam[*teamID], 2)
+	})
+
+	t.Run("batch", func(t *testing.T) {
+		teamID := newTeam(t)
+		payload := func(title, hash string) *installer {
+			p := tarGz(hash)
+			p.TeamID, p.Title, p.Filename, p.UserID, p.ValidatedLabels = teamID, title, title, user.ID, &fleet.LabelIdentsWithScope{}
+			return &p
+		}
+		// Several packages per title, so that listing the fleet's other titles doesn't lock these.
+		var kept []*installer
+		for i := range 40 {
+			kept = append(kept, payload(fmt.Sprintf("kept-%d.tar.gz", i/8), fmt.Sprintf("kept-%02d", i)))
+		}
+		_, err := ds.BatchSetSoftwareInstallers(ctx, teamID, append(kept, payload("old-name.tar.gz", "renamed")))
+		require.NoError(t, err)
+
+		// A batch can move a file to another title.
+		_, err = ds.BatchSetSoftwareInstallers(ctx, teamID, append(kept, payload("new-name.tar.gz", "renamed")))
+		require.NoError(t, err)
+
+		// While the batch runs, the file it brings is added under a title it keeps.
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback() //nolint:errcheck
+		_, err = tx.ExecContext(ctx, `
+				INSERT INTO software_installers
+					(team_id, global_or_team_id, storage_id, filename, extension, version, platform, title_id,
+					 install_script_content_id, uninstall_script_content_id, is_active, url, package_ids, patch_query)
+				SELECT team_id, global_or_team_id, 'racing', filename, extension, version, platform, title_id,
+					install_script_content_id, uninstall_script_content_id, 1, url, package_ids, patch_query
+				FROM software_installers WHERE global_or_team_id = ? AND storage_id = 'kept-20'`, *teamID)
+		require.NoError(t, err)
+		done := make(chan error, 1)
+		go func() {
+			_, err := ds.BatchSetSoftwareInstallers(ctx, teamID, append(kept, payload("racing.tar.gz", "racing")))
+			done <- err
+		}()
+		time.Sleep(time.Second) // the batch waits for the uncommitted add
+		require.NoError(t, tx.Commit())
+		err = <-done
+		if err != nil {
+			requireDuplicate(t, err)
+			// running it again drops the added package
+			_, err = ds.BatchSetSoftwareInstallers(ctx, teamID, append(kept, payload("racing.tar.gz", "racing")))
+			require.NoError(t, err)
+		}
+		byTeam, err := ds.GetTeamsWithInstallerByHash(ctx, "racing", "")
+		require.NoError(t, err)
+		require.Len(t, byTeam[*teamID], 1)
+	})
 }
 
 func testMatchOrCreateSoftwareInstallerConflictingFMA(t *testing.T, ds *Datastore) {

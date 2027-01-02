@@ -3652,6 +3652,22 @@ func softwarePackageProgressName(payload *fleet.SoftwareInstallerPayload) string
 	return filename
 }
 
+// validateOneZipPlatform rejects a hash that matches a .zip for several platforms, because the hash doesn't say which one
+// to use.
+func validateOneZipPlatform(installers []*fleet.ExistingSoftwareInstaller, sha256 string) error {
+	var platform string
+	for _, installer := range installers {
+		if installer.Extension != "zip" {
+			continue
+		}
+		if platform != "" && installer.Platform != platform {
+			return fmt.Errorf(fleet.SoftwareZipPlatformsHashMessage, sha256)
+		}
+		platform = installer.Platform
+	}
+	return nil
+}
+
 func (svc *Service) softwareBatchUpload(
 	requestUUID string,
 	teamID *uint,
@@ -3928,11 +3944,21 @@ func (svc *Service) softwareBatchUpload(
 				return err
 			}
 
+			if p.MaintainedApp != nil {
+				// the app sets its own title and platform, so any one copy of the file will do
+				for id, found := range teamIDs {
+					teamIDs[id] = found[:1]
+				}
+			}
+
 			foundInstallers, ok := teamIDs[tmID]
 			switch {
 			case ok:
 				// Perfect match: existing installer on the same team
 				foundInstaller := foundInstallers[0]
+				if err := validateOneZipPlatform(foundInstallers, p.SHA256); err != nil {
+					return err
+				}
 
 				if foundInstaller.Extension == "exe" || foundInstaller.Extension == "tar.gz" {
 					if p.InstallScript == "" {
@@ -3980,6 +4006,13 @@ func (svc *Service) softwareBatchUpload(
 					}
 
 					teamInstaller := teamInstallers[0]
+					if err := validateOneZipPlatform(teamInstallers, p.SHA256); err != nil {
+						return err
+					}
+					if teamInstaller.Extension != "ipa" {
+						// the other team's duplicates are the same file, so copy it once
+						teamInstallers = teamInstallers[:1]
+					}
 					if teamInstaller.Extension == "exe" || teamInstaller.Extension == "zip" {
 						if p.InstallScript == "" {
 							ext := teamInstaller.Extension
@@ -4478,6 +4511,10 @@ func (svc *Service) softwareBatchUpload(
 			})
 			uploads = append(uploads, p)
 		}
+	}
+	if err := fleet.ValidateUniqueInstallers(uploads); err != nil {
+		batchErr = err
+		return
 	}
 	deletedPackages, err := svc.ds.GetSoftwareInstallersPendingDeletion(ctx, teamID, incoming)
 	if err != nil {

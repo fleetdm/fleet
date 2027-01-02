@@ -7758,7 +7758,7 @@ func testListHostSoftwareFailInstallThenTransferTeam(t *testing.T, ds *Datastore
 	payloadOnly1 := fleet.UploadSoftwareInstallerPayload{
 		InstallScript:   "hello",
 		InstallerFile:   tfr,
-		StorageID:       "storage1",
+		StorageID:       "storage2",
 		Filename:        "bar.pkg",
 		Title:           "bar",
 		Version:         "1.0",

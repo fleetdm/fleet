@@ -75,4 +75,17 @@ describe("getErrorMessage", () => {
     );
     expect(container.textContent).not.toContain("Couldn't add. Couldn't add.");
   });
+
+  it("shows the duplicate contents message without another prefix", () => {
+    const reason =
+      "Couldn't add software. An installer with identical contents already exists on this fleet.";
+    const err = {
+      response: {
+        status: 422,
+        data: { errors: [{ name: "software", reason }] },
+      },
+    };
+
+    expect(getErrorMessage(err)).toBe(reason);
+  });
 });
