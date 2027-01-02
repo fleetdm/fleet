@@ -11,6 +11,8 @@ examples: |-
   SELECT * FROM certificates WHERE common_"name" LIKE '%%1QAZ2SWX%%';
   ```
 columns:
+  - name: ca
+    description: "1 if CA: true (certificate is an authority) else 0. Always -1 on Windows, where osquery doesn't report it."
   - name: sid
     platforms:
       - windows

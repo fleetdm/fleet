@@ -5108,7 +5108,7 @@
       },
       {
         "name": "ca",
-        "description": "1 if CA: true (certificate is an authority) else 0",
+        "description": "1 if CA: true (certificate is an authority) else 0. Always -1 on Windows, where osquery doesn't report it.",
         "type": "integer",
         "notes": "",
         "hidden": false,
