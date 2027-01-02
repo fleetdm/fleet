@@ -1,3 +1,49 @@
+## 1.66.0 (Dec 31, 2026)
+
+* **Breaking change:** Changed the `sofa_security_release_info` and `sofa_unpatched_cves` tables to no longer fetch the feed from the URL in a `WHERE url = ...` constraint. To use a SOFA feed mirror, set the `MACADMINS_SOFA_FEED_URL` environment variable on fleetd's `orbit` process. Reports that use `url` to point at a mirror return no rows until it's set.
+
+* Added Windows zero-touch setup. When fleetd is installed for it during Windows setup, the Windows sign-in screen shows Fleet's sign-in page and setup experience, then lets the end user choose a password for their new local account.
+  * Moved the Windows MDM enrollment to the SYSTEM account, so deleting a user profile can't unenroll the device.
+  * Added a check for fleetd updates before the sign-in page shows. Later updates wait until setup is done, so they don't restart fleetd in the middle of setup.
+  * Added Ctrl+Shift+X to go back to the normal Windows sign-in screen.
+  * Added support for going through zero-touch again after a device reset from Fleet. fleetd keeps a copy of itself in `C:\Recovery\AutoApply` and reinstalls from it during Windows setup. A reset that keeps the device's user accounts ("Keep my files") sets the device up without zero-touch.
+
+* Added the `mcp_servers`, `go_modules`, and `terraform_providers` tables on macOS, Windows, and Linux.
+
+* Added the `macadmins_osquery_extension_version` column to the `orbit_info` table, with the version of the Mac Admins osquery extension built into fleetd.
+
+* Added reporting of an Entra-signed device token on Windows when Microsoft Entra conditional access is enabled, using the Entra SSO cookie of the user logged in to Windows.
+
+* Changed the `crowdstrike_falcon` table on macOS to return a row with `sensor_loaded` = `false`, instead of an error, when the Falcon system extension is active but the sensor isn't loaded. Policies that check `sensor_loaded = 'true'` now fail on those hosts instead of reporting no result, which can trigger policy automations.
+
+* Changed the `mdm` table to return an error if `/usr/bin/profiles` fails to run, instead of reporting the host as not enrolled. Fleet now keeps the host's MDM status unchanged in that case.
+
+* Changed Fleet Desktop to ping Fleet every minute instead of every 10 seconds, and to show the offline indicator after about 5 minutes without reaching Fleet instead of about 1 minute. While the offline indicator shows, Fleet Desktop pings every 10 seconds, so the indicator clears quickly once Fleet is reachable again. It then shows the last status it fetched and refreshes it on its regular schedule. Selecting **My device** refreshes it immediately.
+
+* Reduced Fleet Desktop's requests when Fleet enables desktop notifications over the WebSocket transport. While fleetd is connected, Fleet Desktop doesn't ping Fleet. It fetches its summary as soon as Fleet notifies fleetd of a change, and otherwise about every 10 minutes by default (between 5 and 15 minutes) instead of every 5 minutes. While an MDM migration is pending, it still fetches every 5 minutes.
+
+* Updated fleetd on Windows to keep an idle computer from going to sleep while setup experience software installs, for up to 3 hours. Before, sleep paused the installs.
+
+* Required osquery to present a per-start client certificate to Orbit's local HTTP signing proxy when `--fleet-managed-host-identity-certificate` is enabled.
+
+* Improved file permissions of fleetd configuration files on Windows.
+
+* Fixed fleetd losing osquery connectivity to Fleet when `certs.pem` was missing from the Orbit root directory. fleetd now restores the embedded CA bundle on startup.
+
+* Fixed the `tcc_access` table not returning user-level permissions on macOS 27. User-level rows for the logged-in user are now read with `tccutil`.
+
+* Fixed the macOS `find_cmd` table hanging or returning wrong paths for some file names.
+
+* Fixed the `project_path` of Cursor desktop app sessions on Windows, which included the drive letter as an extra folder.
+
+* Updated `macadmins/osquery-extension` to v1.5.6.
+
+* Updated Orbit CA certs. This removed five root certificates that are no longer in Mozilla's list: Buypass Class 2 Root CA, Buypass Class 3 Root CA, QuoVadis Root CA 1 G3, QuoVadis Root CA 3 G3, and Certigna Root CA.
+
+* Updated `github.com/gorilla/websocket` and `golang.org/x/crypto` to fix vulnerabilities GO-2026-6278 and GO-2026-5932.
+
+* Updated Go to 1.27.5.
+
 ## 1.65.0 (Dec 10, 2026)
 
 * **Breaking change:** Renamed fleetd's `sshd_config` table (added in fleetd 1.64.0) to `fleetd_sshd_config` on macOS and Linux. This breaking change ships outside a major version because osquery 5.25.0 adds its own built-in `sshd_config` table, which replaces fleetd's table on hosts running osquery 5.25.0 or later, whether or not fleetd renames its table. osquery's `sshd_config` has different columns (`keyword`, `argument`, `match`, `path`), requires a `path` constraint, and doesn't report settings left at their defaults. Reports, policies, and automations that query `sshd_config` for fleetd's columns (`value` or `connection_spec`) will fail. Reports and policies that only use `keyword` can return different results. Update them to query `fleetd_sshd_config` instead.
