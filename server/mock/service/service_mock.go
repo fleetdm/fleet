@@ -453,8 +453,6 @@ type TranslateFunc func(ctx context.Context, payloads []fleet.TranslatePayload) 
 
 type NewGlobalPolicyFunc func(ctx context.Context, p fleet.PolicyPayload) (*fleet.Policy, error)
 
-type ListGlobalPoliciesFunc func(ctx context.Context, opts fleet.ListOptions, platform string) ([]*fleet.Policy, error)
-
 type ListPoliciesFunc func(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error)
 
 type CountPoliciesFunc func(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter fleet.PolicyListFilter) (int, error)
@@ -466,8 +464,6 @@ type ModifyPolicyFunc func(ctx context.Context, id uint, p fleet.ModifyPolicyPay
 type DeletePoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
 
 type DeleteGlobalPoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
-
-type ModifyGlobalPolicyFunc func(ctx context.Context, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error)
 
 type GetPolicyByIDFunc func(ctx context.Context, policyID uint) (*fleet.Policy, error)
 
@@ -541,13 +537,9 @@ type ListSoftwareByCVEFunc func(ctx context.Context, cve string, teamID *uint) (
 
 type NewTeamPolicyFunc func(ctx context.Context, teamID uint, p fleet.NewTeamPolicyPayload) (*fleet.Policy, error)
 
-type ListTeamPoliciesFunc func(ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (teamPolicies []*fleet.Policy, inheritedPolicies []*fleet.Policy, err error)
-
 type DeleteTeamPoliciesFunc func(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
 
 type ModifyTeamPolicyFunc func(ctx context.Context, teamID uint, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error)
-
-type GetTeamPolicyByIDFunc func(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error)
 
 type LookupGeoIPFunc func(ctx context.Context, ip string) *fleet.GeoLocation
 
@@ -1668,9 +1660,6 @@ type Service struct {
 	NewGlobalPolicyFunc        NewGlobalPolicyFunc
 	NewGlobalPolicyFuncInvoked bool
 
-	ListGlobalPoliciesFunc        ListGlobalPoliciesFunc
-	ListGlobalPoliciesFuncInvoked bool
-
 	ListPoliciesFunc        ListPoliciesFunc
 	ListPoliciesFuncInvoked bool
 
@@ -1688,9 +1677,6 @@ type Service struct {
 
 	DeleteGlobalPoliciesFunc        DeleteGlobalPoliciesFunc
 	DeleteGlobalPoliciesFuncInvoked bool
-
-	ModifyGlobalPolicyFunc        ModifyGlobalPolicyFunc
-	ModifyGlobalPolicyFuncInvoked bool
 
 	GetPolicyByIDFunc        GetPolicyByIDFunc
 	GetPolicyByIDFuncInvoked bool
@@ -1800,17 +1786,11 @@ type Service struct {
 	NewTeamPolicyFunc        NewTeamPolicyFunc
 	NewTeamPolicyFuncInvoked bool
 
-	ListTeamPoliciesFunc        ListTeamPoliciesFunc
-	ListTeamPoliciesFuncInvoked bool
-
 	DeleteTeamPoliciesFunc        DeleteTeamPoliciesFunc
 	DeleteTeamPoliciesFuncInvoked bool
 
 	ModifyTeamPolicyFunc        ModifyTeamPolicyFunc
 	ModifyTeamPolicyFuncInvoked bool
-
-	GetTeamPolicyByIDFunc        GetTeamPolicyByIDFunc
-	GetTeamPolicyByIDFuncInvoked bool
 
 	LookupGeoIPFunc        LookupGeoIPFunc
 	LookupGeoIPFuncInvoked bool
@@ -4032,13 +4012,6 @@ func (s *Service) NewGlobalPolicy(ctx context.Context, p fleet.PolicyPayload) (*
 	return s.NewGlobalPolicyFunc(ctx, p)
 }
 
-func (s *Service) ListGlobalPolicies(ctx context.Context, opts fleet.ListOptions, platform string) ([]*fleet.Policy, error) {
-	s.mu.Lock()
-	s.ListGlobalPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListGlobalPoliciesFunc(ctx, opts, platform)
-}
-
 func (s *Service) ListPolicies(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
 	s.mu.Lock()
 	s.ListPoliciesFuncInvoked = true
@@ -4079,13 +4052,6 @@ func (s *Service) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint,
 	s.DeleteGlobalPoliciesFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeleteGlobalPoliciesFunc(ctx, ids)
-}
-
-func (s *Service) ModifyGlobalPolicy(ctx context.Context, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error) {
-	s.mu.Lock()
-	s.ModifyGlobalPolicyFuncInvoked = true
-	s.mu.Unlock()
-	return s.ModifyGlobalPolicyFunc(ctx, id, p)
 }
 
 func (s *Service) GetPolicyByID(ctx context.Context, policyID uint) (*fleet.Policy, error) {
@@ -4340,13 +4306,6 @@ func (s *Service) NewTeamPolicy(ctx context.Context, teamID uint, p fleet.NewTea
 	return s.NewTeamPolicyFunc(ctx, teamID, p)
 }
 
-func (s *Service) ListTeamPolicies(ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (teamPolicies []*fleet.Policy, inheritedPolicies []*fleet.Policy, err error) {
-	s.mu.Lock()
-	s.ListTeamPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListTeamPoliciesFunc(ctx, teamID, opts, iopts, mergeInherited, automationType, platform)
-}
-
 func (s *Service) DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error) {
 	s.mu.Lock()
 	s.DeleteTeamPoliciesFuncInvoked = true
@@ -4359,13 +4318,6 @@ func (s *Service) ModifyTeamPolicy(ctx context.Context, teamID uint, id uint, p 
 	s.ModifyTeamPolicyFuncInvoked = true
 	s.mu.Unlock()
 	return s.ModifyTeamPolicyFunc(ctx, teamID, id, p)
-}
-
-func (s *Service) GetTeamPolicyByID(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error) {
-	s.mu.Lock()
-	s.GetTeamPolicyByIDFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetTeamPolicyByIDFunc(ctx, teamID, policyID)
 }
 
 func (s *Service) LookupGeoIP(ctx context.Context, ip string) *fleet.GeoLocation {

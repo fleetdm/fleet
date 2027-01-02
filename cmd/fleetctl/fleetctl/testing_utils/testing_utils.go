@@ -1121,8 +1121,6 @@ func mockPoliciesInScope(ds *mock.Store) {
 		switch {
 		case teamID == nil && ds.ListGlobalPoliciesFunc != nil:
 			return ds.ListGlobalPolicies(ctx, opts, filter.Platform)
-		case teamID != nil && mergeInherited && ds.ListMergedTeamPoliciesFunc != nil:
-			return ds.ListMergedTeamPolicies(ctx, *teamID, opts, fleet.PolicyAutomationTypeNone, filter.Platform)
 		case teamID != nil && ds.ListTeamPoliciesFunc != nil:
 			policies, _, err := ds.ListTeamPolicies(ctx, *teamID, opts, fleet.ListOptions{}, fleet.PolicyAutomationTypeNone, filter.Platform)
 			return policies, err

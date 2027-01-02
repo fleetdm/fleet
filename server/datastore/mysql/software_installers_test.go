@@ -1949,11 +1949,11 @@ func testBatchSetSoftwareInstallersMultipleCustomPackages(t *testing.T, ds *Data
 
 	// dropping santaB re-points its policy to the first-added surviving package (santaA)
 	// and cancels its pending install; santaA's own policy is untouched
-	dropped, err := ds.TeamPolicy(ctx, team.ID, dropPolicy.ID)
+	dropped, err := ds.Policy(ctx, dropPolicy.ID)
 	require.NoError(t, err)
 	require.NotNil(t, dropped.SoftwareInstallerID)
 	require.Equal(t, firstID, *dropped.SoftwareInstallerID)
-	kept, err := ds.TeamPolicy(ctx, team.ID, keepPolicy.ID)
+	kept, err := ds.Policy(ctx, keepPolicy.ID)
 	require.NoError(t, err)
 	require.NotNil(t, kept.SoftwareInstallerID)
 	require.Equal(t, firstID, *kept.SoftwareInstallerID)
@@ -2023,7 +2023,7 @@ func testBatchSetSoftwareInstallersMultipleCustomPackages(t *testing.T, ds *Data
 	require.NoError(t, err)
 	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{pkg("Bravo", "com.example.bravo", "bravo-x", "1.0")})
 	require.NoError(t, err)
-	orphaned, err := ds.TeamPolicy(ctx, team.ID, orphanPolicy.ID)
+	orphaned, err := ds.Policy(ctx, orphanPolicy.ID)
 	require.NoError(t, err)
 	require.Nil(t, orphaned.SoftwareInstallerID)
 
@@ -6483,7 +6483,7 @@ func testRepointPolicyToNewInstaller(t *testing.T, ds *Datastore) {
 		metadata, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, ptr.Uint(team.ID), titles[0].ID, false)
 		require.NoError(t, err)
 
-		policyAfterUpdate, err := ds.TeamPolicy(ctx, team.ID, policy.ID)
+		policyAfterUpdate, err := ds.Policy(ctx, policy.ID)
 		require.NoError(t, err)
 		require.Equal(t, metadata.InstallerID, *policyAfterUpdate.SoftwareInstallerID)
 	})
@@ -6582,7 +6582,7 @@ func testRepointPolicyToNewInstaller(t *testing.T, ds *Datastore) {
 		metadata, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, ptr.Uint(team.ID), titles[0].ID, false)
 		require.NoError(t, err)
 
-		policyAfterUpdate, err := ds.TeamPolicy(ctx, team.ID, policy.ID)
+		policyAfterUpdate, err := ds.Policy(ctx, policy.ID)
 		require.NoError(t, err)
 		require.Equal(t, metadata.InstallerID, *policyAfterUpdate.SoftwareInstallerID)
 	})
@@ -6717,7 +6717,7 @@ func testCustomToFMAInstallerReplacement(t *testing.T, ds *Datastore) {
 	// been re-pointed to the new FMA row, not dropped/nulled.
 	metadata, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, new(team.ID), titles[0].ID, false)
 	require.NoError(t, err)
-	policyAfter, err := ds.TeamPolicy(ctx, team.ID, policy.ID)
+	policyAfter, err := ds.Policy(ctx, policy.ID)
 	require.NoError(t, err)
 	require.NotNil(t, policyAfter.SoftwareInstallerID)
 	require.Equal(t, metadata.InstallerID, *policyAfter.SoftwareInstallerID)
@@ -7159,7 +7159,7 @@ func testBatchSetFMASwitchToAppSharingTitle(t *testing.T, ds *Datastore) {
 		require.Equal(t, 1, rows, "the other app's versions must be removed")
 		require.Equal(t, got[0].InstallerID, activeInstallerID(teamID))
 
-		policy, err := ds.TeamPolicy(ctx, teamID, policyID)
+		policy, err := ds.Policy(ctx, policyID)
 		require.NoError(t, err)
 		require.NotNil(t, policy.SoftwareInstallerID)
 		require.Equal(t, got[0].InstallerID, *policy.SoftwareInstallerID)
@@ -7308,7 +7308,7 @@ func testBatchSetFMASwitchToAppSharingTitle(t *testing.T, ds *Datastore) {
 		})
 		require.Equal(t, 2, rows, "the other app's versions must be removed")
 
-		policy, err := ds.TeamPolicy(ctx, team.ID, policyID)
+		policy, err := ds.Policy(ctx, policyID)
 		require.NoError(t, err)
 		require.Equal(t, activeInstallerID(team.ID), *policy.SoftwareInstallerID)
 	})

@@ -84,26 +84,6 @@ func (svc Service) NewGlobalPolicy(ctx context.Context, p fleet.PolicyPayload) (
 }
 
 /////////////////////////////////////////////////////////////////////////////////
-// List
-/////////////////////////////////////////////////////////////////////////////////
-
-func (svc Service) ListGlobalPolicies(ctx context.Context, opts fleet.ListOptions, platform string) ([]*fleet.Policy, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.Policy{}, fleet.ActionRead); err != nil {
-		return nil, err
-	}
-
-	if err := fleet.ValidatePolicyPlatformFilter(platform); err != nil {
-		return nil, ctxerr.Wrap(ctx, err)
-	}
-
-	return svc.ds.ListGlobalPolicies(ctx, opts, platform)
-}
-
-// ///////////////////////////////////////////////////////////////////////////////
-// Count
-// ///////////////////////////////////////////////////////////////////////////////
-
-/////////////////////////////////////////////////////////////////////////////////
 // Delete
 /////////////////////////////////////////////////////////////////////////////////
 
@@ -175,10 +155,6 @@ const (
 	errPatchPolicyTitleSetRequiresAutomationType         = "\"software_title_id\" can only be set when the policy's \"automation_type\" is \"software\"."
 	errPatchPolicyTitleUnsetRequiresAutomationType       = "\"software_title_id\" can only be null when the policy's \"automation_type\" isn't \"software\"."
 )
-
-func (svc *Service) ModifyGlobalPolicy(ctx context.Context, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error) {
-	return svc.modifyPolicy(ctx, nil, id, p)
-}
 
 /////////////////////////////////////////////////////////////////////////////////
 // Reset automation

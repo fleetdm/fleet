@@ -1290,7 +1290,6 @@ type Datastore interface {
 
 	NewTeamPolicy(ctx context.Context, teamID uint, authorID *uint, args PolicyPayload) (*Policy, error)
 	ListTeamPolicies(ctx context.Context, teamID uint, opts ListOptions, iopts ListOptions, automationType PolicyAutomationType, platform string) (teamPolicies, inheritedPolicies []*Policy, err error)
-	ListMergedTeamPolicies(ctx context.Context, teamID uint, opts ListOptions, automationType PolicyAutomationType, platform string) ([]*Policy, error)
 	// ListPoliciesInScope lists the policies of a scope (nil teamID is "All fleets", 0 is "Unassigned"). With
 	// mergeInherited, a fleet's list also has the "All fleets" policies, with the host counts of the fleet's hosts.
 	ListPoliciesInScope(ctx context.Context, teamID *uint, mergeInherited bool, opts ListOptions, filter PolicyListFilter) ([]*Policy, error)
@@ -1300,7 +1299,6 @@ type Datastore interface {
 	// DeleteTeamPolicies deletes the fleet's policies from every read at once; CleanupPendingPolicyMembership removes
 	// their rows later.
 	DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
-	TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*Policy, error)
 
 	// CleanupPolicyMembership removes the results of hosts that policies updated in the last 24 hours no longer target.
 	CleanupPolicyMembership(ctx context.Context, now time.Time) error

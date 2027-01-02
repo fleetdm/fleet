@@ -1666,15 +1666,6 @@ func (ds *Datastore) ListTeamPolicies(ctx context.Context, teamID uint, opts fle
 	return teamPolicies, inheritedPolicies, err
 }
 
-func (ds *Datastore) ListMergedTeamPolicies(ctx context.Context, teamID uint, opts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) ([]*fleet.Policy, error) {
-	automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, teamID)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "build automation filter clause")
-	}
-	platformClause, platformArgs := platformFilterClause(platform)
-	return listMergedTeamPoliciesDB(ctx, ds.reader(ctx), teamID, opts, automationFilter+platformClause, append(filterArgs, platformArgs...))
-}
-
 // listMergedTeamPoliciesDB lists the fleet's policies and the "All fleets" policies, with the host counts of the fleet's
 // hosts.
 func listMergedTeamPoliciesDB(ctx context.Context, q sqlx.QueryerContext, teamID uint, opts fleet.ListOptions, filterClause string, filterArgs []any) ([]*fleet.Policy, error) {
@@ -1774,10 +1765,6 @@ func (ds *Datastore) CountPoliciesInScope(ctx context.Context, teamID *uint, mer
 
 func (ds *Datastore) DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error) {
 	return ds.markPoliciesForDeletion(ctx, ids, &teamID)
-}
-
-func (ds *Datastore) TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error) {
-	return policyDB(ctx, ds.reader(ctx), policyID, &teamID)
 }
 
 // ApplyPolicySpecs applies the given policy specs, creating new policies and updating the ones that

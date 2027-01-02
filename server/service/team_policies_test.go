@@ -9,6 +9,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -29,14 +30,11 @@ func TestTeamPoliciesAuth(t *testing.T) {
 			},
 		}, nil
 	}
-	ds.ListTeamPoliciesFunc = func(ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) (tpol, ipol []*fleet.Policy, err error) {
-		return nil, nil, nil
+	ds.ListPoliciesInScopeFunc = func(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
+		return nil, nil
 	}
 	ds.PoliciesByIDFunc = func(ctx context.Context, ids []uint) (map[uint]*fleet.Policy, error) {
 		return nil, nil
-	}
-	ds.TeamPolicyFunc = func(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error) {
-		return &fleet.Policy{}, nil
 	}
 	ds.PolicyFunc = func(ctx context.Context, id uint) (*fleet.Policy, error) {
 		if id == 1 {
@@ -157,10 +155,12 @@ func TestTeamPoliciesAuth(t *testing.T) {
 			})
 			checkAuthErr(t, tt.shouldFailWrite, err)
 
-			_, _, err = svc.ListTeamPolicies(ctx, 1, fleet.ListOptions{}, fleet.ListOptions{}, false, "", "")
+			// Listing a fleet's policies is Premium.
+			premiumCtx := license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			_, err = svc.ListPolicies(premiumCtx, new(uint(1)), false, fleet.ListOptions{}, fleet.PolicyListFilter{})
 			checkAuthErr(t, tt.shouldFailRead, err)
 
-			_, err = svc.GetTeamPolicyByID(ctx, 1, 1)
+			_, err = svc.GetPolicyByID(ctx, 1)
 			checkAuthErr(t, tt.shouldFailRead, err)
 
 			_, err = svc.ModifyTeamPolicy(ctx, 1, 1, fleet.ModifyPolicyPayload{})
@@ -408,13 +408,7 @@ func TestTeamPolicyAutomationsPopulated(t *testing.T) {
 		ds.PolicyFunc = func(ctx context.Context, id uint) (*fleet.Policy, error) {
 			return freshPolicy(), nil
 		}
-		ds.TeamPolicyFunc = func(ctx context.Context, tID uint, id uint) (*fleet.Policy, error) {
-			return freshPolicy(), nil
-		}
-		ds.ListTeamPoliciesFunc = func(ctx context.Context, tID uint, opts fleet.ListOptions, iopts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) ([]*fleet.Policy, []*fleet.Policy, error) {
-			return []*fleet.Policy{freshPolicy()}, nil, nil
-		}
-		ds.ListMergedTeamPoliciesFunc = func(ctx context.Context, tID uint, opts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string) ([]*fleet.Policy, error) {
+		ds.ListPoliciesInScopeFunc = func(ctx context.Context, tID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
 			return []*fleet.Policy{freshPolicy()}, nil
 		}
 		ds.SavePolicyFunc = func(ctx context.Context, p *fleet.Policy, _ bool, _ bool) error {
@@ -519,17 +513,6 @@ func TestTeamPolicyAutomationsPopulated(t *testing.T) {
 		requireAutomationsPopulated(t, policy)
 	})
 
-	t.Run("GetTeamPolicyByID", func(t *testing.T) {
-		ds := setupDS()
-		svc, baseCtx := newTestService(t, ds, nil, nil)
-		ctx := adminCtx(baseCtx)
-
-		policy, err := svc.GetTeamPolicyByID(ctx, teamID, policyID)
-		require.NoError(t, err)
-		requireAutomationsPopulated(t, policy)
-		requireSoftwareIconURLs(t, policy)
-	})
-
 	t.Run("GetPolicyByID", func(t *testing.T) {
 		ds := setupDS()
 		svc, baseCtx := newTestService(t, ds, nil, nil)
@@ -541,24 +524,24 @@ func TestTeamPolicyAutomationsPopulated(t *testing.T) {
 		requireSoftwareIconURLs(t, policy)
 	})
 
-	t.Run("ListTeamPolicies", func(t *testing.T) {
+	t.Run("ListPolicies", func(t *testing.T) {
 		ds := setupDS()
-		svc, baseCtx := newTestService(t, ds, nil, nil)
+		svc, baseCtx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
 		ctx := adminCtx(baseCtx)
 
-		teamPols, _, err := svc.ListTeamPolicies(ctx, teamID, fleet.ListOptions{}, fleet.ListOptions{}, false, "", "")
+		teamPols, err := svc.ListPolicies(ctx, new(teamID), false, fleet.ListOptions{}, fleet.PolicyListFilter{})
 		require.NoError(t, err)
 		require.Len(t, teamPols, 1)
 		requireAutomationsPopulated(t, teamPols[0])
 		requireSoftwareIconURLs(t, teamPols[0])
 	})
 
-	t.Run("ListTeamPolicies_mergeInherited", func(t *testing.T) {
+	t.Run("ListPolicies_mergeInherited", func(t *testing.T) {
 		ds := setupDS()
-		svc, baseCtx := newTestService(t, ds, nil, nil)
+		svc, baseCtx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
 		ctx := adminCtx(baseCtx)
 
-		merged, _, err := svc.ListTeamPolicies(ctx, teamID, fleet.ListOptions{}, fleet.ListOptions{}, true, "", "")
+		merged, err := svc.ListPolicies(ctx, new(teamID), true, fleet.ListOptions{}, fleet.PolicyListFilter{})
 		require.NoError(t, err)
 		require.Len(t, merged, 1)
 		requireAutomationsPopulated(t, merged[0])
@@ -1090,15 +1073,15 @@ func TestModifyGlobalPolicyScriptID(t *testing.T) {
 	}
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
 
-	_, err := svc.ModifyGlobalPolicy(ctx, policyID, fleet.ModifyPolicyPayload{ScriptID: optjson.Any[uint]{Set: true, Valid: true, Value: 1}})
+	_, err := svc.ModifyPolicy(ctx, policyID, fleet.ModifyPolicyPayload{ScriptID: optjson.Any[uint]{Set: true, Valid: true, Value: 1}})
 	var bre *fleet.BadRequestError
 	require.ErrorAs(t, err, &bre)
-	require.ErrorContains(t, err, errPolicyAllFleetsForScripts)
+	require.ErrorContains(t, err, "script_id can only change the item of a policy with automation_type")
 	require.False(t, ds.SavePolicyFuncInvoked)
 
 	// Clients such as the UI send the full payload, so unsetting must keep working.
 	for _, unset := range []optjson.Any[uint]{{Set: true, Valid: true}, {Set: true}} {
-		_, err = svc.ModifyGlobalPolicy(ctx, policyID, fleet.ModifyPolicyPayload{ScriptID: unset})
+		_, err = svc.ModifyPolicy(ctx, policyID, fleet.ModifyPolicyPayload{ScriptID: unset})
 		require.NoError(t, err)
 	}
 	require.True(t, ds.SavePolicyFuncInvoked)
@@ -1140,7 +1123,6 @@ func TestTeamPolicyResendConfigProfile(t *testing.T) {
 		ds := new(mock.Store)
 		ds.TeamExistsFunc = func(ctx context.Context, id uint) (bool, error) { return true, nil }
 		ds.PolicyFunc = func(ctx context.Context, id uint) (*fleet.Policy, error) { return existing, nil }
-		ds.TeamPolicyFunc = func(ctx context.Context, tID uint, id uint) (*fleet.Policy, error) { return existing, nil }
 		ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) {
 			return &fleet.TeamLite{ID: id}, nil
 		}
@@ -1486,11 +1468,12 @@ func TestTeamPolicyResendConfigProfile(t *testing.T) {
 		ds.SavePolicyFunc = func(ctx context.Context, p *fleet.Policy, _ bool, _ bool) error { return nil }
 		svc, ctx := newPremiumSvc(t, ds)
 
-		_, err := svc.ModifyGlobalPolicy(ctx, policyID, fleet.ModifyPolicyPayload{
+		_, err := svc.ModifyPolicy(ctx, policyID, fleet.ModifyPolicyPayload{
 			ProfileUUID: optjson.SetString(appleUUID),
 		})
-		require.Error(t, err)
-		require.ErrorContains(t, err, errPolicyAllFleetsForProfiles)
+		var bre *fleet.BadRequestError
+		require.ErrorAs(t, err, &bre)
+		require.ErrorContains(t, err, "profile_uuid can only change the item of a policy with automation_type")
 		require.False(t, ds.SavePolicyFuncInvoked)
 	})
 
@@ -1500,7 +1483,7 @@ func TestTeamPolicyResendConfigProfile(t *testing.T) {
 			ds := setupDS(policy(new(appleUUID), nil))
 			svc, ctx := newPremiumSvc(t, ds)
 
-			got, err := svc.GetTeamPolicyByID(ctx, teamID, policyID)
+			got, err := svc.GetPolicyByID(ctx, policyID)
 			require.NoError(t, err)
 			require.True(t, ds.GetMDMAppleConfigProfileFuncInvoked)
 			require.False(t, ds.GetMDMWindowsConfigProfileFuncInvoked)
@@ -1513,7 +1496,7 @@ func TestTeamPolicyResendConfigProfile(t *testing.T) {
 			ds := setupDS(policy(nil, new(winUUID)))
 			svc, ctx := newPremiumSvc(t, ds)
 
-			got, err := svc.GetTeamPolicyByID(ctx, teamID, policyID)
+			got, err := svc.GetPolicyByID(ctx, policyID)
 			require.NoError(t, err)
 			require.True(t, ds.GetMDMWindowsConfigProfileFuncInvoked)
 			require.False(t, ds.GetMDMAppleConfigProfileFuncInvoked)
@@ -1526,7 +1509,7 @@ func TestTeamPolicyResendConfigProfile(t *testing.T) {
 			ds := setupDS(policy(nil, nil))
 			svc, ctx := newPremiumSvc(t, ds)
 
-			got, err := svc.GetTeamPolicyByID(ctx, teamID, policyID)
+			got, err := svc.GetPolicyByID(ctx, policyID)
 			require.NoError(t, err)
 			require.Nil(t, got.ResendConfigurationProfile)
 			require.False(t, ds.GetMDMAppleConfigProfileFuncInvoked)
@@ -1579,7 +1562,7 @@ func TestModifyPolicyLabelChangeRemovesStats(t *testing.T) {
 				removeAll, removeStats = shouldRemoveAll, shouldRemoveStats
 				return nil
 			}
-			policy, err := svc.ModifyGlobalPolicy(ctx, policyID, tc.payload)
+			policy, err := svc.ModifyPolicy(ctx, policyID, tc.payload)
 			require.NoError(t, err)
 			require.True(t, ds.SavePolicyFuncInvoked)
 			assert.False(t, removeAll)
