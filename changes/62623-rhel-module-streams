@@ -1,0 +1,1 @@
+- Fixed false positive vulnerabilities on RHEL-based hosts for patched packages that are also available as module streams (e.g. `nginx`, `postgresql-server`, `php`), which were compared with the module stream's fixed version.

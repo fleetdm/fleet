@@ -1374,6 +1374,46 @@ func TestRunRHELMultiCVEAdvisory(t *testing.T) {
 	require.Len(t, rhel8.Vulnerabilities["curl"], 2)
 }
 
+func TestRunRHELModuleStreams(t *testing.T) {
+	const (
+		nginx120 = "2:1.20.1-32.el9_9.2"
+		nginx124 = "1:1.24.0-9.module+el9.9.0+25361+10e8035d.4"
+		nginx126 = "2:1.26.3-10.module+el9.9.0+25360+9b756829.4"
+	)
+	inputDir := t.TempDir()
+	outputDir := t.TempDir()
+	for _, advisory := range []struct{ id, cves, fixed string }{
+		{"RHSA-2026-0001", `"CVE-2026-0001", "CVE-2026-0002"`, nginx126},
+		{"RHSA-2026-0002", `"CVE-2026-0001"`, nginx124},
+		{"RHSA-2026-0003", `"CVE-2026-0001", "CVE-2026-0003"`, nginx120},
+		{"RHSA-2026-0004", `"CVE-2026-0003"`, nginx124},
+	} {
+		testData := fmt.Sprintf(`{
+			"id": %q,
+			"upstream": [%s],
+			"affected": [{
+				"package": {"name": "nginx", "ecosystem": "Red Hat:enterprise_linux:9::appstream"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": %q}]}]
+			}]
+		}`, advisory.id, advisory.cves, advisory.fixed)
+		require.NoError(t, os.WriteFile(filepath.Join(inputDir, advisory.id+".json"), []byte(testData), 0o644))
+	}
+
+	require.NoError(t, runRHEL(Config{Platform: "rhel", InputDir: inputDir, OutputDir: outputDir, DateStr: "2026-04-08"}))
+
+	artifact, err := readRHELArtifact(filepath.Join(outputDir, "osv-rhel-9-2026-04-08.json.gz"))
+	require.NoError(t, err)
+	require.Equal(t, map[string][]ProcessedVuln{"nginx": {
+		{CVE: "CVE-2026-0001", Introduced: "0", Fixed: nginx126},
+		{CVE: "CVE-2026-0002", Introduced: "0", Fixed: nginx126},
+		{CVE: "CVE-2026-0003", Introduced: "0", Fixed: nginx120},
+	}}, artifact.Vulnerabilities)
+	require.Equal(t, map[string][]ProcessedVuln{"nginx": {
+		{CVE: "CVE-2026-0001", Introduced: "0", Fixed: nginx120},
+		{CVE: "CVE-2026-0003", Introduced: "0", Fixed: nginx124},
+	}}, artifact.OtherBuilds)
+}
+
 func TestRunRHELVersionFiltering(t *testing.T) {
 	inputDir := t.TempDir()
 	outputDir := t.TempDir()

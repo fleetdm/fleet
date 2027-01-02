@@ -103,6 +103,10 @@ type RHELArtifactData struct {
 	TotalCVEs       int                        `json:"total_cves"`
 	TotalPackages   int                        `json:"total_packages"`
 	Vulnerabilities map[string][]ProcessedVuln `json:"vulnerabilities"`
+	// OtherBuilds has the second fix when Red Hat fixed a CVE in both a module stream and the regular
+	// package. Released servers compare every build with every row in Vulnerabilities, so it can't go
+	// there.
+	OtherBuilds map[string][]ProcessedVuln `json:"other_builds"`
 }
 
 // AndroidVuln represents a processed Android OS-level vulnerability.
@@ -734,8 +738,9 @@ func extractRHELVersion(ecosystem string) string {
 
 // vulnKey is used for deduplication of CVE+package entries across ecosystems.
 type vulnKey struct {
-	pkg string
-	cve string
+	pkg      string
+	cve      string
+	isModule bool // the fix is a module stream's, e.g. "1:1.24.0-9.module+el9.9.0+25361+10e8035d.4"
 }
 
 func runRHEL(cfg Config) error {
@@ -815,7 +820,7 @@ func runRHEL(cfg Config) error {
 				if seen[rhelVer] == nil {
 					seen[rhelVer] = make(map[vulnKey]struct{})
 				}
-				key := vulnKey{pkg: packageName, cve: cveID}
+				key := vulnKey{pkg: packageName, cve: cveID, isModule: strings.Contains(fixed, ".module")}
 				if _, exists := seen[rhelVer][key]; exists {
 					continue
 				}
@@ -845,9 +850,14 @@ func runRHEL(cfg Config) error {
 							SchemaVersion:   "1.0",
 							RHELVersion:     rhelVer,
 							Vulnerabilities: make(map[string][]ProcessedVuln),
+							OtherBuilds:     make(map[string][]ProcessedVuln),
 						}
 					}
-					artifacts[rhelVer].Vulnerabilities[pkg] = append(artifacts[rhelVer].Vulnerabilities[pkg], *vulnToUse)
+					rows := artifacts[rhelVer].Vulnerabilities
+					if _, exists := seen[rhelVer][vulnKey{pkg: packageName, cve: cveID, isModule: !key.isModule}]; exists {
+						rows = artifacts[rhelVer].OtherBuilds
+					}
+					rows[pkg] = append(rows[pkg], *vulnToUse)
 				}
 			}
 		}
