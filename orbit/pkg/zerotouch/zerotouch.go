@@ -159,7 +159,8 @@ type State struct {
 	// setup account the reset's answer file creates is retired.
 	KeptUser bool `json:"kept_user,omitempty"`
 	// AfterReset is set at the first start when fleetd's answer file was already in the reset folder: only then can accounts
-	// on the device be ones a reset kept.
+	// on the device be ones a reset kept. Cleared once they aren't checked for anymore: at the sign-in screen, if there are
+	// none.
 	AfterReset bool `json:"after_reset,omitempty"`
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
@@ -239,8 +240,8 @@ type System interface {
 	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device, where the sign-in screen can't load the x64
 	// credential provider the package bundles.
 	RunsEmulated() (bool, error)
-	// WebViewRuntimeInstalled reports whether the WebView2 runtime the view needs is installed.
-	WebViewRuntimeInstalled() bool
+	// WebViewRuntimeVersion is the installed WebView2 runtime's version, or "" if there's none or it can't be read.
+	WebViewRuntimeVersion() string
 	// SignInScreenUp reports whether Windows setup finished and the sign-in screen is up with nobody signed in.
 	SignInScreenUp() bool
 	// ConsoleUser is the user signed in at the console, or "".
@@ -403,8 +404,9 @@ type Runner struct {
 	cleanedUp        bool
 	leftoversRemoved bool
 	shiftF10Allowed  bool
-	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
-	webViewChecked, webViewAbsent bool
+	// webViewReady is set once this run found a usable WebView2 runtime: a registry read failing later mustn't take the sign-in
+	// page away. webViewWaitLogged is set once this run logged that it waits for one.
+	webViewReady, webViewWaitLogged bool
 	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
 	// does in this step.
 	noAccountNoticeUntil time.Time
@@ -769,13 +771,25 @@ func (r *Runner) FleetWontHold() {
 	r.config, r.configReceived = nil, true
 }
 
-// webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start. The answer is kept, so a step
-// that ends zero-touch for it and fails is retried.
-func (r *Runner) webViewMissing() bool {
-	if !r.webViewChecked {
-		r.webViewChecked, r.webViewAbsent = true, !r.sys.WebViewRuntimeInstalled()
+// webViewUsable reports whether the WebView2 runtime is new enough for the sign-in view. Once it is, it stays so for this run.
+func (r *Runner) webViewUsable() bool {
+	if r.webViewReady {
+		return true
 	}
-	return r.webViewAbsent
+	version := r.sys.WebViewRuntimeVersion()
+	if !webViewVersionUsable(version) {
+		if !r.webViewWaitLogged {
+			log.Info().Str("version", version).Str("minimum", minWebViewVersion).
+				Msg("windows zero-touch: the WebView2 runtime is missing or too old for the sign-in page, waiting for it")
+			r.webViewWaitLogged = true
+		}
+		return false
+	}
+	if r.webViewWaitLogged {
+		log.Info().Str("version", version).Msg("windows zero-touch: the WebView2 runtime is usable now")
+	}
+	r.webViewReady = true
+	return true
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -888,8 +902,9 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		}
 	}
 	r.enrollAsSetupAccount(now)
-	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
-	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
+	// From the sign-in screen on, whichever account made it. Ending setup early doesn't turn MDM off, so a host that broke out is
+	// moved too.
+	if r.state.Phase != PhaseInactive && (r.state.Phase != PhasePreparing || r.waitsAtSignInScreen()) {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
@@ -908,7 +923,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	switch r.state.Phase {
 	case PhasePreparing:
-		return false, r.prepare()
+		return false, r.prepare(cfg)
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
@@ -940,10 +955,12 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 }
 
-func (r *Runner) prepare() error {
+func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch) error {
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
+		// Read before the check, so that the last one runs with the sign-in screen up.
+		last := r.sys.SignInScreenUp()
 		if kept, err := r.sys.KeptUser(); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
 		} else if kept {
@@ -959,28 +976,43 @@ func (r *Runner) prepare() error {
 				r.restart("windows zero-touch doesn't run on a device whose reset kept its accounts")
 			}
 			return nil
+		} else if last {
+			// The setup account enrolls in MDM only after this, so a device that kept its accounts never has that enrollment.
+			st := r.state
+			st.AfterReset = false
+			if err := r.writeState(st); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: save state")
+			} else {
+				r.state = st
+			}
 		}
+	}
+	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts until
+	// there is one. No time limit: Ctrl+Shift+X ends the wait once an account can sign in.
+	usable := r.webViewUsable()
+	if !usable && signInDone(cfg) {
+		// Back here after a restart at the sign-in page, which the end user had signed in at: that step goes on without the page.
+		return r.setPhase(PhaseSignIn)
 	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
 	}
-	if r.webViewMissing() {
-		// The sign-in page can't show, and the gate would lock everyone out. Fleet keeps the host held, as after
-		// Ctrl+Shift+X before the IdP sign-in.
-		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
-		return r.endEarly()
+	// Before the gate goes up: if the view account can't be prepared, the sign-in page could never show.
+	if !r.viewAccountReady {
+		if err := r.sys.PrepareViewAccount(); err != nil {
+			err = fmt.Errorf("prepare view account: %w", err)
+			// A gate put up before a restart during the wait stays up: Ctrl+Shift+X keeps working meanwhile, as in signIn.
+			if r.gateMayBeUp() {
+				return errors.Join(err, r.keepBroker())
+			}
+			return err
+		}
+		r.viewAccountReady = true
 	}
 	// Until the sign-in state says otherwise, the credential provider keeps the password fields hidden.
 	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
 		return err
-	}
-	// Before the gate goes up: if the view account can't be prepared, the sign-in page could never show.
-	if !r.viewAccountReady {
-		if err := r.sys.PrepareViewAccount(); err != nil {
-			return fmt.Errorf("prepare view account: %w", err)
-		}
-		r.viewAccountReady = true
 	}
 	// Once per run, before a view starts: installing resets the view directory's access, which a running view needs.
 	var installErr error
@@ -999,7 +1031,7 @@ func (r *Runner) prepare() error {
 	if installErr != nil {
 		return fmt.Errorf("install credential provider: %w", installErr)
 	}
-	if !r.prewarmed {
+	if usable && !r.prewarmed {
 		// Best effort: without it the sign-in page shows up later.
 		if p, err := r.sys.StartBroker(true); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: prewarm the sign-in view")
@@ -1033,6 +1065,9 @@ func (r *Runner) prepare() error {
 		default:
 			r.signInScreenChecked = true
 		}
+	}
+	if !usable {
+		return nil
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {
 		// The prewarm's browser holds the view's profile until it exits.
@@ -1146,10 +1181,20 @@ func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
-	// prepare() checked it, but a restart resumes here.
-	if r.webViewMissing() {
-		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
-		return r.endEarly()
+	// prepare() checked it, but a restart while the end user had the sign-in page resumes here. Once Fleet says the end user signed
+	// in, the page isn't needed.
+	if !signInDone(cfg) && !r.webViewUsable() {
+		// Here, not only in prepare, which may keep failing before it gets to them: the broker stops the view once the file says
+		// so, and Ctrl+Shift+X must keep working while the gate stays up.
+		if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
+			return err
+		}
+		if r.prewarm == nil || r.prewarm.Exited() {
+			if err := r.keepBroker(); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: start the sign-in broker")
+			}
+		}
+		return r.setPhase(PhasePreparing)
 	}
 	switch {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
@@ -1791,10 +1836,21 @@ func (r *Runner) keepsSetupAccount() bool {
 // moves that enrollment to SYSTEM.
 func (r *Runner) canEnrollAsSetupAccount() bool {
 	switch r.state.Phase {
+	case PhasePreparing:
+		if !r.waitsAtSignInScreen() {
+			return false
+		}
 	case PhaseSignIn, PhaseSetup, PhaseSetupFailed, PhaseReady:
-		return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
+	default:
+		return false
 	}
-	return false
+	return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
+}
+
+// waitsAtSignInScreen reports whether the sign-in screen is up and none of the device's accounts is one a reset kept. The MDM
+// enrollment goes on from there, also while the sign-in page waits for the WebView2 runtime.
+func (r *Runner) waitsAtSignInScreen() bool {
+	return !r.state.AfterReset && r.sys.SignInScreenUp()
 }
 
 // resolveInterruptedMDMEnrollAttempt resolves an MDM enrollment attempt that was cut off: the device lost power or fleetd was
@@ -1891,6 +1947,15 @@ func (r *Runner) mdmEnrollFailed(now time.Time, err error, msg string) {
 	log.Error().Err(err).Dur("retry_in", r.mdmEnrollDelay).Msg(msg)
 }
 
+// gateMayBeUp reports whether an earlier start may have left the gate up with nothing listening for Ctrl+Shift+X. The sign-in
+// state is written right before the gate is installed, so without it no gate went up.
+func (r *Runner) gateMayBeUp() bool {
+	if _, err := os.Stat(filepath.Join(r.dir, SignInStateFile)); err != nil {
+		return false
+	}
+	return r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited())
+}
+
 // keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
 // listens for Ctrl+Shift+X.
 func (r *Runner) keepBroker() error {
@@ -1981,6 +2046,20 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	}
 }
 
+// signInDone reports whether Fleet says the end user signed in already, which the sign-in step handles without the page.
+func signInDone(cfg *fleet.OrbitWindowsZeroTouch) bool {
+	if cfg == nil {
+		return false
+	}
+	switch cfg.Status {
+	case fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchFailed:
+		return true
+	case fleet.WindowsZeroTouchSettingUp:
+		return cfg.EndUser != nil && cfg.EndUser.IdPUsername != ""
+	}
+	return false
+}
+
 // reportSetupFailed tells Fleet that setup failed, once, so that Fleet cancels the steps still pending and IT sees it. Errors are
 // logged and retried.
 func (r *Runner) reportSetupFailed(now time.Time) {
@@ -2036,6 +2115,10 @@ func (r *Runner) chooseUsername(idpUsername string) (string, error) {
 func (r *Runner) setPhase(p Phase) error {
 	st := r.state
 	st.Phase = p
+	if p == PhaseSignIn {
+		// Also when the check for kept accounts kept failing: a restart can bring setup back to preparing.
+		st.AfterReset = false
+	}
 	if err := r.writeState(st); err != nil {
 		return err
 	}
