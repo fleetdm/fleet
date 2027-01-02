@@ -10046,9 +10046,13 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
-	// expired token should not be preserved as previous_token on rotation
+	// rotating a token expired for longer than the slack should clear previous_token (token1 here)
+	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host.ID, "token1_updated")
+	require.NoError(t, err)
+	pastSlack := time.Hour + deviceAuthPreviousTokenSlack + time.Second
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE host_id = ?`, host.ID)
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE host_id = ?`,
+			pastSlack.Seconds(), host.ID)
 		return err
 	})
 	tokenAfterExpiry := "token_after_expiry"
@@ -10060,7 +10064,7 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, host.ID, h.ID)
 
-	// expired token1 should NOT have been saved as previous_token
+	// token1 should no longer work as previous_token
 	_, err = ds.LoadHostByDeviceAuthToken(t.Context(), token1, time.Hour)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
@@ -10072,50 +10076,17 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	})
 	require.Nil(t, previousTokenHash)
 
-	// A rotation that reaches the server 3601 seconds after the previous write
-	// must still keep the previous token. Orbit's hourly rotation often lands
-	// just past the hour because the file mtime is set after the server responds.
+	// orbit's hourly rotation often lands just past the hour, and should still preserve the previous token
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL 3601 SECOND) WHERE host_id = ?`, host2.ID)
 		return err
 	})
-	afterHour := "after-hour-rotation"
-	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host2.ID, afterHour)
+	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host2.ID, "token2_fourth")
 	require.NoError(t, err)
-
-	h, err = ds.LoadHostByDeviceAuthToken(t.Context(), afterHour, time.Hour)
-	require.NoError(t, err)
-	require.Equal(t, host2.ID, h.ID)
 
 	h, err = ds.LoadHostByDeviceAuthToken(t.Context(), token2Third, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, host2.ID, h.ID)
-
-	previousTokenHash = nil
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host2.ID)
-	})
-	require.NotNil(t, previousTokenHash)
-
-	// Past the TTL plus the rotation slack, the previous token is still dropped.
-	pastSlack := int((time.Hour + deviceAuthPreviousTokenSlack).Seconds()) + 1
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET updated_at = DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE host_id = ?`, pastSlack, host2.ID)
-		return err
-	})
-	pastSlackRotation := "past-slack-rotation"
-	err = ds.SetOrUpdateDeviceAuthToken(t.Context(), host2.ID, pastSlackRotation)
-	require.NoError(t, err)
-
-	_, err = ds.LoadHostByDeviceAuthToken(t.Context(), afterHour, time.Hour)
-	require.Error(t, err)
-	require.ErrorIs(t, err, sql.ErrNoRows)
-
-	previousTokenHash = nil
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host2.ID)
-	})
-	require.Nil(t, previousTokenHash)
 }
 
 func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {

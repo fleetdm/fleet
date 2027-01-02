@@ -3335,9 +3335,10 @@ const hostDeviceAuthTokenTTL = time.Hour
 //     so any link the end user is already holding keeps working.
 //   - If the host's token is expired or no row exists yet, Fleet generates
 //     a fresh token and upserts it via SetOrUpdateDeviceAuthToken. That
-//     helper's expiry-aware previous_token logic immediately invalidates
-//     stale links while still tolerating a concurrent orbit check-in
-//     during the brief transition window.
+//     helper's expiry-aware previous_token logic keeps stale links invalid
+//     while still tolerating a concurrent orbit check-in during the brief
+//     transition window. The exception is a link that expired within the last
+//     few minutes (deviceAuthPreviousTokenSlack), which works again.
 //
 // Rejects iOS and iPadOS hosts up front because device-token authentication
 // is unsupported on those platforms (AuthenticateDevice errors with
