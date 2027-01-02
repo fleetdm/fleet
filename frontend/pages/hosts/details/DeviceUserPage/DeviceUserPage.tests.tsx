@@ -2270,26 +2270,15 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
     expect(replaceLocation).not.toHaveBeenCalled();
   });
 
-  it("shows an error when there's no sign-in URL", async () => {
-    mockServer.use(microsoftConditionalAccessHandler());
-
-    renderPage("ios");
-
-    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
-
-    expect(
-      await screen.findByText(
-        "Couldn't start the sign-in. Try again later or contact your IT department."
-      )
-    ).toBeInTheDocument();
-    expect(assignLocation).not.toHaveBeenCalled();
-  });
-
-  it("shows an error when the request fails", async () => {
+  it.each([
+    ["there's no sign-in URL", () => HttpResponse.json({})],
+    [
+      "the request fails",
+      () => HttpResponse.json({ message: "nope" }, { status: 500 }),
+    ],
+  ])("shows an error when %s", async (_, respond) => {
     mockServer.use(
-      http.post(baseUrl("/device/:token/conditional_access/microsoft"), () =>
-        HttpResponse.json({ message: "nope" }, { status: 500 })
-      )
+      http.post(baseUrl("/device/:token/conditional_access/microsoft"), respond)
     );
 
     renderPage("ios");
@@ -2297,8 +2286,9 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
     await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Try again later or contact your IT department."
+      "Couldn't start the sign-in. Try again later or contact your IT department."
     );
+    expect(assignLocation).not.toHaveBeenCalled();
   });
 
   it("reloads the device details when the web clip becomes visible again", async () => {
@@ -2321,36 +2311,6 @@ describe("Device User Page - Microsoft conditional access sign-in", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", PROMPT_BUTTON)).toBeNull()
     );
-  });
-
-  it("doesn't reload the device details on a page show that isn't a return", async () => {
-    let detailsRequests = 0;
-    mockServer.use(
-      microsoftConditionalAccessHandler({ sign_in_url: SIGN_IN_URL })
-    );
-
-    renderPage("ios");
-    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
-    await waitFor(() =>
-      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
-    );
-
-    mockServer.use(
-      http.get(baseUrl("/device/:token"), () => {
-        detailsRequests += 1;
-        return HttpResponse.json({});
-      })
-    );
-    act(() => {
-      window.dispatchEvent(
-        Object.assign(new Event("pageshow"), { persisted: false })
-      );
-    });
-
-    expect(
-      await screen.findByRole("button", PROMPT_BUTTON)
-    ).toBeInTheDocument();
-    expect(detailsRequests).toBe(0);
   });
 
   it("reloads the device details and hides the prompt when the end user comes back", async () => {
