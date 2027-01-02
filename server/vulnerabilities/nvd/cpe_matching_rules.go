@@ -231,6 +231,18 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return cpeMeta.TargetSW != "android"
 			},
 		},
+		// CVE-2026-24137 affects the sigstore Go library (1.10.3 and below). NVD deferred it, and
+		// the CPE data matches it against sigstore:sigstore, the product NVD also uses for the
+		// sigstore npm package (sigstore-js, target_sw=node.js), so npm versions below 1.10.4
+		// match as a false positive.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-24137": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return wfn.StripSlashes(cpeMeta.TargetSW) == "node.js"
+			},
+		},
 		// CVE-2026-88066 affects Claude Desktop below 1.8089.0, but the VulnCheck CPE data maps it
 		// to anthropic:claude_code, which flags every Claude Code 1.x.
 		CPEMatchingRule{
