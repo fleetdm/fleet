@@ -8,7 +8,7 @@ To control OS settings, updates, and more on Windows hosts, follow the manual en
 
 If you'd rather enroll hosts through Microsoft Entra ID, follow the instructions to connect Fleet to Microsoft Entra ID. You can further customize that with Windows Autopilot.
 
-To migrate Windows hosts from your current MDM solution to Fleet, follow the [Automatic Windows MDM migration](#automatic-windows-mdm-migration) instructions.
+To migrate Windows hosts from your current MDM solution to Fleet, follow the [Automatic Windows MDM migration](#automatic-windows-mdm-migration) instructions. To migrate in waves, see [Staged Windows MDM migration](#staged-windows-mdm-migration).
 
 > Fleet supports two ways to enroll Windows hosts: installing Fleet's agent (fleetd), and enrolling through Microsoft Entra ID. End users authenticate through Entra during enrollment, so you can use a third-party identity provider (IdP) if it's federated with Entra. Enrolling against an IdP that isn't federated with Entra isn't currently supported.
 
@@ -512,6 +512,62 @@ WHERE r.key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EnterpriseDesktopAppMana
 Once the automatic migration is enabled, Fleet sends a notification to each host to tell it to migrate. This process usually takes a few minutes at most.
 
 You can [track migration progress in Fleet](https://fleetdm.com/guides/mdm-migration#check-migration-progress).
+
+## Staged Windows MDM migration
+
+Automatic migration applies to every eligible Windows host at once. To migrate in waves instead, for example a pilot group first and then one department at a time, run the [windows-migrate-to-fleet-mdm.ps1](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/windows-migrate-to-fleet-mdm.ps1) script on the hosts in each wave.
+
+The script uses the same Windows API as automatic migration. It checks that the host is ready, unenrolls it from the old MDM solution, waits until Fleet shows MDM as off, and then turns on MDM in Fleet. It doesn't reset the device or remove its Microsoft Entra join. If a preflight check fails, it exits without making changes.
+
+The script works whether **Turn on MDM programmatically** is on or off. When it's on, fleetd may turn on MDM in Fleet right after the host leaves the old MDM solution, and the script confirms that instead of enrolling the host itself. When it's off, fleetd doesn't enroll the host, so the script turns on MDM.
+
+### Step 1: Prepare Fleet and your hosts
+
+1. [Turn on Windows MDM](#turn-on-windows-mdm) in Fleet.
+
+2. Make sure **Automatically migrate hosts connected to another MDM solution** is off in **Settings > Integrations > MDM > Windows MDM**. It's a global setting: with it on, Fleet migrates every Windows host on another MDM solution, not only the hosts in your wave.
+
+3. Install fleetd on the hosts with scripts enabled, using a method that survives leaving the old MDM solution. Read the [warning about line-of-business apps](#step-2-install-fleets-agent-on-the-hosts) first.
+
+4. Remove anything that would re-enroll hosts in the old MDM solution. The script stops if it finds the "Enable automatic MDM enrollment using default Azure AD credentials" Group Policy or the Configuration Manager client.
+
+5. In Fleet, go to **Controls > Scripts**, select **Add script**, and upload `windows-migrate-to-fleet-mdm.ps1`. Keep the default script timeout of 300 seconds or longer.
+
+### Step 2: Group hosts into waves
+
+Create a [manual label](https://fleetdm.com/guides/managing-labels-in-fleet) for each wave, such as `Windows MDM migration - pilot` and `Windows MDM migration - wave 1`, and add hosts to it. Start the pilot with a few hosts from each hardware model and site you support.
+
+If your waves already match your fleets, you can skip the labels and migrate one fleet at a time.
+
+### Step 3: Run the script on a wave
+
+1. Go to **Hosts** and filter by the wave's label (or select the wave's fleet).
+
+2. Select the hosts and [batch run](https://fleetdm.com/guides/scripts#batch-execute-scripts) `windows-migrate-to-fleet-mdm.ps1`. To avoid business hours, select **Schedule for later**.
+
+3. Follow the batch in **Controls > Scripts > Batch progress**.
+
+To run the script on every host in a label through the API, use [Batch-run script](https://fleetdm.com/docs/rest-api/rest-api#batch-run-script) with the label's ID in `filters.label_id`.
+
+> A batch scheduled for later runs on the hosts that were in the label when you scheduled it. Hosts you add to the label afterward aren't included, so finish building the wave first.
+
+### Step 4: Check results and move to the next wave
+
+Each host's script output ends with a `RESULT` line and an exit code:
+
+| Exit code | Meaning | What to do |
+|-----------|---------|------------|
+| `0` | Enrolled in Fleet and checked in. | Nothing. |
+| `1`, `2`, `3` | A preflight check failed. No changes were made. | Fix the cause in the output and rerun. |
+| `4` | Unenroll failed. The host is still on the old MDM solution. | Check the old MDM solution, then rerun. |
+| `5` (before unenroll) | The registry has a leftover enrollment that Fleet counts as MDM On, so Fleet would refuse enrollment. No changes were made. | Investigate the enrollment listed in the output before you delete anything, then rerun. |
+| `5` (after unenroll) | An enrollment is still registered after unenroll. The old MDM may already be gone. | Treat the host as possibly unmanaged. Wait a few minutes and rerun. |
+| `6`, `7` | The host has no MDM. | Rerun right away. |
+| `8` | Enrolled in Fleet, but hasn't checked in yet. | Rerun later to confirm. |
+
+Rerunning is safe: on a host that's already enrolled in Fleet, the script confirms the enrollment and makes no changes.
+
+Before you start the next wave, confirm that each host in the current one shows **MDM status: On** and your Fleet server's URL as the **MDM server URL** on its **Host details** page. You can [track migration progress](https://fleetdm.com/guides/mdm-migration#check-migration-progress) from the dashboard. If hosts report enrollment errors, see [Migrating from another MDM solution](#migrating-from-another-mdm-solution).
 
 ## Repurposing or re-enrolling a Windows device via Autopilot
 
