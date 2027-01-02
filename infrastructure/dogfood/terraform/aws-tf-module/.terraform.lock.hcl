@@ -22,7 +22,7 @@ provider "registry.terraform.io/hashicorp/archive" {
 
 provider "registry.terraform.io/hashicorp/aws" {
   version     = "6.40.0"
-  constraints = ">= 2.67.0, >= 3.0.0, >= 4.8.0, >= 4.9.0, >= 4.40.0, >= 4.52.0, >= 5.0.0, >= 5.68.0, >= 5.73.0, >= 5.89.0, >= 5.99.0, >= 5.100.0, >= 6.34.0, >= 6.37.0, >= 6.39.0"
+  constraints = ">= 2.67.0, >= 3.0.0, >= 4.8.0, >= 4.9.0, >= 4.40.0, >= 4.52.0, >= 5.1.0, >= 5.68.0, >= 5.73.0, >= 5.89.0, >= 5.99.0, >= 5.100.0, >= 6.34.0, >= 6.37.0, >= 6.39.0"
   hashes = [
     "h1:Li1WiMXyFcGfuph9iGIdTScJFNjhkSR/MkuvpapGYYg=",
     "zh:05171de71e4236b41740c6a4d4145cc38399b344535e7768e5380d0fdcb95609",

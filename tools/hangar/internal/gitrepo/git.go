@@ -186,7 +186,7 @@ func parseWorktrees(raw string) []Worktree {
 
 // parseRCMinorKey extracts the minor-line key from an RC branch name:
 // "rc-minor-fleet-v4.86.0" / "rc-patch-fleet-v4.86.3" -> "4.86",
-// "rc-major-fleet-v5.0.0" -> "5.0".
+// "rc-major-fleet-v5.1.0" -> "5.0".
 func parseRCMinorKey(name string) (string, bool) {
 	var s string
 	var ok bool
