@@ -1,0 +1,1 @@
+* Fixed the fleetd `ai_tools` table not reporting some AI agents on Windows when the agent binary has an `.exe`, `.cmd`, or `.bat` extension.
