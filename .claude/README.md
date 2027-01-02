@@ -155,13 +155,13 @@ Your local settings override project settings, so you can always customize witho
 │   ├── fleet-database.md      #   MySQL: migrations, goqu, reader/writer
 │   ├── fleet-api.md           #   API: endpoint registration, versioning, error responses
 │   └── fleet-orbit.md         #   Orbit: agent packaging, TUF updates, platform-specific code
-├── skills/                    # 37 workflow skills (invoke with /), see "Skills reference" below
+├── skills/                    # 38 workflow skills (invoke with /), see "Skills reference" below
 │   ├── review-pr/             #   Review a PR
 │   ├── test/                  #   Run tests for recent changes
 │   ├── fix-ci/                #   Diagnose CI failures
 │   ├── spec-story/            #   Break a story into sub-issues
 │   ├── new-migration/         #   Scaffold a DB migration
-│   └── ...                    #   + 32 more (lint, fleet-gitops, vuln-triage, content-style, …)
+│   └── ...                    #   + 33 more (lint, fleet-gitops, vuln-triage, content-style, …)
 ├── agents/                    # Specialized AI agents
 │   ├── go-reviewer.md         #   Go reviewer (proactive, sonnet)
 │   ├── frontend-reviewer.md   #   Frontend reviewer (proactive, sonnet)
@@ -200,6 +200,7 @@ Several skills use the `gh` CLI for GitHub operations (PR review, CI diagnosis, 
 | `/release-retro` | `/release-retro` | Formats release retro notes into a Slack recap post and `~timebox` GitHub issues. Requires `gh` **and** the Slack MCP server (not part of the out-of-box setup). |
 | `/vuln-triage` | `/vuln-triage CVE-2024-1234` | Triages vulnerability false positives/negatives across NVD, OSV, OVAL, MSRC, and Office data sources. Uses the `nvdvuln` tool and WebFetch. |
 | `/fix-sql-parser` | `/fix-sql-parser "SELECT ..."` | Fixes the osquery SQL parser in `frontend/utilities/osquery_sql_parser/` when it rejects a valid query or accepts an invalid one. First checks whether the rejection is on purpose (non-SELECT statements, bind parameters, other SQL dialects), then fixes the grammar and regenerates the parser. |
+| `/fleet-extension` | `/fleet-extension add a table for paired Bluetooth devices` | Builds, tests, and contributes osquery tables: checks whether the data or name already exists, scaffolds a fleetd table or a standalone extension in Go, covers running safely as root/SYSTEM, tests in real osquery on macOS and in a Linux container, and takes it through the story, schema, draft PR, and CodeRabbit review. Also covers deploying your own extension and fixing one that won't load. Also discoverable by other agents through `.agents/skills/`. |
 | `/fleet-maintained-apps` | `/fleet-maintained-apps add Slack for Windows` | Adds, fixes, and debugs Fleet-maintained apps for macOS (Homebrew) and Windows (winget): verifies installer identity with real tools and queries with real osquery, and triages validator failures, ingest panics, and soak issues. Uses WebFetch. |
 | `/ai-profile-test` | `/ai-profile-test "Disable the camera"` | Proposes a new prompt test case for the AI configuration profile generator (`website/profile-generator/configuration-profile-generator-cases.js`): checks for duplicate coverage, verifies payload keys and CSP nodes against Apple/Microsoft docs, writes assertions in the file's substring style, and opens a PR. Requires `gh`; uses WebFetch. |
 | `/command-palette` | `/command-palette` | Authoring guide for the Fleet command palette — adding/editing items in `frontend/components/CommandPalette/groups/`, router paths, and new pages/actions that need a palette entry. |

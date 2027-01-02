@@ -6,6 +6,10 @@ Instructions for AI coding agents working in this repository. Claude Code users:
 
 - In `orbit/cmd/orbit/orbit.go`, add new code or sub-systems **after** the early update check (`updateRunner.UpdateAction()`). Code that runs before it and crashes or hangs stops devices from auto-updating to a fix, so they need a manual reinstall.
 
+## osquery tables and extensions
+
+- Before adding or changing a table in `orbit/pkg/table`, or building an osquery extension, read `.claude/skills/fleet-extension/SKILL.md` and follow it. It works with any agent.
+
 ## Opening a pull request
 
 - The PR description MUST start from `.github/pull_request_template.md`. Use that file as the body and fill it in. Do not open a PR with an empty or freeform description.
