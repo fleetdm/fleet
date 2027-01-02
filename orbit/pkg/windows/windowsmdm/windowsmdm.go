@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	"github.com/rs/zerolog/log"
 )
 
 // ErrWindowsServer is returned when enrollment is attempted on Windows Server, which Fleet MDM doesn't support.
@@ -286,4 +287,76 @@ func (w *unfinishedEnrollmentWatch) restart(now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.since = now
+}
+
+// unenrollTimeout is how long fleetd waits for Windows to return from the MDM unenroll call. The call normally returns within
+// seconds, but it can wait forever (#63157), and the config receivers wait for it, so fleetd stops doing anything else until the
+// device is restarted. The timeout is a backstop, not the expected duration.
+const unenrollTimeout = 2 * time.Minute
+
+// unenrollCall is the Windows MDM unenroll call that is still running, if there is one.
+type unenrollCall struct {
+	done chan struct{}
+	err  error
+	// timedOut is set once fleetd stopped waiting for this call. Later attempts then return right away instead of waiting
+	// for the timeout again, so a stuck call only slows down one config poll.
+	timedOut bool
+}
+
+// unenrollCalls keeps track of the unenroll call in progress, so later attempts wait for it instead of starting another call
+// that could hang as well.
+type unenrollCalls struct {
+	mu      sync.Mutex
+	current *unenrollCall
+}
+
+// run calls unenroll and waits up to timeout for it to return. If it doesn't return in time, run logs that and returns an error,
+// so the caller gives up and fleetd tries again later. The call itself can't be stopped, so it keeps running in the background.
+// Later attempts don't start a new call and don't wait for it either: they return an error right away until it returns.
+func (c *unenrollCalls) run(unenroll func() error, timeout time.Duration) error {
+	c.mu.Lock()
+	call := c.current
+	if call != nil && call.timedOut {
+		c.mu.Unlock()
+		return fmt.Errorf("an earlier UnregisterDeviceWithManagement call did not return within %s and is still running", timeout)
+	}
+	if call == nil {
+		call = &unenrollCall{done: make(chan struct{})}
+		c.current = call
+		go func() {
+			err := unenroll()
+			c.mu.Lock()
+			call.err = err
+			c.current = nil
+			c.mu.Unlock()
+			close(call.done)
+		}()
+	}
+	c.mu.Unlock()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-call.done:
+		return call.err
+	case <-timer.C:
+		// It may have returned right as the timer fired.
+		select {
+		case <-call.done:
+			return call.err
+		default:
+		}
+		c.mu.Lock()
+		call.timedOut = true
+		c.mu.Unlock()
+		log.Error().Dur("timeout", timeout).Msg("Windows didn't return from the MDM unenroll call in time, fleetd will try again later")
+		return fmt.Errorf("UnregisterDeviceWithManagement did not return within %s", timeout)
+	}
+}
+
+// pending reports whether an unenroll call is still running, including one that fleetd stopped waiting for.
+func (c *unenrollCalls) pending() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.current != nil
 }
