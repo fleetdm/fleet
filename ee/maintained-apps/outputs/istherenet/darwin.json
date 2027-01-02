@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.3",
+      "version": "1.7.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.IsThereNet';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.IsThereNet' AND version_compare(bundle_short_version, '1.7.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.IsThereNet' AND version_compare(bundle_short_version, '1.7.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lowtechguys.IsThereNet' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://files.lowtechguys.com/releases/IsThereNet-1.7.3.dmg",
+      "installer_url": "https://files.lowtechguys.com/releases/IsThereNet-1.7.4.dmg",
       "install_script_ref": "0381c4e4",
       "uninstall_script_ref": "ad52c455",
-      "sha256": "2ea37b232fa894cc6ef7542ccb580b308160f15bb150e757ad65d637412c3267",
+      "sha256": "a1b4fd21e1ab3c4a67f678c2b245568cf6d5b0f14a68f436c5fce59e3bb0034a",
       "default_categories": [
         "Productivity"
       ]
