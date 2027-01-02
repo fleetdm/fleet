@@ -18,6 +18,10 @@ module.exports = {
       description: 'A token used to authenticate this request for a provided entra tenant.',
       required: true,
     },
+    code: {
+      type: 'string',
+      description: 'The authorization code Microsoft sends after an Entra user signs in to the tenant. Only present on the second redirect to this endpoint.',
+    },
     error: {
       type: 'string',
       description: 'This value is only present if an entra admin did approve the permissions for the compliance partner policy'
@@ -38,7 +42,7 @@ module.exports = {
   },
 
 
-  fn: async function ({tenant, state, error, error_description}) {// eslint-disable-line camelcase
+  fn: async function ({tenant, state, code, error, error_description}) {// eslint-disable-line camelcase
 
     // If an error or error_description are provided, then the admin did not consent, and we will return a 200 response.
     if(error || error_description) {// eslint-disable-line camelcase
@@ -55,19 +59,77 @@ module.exports = {
         await MicrosoftComplianceTenant.updateOne({id: tenantRecordWithThisState.id}).set({setupError: newSetupError});
         throw {redirect: tenantRecordWithThisState.fleetInstanceUrl + '/settings/integrations/conditional-access'};
       }
-    } else if (!tenant) {
+    } else if (!tenant && !code) {
       throw 'badRequest';
     }
 
-    // Records are matched on the exact tenant ID string, so normalize its case.
-    tenant = tenant.toLowerCase();
+    let redirectUriForThisEndpoint = `${sails.config.custom.baseUrl}/api/v1/microsoft-compliance-partner/adminconsent`;
 
-    let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: tenant, stateTokenForAdminConsent: state});
-    // If no tenant was found that matches the provided tenant id and state, return a not found response.
+    // Microsoft's admin consent redirect carries no proof that it came from Microsoft, so it does not complete setup.
+    // Instead, send the user to sign in to this tenant, and complete setup when they come back with an authorization code.
+    if(!code) {
+      // Records are matched on the exact tenant ID string, so normalize its case.
+      tenant = tenant.toLowerCase();
+      let tenantRecordForThisConsent = await MicrosoftComplianceTenant.findOne({entraTenantId: tenant, stateTokenForAdminConsent: state});
+      if(!tenantRecordForThisConsent) {
+        throw 'noMatchingTenant';
+      }
+      // The nonce is derived from the state token so the ID token can be tied to this record without storing another value.
+      let nonceForThisSignIn = require('crypto').createHash('sha256').update(state).digest('hex');
+      throw {redirect: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?client_id=${encodeURIComponent(sails.config.custom.compliancePartnerClientId)}&response_type=code&response_mode=query&scope=openid%20profile&state=${encodeURIComponent(state)}&nonce=${nonceForThisSignIn}&redirect_uri=${encodeURIComponent(redirectUriForThisEndpoint)}`};
+    }
+
+    let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({stateTokenForAdminConsent: state});
+    // If no tenant was found that matches the provided state, return a not found response.
     if(!informationAboutThisTenant) {
       throw 'noMatchingTenant';
     } else {
       let fleetInstanceUrlToRedirectTo = informationAboutThisTenant.fleetInstanceUrl + '/settings/integrations/conditional-access';
+
+      // Exchange the authorization code for an ID token.
+      // Note: The token endpoint is specific to this record's tenant, so a code issued for another tenant is rejected by Microsoft.
+      let signInTokenResponse = await sails.helpers.http.sendHttpRequest.with({
+        method: 'POST',
+        url: `https://login.microsoftonline.com/${informationAboutThisTenant.entraTenantId}/oauth2/v2.0/token`,
+        enctype: 'application/x-www-form-urlencoded',
+        body: {
+          client_id: sails.config.custom.compliancePartnerClientId,// eslint-disable-line camelcase
+          client_secret: sails.config.custom.compliancePartnerClientSecret,// eslint-disable-line camelcase
+          grant_type: 'authorization_code',// eslint-disable-line camelcase
+          code: code,
+          redirect_uri: redirectUriForThisEndpoint,// eslint-disable-line camelcase
+          scope: 'openid profile',
+        }
+      }).intercept(async (err)=>{
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'Could not verify the Microsoft Entra sign-in for this tenant.'});
+        sails.log.warn(`When exchanging an authorization code for a Microsoft compliance tenant (entra tenant id: ${informationAboutThisTenant.entraTenantId}), an error occurred. Full error: ${require('util').inspect(err, {depth: 3})}`);
+        return {redirect: fleetInstanceUrlToRedirectTo };
+      });
+
+      // The ID token came directly from Microsoft's token endpoint over TLS, so its signature is not checked here.
+      let signInClaims;
+      try {
+        signInClaims = JSON.parse(Buffer.from(JSON.parse(signInTokenResponse.body).id_token.split('.')[1], 'base64url').toString());
+      } catch(err) {
+        sails.log.warn(`When parsing the ID token returned for a Microsoft compliance tenant (entra tenant id: ${informationAboutThisTenant.entraTenantId}), an error occurred. Full error: ${require('util').inspect(err)}`);
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'Could not verify the Microsoft Entra sign-in for this tenant.'});
+        throw {redirect: fleetInstanceUrlToRedirectTo };
+      }
+
+      let expectedNonce = require('crypto').createHash('sha256').update(state).digest('hex');
+      if(signInClaims.tid !== informationAboutThisTenant.entraTenantId || signInClaims.nonce !== expectedNonce || signInClaims.aud !== sails.config.custom.compliancePartnerClientId) {
+        sails.log.warn(`A sign-in for a Microsoft compliance tenant (entra tenant id: ${informationAboutThisTenant.entraTenantId}) did not match this tenant. tid: ${signInClaims.tid}, aud: ${signInClaims.aud}, nonce matched: ${signInClaims.nonce === expectedNonce}`);
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'The Microsoft Entra sign-in did not match this tenant.'});
+        throw {redirect: fleetInstanceUrlToRedirectTo };
+      }
+
+      // If another record for this tenant has already completed setup, don't provision this one.
+      // Note: The sign-in redirect has no tenant parameter, so use the tenant ID from the record.
+      let completedRecordsForThisTenant = await MicrosoftComplianceTenant.find({entraTenantId: informationAboutThisTenant.entraTenantId, setupCompleted: true, id: {'!=': informationAboutThisTenant.id}}).limit(1);
+      if(completedRecordsForThisTenant.length > 0) {
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'This Entra tenant is already connected to a Fleet instance.'});
+        throw {redirect: fleetInstanceUrlToRedirectTo };
+      }
 
       // Use the microsoftProcy.getAccessTokenAndApiUrls helper to get an access token and API urls for this tenant.
       let accessTokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({
@@ -84,6 +146,32 @@ module.exports = {
       let graphAccessToken = accessTokenAndApiUrls.graphAccessToken;// eslint-disable-line no-unused-vars
       let tenantDataSyncUrl = accessTokenAndApiUrls.tenantDataSyncUrl;
       // let partnerCompliancePoliciesUrl = accessTokenAndApiUrls.partnerCompliancePoliciesUrl;
+
+      // Only a Global Administrator or Privileged Role Administrator of the tenant can complete setup.
+      // Note: The user's roles are read from the Graph API because Microsoft does not include them in the ID token unless the app registration is configured to.
+      // [?]: https://learn.microsoft.com/en-us/graph/api/user-list-transitivememberof
+      // [?]: https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/permissions-reference
+      let entraAdminRoleTemplateIds = ['62e90394-69f5-4237-9190-012177145e10', 'e8611ab8-c189-46e8-94e1-60213ab1f814'];
+      let roleTemplateIdsOfSignedInUser = [];
+      if(typeof signInClaims.oid === 'string' && signInClaims.oid.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
+        let directoryRolesResponse = await sails.helpers.http.get.with({
+          url: `https://graph.microsoft.com/v1.0/users/${signInClaims.oid}/transitiveMemberOf/microsoft.graph.directoryRole?$count=true`,
+          headers: {
+            'Authorization': `Bearer ${graphAccessToken}`,
+            'ConsistencyLevel': 'eventual',
+          }
+        }).intercept(async (err)=>{
+          await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'Could not verify the Microsoft Entra sign-in for this tenant.'});
+          sails.log.warn(`When getting the directory roles of the signed-in user for a Microsoft compliance tenant (entra tenant id: ${informationAboutThisTenant.entraTenantId}), an error occurred. Full error: ${require('util').inspect(err, {depth: 3})}`);
+          return {redirect: fleetInstanceUrlToRedirectTo };
+        });
+        roleTemplateIdsOfSignedInUser = _.pluck(directoryRolesResponse.value, 'roleTemplateId');
+      }
+      if(_.intersection(roleTemplateIdsOfSignedInUser, entraAdminRoleTemplateIds).length === 0) {
+        sails.log.warn(`A sign-in for a Microsoft compliance tenant (entra tenant id: ${informationAboutThisTenant.entraTenantId}) was not by a Global Administrator or Privileged Role Administrator. oid: ${signInClaims.oid}, role template IDs: ${require('util').inspect(roleTemplateIdsOfSignedInUser)}`);
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'The Microsoft Entra user who signed in is not a Global Administrator or Privileged Role Administrator of this tenant.'});
+        throw {redirect: fleetInstanceUrlToRedirectTo };
+      }
 
       // Send a request to provision the new compliance tenant.
       let complianceTenantProvisionResponse = await sails.helpers.http.sendHttpRequest.with({
@@ -160,11 +248,19 @@ module.exports = {
       }
 
       // Update the database record to show that setup was completed for this compliance tenant.
+      // Note: In production, a partial unique index allows only one completed record per Entra tenant, so this fails if another record for this tenant completed setup while this one was being provisioned.
       await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({
         setupCompleted: true,
         adminConsented: true,
         stateTokenForAdminConsent: undefined,
+      })
+      .intercept('E_UNIQUE', async ()=>{
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'This Entra tenant is already connected to a Fleet instance.'});
+        return {redirect: fleetInstanceUrlToRedirectTo};
       });
+
+      // Now that this record has completed setup, remove this tenant's other records that have not.
+      await MicrosoftComplianceTenant.destroy({entraTenantId: informationAboutThisTenant.entraTenantId, setupCompleted: false, id: {'!=': informationAboutThisTenant.id}});
 
       // Redirect the user to their Fleet instance.
       return fleetInstanceUrlToRedirectTo;
