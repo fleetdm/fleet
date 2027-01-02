@@ -2465,6 +2465,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "",
 		},
 		{
+			// The Homebrew "nx" formula is the Nx build system (nx.dev), which has no CPE of its own.
+			// Without a translation it matched siemens:nx, the Siemens NX CAD software, and inherited
+			// its CVEs (CVE-2024-41908, CVE-2026-22923).
+			software: fleet.Software{
+				Name:    "nx",
+				Source:  "homebrew_packages",
+				Version: "24.1.1",
+			},
+			cpe: "",
+		},
+		{
 			// On Windows the Linear desktop app is a program named "Linear <version>" from
 			// Linear Orbit, Inc. Like the macOS app above, it has no CPE of its own and must not
 			// match linear:linear, the "Linear" WordPress plugin.
