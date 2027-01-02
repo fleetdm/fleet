@@ -655,6 +655,12 @@ func (ds *Datastore) ExpandHostSecrets(ctx context.Context, document string, enr
 				return "", ctxerr.Wrapf(ctx, err, "getting conditional access scep challenge for enrollment %s", enrollmentID)
 			}
 			secretValues[secretType] = challenge
+		case fleet.HostSecretWebClipSecret:
+			secret, err := ds.findOrCreateWebClipSecret(ctx, enrollmentID)
+			if err != nil {
+				return "", ctxerr.Wrapf(ctx, err, "getting web clip secret for host %s", enrollmentID)
+			}
+			secretValues[secretType] = secret
 		case fleet.HostSecretFileVaultKey:
 			key, err := ds.getHostDiskEncryptionKeyDecrypted(ctx, enrollmentID)
 			if err != nil {

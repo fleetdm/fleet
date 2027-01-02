@@ -91,6 +91,7 @@ var fleetVarsSupportedInAppleConfigProfiles = []fleet.FleetVarName{
 	fleet.FleetVarSCEPRenewalID, fleet.FleetVarCertificateRenewalID,
 	fleet.FleetVarHostUUID, fleet.FleetVarHostPlatform,
 	fleet.FleetVarPSSODeviceRegistrationToken,
+	fleet.FleetVarSelfServiceURL,
 	fleet.FleetVarConditionalAccessSCEPURL, fleet.FleetVarConditionalAccessSCEPChallenge,
 }
 
@@ -359,6 +360,15 @@ func validateConfigProfileFleetVariables(contents string, lic *fleet.LicenseInfo
 		}
 	}
 
+	if slices.Contains(fleetVars, string(fleet.FleetVarSelfServiceURL)) {
+		if lic == nil || !lic.IsPremium() {
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Variable %s requires a Fleet Premium license.", fleet.FleetVarSelfServiceURL.WithPrefix())}
+		}
+		if err := validateSelfServiceURLVariable(contents); err != nil {
+			return nil, err
+		}
+	}
+
 	err := validateProfileCertificateAuthorityVariables(contents, lic, groupedCAs, caVarValidators{
 		digiCert:          additionalDigiCertValidation,
 		customSCEP:        additionalCustomSCEPValidation,
@@ -447,6 +457,65 @@ func validatePSSORegistrationTokenVariable(contents string) error {
 		)}
 	}
 	return nil
+}
+
+// validateSelfServiceURLVariable enforces that $FLEET_VAR_SELF_SERVICE_URL is only the whole URL of a web clip, so that
+// the host's secret at the end of that URL reaches no other server or payload.
+func validateSelfServiceURLVariable(contents string) error {
+	// Only a reference in the profile's text is replaced with the URL, while the parsed profile also shows one
+	// written with a character reference like &#36;. Marking the former keeps the latter from standing in for it.
+	marker := "self-service-url-" + uuid.NewString()
+	references := 0
+	marked := fleet.FleetVarSelfServiceURLRegexp.ReplaceAllStringFunc(contents, func(string) string {
+		references++
+		return marker
+	})
+	// Mirrors validatePSSORegistrationTokenVariable.
+	marked = variables.ProfileDataVariableRegex.ReplaceAllStringFunc(marked, func(match string) string {
+		return base64.StdEncoding.EncodeToString([]byte(match))
+	})
+	var prof map[string]any
+	if err := plist.Unmarshal([]byte(marked), &prof); err != nil {
+		return &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse web clip payload with Fleet variables: %s", err.Error())}
+	}
+
+	validPlacements := 0
+	payloads, _ := prof["PayloadContent"].([]any)
+	for _, p := range payloads {
+		payload, _ := p.(map[string]any)
+		if payload["PayloadType"] == "com.apple.webClip.managed" && payload["URL"] == marker {
+			validPlacements++
+		}
+	}
+	// A valid placement holds one reference, so equal counts leave none anywhere else. A reference missing from
+	// the parsed profile, like the first of two URLs in a web clip, is one a device could still read.
+	if validPlacements != references || countInPlist(prof, marker) != references {
+		return &fleet.BadRequestError{Message: fmt.Sprintf(
+			"Variable %s is only allowed as the URL of a web clip.", fleet.FleetVarSelfServiceURL.WithPrefix(),
+		)}
+	}
+	return nil
+}
+
+// countInPlist counts substr in the keys and strings of a parsed plist.
+func countInPlist(v any, substr string) int {
+	switch v := v.(type) {
+	case string:
+		return strings.Count(v, substr)
+	case []any:
+		n := 0
+		for _, item := range v {
+			n += countInPlist(item, substr)
+		}
+		return n
+	case map[string]any:
+		n := 0
+		for key, value := range v {
+			n += strings.Count(key, substr) + countInPlist(value, substr)
+		}
+		return n
+	}
+	return 0
 }
 
 // additionalDigiCertValidation checks that Password/ContentType fields match DigiCert Fleet variables exactly,

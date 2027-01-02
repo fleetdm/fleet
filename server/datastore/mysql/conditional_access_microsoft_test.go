@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,9 @@ func TestConditionalAccess(t *testing.T) {
 		{"AppleMobile", testAppleMobileConditionalAccess},
 		{"AppleMobileTransfer", testAppleMobileConditionalAccessTransfer},
 		{"AppleMobileDeleteHosts", testAppleMobileConditionalAccessDeleteHosts},
+		{"AppleMobileState", testAppleMobileConditionalAccessState},
+		{"MicrosoftRegistration", testMicrosoftConditionalAccessRegistration},
+		{"WebClipSecret", testWebClipSecret},
 	}
 
 	for _, c := range cases {
@@ -257,9 +261,12 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		return rows
 	}
+	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET hardware_model = 'iPhone17,1' WHERE id = ?", phone.ID)
+	require.NoError(t, err)
 	first := list(0, 1)
 	require.Len(t, first, 1)
 	require.Equal(t, phone.ID, first[0].HostID)
+	require.Equal(t, "iPhone17,1", first[0].HardwareModel)
 	require.True(t, checkIn.Equal(first[0].LastCheckInTime))
 	require.Equal(t, &checkIn, first[0].LastMDMCheckIn)
 	require.Equal(t, new(false), first[0].LostModeEnabled)
@@ -279,7 +286,7 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.False(t, *reported[1].Compliant)
 	require.Nil(t, reported[1].LastMDMCheckIn)
 
-	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
 	revoked := list(0, 10)
 	require.Len(t, revoked, 2)
@@ -698,4 +705,248 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	require.True(t, changed)
 	assertDeviceID(recreated.ID, "phoneDeviceID")
 	assertDeviceID(phone.ID, "")
+}
+
+func testAppleMobileConditionalAccessState(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	state := func(h *fleet.Host) fleet.AppleMobileConditionalAccessState {
+		st, err := ds.GetAppleMobileConditionalAccessState(ctx, h.ID)
+		require.NoError(t, err)
+		return *st
+	}
+
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{}, state(phone))
+	nanoEnrollAndSetHostMDMData(t, ds, phone, false)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+
+	// An unverified claim doesn't count as registered.
+	_, err := ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", false)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Registered: true}, state(phone))
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 1 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+
+	// Only a non-compliant report counts, and only for the current registration.
+	reported := func(compliant bool) {
+		_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE microsoft_compliance_partner_host_statuses SET compliant = ? WHERE host_id = ?", compliant, phone.ID)
+		require.NoError(t, err)
+	}
+	reported(true)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+	reported(false)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true, NonCompliant: true}, state(phone))
+
+	// A certificate renewal keeps the registration current.
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE microsoft_compliance_partner_host_statuses
+		SET created_at = NOW(6) - INTERVAL 1 HOUR WHERE host_id = ?`, phone.ID)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = NOW() - INTERVAL 2 HOUR WHERE id = ?", phone.ID)
+	require.NoError(t, err)
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, true))
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true, NonCompliant: true}, state(phone))
+
+	// Enrolling again without a checkout doesn't, but the sync still reports the old device ID.
+	phoneID := phone.ID
+	phone.HardwareSerial = "serial-" + phone.UUID
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET hardware_serial = ?, osquery_host_id = uuid WHERE id = ?", phone.HardwareSerial, phone.ID)
+	require.NoError(t, err)
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, phone, fleet.PersonalEnrollmentTypeNone))
+	require.Equal(t, phoneID, phone.ID)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+	hosts, err := ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1)
+	require.Equal(t, "device-1", hosts[0].DeviceID)
+	require.True(t, hosts[0].ConnectedToFleet)
+
+	// Another sign-in makes it current again, even with the same device ID.
+	// last_enrolled_at is rounded to the second, so it can be ahead of an immediate sign-in.
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = last_enrolled_at - INTERVAL 1 MINUTE WHERE id = ?", phone.ID)
+	require.NoError(t, err)
+	changed, err := ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.False(t, changed)
+
+	// A Mac reports its device ID on its own, so enrolling again doesn't renew it.
+	mac := newTestHostWithPlatform(t, ds, "mac", "darwin", nil)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, mac.ID, "device-2", "user@example.com", true)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE hosts SET last_enrolled_at = NOW() + INTERVAL 1 HOUR WHERE id = ?", mac.ID)
+	require.NoError(t, err)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, mac.ID, "device-2", "user@example.com", true)
+	require.NoError(t, err)
+	require.False(t, changed)
+
+	_, err = ds.GetAppleMobileConditionalAccessState(ctx, phone.ID+1000)
+	require.True(t, fleet.IsNotFound(err))
+}
+
+func testMicrosoftConditionalAccessRegistration(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const tenant = "tenant-1"
+	hash := func(b byte) []byte {
+		h := make([]byte, 32)
+		h[0] = b
+		return h
+	}
+	start := func(hostUUID string, tokenHash []byte, ttl time.Duration) bool {
+		started, err := ds.StartMicrosoftConditionalAccessRegistration(ctx, hostUUID, tenant, tokenHash, ttl)
+		require.NoError(t, err)
+		return started
+	}
+	consume := func(tenantID string, tokenHash []byte) (string, bool) {
+		hostUUID, err := ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, tenantID, tokenHash)
+		if fleet.IsNotFound(err) {
+			return "", false
+		}
+		require.NoError(t, err)
+		return hostUUID, true
+	}
+	attempts := func(hostUUID string) uint {
+		var n uint
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n,
+			"SELECT registration_attempts FROM microsoft_conditional_access_registrations WHERE host_uuid = ?", hostUUID))
+		return n
+	}
+
+	_, ok := consume(tenant, hash(1))
+	require.False(t, ok, "unknown token")
+
+	// A token is good once, and a newer one replaces the older.
+	require.True(t, start("host-a", hash(1), time.Minute))
+	require.True(t, start("host-a", hash(2), time.Minute))
+	_, ok = consume(tenant, hash(1))
+	require.False(t, ok, "replaced token")
+	hostUUID, ok := consume(tenant, hash(2))
+	require.True(t, ok)
+	require.Equal(t, "host-a", hostUUID)
+	require.Zero(t, attempts("host-a"))
+	_, ok = consume(tenant, hash(2))
+	require.False(t, ok, "used token")
+
+	// Two hosts don't affect each other.
+	require.True(t, start("host-a", hash(3), time.Minute))
+	require.True(t, start("host-b", hash(4), time.Minute))
+	hostUUID, ok = consume(tenant, hash(4))
+	require.True(t, ok)
+	require.Equal(t, "host-b", hostUUID)
+	require.EqualValues(t, 1, attempts("host-a"))
+	hostUUID, ok = consume(tenant, hash(3))
+	require.True(t, ok)
+	require.Equal(t, "host-a", hostUUID)
+
+	// An expired token, or one from another tenant, is used up too.
+	require.True(t, start("host-a", hash(5), -time.Second))
+	_, ok = consume(tenant, hash(5))
+	require.False(t, ok, "expired token")
+	require.Zero(t, attempts("host-a"))
+	require.True(t, start("host-a", hash(6), time.Minute))
+	_, ok = consume("tenant-2", hash(6))
+	require.False(t, ok, "other tenant")
+	_, ok = consume(tenant, hash(6))
+	require.False(t, ok, "token used by the other tenant's call")
+
+	// The attempt cap, and its window.
+	for i := range fleet.MicrosoftConditionalAccessMaxRegistrationAttempts {
+		require.True(t, start("host-c", hash(byte(10+i)), time.Minute))
+	}
+	require.False(t, start("host-c", hash(20), time.Minute))
+	_, ok = consume(tenant, hash(20))
+	require.False(t, ok, "a blocked start stores no token")
+	require.True(t, start("host-d", hash(21), time.Minute), "another host isn't blocked")
+	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE microsoft_conditional_access_registrations
+		SET first_registration_attempt_at = NOW(6) - INTERVAL 25 HOUR WHERE host_uuid = 'host-c'`)
+	require.NoError(t, err)
+	require.True(t, start("host-c", hash(22), time.Minute))
+	require.EqualValues(t, 1, attempts("host-c"))
+
+	// A row goes with its host, and disconnecting the integration removes the others.
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	require.True(t, start(phone.UUID, hash(30), time.Minute))
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	_, ok = consume(tenant, hash(30))
+	require.False(t, ok, "host deleted")
+	require.EqualValues(t, 1, attempts("host-c"))
+	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
+	var rows int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rows, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
+	require.Zero(t, rows)
+	_, ok = consume(tenant, hash(22))
+	require.False(t, ok, "integration disconnected")
+}
+
+func testWebClipSecret(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	// deliver expands the profile the way the phone gets it, and returns the secret in the link.
+	deliver := func(h *fleet.Host) string {
+		doc, err := ds.ExpandHostSecrets(ctx, `<string>https://fleet.example.com/device/x/self-service#web_clip_secret=`+
+			fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)+`</string>`, h.UUID)
+		require.NoError(t, err)
+		_, secret, ok := strings.Cut(strings.TrimSuffix(doc, "</string>"), "#web_clip_secret=")
+		require.True(t, ok)
+		require.NotContains(t, secret, "FLEET_")
+		return secret
+	}
+	valid := func(h *fleet.Host, secret string) bool {
+		ok, err := ds.VerifyWebClipSecret(ctx, h.UUID, secret)
+		require.NoError(t, err)
+		return ok
+	}
+
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	other := newTestHostWithPlatform(t, ds, "other", "ipados", nil)
+	require.False(t, valid(phone, ""), "no secret delivered yet")
+
+	secret, otherSecret := deliver(phone), deliver(other)
+	require.Len(t, secret, 43)
+	require.NotEqual(t, secret, otherSecret)
+	require.True(t, valid(phone, secret))
+	require.False(t, valid(phone, ""))
+	require.False(t, valid(phone, otherSecret))
+	require.False(t, valid(other, secret))
+
+	// It's stored encrypted.
+	var encrypted []byte
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &encrypted,
+		`SELECT secret_encrypted FROM host_web_clip_secrets WHERE host_uuid = ?`, phone.UUID))
+	require.NotEmpty(t, encrypted)
+	require.NotContains(t, string(encrypted), secret)
+
+	// A resend, a certificate renewal and reconnecting Entra keep it, since the installed web clip still has it.
+	require.Equal(t, secret, deliver(phone))
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, true))
+	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
+	require.True(t, valid(phone, secret))
+	require.Equal(t, secret, deliver(phone))
+
+	// Enrolling again replaces it, and drops a sign-in started with the old one.
+	tokenHash := make([]byte, 32)
+	started, err := ds.StartMicrosoftConditionalAccessRegistration(ctx, phone.UUID, "tenant", tokenHash, time.Minute)
+	require.NoError(t, err)
+	require.True(t, started)
+	require.NoError(t, ds.MDMResetEnrollment(ctx, phone.UUID, false))
+	require.False(t, valid(phone, secret))
+	_, err = ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, "tenant", tokenHash)
+	require.True(t, fleet.IsNotFound(err))
+	newSecret := deliver(phone)
+	require.NotEqual(t, secret, newSecret)
+	require.True(t, valid(phone, newSecret))
+	require.False(t, valid(phone, secret))
+	require.True(t, valid(other, otherSecret))
+
+	// It goes with the host.
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	require.False(t, valid(phone, newSecret))
 }

@@ -351,6 +351,12 @@ export interface IDUPDetails {
   /** Whether an iOS or iPadOS host should ask the Google status route for a
    * sign-in URL. */
   google_conditional_access_sign_in_required?: boolean;
+  /** Whether an iOS or iPadOS host should show the "Sign in to Microsoft"
+   * prompt. */
+  microsoft_conditional_access_sign_in_required?: boolean;
+  /** Whether Fleet last reported an iOS or iPadOS host to Entra as
+   * non-compliant, which blocks its work apps. */
+  microsoft_conditional_access_non_compliant?: boolean;
 }
 
 export interface IHostEncrpytionKeyResponse {

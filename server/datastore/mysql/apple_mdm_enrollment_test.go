@@ -2620,6 +2620,8 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
 		agent := agentEnroll(t, agentUUID, "", serial)
 		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+		_, err := ds.CreateHostConditionalAccessStatus(ctx, agent.ID, uuid.NewString(), "user@example.com", true)
+		require.NoError(t, err)
 		// what an agent request in flight, or a cached host, holds when the device takes the host
 		stale, err := ds.Host(ctx, agent.ID)
 		require.NoError(t, err)
@@ -2629,6 +2631,8 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		row := load(t, agent.ID)
 		requireTaken(t, row, udid)
 		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+		_, err = ds.LoadHostConditionalAccessStatus(ctx, agent.ID)
+		require.True(t, fleet.IsNotFound(err), "the agent's Entra device ID is cleared")
 
 		// Saving it afterwards doesn't bring back the agent's UUID or node keys.
 		stale.Hostname = "stale-save"

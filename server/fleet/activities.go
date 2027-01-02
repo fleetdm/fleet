@@ -2611,6 +2611,31 @@ func (a ActivityTypeDeletedHostGoogleDeviceID) HostIDs() []uint {
 	return []uint{a.HostID}
 }
 
+// ActivityTypeSetHostEntraDeviceID records the Entra device ID an iOS or iPadOS host got from a
+// Microsoft sign-in in the Self-service web clip.
+type ActivityTypeSetHostEntraDeviceID struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	EntraDeviceID   string `json:"entra_device_id"`
+	// EntraUserPrincipalName is the Microsoft account that signed in.
+	EntraUserPrincipalName string `json:"entra_user_principal_name"`
+	// ReplacedEntraDeviceID is the host's previous ID, empty when it had none or it didn't change.
+	ReplacedEntraDeviceID string `json:"replaced_entra_device_id,omitempty"`
+}
+
+func (a ActivityTypeSetHostEntraDeviceID) ActivityName() string {
+	return "set_host_entra_device_id"
+}
+
+func (a ActivityTypeSetHostEntraDeviceID) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+// WasFromAutomation is always true: the end user signed in, not a Fleet user.
+func (a ActivityTypeSetHostEntraDeviceID) WasFromAutomation() bool {
+	return true
+}
+
 type ActivityTypeEditedHostIdpData struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`

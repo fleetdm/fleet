@@ -9533,6 +9533,58 @@ func TestValidatePSSORegistrationTokenVariable(t *testing.T) {
 	})
 }
 
+func TestValidateSelfServiceURLVariable(t *testing.T) {
+	t.Parallel()
+
+	const urlVar = "$FLEET_VAR_SELF_SERVICE_URL"
+	payload := func(payloadType, key, value string) string {
+		return fmt.Sprintf("<dict><key>PayloadType</key><string>%s</string><key>%s</key><string>%s</string></dict>", payloadType, key, value)
+	}
+	webClip := func(u string) string { return payload("com.apple.webClip.managed", "URL", u) }
+	profile := func(payloads ...string) string {
+		return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>PayloadContent</key><array>` +
+			strings.Join(payloads, "") + `</array></dict></plist>`
+	}
+	premium := &fleet.LicenseInfo{Tier: fleet.TierPremium}
+
+	// Parses to the variable, but the text has no reference for Fleet to replace.
+	encodedVar := "&#36;" + strings.TrimPrefix(urlVar, "$")
+	const otherURL = "https://other.example.com/?next=" + urlVar
+	for _, tc := range []struct {
+		name    string
+		profile string
+		ok      bool
+	}{
+		{"web clip", profile(webClip(urlVar)), true},
+		{"braces", profile(webClip("${FLEET_VAR_SELF_SERVICE_URL}")), true},
+		{"next to another web clip", profile(webClip("https://other.example.com"), webClip(urlVar)), true},
+		{"inside another URL", profile(webClip(otherURL)), false},
+		{"with more after it", profile(webClip(urlVar + "?x=1")), false},
+		{"another key of the web clip", profile(payload("com.apple.webClip.managed", "Label", urlVar)), false},
+		{"another payload", profile(payload("com.apple.wifi.managed", "URL", urlVar)), false},
+		{"also in another payload", profile(webClip(urlVar), payload("com.apple.dock", "Field", urlVar)), false},
+		{"inside another URL, next to an encoded one", profile(webClip(encodedVar), webClip(otherURL)), false},
+		{
+			"inside another URL, before an encoded one in the same web clip",
+			profile(strings.Replace(webClip(otherURL), "</dict>", "<key>URL</key><string>"+encodedVar+"</string></dict>", 1)),
+			false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vars, err := validateConfigProfileFleetVariables(tc.profile, premium, &fleet.GroupedCertificateAuthorities{})
+			if !tc.ok {
+				require.ErrorContains(t, err, "Variable "+urlVar+" is only allowed as the URL of a web clip")
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, vars, "SELF_SERVICE_URL")
+		})
+	}
+
+	_, err := validateConfigProfileFleetVariables(profile(webClip(urlVar)), &fleet.LicenseInfo{Tier: fleet.TierFree}, nil)
+	require.ErrorContains(t, err, "requires a Fleet Premium license")
+}
+
 func TestValidateConfigProfileFleetVariables(t *testing.T) {
 	t.Parallel()
 	groupedCAs := &fleet.GroupedCertificateAuthorities{

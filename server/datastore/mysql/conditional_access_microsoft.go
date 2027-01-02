@@ -2,9 +2,11 @@ package mysql
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -127,6 +129,9 @@ func (ds *Datastore) ConditionalAccessMicrosoftDelete(ctx context.Context) error
 		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_compliance_partner_host_statuses;`); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting microsoft_compliance_partner_host_statuses")
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_conditional_access_registrations;`); err != nil {
+			return ctxerr.Wrap(ctx, err, "deleting microsoft_conditional_access_registrations")
+		}
 		return nil
 	})
 }
@@ -175,16 +180,23 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 		DeviceID          string `db:"device_id"`
 		UserPrincipalName string `db:"user_principal_name"`
 		Verified          bool   `db:"verified"`
+		// Reenrolled is true for an iPhone or iPad that enrolled again after this sign-in.
+		// GetAppleMobileConditionalAccessState asks for another until created_at moves.
+		Reenrolled bool `db:"reenrolled"`
 	}
 	err := sqlx.GetContext(ctx,
 		ds.reader(ctx),
 		&current,
-		`SELECT device_id, user_principal_name, verified FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`,
+		`SELECT s.device_id, s.user_principal_name, s.verified,
+			COALESCE(h.platform IN ('ios', 'ipados') AND s.created_at < h.last_enrolled_at, 0) AS reenrolled
+		FROM microsoft_compliance_partner_host_statuses s
+		LEFT JOIN hosts h ON h.id = s.host_id
+		WHERE s.host_id = ?`,
 		hostID,
 	)
 	switch {
 	case err == nil:
-		if deviceID == current.DeviceID && userPrincipalName == current.UserPrincipalName && verified == current.Verified {
+		if deviceID == current.DeviceID && userPrincipalName == current.UserPrincipalName && verified == current.Verified && !current.Reenrolled {
 			// Nothing to do, the Entra account on the device is still the same.
 			return false, nil
 		}
@@ -253,7 +265,8 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 			user_principal_name = VALUES(user_principal_name),
 			verified = VALUES(verified),
 			managed = NULL,
-			compliant = NULL`,
+			compliant = NULL,
+			created_at = NOW(6)`,
 			hostID, deviceID, userPrincipalName, verified,
 		); err != nil {
 			return ctxerr.Wrap(ctx, err, "create host conditional access status")
@@ -287,7 +300,7 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 			COALESCE(hdn.display_name, s.host_details->>'$.display_name') AS display_name,
 			COALESCE(nst.seen_time, nes.created_at, h.created_at, CAST(s.host_details->>'$.last_check_in_time' AS DATETIME)) AS last_check_in_time,
 			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
-			COALESCE(u.target_os_version, '') AS target_os_version,
+			COALESCE(h.hardware_model, '') AS hardware_model,
 			(`+appleMobileEnrolled+`) AS connected_to_fleet,
 			COALESCE(nes.type = 'User Enrollment (Device)', 0) AS account_driven
 		FROM microsoft_compliance_partner_host_statuses s
@@ -296,7 +309,6 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 		`+appleMobileEnrollmentJoins+`
 		LEFT JOIN nano_seen_times nst ON nst.id = nes.id
 		LEFT JOIN host_mdm_apple_device_vitals v ON v.host_uuid = h.uuid
-		LEFT JOIN host_mdm_apple_os_updates u ON u.host_uuid = h.uuid
 		WHERE s.host_id > ? AND (
 			(hdn.host_id IS NOT NULL AND `+appleMobileRegistration+`) OR
 			(h.id IS NULL AND s.host_details IS NOT NULL)
@@ -320,6 +332,164 @@ func (ds *Datastore) ClearAppleMobileConditionalAccessReport(ctx context.Context
 	// Matched rows, not changed rows: the connection uses clientFoundRows.
 	n, err := res.RowsAffected()
 	return n > 0, ctxerr.Wrap(ctx, err, "cleared Apple mobile conditional access report")
+}
+
+func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error) {
+	var state fleet.AppleMobileConditionalAccessState
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &state, `
+		SELECT (`+appleMobileEnrolled+`) AS enrolled,
+			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s
+				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at) AS registered,
+			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s
+				WHERE s.host_id = h.id AND s.verified = 1 AND s.created_at >= h.last_enrolled_at AND s.compliant = 0) AS non_compliant
+		FROM hosts h
+		`+appleMobileEnrollmentJoins+`
+		WHERE h.id = ?`, fleet.MDMAppleStatusAcknowledged, hostID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ctxerr.Wrap(ctx, notFound("Host").WithID(hostID))
+	}
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
+	}
+	return &state, nil
+}
+
+// findOrCreateWebClipSecret returns the secret in the host's web clip link. It stays the same
+// until resetWebClipSecret, since a profile already on the host keeps the one it was delivered with.
+func (ds *Datastore) findOrCreateWebClipSecret(ctx context.Context, hostUUID string) (string, error) {
+	newSecret, err := fleet.GenerateRandom32ByteEntropyURLSafeToken()
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "generate web clip secret")
+	}
+	newEncrypted, err := fleetcrypto.Encrypt(newSecret, ds.serverPrivateKey)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "encrypt web clip secret")
+	}
+	var encrypted []byte
+	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Inserted before it's read, so that concurrent deliveries get the same secret.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO host_web_clip_secrets (host_uuid, secret_encrypted) VALUES (?, ?)
+			ON DUPLICATE KEY UPDATE host_uuid = host_uuid`, hostUUID, newEncrypted); err != nil {
+			return ctxerr.Wrap(ctx, err, "insert web clip secret")
+		}
+		err := sqlx.GetContext(ctx, tx, &encrypted,
+			`SELECT secret_encrypted FROM host_web_clip_secrets WHERE host_uuid = ? FOR UPDATE`, hostUUID)
+		return ctxerr.Wrap(ctx, err, "get web clip secret")
+	})
+	if err != nil {
+		return "", err
+	}
+	secret, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "decrypt web clip secret")
+	}
+	return string(secret), nil
+}
+
+func (ds *Datastore) VerifyWebClipSecret(ctx context.Context, hostUUID, secret string) (bool, error) {
+	var encrypted []byte
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &encrypted,
+		`SELECT secret_encrypted FROM host_web_clip_secrets WHERE host_uuid = ?`, hostUUID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, ctxerr.Wrap(ctx, err, "get web clip secret")
+	}
+	stored, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "decrypt web clip secret")
+	}
+	return subtle.ConstantTimeCompare(stored, []byte(secret)) == 1, nil
+}
+
+// resetWebClipSecret makes the host's web clip link unusable, and with it a Microsoft sign-in started from
+// the link. The next delivery of the profile creates a new secret.
+func resetWebClipSecret(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM host_web_clip_secrets WHERE host_uuid = ?`, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete web clip secret")
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM microsoft_conditional_access_registrations WHERE host_uuid = ?`, hostUUID)
+	return ctxerr.Wrap(ctx, err, "delete microsoft conditional access registration")
+}
+
+const resetMicrosoftRegistrationColumns = `registration_token_hash = NULL, registration_token_expires_at = NULL,
+	registration_attempts = 0, first_registration_attempt_at = NULL`
+
+func (ds *Datastore) StartMicrosoftConditionalAccessRegistration(
+	ctx context.Context, hostUUID, tenantID string, tokenHash []byte, tokenTTL time.Duration,
+) (bool, error) {
+	var started bool
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		started = false
+		// A locking read of a missing row takes a gap lock, and two first sign-ins holding
+		// the same gap deadlock on their inserts, so the row is created before it is read.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO microsoft_conditional_access_registrations (host_uuid, tenant_id) VALUES (?, ?)
+			ON DUPLICATE KEY UPDATE host_uuid = host_uuid`, hostUUID, tenantID); err != nil {
+			return ctxerr.Wrap(ctx, err, "inserting microsoft_conditional_access_registrations")
+		}
+		var row struct {
+			Attempts uint `db:"registration_attempts"`
+			InWindow bool `db:"in_window"`
+		}
+		if err := sqlx.GetContext(ctx, tx, &row, `
+			SELECT registration_attempts,
+				first_registration_attempt_at IS NOT NULL AND first_registration_attempt_at > NOW(6) - INTERVAL ? SECOND AS in_window
+			FROM microsoft_conditional_access_registrations
+			WHERE host_uuid = ?
+			FOR UPDATE`, int(fleet.MicrosoftConditionalAccessRegistrationWindow.Seconds()), hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "locking microsoft_conditional_access_registrations")
+		}
+		if row.InWindow && row.Attempts >= fleet.MicrosoftConditionalAccessMaxRegistrationAttempts {
+			return nil
+		}
+		// The token expires by the database's clock, the one that checks it when it is consumed.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE microsoft_conditional_access_registrations
+			SET tenant_id = ?, registration_token_hash = ?, registration_token_expires_at = NOW(6) + INTERVAL ? MICROSECOND,
+				registration_attempts = IF(?, registration_attempts + 1, 1),
+				first_registration_attempt_at = IF(?, first_registration_attempt_at, NOW(6))
+			WHERE host_uuid = ?`, tenantID, tokenHash, tokenTTL.Microseconds(), row.InWindow, row.InWindow, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "counting microsoft conditional access registration attempt")
+		}
+		started = true
+		return nil
+	})
+	return started, err
+}
+
+func (ds *Datastore) ConsumeMicrosoftConditionalAccessRegistrationToken(ctx context.Context, tenantID string, tokenHash []byte) (string, error) {
+	var row struct {
+		HostUUID string `db:"host_uuid"`
+		TenantID string `db:"tenant_id"`
+		Valid    bool   `db:"valid"`
+	}
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := sqlx.GetContext(ctx, tx, &row, `
+			SELECT host_uuid, tenant_id, registration_token_expires_at > NOW(6) AS valid
+			FROM microsoft_conditional_access_registrations
+			WHERE registration_token_hash = ?
+			FOR UPDATE`, tokenHash); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, notFound("MicrosoftConditionalAccessRegistrationToken"))
+			}
+			return ctxerr.Wrap(ctx, err, "getting microsoft conditional access registration token")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE microsoft_conditional_access_registrations SET `+resetMicrosoftRegistrationColumns+`
+			WHERE host_uuid = ?`, row.HostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "consuming microsoft conditional access registration token")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if !row.Valid || !strings.EqualFold(row.TenantID, tenantID) {
+		return "", ctxerr.Wrap(ctx, notFound("MicrosoftConditionalAccessRegistrationToken"))
+	}
+	return row.HostUUID, nil
 }
 
 func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {

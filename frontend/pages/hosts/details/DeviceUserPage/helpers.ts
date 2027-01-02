@@ -146,6 +146,52 @@ export const clearDeviceSSOAttempt = (deviceAuthToken: string): boolean => {
   }
 };
 
+const WEB_CLIP_SECRET_FRAGMENT = "#web_clip_secret=";
+
+const webClipSecretKey = (deviceAuthToken: string) =>
+  `fleet-web-clip-secret:${deviceAuthToken}`;
+
+const parseWebClipSecret = (hash: string): string =>
+  hash.startsWith(WEB_CLIP_SECRET_FRAGMENT)
+    ? hash.slice(WEB_CLIP_SECRET_FRAGMENT.length)
+    : "";
+
+/** Remembers the secret in the web clip's link for the tab, since the page can
+ * load again without it after an SSO redirect. Returns whether there was one
+ * and it was stored, so it can be taken out of the URL. */
+export const storeWebClipSecret = (
+  deviceAuthToken: string,
+  hash: string
+): boolean => {
+  const secret = parseWebClipSecret(hash);
+  if (!secret) {
+    return false;
+  }
+  try {
+    sessionStorage.setItem(webClipSecretKey(deviceAuthToken), secret);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Returns the secret in the web clip's link, from the URL or the one
+ * remembered for the tab, or an empty string. */
+export const getWebClipSecret = (
+  deviceAuthToken: string,
+  hash: string
+): string => {
+  const secret = parseWebClipSecret(hash);
+  if (secret) {
+    return secret;
+  }
+  try {
+    return sessionStorage.getItem(webClipSecretKey(deviceAuthToken)) ?? "";
+  } catch {
+    return "";
+  }
+};
+
 interface IFleetDesktopSSOResult {
   /** One-time code to trade for the session; absent when sign-in failed. */
   code?: string;
@@ -201,6 +247,11 @@ export const toEndUserIssues = (issues: IHostIssues): IHostIssues => {
  * leave again. A wrapper because jsdom can't stub `window.location`. */
 export const replaceLocation = (url: string) => {
   window.location.replace(url);
+};
+
+/** A wrapper for the same reason as `replaceLocation`. */
+export const assignLocation = (url: string) => {
+  window.location.assign(url);
 };
 
 /** A wrapper for the same reason as `replaceLocation`. */

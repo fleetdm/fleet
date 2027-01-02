@@ -57,7 +57,16 @@ const (
 	// access SCEP server. It's created for the host the first time the profile is sent and re-sent unchanged until
 	// it's consumed or expires.
 	HostSecretConditionalAccessSCEPChallenge = "CONDITIONAL_ACCESS_SCEP_CHALLENGE" // nolint:gosec // G101: this is a constant identifier, not a credential
+
+	// HostSecretWebClipSecret is the host secret type for the secret in the link of an iOS or iPadOS host's
+	// Self-service web clip (see FleetVarSelfServiceURL). It's created the first time the profile is delivered and
+	// re-delivered unchanged until the host enrolls again.
+	HostSecretWebClipSecret = "WEB_CLIP_SECRET" // nolint:gosec // G101: this is a constant identifier, not a credential
 )
+
+// WebClipSecretFragment precedes the secret in the web clip's URL. Browsers don't send the
+// part after "#" to servers, so the secret stays out of their logs.
+const WebClipSecretFragment = "web_clip_secret=" // nolint:gosec // G101: URL fragment name, not a credential
 
 // HostSecretPlaceholder returns the placeholder string for a host secret type,
 // e.g. "$FLEET_HOST_SECRET_ENROLL_SECRET".

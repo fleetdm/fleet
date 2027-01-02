@@ -112,6 +112,11 @@ const (
 	// the /commands endpoint).
 	FleetVarPSSODeviceRegistrationToken FleetVarName = "PSSO_DEVICE_REGISTRATION_TOKEN" // nolint:gosec // G101: variable name, not a credential
 
+	// FleetVarSelfServiceURL is the URL of an iOS or iPadOS host's Self-service web clip. It ends with a secret of the
+	// host, after WebClipSecretFragment, which proves that the page was opened from the link on the host and not by
+	// someone who only knows its UUID.
+	FleetVarSelfServiceURL FleetVarName = "SELF_SERVICE_URL"
+
 	// FleetVarSilentMigrationSCEPChallenge marks the SCEP challenge in the FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE
 	// env profile. It's replaced with the SCEP challenge host secret when renewals are sent, and is deliberately
 	// absent from the variables allowed in configuration profiles, so uploads can't get an enrollment challenge.
@@ -197,6 +202,7 @@ var (
 	FleetVarHostPlatformRegexp                = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostPlatform))
 	FleetVarSCEPWindowsCertificateIDRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarSCEPWindowsCertificateID))
 	FleetVarPSSODeviceRegistrationTokenRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarPSSODeviceRegistrationToken))
+	FleetVarSelfServiceURLRegexp              = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarSelfServiceURL))
 	FleetVarConditionalAccessSCEPURLRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPURL))
 	// nolint:gosec // G101: variable name, not a credential
 	FleetVarConditionalAccessSCEPChallengeRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPChallenge))

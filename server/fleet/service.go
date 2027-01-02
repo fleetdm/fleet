@@ -1674,6 +1674,18 @@ type Service interface {
 	// RegisterGoogleConditionalAccessDevice stores and marks the DeviceUsers fleetdm.com
 	// looked up for an iOS or iPadOS host. secret is the bearer token fleetdm.com sent.
 	RegisterGoogleConditionalAccessDevice(ctx context.Context, secret string, reg GoogleConditionalAccessRegistration) (GoogleConditionalAccessRegisterResult, error)
+	// GetMicrosoftConditionalAccessWebClipState returns whether the Self-service web clip of an
+	// iOS or iPadOS host shows the "Sign in to Microsoft" prompt or the non-compliant banner.
+	// It only reads.
+	GetMicrosoftConditionalAccessWebClipState(ctx context.Context, host *Host) (MicrosoftConditionalAccessWebClipState, error)
+	// StartMicrosoftConditionalAccessSignIn creates a one-time token for the host and
+	// returns the fleetdm.com sign-in URL that carries it, when a sign-in is required and
+	// secret is the one in the host's web clip link.
+	StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *Host, secret string) (*MicrosoftConditionalAccessDeviceStatus, error)
+	// RegisterMicrosoftConditionalAccessDevice stores the Entra device ID and user of the
+	// host a one-time token belongs to, from the ID token fleetdm.com sends after the end
+	// user signed in. secret is fleetdm.com's bearer token.
+	RegisterMicrosoftConditionalAccessDevice(ctx context.Context, secret string, reg MicrosoftConditionalAccessRegistration) (MicrosoftConditionalAccessRegisterResult, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Okta conditional access

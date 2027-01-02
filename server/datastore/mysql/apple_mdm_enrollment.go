@@ -256,6 +256,14 @@ func ingestMDMAppleDeviceFromCheckinDB(
 		if err := updateMDMAppleHostDB(ctx, tx, enrolledHostInfo.ID, mdmHost, appCfg, personalType); err != nil {
 			return err
 		}
+		// An iPhone or iPad has no fleetd, so one that enrolled with its UUID isn't this device. The Entra device ID it
+		// reported would be synced as this device's. The host's platform can't tell, since the agent reports that too.
+		if fleet.IsAppleMobilePlatform(mdmHost.Platform) && enrolledHostInfo.OrbitEnrolled {
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+				return ctxerr.Wrap(ctx, err, "clear agent Entra device ID of apple mobile host")
+			}
+		}
 		// An Apple TV synced before tvOS was a platform was created as a macOS host, with its label.
 		if takenFromAgent || (enrolledHostInfo.Platform != mdmHost.Platform && fleet.IsAppleTVPlatform(mdmHost.Platform)) {
 			return upsertMDMAppleHostLabelMembershipDB(ctx, tx, logger, fleet.Host{ID: enrolledHostInfo.ID, Platform: mdmHost.Platform})
@@ -409,6 +417,7 @@ var appleHostRefsTakenFromAgent = append(slices.Clone(appleHostRefsForMDMReset),
 	"host_additional",
 	"scheduled_query_stats",
 	"host_disk_encryption_keys",
+	"microsoft_compliance_partner_host_statuses",
 )
 
 // moveHostToAppleBusinessDefaultFleetDB moves a host to the default fleet for its platform of the Apple Business token
@@ -1547,6 +1556,11 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 		// enrollment must not remain usable.
 		if err := deleteHostOneTimeEnrollSecrets(ctx, tx, host.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "resetting one-time enroll secrets")
+		}
+
+		// The same goes for the secret in the web clip's link, and a sign-in started with it.
+		if err := resetWebClipSecret(ctx, tx, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "resetting web clip secret")
 		}
 
 		// Delete any stored disk encryption keys. This covers cases

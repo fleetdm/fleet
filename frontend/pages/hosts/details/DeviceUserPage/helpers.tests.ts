@@ -3,10 +3,12 @@ import { ISetupStep } from "interfaces/setup";
 import {
   canAutoInitiateDeviceSSO,
   clearDeviceSSOAttempt,
+  getWebClipSecret,
   isSoftwareScriptSetup,
   isSSORequiredError,
   recordDeviceSSOAttempt,
   shouldPollSetupStatus,
+  storeWebClipSecret,
   toEndUserIssues,
 } from "./helpers";
 
@@ -15,6 +17,44 @@ const setupStep = (source?: ISetupStep["source"]): ISetupStep => ({
   status: "success",
   type: "software_script_run",
   source,
+});
+
+describe("Entra sign-in secret", () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    jest.restoreAllMocks();
+  });
+
+  it("remembers the secret in the link for the host", () => {
+    expect(storeWebClipSecret("uuid", "#web_clip_secret=s3-cr_et")).toBe(true);
+
+    expect(getWebClipSecret("uuid", "")).toBe("s3-cr_et");
+    expect(getWebClipSecret("other-uuid", "")).toBe("");
+  });
+
+  it("prefers the secret in the link over the remembered one", () => {
+    storeWebClipSecret("uuid", "#web_clip_secret=old");
+
+    expect(getWebClipSecret("uuid", "#web_clip_secret=new")).toBe("new");
+  });
+
+  it.each(["", "#policies", "#web_clip_secret="])(
+    "ignores a link without a secret (%p)",
+    (hash) => {
+      storeWebClipSecret("uuid", "#web_clip_secret=s3cret");
+
+      expect(storeWebClipSecret("uuid", hash)).toBe(false);
+      expect(getWebClipSecret("uuid", hash)).toBe("s3cret");
+    }
+  );
+
+  it("reports that the browser can't store the secret", () => {
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    expect(storeWebClipSecret("uuid", "#web_clip_secret=s3cret")).toBe(false);
+  });
 });
 
 describe("isSoftwareScriptSetup", () => {

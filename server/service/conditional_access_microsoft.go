@@ -14,6 +14,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/gdmf"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
 	"golang.org/x/sync/errgroup"
 )
@@ -58,22 +60,26 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalC
 	if (h.LostModeEnabled != nil && *h.LostModeEnabled) || mdm == nil {
 		return false
 	}
-	updates := mdm.IOSUpdates
-	if h.Platform == "ipados" {
-		updates = mdm.IPadOSUpdates
-	}
+	updates := appleMobileOSUpdates(h.Platform, mdm)
 	minimum := updates.MinimumVersion.Value
 	if minimum == "" {
 		return true
 	}
 	if updates.EnforcesLatestVersion() {
 		// The latest eligible version is hardware-specific.
-		minimum = h.TargetOSVersion
+		minimum = h.LatestOSVersion
 	}
 	if _, err := fleet.VersionToSemverVersion(minimum); err != nil {
 		return false
 	}
 	return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
+}
+
+func appleMobileOSUpdates(platform string, mdm *fleet.TeamMDM) fleet.AppleOSUpdateSettings {
+	if platform == "ipados" {
+		return mdm.IPadOSUpdates
+	}
+	return mdm.IOSUpdates
 }
 
 const maxConcurrentAppleMobileUploads = 10
@@ -107,6 +113,37 @@ func (svc *Service) appleMobileOSSettings(ctx context.Context, ac *fleet.AppConf
 	return settings, nil
 }
 
+// setAppleMobileLatestOSVersions sets LatestOSVersion on the hosts whose fleet enforces the latest
+// version. It uses the model each host reports, not the target in host_mdm_apple_os_updates, which
+// account-driven hosts and hosts enrolled before Fleet tracked targets don't have. It returns
+// updateAssets, loaded if it was nil and a host needed it, to reuse for the next batch.
+func (svc *Service) setAppleMobileLatestOSVersions(
+	ctx context.Context, hosts []fleet.AppleMobileConditionalAccessHost, settings map[uint]*fleet.TeamMDM,
+	updateAssets map[string][]fleet.AppleSoftwareUpdateAsset,
+) (map[string][]fleet.AppleSoftwareUpdateAsset, error) {
+	for i := range hosts {
+		h := &hosts[i]
+		mdm := settings[ptr.ValOrZero(h.TeamID)]
+		if mdm == nil || !appleMobileOSUpdates(h.Platform, mdm).EnforcesLatestVersion() {
+			continue
+		}
+		if updateAssets == nil {
+			var err error
+			if updateAssets, err = svc.ds.ListAppleOSUpdateAssets(ctx); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "list Apple OS update assets")
+			}
+		}
+		latest, err := gdmf.GetLatestOSVersion(fleet.MDMAppleMachineInfo{Product: h.HardwareModel}, updateAssets)
+		if err != nil {
+			// The model is unknown or Apple doesn't list it, so the host fails the OS version check.
+			svc.logger.DebugContext(ctx, "no latest OS version for conditional access", "host_id", h.HostID, "err", err)
+			continue
+		}
+		h.LatestOSVersion = latest.ProductVersion
+	}
+	return updateAssets, nil
+}
+
 // SyncAppleMobileConditionalAccess evaluates every verified registration.
 // A fleet setting or the age of a check-in can change without a device event.
 func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
@@ -114,6 +151,7 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 	const batchSize = 100
 	var after uint
 	var firstErr error
+	var updateAssets map[string][]fleet.AppleSoftwareUpdateAsset
 	for {
 		integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
 		if err != nil || integration == nil {
@@ -132,6 +170,10 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 			return err
 		}
 		settings, err := svc.appleMobileOSSettings(ctx, ac, hosts)
+		if err != nil {
+			return err
+		}
+		updateAssets, err = svc.setAppleMobileLatestOSVersions(ctx, hosts, settings, updateAssets)
 		if err != nil {
 			return err
 		}

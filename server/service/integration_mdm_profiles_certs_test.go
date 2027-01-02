@@ -1038,3 +1038,81 @@ func (s *integrationMDMTestSuite) TestACMECertUserAndSystemScopedProfilesCoexist
 	require.Equal(t, "system", scopes[sysCN],
 		"user-channel refetch must not clear the system keychain cert it cannot see")
 }
+
+// TestSelfServiceURLProfileDelivery delivers a web clip with $FLEET_VAR_SELF_SERVICE_URL: the stored command holds
+// only a placeholder, and the device gets the host's secret in the link.
+func (s *integrationMDMTestSuite) TestSelfServiceURLProfileDelivery() {
+	t := s.T()
+	ctx := t.Context()
+	host, mdmDevice := s.enrollHostDrainInitialProfiles(t)
+
+	webClip := func(webClipURL string) []byte {
+		return fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>PayloadContent</key><array><dict>
+		<key>Label</key><string>Self service</string>
+		<key>PayloadIdentifier</key><string>com.example.web-clip.1</string>
+		<key>PayloadType</key><string>com.apple.webClip.managed</string>
+		<key>PayloadUUID</key><string>2917D390-12FB-4FBF-B19C-06BDEFBA201D</string>
+		<key>PayloadVersion</key><integer>1</integer>
+		<key>URL</key><string>%s</string>
+	</dict></array>
+	<key>PayloadDisplayName</key><string>Web clip</string>
+	<key>PayloadIdentifier</key><string>com.example.web-clip</string>
+	<key>PayloadType</key><string>Configuration</string>
+	<key>PayloadUUID</key><string>7404609C-9F8B-45CF-B5CC-9ADD7962EA72</string>
+	<key>PayloadVersion</key><integer>1</integer>
+</dict></plist>`, webClipURL)
+	}
+	const urlVar = "$FLEET_VAR_SELF_SERVICE_URL"
+	appConfig, err := s.ds.AppConfig(ctx)
+	require.NoError(t, err)
+	serverURL := strings.TrimRight(appConfig.ServerSettings.ServerURL, "/")
+
+	// Both ways to add a profile refuse the variable inside another URL.
+	upload := func(profile []byte, wantStatus int) {
+		body, headers := generateNewProfileMultipartRequest(t, "web-clip.mobileconfig", profile, s.token, nil)
+		s.DoRawWithHeaders("POST", "/api/latest/fleet/configuration_profiles", body.Bytes(), wantStatus, headers)
+	}
+	upload(webClip("https://other.example.com/?next="+urlVar), http.StatusBadRequest)
+	s.Do("POST", "/api/latest/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{
+		Profiles: []fleet.MDMProfileBatchPayload{{Name: "Web clip", Contents: webClip("https://other.example.com/?next=" + urlVar)}},
+	}, http.StatusBadRequest)
+	upload(webClip(urlVar), http.StatusOK)
+	s.awaitTriggerProfileSchedule(t)
+
+	ok, cmdUUID := hostHasAppleProfileOp(t, s.ds, host.UUID, "com.example.web-clip", fleet.MDMOperationTypeInstall)
+	require.True(t, ok)
+	var stored string
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &stored, `SELECT command FROM nano_commands WHERE command_uuid = ?`, cmdUUID)
+	})
+	link := serverURL + "/device/" + host.UUID + "/self-service#web_clip_secret="
+	require.Contains(t, stored, link+fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)+"</string>")
+
+	cmd, err := mdmDevice.Idle()
+	require.NoError(t, err)
+	for cmd != nil && cmd.CommandUUID != cmdUUID {
+		cmd, err = mdmDevice.Acknowledge(cmd.CommandUUID)
+		require.NoError(t, err)
+	}
+	require.NotNil(t, cmd, "the web clip profile must be delivered")
+	var fullCmd micromdm.CommandPayload
+	require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
+	p7, err := pkcs7.Parse(fullCmd.Command.InstallProfile.Payload)
+	require.NoError(t, err)
+	var delivered struct {
+		PayloadContent []struct {
+			URL string `plist:"URL"`
+		} `plist:"PayloadContent"`
+	}
+	require.NoError(t, plist.Unmarshal(p7.Content, &delivered))
+	require.Len(t, delivered.PayloadContent, 1)
+	secret, ok := strings.CutPrefix(delivered.PayloadContent[0].URL, link)
+	require.True(t, ok, delivered.PayloadContent[0].URL)
+	valid, err := s.ds.VerifyWebClipSecret(ctx, host.UUID, secret)
+	require.NoError(t, err)
+	require.True(t, valid)
+	require.NotContains(t, stored, secret)
+}

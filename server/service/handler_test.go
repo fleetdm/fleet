@@ -17,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
@@ -486,4 +487,42 @@ func TestLoginRateLimitPerClient(t *testing.T) {
 		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "192.0.2.1", "other@example.com"))
 		require.Equal(t, http.StatusUnauthorized, login("10.0.0.1", "192.0.2.2", "other@example.com"), "another client behind the proxy can still log in")
 	})
+}
+
+func TestMicrosoftConditionalAccessRegisterRateLimitPerClient(t *testing.T) {
+	ds := new(mock.Store)
+	svc, _ := newTestService(t, ds, nil, nil)
+	ds.SessionByKeyFunc = func(ctx context.Context, key string) (*fleet.Session, error) {
+		return nil, newNotFoundError()
+	}
+	ds.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return &fleet.ConditionalAccessMicrosoftIntegration{TenantID: "tenant", ProxyServerSecret: "secret", SetupDone: true}, nil
+	}
+
+	cfg := config.TestConfig()
+	cfg.Server.TrustedProxies = "none"
+	limitStore, err := memstore.New(0)
+	require.NoError(t, err)
+	h, err := MakeHandler(svc, cfg, slog.New(slog.DiscardHandler), limitStore, nil, nil, nil)
+	require.NoError(t, err)
+	register := func(remoteIP, secret string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/latest/fleet/microsoft_conditional_access/register", strings.NewReader("{}"))
+		req.RemoteAddr = remoteIP + ":1234"
+		req.Header.Set("Authorization", "Bearer "+secret)
+		req = req.WithContext(license.NewContext(req.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium}))
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr.Code
+	}
+
+	// The quota refills while the loop runs, so the exact number of allowed requests varies.
+	var code int
+	for range 1000 {
+		if code = register("10.0.0.1", "wrong"); code == http.StatusTooManyRequests {
+			break
+		}
+		require.Equal(t, http.StatusUnauthorized, code)
+	}
+	require.Equal(t, http.StatusTooManyRequests, code)
+	require.Equal(t, http.StatusOK, register("10.0.0.2", "secret"), "fleetdm.com can still register devices")
 }

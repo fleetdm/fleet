@@ -1230,6 +1230,45 @@ func TestPreprocessProfileContentsPSSORegistrationToken(t *testing.T) {
 	})
 }
 
+func TestPreprocessProfileContentsSelfServiceURL(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	ds := new(mock.Store)
+	ds.BulkUpsertMDMAppleHostProfilesFunc = func(context.Context, []*fleet.MDMAppleBulkUpsertHostProfilePayload) error { return nil }
+	appConfig := &fleet.AppConfig{}
+	appConfig.ServerSettings.ServerURL = "https://fleet.example.com/fleet/"
+	appConfig.FleetDesktop.AlternativeBrowserHost = "browser.example.com"
+
+	hosts := []string{"host-1", "host-2"}
+	targets := map[string]*fleet.CmdTarget{
+		"p1": {CmdUUID: "cmd-1", ProfileIdentifier: "com.example.web-clip", EnrollmentIDs: hosts},
+	}
+	profileContents := map[string]mobileconfig.Mobileconfig{
+		"p1": []byte("<string>" + fleet.FleetVarSelfServiceURL.WithPrefix() + "</string>"),
+	}
+	hostProfiles := make(map[fleet.HostProfileUUID]*fleet.MDMAppleBulkUpsertHostProfilePayload)
+	var want []string
+	for _, h := range hosts {
+		hostProfiles[fleet.HostProfileUUID{HostUUID: h, ProfileUUID: "p1"}] = &fleet.MDMAppleBulkUpsertHostProfilePayload{
+			ProfileUUID: "p1", ProfileIdentifier: "com.example.web-clip", HostUUID: h, CommandUUID: "cmd-1",
+			OperationType: fleet.MDMOperationTypeInstall, Status: &fleet.MDMDeliveryPending, Scope: fleet.PayloadScopeSystem,
+		}
+		// The host's page on the URL a browser reaches Fleet on, with a placeholder where its secret goes.
+		want = append(want, "<string>https://browser.example.com/fleet/device/"+h+"/self-service#web_clip_secret="+
+			fleet.HostSecretPlaceholder(fleet.HostSecretWebClipSecret)+"</string>")
+	}
+	err := preprocessProfileContents(t.Context(), appConfig, ds, scep.NewSCEPConfigService(logger, nil),
+		digicert.NewService(digicert.WithLogger(logger)), noEJBCAService, logger, targets, profileContents,
+		hostProfiles, map[string]string{}, &fleet.GroupedCertificateAuthorities{})
+	require.NoError(t, err)
+
+	require.Len(t, targets, len(hosts))
+	var got []string
+	for profUUID := range targets {
+		got = append(got, string(profileContents[profUUID]))
+	}
+	require.ElementsMatch(t, want, got)
+}
+
 func TestPreprocessProfileContentsConditionalAccess(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	appCfg := &fleet.AppConfig{}
