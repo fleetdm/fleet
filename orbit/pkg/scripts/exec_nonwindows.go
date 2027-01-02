@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -77,6 +78,18 @@ func ExecCmd(ctx context.Context, scriptPath string, env []string) (output []byt
 
 	cmd.Dir = filepath.Dir(scriptPath)
 
+	// Run the script in its own process group so a timeout also kills the
+	// processes it started, not only the interpreter.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			// The script already exited as the context ended; os/exec treats this,
+			// unlike ESRCH, as a normal exit.
+			return os.ErrProcessDone
+		}
+		return err
+	}
 	// WaitDelay is necessary to ensure that the process is killed when the
 	// context is cancelled
 	cmd.WaitDelay = time.Second
