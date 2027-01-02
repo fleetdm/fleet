@@ -1,0 +1,1 @@
+- Fixed false-positive Scala compiler vulnerabilities, such as CVE-2017-15288, being reported for the Scala Syntax (official) VS Code extension.

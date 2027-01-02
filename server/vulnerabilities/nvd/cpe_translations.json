@@ -708,6 +708,15 @@
   },
   {
     "software": {
+      "name": ["scala-lang.scala"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["tryghost.ghost"],
       "source": ["vscode_extensions"]
     },
