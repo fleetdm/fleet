@@ -7,14 +7,14 @@ module.exports = {
   description: 'Generate a configuration profile from an IT admin\'s instructions, for a Fleet server.',
 
 
-  extendedDescription: 'A Fleet Free registration and a Fleet Premium license are each limited per UTC month, counting each request once it is sent to the AI service, and giving it back if the AI service never answers.',
+  extendedDescription: 'A Fleet Free registration and a Fleet Premium license are each limited per UTC month, counting each request once it is sent to the AI service, and giving it back if the AI service never answers.  Generation runs the profile generator CLI.',
 
 
   inputs: {
 
     platform: {
       type: 'string',
-      isIn: ['apple', 'windows'],
+      isIn: ['apple', 'windows', 'android'],
       required: true,
     },
 
@@ -57,12 +57,20 @@ module.exports = {
       statusCode: 429,
     },
 
+    atCapacity: {
+      description: 'This server is already running as many generations as it allows.  Fleet shows this as the AI service being unavailable, not as the limit.',
+      statusCode: 503,
+    },
+
   },
 
 
   fn: async function ({platform, naturalLanguageInstructions, fleetLicenseKey}) {
 
-    // Counted the same way as on the configuration generator page's route.
+    // Fleet waits 9.5 seconds, network included, so the generation has to finish before then.
+    const BUDGET_MS = 9000;
+    let deadline = Date.now() + BUDGET_MS;
+
     const MAX_INSTRUCTIONS_LENGTH = 2000;
     if(Array.from(naturalLanguageInstructions).length > MAX_INSTRUCTIONS_LENGTH) {
       throw {invalidInput: {error: 'invalidInput', reason: `Instructions must be ${MAX_INSTRUCTIONS_LENGTH} characters or fewer.`}};
@@ -79,39 +87,42 @@ module.exports = {
     .intercept('limitReached', (err)=>{
       return {generationLimitReached: {error: 'generationLimitReached', resetsAt: err.raw.resetsAt, limit: err.raw.profileLimit}};
     });
+    let giveBack = async ()=>{
+      await sails.helpers.profileGenerator.giveBackOneRequest.with({ registrationId: registration.id, requestType: 'profile', usageMonth: usage.usageMonth });
+    };
     let fleetServerName = registration.tier === 'premium' ? `the Fleet Premium license of ${registration.organization}` : `Fleet Free registration ${registration.id}`;
     sails.log.info(`Generating a configuration profile for ${fleetServerName} (${usage.profileGenerationsThisMonth} of ${usage.profileLimit} profiles this month).`);
 
-    let generationResult;
-    try {
-      generationResult = await sails.helpers.generateConfigurationProfile.with({
-        platform,
-        forFleet: true,
-        naturalLanguageInstructions,
-      });
-    } catch(err) {
-      sails.log.warn(`When trying to generate a configuration profile for a Fleet server, an error occurred. Full error: ${require('util').inspect(err, {depth: 2})}`);
-      // Only a request the AI service never answered is given back.  An answer that could not be used still
-      // cost a generation, and a caller could write instructions that produce one on purpose.
-      if(err.llmDidNotAnswer) {
-        await sails.helpers.profileGenerator.giveBackOneRequest.with({ registrationId: registration.id, requestType: 'profile', usageMonth: usage.usageMonth });
-      }
-      throw err;
+    let generation = await sails.helpers.profileGenerator.runCli.with({
+      request: {kind: 'profile', platform, instructions: naturalLanguageInstructions},
+      deadline,
+    })
+    .tolerate('atCapacity', ()=>{
+      return 'atCapacity';
+    });
+    if(generation === 'atCapacity') {
+      // Not counted, so a busy server never uses up a Fleet server's monthly limit.
+      await giveBack();
+      throw {atCapacity: {error: 'atCapacity'}};
     }
 
-    if(generationResult.contentDidNotMatchProfileType) {
-      // A generation that went wrong rather than a decline, so the caller gets the same 500 as any other failure.
-      throw new Error(`The generated profile did not look like a ${generationResult.profileType} profile.`);
+    switch(generation.outcome) {
+      case 'generated':
+        return generation.result;
+      case 'couldNotGenerate':
+      case 'refused':
+        throw {couldNotGenerateProfile: {
+          error: 'couldNotGenerateProfile',
+          reason: generation.reason || 'These instructions could not be turned into a configuration profile.',
+        }};
+      default:
+        // Only a request the model never answered is given back, timeouts included.  An answer that could not be
+        // used still cost a generation, and a caller could write instructions that produce one on purpose.
+        if(generation.modelAnswered === false) {
+          await giveBack();
+        }
+        throw new Error(`The profile generator CLI did not generate a profile for ${fleetServerName}: ${generation.outcome} ${generation.errorCategory || generation.reason || ''}`);
     }
-    if(generationResult.couldNotGenerateProfile) {
-      throw {couldNotGenerateProfile: {
-        error: 'couldNotGenerateProfile',
-        reason: generationResult.reasonWhyAProfileCouldNotBeGenerated || 'These instructions could not be turned into a configuration profile.',
-      }};
-    }
-
-    // The type first, since for a platform request it is the only place the caller learns what it got.
-    return _.extend({profileType: generationResult.profileType}, generationResult.generatedProfile);
 
   }
 

@@ -156,3 +156,6 @@ tools/dibble/dibble
 
 # osv-processor binary built from cmd/osv-processor
 /osv-processor
+
+# The profile generator CLI the website runs, built locally or by the website deploy.
+website/.tools/profile-generator

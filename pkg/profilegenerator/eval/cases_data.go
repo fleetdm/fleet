@@ -803,7 +803,7 @@ var testCases = []Case{
 		},
 	},
 
-	// Third-party apps, from the ADMX templates in profile-generator/schema/admx-templates/.  The ADMXInstall
+	// Third-party apps, from the ADMX templates in pkg/profilegenerator/schema/admx-templates/.  The ADMXInstall
 	// commands are added after generation, so asserting on them checks that the right templates were picked
 	// up from the policies the model chose.
 	{

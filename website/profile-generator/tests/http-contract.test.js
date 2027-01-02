@@ -1,6 +1,6 @@
 /**
  * What Fleet's server can rely on from the profile generator's endpoints over HTTP, checked without calling a
- * model: the generation and the model are stubbed, and each request goes through the registered route as a
+ * model: the CLI run is stubbed, and each request goes through the registered route as a
  * Sails virtual request, so routing, input validation, status codes and response bodies are all the real ones.
  */
 const assert = require('assert');
@@ -9,8 +9,7 @@ const crypto = require('crypto');
 
 describe('profile generator endpoints over HTTP', function() {
 
-  let originalGenerationHelper;
-  let originalPromptHelper;
+  let originalRunCliHelper;
   let originalLicensePublicKey;
   let originalRoute;
   // Fleet servers authenticate with a license key signed by a key pair made for these tests.
@@ -24,7 +23,7 @@ describe('profile generator endpoints over HTTP', function() {
   // Virtual requests have no session of their own, so ones that want a valid token get this secret.
   let csrfTokens = new (require('csrf'))();
   let csrfSecret = csrfTokens.secretSync();
-  // What the stubbed generation or model call does: a result, a function that throws, or a promise that never settles.
+  // What the stubbed CLI run does: a result, or a function that throws or returns one.
   let stubbedOutcome;
   let stubCalls;
 
@@ -49,10 +48,8 @@ describe('profile generator endpoints over HTTP', function() {
   };
 
   before(function() {
-    originalGenerationHelper = sails.helpers.generateConfigurationProfile;
-    originalPromptHelper = sails.helpers.ai.prompt;
-    sails.helpers.generateConfigurationProfile = stubbedHelper();
-    sails.helpers.ai.prompt = stubbedHelper();
+    originalRunCliHelper = sails.helpers.profileGenerator.runCli;
+    sails.helpers.profileGenerator.runCli = stubbedHelper();
     originalLicensePublicKey = sails.config.custom.licenseKeyGeneratorPublicKey;
     sails.config.custom.licenseKeyGeneratorPublicKey = licenseSigningKeys.publicKey.export({ type: 'spki', format: 'pem' });
     originalRoute = sails.router.route;
@@ -67,8 +64,7 @@ describe('profile generator endpoints over HTTP', function() {
   after(async function() {
     // Every request with the license key counts on a usage row for it.
     await ProfileGeneratorRegistration.destroy({ tier: 'premium', credentialHash: crypto.createHash('sha256').update(premiumLicenseKey.split('.').slice(0, 2).join('.')).digest('hex') });
-    sails.helpers.generateConfigurationProfile = originalGenerationHelper;
-    sails.helpers.ai.prompt = originalPromptHelper;
+    sails.helpers.profileGenerator.runCli = originalRunCliHelper;
     sails.config.custom.licenseKeyGeneratorPublicKey = originalLicensePublicKey;
     sails.router.route = originalRoute;
   });
@@ -89,13 +85,23 @@ describe('profile generator endpoints over HTTP', function() {
   };
   let requestProfile = (data)=>{ return post('/api/profile-generator/v1/profile', _.extend({ fleetLicenseKey: premiumLicenseKey }, data)); };
   let requestNameAndDescription = (data)=>{ return post('/api/profile-generator/v1/name-and-description', _.extend({ fleetLicenseKey: premiumLicenseKey }, data)); };
-  let generatedResult = { profileType: 'ddm', couldNotGenerateProfile: false, generatedProfile: { profile: '{}', profileFilename: 'x.json', deliveryNotes: '', items: [], additionalProfiles: [] } };
+  let generatedResult = { outcome: 'generated', modelAnswered: true, result: { profileType: 'ddm', profile: '{}', profileFilename: 'x.json', deliveryNotes: '', items: [], additionalProfiles: [] } };
 
-  it('turns on Fleet\'s rules for a Fleet server', async function() {
+  it('sends the CLI a profile request with the platform and instructions', async function() {
     stubbedOutcome = generatedResult;
     let response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
     assert.strictEqual(response.status, 200);
-    assert.strictEqual(stubCalls[0].forFleet, true);
+    assert.deepStrictEqual(stubCalls[0].request, { kind: 'profile', platform: 'apple', instructions: 'Turn off AirDrop' });
+  });
+
+  it('generates Android profiles, but doesn\'t name and describe them', async function() {
+    stubbedOutcome = { outcome: 'generated', modelAnswered: true, result: { profileType: 'android', profile: '{"cameraDisabled":true}', profileFilename: 'disable-camera.json', deliveryNotes: '', items: [], additionalProfiles: [] } };
+    let response = await requestProfile({ platform: 'android', naturalLanguageInstructions: 'Disable the camera' });
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.body.profileType, 'android');
+    let naming = await requestNameAndDescription({ platform: 'android', naturalLanguageInstructions: 'Disable the camera' });
+    assert.strictEqual(naming.status, 400);
+    assert.strictEqual(stubCalls.length, 1);
   });
 
   it('no longer has the generator page or its routes', async function() {
@@ -137,36 +143,51 @@ describe('profile generator endpoints over HTTP', function() {
   });
 
   it('is a 400 with the reason when the model declines', async function() {
-    stubbedOutcome = { couldNotGenerateProfile: true, reasonWhyAProfileCouldNotBeGenerated: 'This request needs two profiles.' };
+    stubbedOutcome = { outcome: 'couldNotGenerate', reason: 'This request needs two profiles.', modelAnswered: true };
     let response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
     assert.strictEqual(response.status, 400);
     assert.deepStrictEqual(response.body, { error: 'couldNotGenerateProfile', reason: 'This request needs two profiles.' });
 
-    stubbedOutcome = { couldNotGenerateProfile: true };
-    response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
-    assert.strictEqual(response.status, 400);
-    assert.ok(response.body.reason, 'a decline with no reason from the model still gets one');
+    for (let declined of [{ outcome: 'couldNotGenerate', modelAnswered: true }, { outcome: 'refused', modelAnswered: true }]) {
+      stubbedOutcome = declined;
+      response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
+      assert.strictEqual(response.status, 400);
+      assert.strictEqual(response.body.error, 'couldNotGenerateProfile');
+      assert.ok(response.body.reason, `a ${declined.outcome} with no reason from the model still gets one`);
+    }
   });
 
   it('is a 500, not a decline, when generation fails or produces the wrong kind of profile', async function() {
-    stubbedOutcome = ()=>{ throw new Error('overloaded'); };
-    let response = await requestProfile({ platform: 'windows', naturalLanguageInstructions: 'Block removable storage' });
-    assert.strictEqual(response.status, 500);
+    for (let failure of [
+      ()=>{ throw new Error('The profile generator CLI is missing.'); },
+      { outcome: 'failed', errorCategory: 'rate_limited', modelAnswered: false },
+      { outcome: 'failed', errorCategory: 'wrong_profile_type', modelAnswered: true },
+      { outcome: 'invalidInput', reason: 'The request is too large.' },
+    ]) {
+      stubbedOutcome = failure;
+      let response = await requestProfile({ platform: 'windows', naturalLanguageInstructions: 'Block removable storage' });
+      assert.strictEqual(response.status, 500);
+    }
+  });
 
-    stubbedOutcome = { profileType: 'mobileconfig', couldNotGenerateProfile: true, contentDidNotMatchProfileType: true };
-    response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
-    assert.strictEqual(response.status, 500);
+  it('is a 503 when the server is already running as many generations as it allows', async function() {
+    stubbedOutcome = ()=>{ throw { exit: 'atCapacity' }; };
+    let response = await requestProfile({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
+    assert.strictEqual(response.status, 503);
+    response = await requestNameAndDescription({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
+    assert.strictEqual(response.status, 503);
   });
 
   it('names and describes a profile, ignoring the forFleet that Fleet also sends', async function() {
-    stubbedOutcome = { name: 'Disable AirDrop', description: 'Turns AirDrop off.' };
+    stubbedOutcome = { outcome: 'generated', modelAnswered: true, result: { name: 'Disable AirDrop', description: 'Turns AirDrop off.' } };
     let response = await requestNameAndDescription({ platform: 'apple', forFleet: true, naturalLanguageInstructions: 'Turn off AirDrop' });
     assert.strictEqual(response.status, 200);
     assert.deepStrictEqual(response.body, { name: 'Disable AirDrop', description: 'Turns AirDrop off.' });
+    assert.deepStrictEqual(stubCalls[0].request, { kind: 'nameAndDescription', platform: 'apple', instructions: 'Turn off AirDrop' });
   });
 
   it('is a 400 decline when the model refuses to name and describe a profile', async function() {
-    stubbedOutcome = ()=>{ throw { exit: 'refused' }; };
+    stubbedOutcome = { outcome: 'refused', modelAnswered: true };
     let response = await requestNameAndDescription({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
     assert.strictEqual(response.status, 400);
     assert.strictEqual(response.body.error, 'couldNotNameProfile');
@@ -175,23 +196,23 @@ describe('profile generator endpoints over HTTP', function() {
 
   it('is a 500 when the name or description comes back blank', async function() {
     for (let blank of [{ name: 'Disable AirDrop', description: '   ' }, { name: ' ', description: 'Turns AirDrop off.' }]) {
-      stubbedOutcome = blank;
+      stubbedOutcome = { outcome: 'generated', modelAnswered: true, result: blank };
       let response = await requestNameAndDescription({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
       assert.strictEqual(response.status, 500);
     }
   });
 
   it('is a 500 when naming and describing takes too long', async function() {
-    this.timeout(15000);
-    stubbedOutcome = new Promise(()=>{});
+    stubbedOutcome = { outcome: 'failed', errorCategory: 'timeout', modelAnswered: false };
     let startedAt = Date.now();
     let response = await requestNameAndDescription({ platform: 'apple', naturalLanguageInstructions: 'Turn off AirDrop' });
     assert.strictEqual(response.status, 500);
-    assert.ok(Date.now() - startedAt < 9000, `answered after ${Date.now() - startedAt}ms`);
+    // The CLI helper kills a run at this deadline, so Fleet always gets an answer before its own 10 seconds.
+    assert.ok(stubCalls[0].deadline <= Date.now() + 8000 && stubCalls[0].deadline >= startedAt + 8000, `deadline ${stubCalls[0].deadline - startedAt}ms after the request`);
   });
 
   it('cuts a name and description to Fleet\'s limits, counted in code points', async function() {
-    stubbedOutcome = { name: '😀'.repeat(300), description: '😀'.repeat(1100) };
+    stubbedOutcome = { outcome: 'generated', modelAnswered: true, result: { name: '😀'.repeat(300), description: '😀'.repeat(1100) } };
     let response = await requestNameAndDescription({ platform: 'windows', naturalLanguageInstructions: 'Block removable storage' });
     assert.strictEqual(response.status, 200);
     assert.strictEqual(Array.from(response.body.name).length, 255);

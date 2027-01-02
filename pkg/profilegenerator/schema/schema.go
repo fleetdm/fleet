@@ -3,8 +3,7 @@
 // installs, and Android's management policy.  It also holds those ADMX templates themselves, which a generated profile
 // carries to install them.
 //
-// Regenerate the files with the regenerate-*.js scripts in website/ and copy them here, and to
-// website/profile-generator/schema while the website reads its own copy.
+// Regenerate the files with the regenerate-*.js scripts in website/, which write them here.
 //
 // The accessors return the embedded bytes themselves, so callers must not modify them.
 //

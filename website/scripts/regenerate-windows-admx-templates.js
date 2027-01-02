@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Regenerate Windows ADMX templates',
 
 
-  description: 'Download the third-party ADMX templates the profile generator supports, save them to website/profile-generator/schema/admx-templates/, and write every policy they define to website/profile-generator/schema/windows-admx-templates.json.',
+  description: 'Download the third-party ADMX templates the profile generator supports, save them to pkg/profilegenerator/schema/admx-templates/, and write every policy they define to pkg/profilegenerator/schema/windows-admx-templates.json.',
 
 
   extendedDescription:
@@ -42,7 +42,7 @@ every LocURI under them.`,
     let os = require('os');
     let childProcess = require('child_process');
 
-    let SCHEMA_DIR = path.resolve(sails.config.appPath, 'profile-generator/schema');
+    let SCHEMA_DIR = path.resolve(sails.config.appPath, '../pkg/profilegenerator/schema');
 
     // One entry per app.  Everything else about a template is worked out from the vendor's package: its id
     // (the display name in kebab case), where it is saved (admx-templates/<id>/<file name>.admx), its AppName

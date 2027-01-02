@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Regenerate Windows CSP nodes',
 
 
-  description: 'Scrape Microsoft\'s published CSP reference and save every node\'s LocURI, format, access type, and allowed values to website/profile-generator/schema/windows-csp-nodes.json.',
+  description: 'Scrape Microsoft\'s published CSP reference and save every node\'s LocURI, format, access type, and allowed values to pkg/profilegenerator/schema/windows-csp-nodes.json.',
 
 
   extendedDescription:
@@ -530,7 +530,7 @@ policy surface, and read the diff before committing.`,
       );
     }
 
-    let outputPath = path.resolve(sails.config.appPath, 'profile-generator/schema/windows-csp-nodes.json');
+    let outputPath = path.resolve(sails.config.appPath, '../pkg/profilegenerator/schema/windows-csp-nodes.json');
     if(dry) {
       sails.log(`Dry run -- not writing.  Would have written ${allNodes.length} nodes to ${outputPath}.`);
       return;
