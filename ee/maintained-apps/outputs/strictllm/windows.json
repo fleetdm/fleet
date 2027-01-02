@@ -1,0 +1,23 @@
+{
+  "versions": [
+    {
+      "version": "2.2.18",
+      "queries": {
+        "exists": "SELECT 1 FROM programs WHERE publisher = 'StrictLLM' AND (name = 'StrictLLM Chat' OR name = 'StrictLLM Chat ' || version);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE (publisher = 'StrictLLM' AND (name = 'StrictLLM Chat' OR name = 'StrictLLM Chat ' || version)) AND version_compare(version, '2.2.18') < 0);",
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'strictllm chat.exe');"
+      },
+      "installer_url": "https://github.com/StrictLLM-LLC/download/releases/download/v2.2.18/StrictLLM-2.2.18-windows-x64-StrictLLM.Chat.Setup.2.2.18.exe",
+      "install_script_ref": "59ba71bb",
+      "uninstall_script_ref": "4203b44f",
+      "sha256": "61af5550b4361fa9f762cce0ffb3e2205d66a83e51d4abd96e27b29cb57686cb",
+      "default_categories": [
+        "Productivity"
+      ]
+    }
+  ],
+  "refs": {
+    "4203b44f": "$ErrorActionPreference = 'Stop'\n\n$productCode = 'b97f3dde-3d3e-5c96-90a9-e425af909f62'\n$uninstallSubkey = \"Microsoft\\Windows\\CurrentVersion\\Uninstall\\$productCode\"\n$key = \"HKLM:\\SOFTWARE\\$uninstallSubkey\"\n\nif (Test-Path -LiteralPath $key) {\n    $command = (Get-ItemProperty -LiteralPath $key).UninstallString\n    if ($command -match '^\\s*\"([^\"]+\\.exe)\"(?:\\s|$)' -or $command -match '^\\s*([^\"]+?\\.exe)(?:\\s|$)') {\n        $uninstaller = $Matches[1]\n    } else {\n        throw 'The StrictLLM Chat uninstall registration has no valid executable path.'\n    }\n\n    $process = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/allusers' -Wait -PassThru\n    if ($process.ExitCode -notin @(0, 3010, 1641)) { exit $process.ExitCode }\n    if (Test-Path -LiteralPath $key) { throw 'StrictLLM Chat is still registered after uninstall.' }\n}\n\n# Inventory also detects per-user copies in loaded hives. Their owners must uninstall them.\nforeach ($hive in (Get-ChildItem -LiteralPath 'Registry::HKEY_USERS')) {\n    if ($hive.Name -like '*_Classes') { continue }\n\n    $userKey = \"Registry::$($hive.Name)\\SOFTWARE\\$uninstallSubkey\"\n    $userKey32 = \"Registry::$($hive.Name)\\SOFTWARE\\WOW6432Node\\$uninstallSubkey\"\n    if ((Test-Path -LiteralPath $userKey) -or (Test-Path -LiteralPath $userKey32)) {\n        throw 'A per-user StrictLLM Chat installation remains. Uninstall it from the account that installed it.'\n    }\n}\n",
+    "59ba71bb": "$ErrorActionPreference = 'Stop'\n\n# Install for all users when setup runs under SYSTEM.\n$process = Start-Process -FilePath $env:INSTALLER_PATH -ArgumentList '/S', '/allusers' -Wait -PassThru\nif ($process.ExitCode -in @(0, 3010, 1641)) { exit 0 }\nexit $process.ExitCode\n"
+  }
+}

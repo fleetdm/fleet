@@ -1,0 +1,13 @@
+{
+  "name": "StrictLLM Chat",
+  "slug": "strictllm/windows",
+  "package_identifier": "StrictLLM.StrictLLM",
+  "unique_identifier": "StrictLLM Chat",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/strictllm_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/strictllm_uninstall.ps1",
+  "exists_query": "SELECT 1 FROM programs WHERE publisher = 'StrictLLM' AND (name = 'StrictLLM Chat' OR name = 'StrictLLM Chat ' || version);",
+  "default_categories": ["Productivity"]
+}
