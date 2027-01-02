@@ -2230,6 +2230,16 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:openvpn:openvpn:2.6.13:*:*:*:*:macos:*:*",
 		},
 		{
+			// Homebrew's "flex" formula is the flex lexical analyzer, which NVD files under
+			// westes:flex. Without a translation it matched apache:flex, the Apache Flex SDK,
+			// and inherited its CVEs (CVE-2015-1773).
+			software: fleet.Software{
+				Name:    "flex",
+				Source:  "homebrew_packages",
+				Version: "2.7.2",
+			}, cpe: "cpe:2.3:a:westes:flex:2.7.2:*:*:*:*:macos:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:             "pass",
 				Source:           "homebrew_packages",
