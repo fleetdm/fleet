@@ -220,6 +220,10 @@
         "$ref": "DeviceRadioState",
         "description": "Covers controls for radio state such as Wi-Fi, bluetooth, and more."
       },
+      "deviceWidePolicies": {
+        "$ref": "DeviceWidePolicies",
+        "description": "Policies controlling the device on company-owned devices."
+      },
       "displaySettings": {
         "$ref": "DisplaySettings",
         "description": "Controls for the display settings."
@@ -535,6 +539,10 @@
         "type": "boolean",
         "deprecated": true,
         "description": "Whether configuring tethering and portable hotspots is disabled. If tetheringSettings is set to anything other than TETHERING_SETTINGS_UNSPECIFIED, this setting is ignored."
+      },
+      "unifiedUpdatePolicy": {
+        "$ref": "UnifiedUpdatePolicy",
+        "description": "The Unified Update Control policy, for controlling updates of software components on the device. Supported only on company-owned devices. The targets OS_UPDATE_WITH_API_LEVEL_CHANGE and OS_UPDATE_WITHOUT_API_LEVEL_CHANGE are supported only on devices where the OEM has integrated with Unified Update Controls, and are ignored otherwise. If systemUpdate is set, then that policy takes precedence and the targets OS_UPDATE_WITH_API_LEVEL_CHANGE and OS_UPDATE_WITHOUT_API_LEVEL_CHANGE are ignored here."
       },
       "uninstallAppsDisabled": {
         "type": "boolean",
@@ -1425,6 +1433,15 @@
         ],
         "description": "The minimum required security level of Wi-Fi networks that the device can connect to."
       },
+      "nfc": {
+        "type": "string",
+        "enum": [
+          "NFC_UNSPECIFIED",
+          "NFC_USER_CHOICE",
+          "NFC_DISABLED"
+        ],
+        "description": "Controls whether NFC is disabled on the device and if the user can toggle NFC between enabled and disabled. This is for fully managed devices. To control NFC on work profiles on company-owned devices, use deviceWidePolicies.deviceRadioState.nfc instead."
+      },
       "ultraWidebandState": {
         "type": "string",
         "enum": [
@@ -1455,6 +1472,27 @@
       }
     }
   },
+  "DeviceWidePolicies": {
+    "properties": {
+      "deviceRadioState": {
+        "$ref": "DeviceWideRadioState",
+        "description": "Covers controls for radio state."
+      }
+    }
+  },
+  "DeviceWideRadioState": {
+    "properties": {
+      "nfc": {
+        "type": "string",
+        "enum": [
+          "NFC_UNSPECIFIED",
+          "NFC_USER_CHOICE",
+          "NFC_DISABLED"
+        ],
+        "description": "Controls whether NFC is disabled on the device and if the user can toggle NFC between enabled and disabled. This is for work profiles on company-owned devices. To control NFC on fully managed devices, use deviceRadioState.nfc instead."
+      }
+    }
+  },
   "DisplaySettings": {
     "properties": {
       "screenBrightnessSettings": {
@@ -1481,6 +1519,19 @@
           "type": "string"
         },
         "description": "Hex-encoded SHA-256 hashes of the signing key certificates of the extension app. Only hexadecimal string representations of 64 characters are valid. The signing key certificate fingerprint of the extension app on the device must match one of the signing key certificate fingerprints obtained from the Play Store or the ones provided in this field for the app to be able to communicate with Android Device Policy. In production use cases, it is recommended to leave this empty."
+      }
+    }
+  },
+  "ExtraCapabilities": {
+    "properties": {
+      "localDeviceWipeCommand": {
+        "type": "string",
+        "enum": [
+          "LOCAL_DEVICE_WIPE_COMMAND_UNSPECIFIED",
+          "LOCAL_DEVICE_WIPE_COMMAND_DISALLOWED",
+          "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED"
+        ],
+        "description": "Controls whether the companion app can perform local device wipe (https://developers.google.com/android/management/sdk-local-commands) using AMAPI SDK (https://developers.google.com/android/management/sdk-integration)."
       }
     }
   },
@@ -1643,6 +1694,20 @@
       "contentProviderEndpoint": {
         "$ref": "ContentProviderEndpoint",
         "description": "This feature is not generally available."
+      }
+    }
+  },
+  "Outcome": {
+    "properties": {
+      "outcomeType": {
+        "type": "string",
+        "enum": [
+          "OUTCOME_TYPE_UNSPECIFIED",
+          "FORCE",
+          "USER_PROMPT",
+          "BLOCK"
+        ],
+        "description": "Determines how to proceed with the update."
       }
     }
   },
@@ -1903,6 +1968,53 @@
       }
     }
   },
+  "Predicate": {
+    "properties": {
+      "dateLowerBound": {
+        "$ref": "Date",
+        "description": "A lower bound on the current date, in the device time zone. If not set, always evaluates to true."
+      },
+      "dateUpperBound": {
+        "$ref": "Date",
+        "description": "An upper bound on the current date, in the device time zone. If not set, always evaluates to true."
+      },
+      "daysOfWeek": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "DAY_OF_WEEK_UNSPECIFIED",
+            "MONDAY",
+            "TUESDAY",
+            "WEDNESDAY",
+            "THURSDAY",
+            "FRIDAY",
+            "SATURDAY",
+            "SUNDAY"
+          ]
+        },
+        "description": "Evaluates to true if this list is empty or if the current day of the week in the device's local time is in this list."
+      },
+      "timeOfDayLowerBound": {
+        "$ref": "TimeOfDay",
+        "description": "A lower bound on the current time of the day, evaluated as hh:00:00 in the device time zone. Must specify only the hour (0-23)."
+      },
+      "timeOfDayUpperBound": {
+        "$ref": "TimeOfDay",
+        "description": "An upper bound on the current time of the day, evaluated as hh:00:00 in the device time zone. Must specify only the hour (0-23). When both bounds are set in the same rule, timeOfDayUpperBound must be strictly greater than timeOfDayLowerBound for the window to match; if timeOfDayUpperBound is less than or equal to timeOfDayLowerBound, the predicate evaluates to false. To define an overnight window spanning midnight, use two rules: an evening rule with only timeOfDayLowerBound set and a morning rule with only timeOfDayUpperBound set (targeting the following day if daysOfWeek is set)."
+      },
+      "updateAgeLowerBound": {
+        "type": "string",
+        "format": "google-duration",
+        "description": "A lower bound on the amount of time for which the update (that is, the specific build or version) has been available to the device. This must be a multiple of 24 hours."
+      },
+      "updateAgeUpperBound": {
+        "type": "string",
+        "format": "google-duration",
+        "description": "An upper bound on the amount of time for which the update has been available. If not set or set to zero, always evaluates to true. This must be a multiple of 24 hours."
+      }
+    }
+  },
   "PreferentialNetworkServiceConfig": {
     "properties": {
       "fallbackToDefaultConnection": {
@@ -2006,6 +2118,10 @@
   },
   "Role": {
     "properties": {
+      "extraCapabilities": {
+        "$ref": "ExtraCapabilities",
+        "description": "Extra capabilities configured specifically for this role. Not all role types support or utilize extra capabilities."
+      },
       "roleType": {
         "type": "string",
         "enum": [
@@ -2016,6 +2132,41 @@
           "SYSTEM_HEALTH_MONITORING"
         ],
         "description": "The type of the role an app can have."
+      }
+    }
+  },
+  "Rule": {
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "An EMM-defined identifier for this rule, of length at most 64 characters. This must not be empty. Within a UnifiedUpdatePolicy, different rules must have different ids."
+      },
+      "outcome": {
+        "$ref": "Outcome",
+        "description": "Determines how to proceed with the update."
+      },
+      "predicate": {
+        "$ref": "Predicate",
+        "description": "The predicate of the rule, which can evaluate to true or false. See rules for how this is used."
+      },
+      "stages": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "STAGE_UNSPECIFIED",
+            "STAGE_DOWNLOAD",
+            "STAGE_APPLY"
+          ]
+        },
+        "description": "The stages at which the rule is evaluated. If this list is empty, the rule is evaluated at all stages. For SINGLE_APP, GOOGLE_SYSTEM_SERVICES, and GOOGLE_PLAY_SYSTEM_UPDATE, this field is ignored and the rule is evaluated at all stages."
+      },
+      "targets": {
+        "type": "array",
+        "items": {
+          "$ref": "Target"
+        },
+        "description": "Targets that this rule applies to. This can have multiple targets here for convenience, and that is equivalent to having multiple rules in sequence each having one target, in the same order in which targets are listed here. This list must not be empty and must not have duplicates."
       }
     }
   },
@@ -2069,6 +2220,14 @@
       "title": {
         "$ref": "UserFacingMessage",
         "description": "Title of this action."
+      }
+    }
+  },
+  "SingleApp": {
+    "properties": {
+      "packageName": {
+        "type": "string",
+        "description": "The package name of the app. This can only be an app which is a part of GOOGLE_SYSTEM_SERVICES."
       }
     }
   },
@@ -2152,6 +2311,61 @@
           "POSTPONE"
         ],
         "description": "The type of system update to configure."
+      }
+    }
+  },
+  "Target": {
+    "properties": {
+      "singleApp": {
+        "$ref": "SingleApp",
+        "description": "Details of an app on Google System services."
+      },
+      "targetType": {
+        "type": "string",
+        "enum": [
+          "TARGET_TYPE_UNSPECIFIED",
+          "SINGLE_APP",
+          "GOOGLE_SYSTEM_SERVICES",
+          "GOOGLE_PLAY_SYSTEM_UPDATE",
+          "OS_UPDATE_WITHOUT_API_LEVEL_CHANGE",
+          "OS_UPDATE_WITH_API_LEVEL_CHANGE"
+        ],
+        "description": "The type of software component that can be updated."
+      }
+    }
+  },
+  "TimeOfDay": {
+    "properties": {
+      "hours": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Hours of a day in 24 hour format. Must be greater than or equal to 0 and typically must be less than or equal to 23."
+      },
+      "minutes": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Minutes of an hour. Must be greater than or equal to 0 and less than or equal to 59."
+      },
+      "nanos": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Fractions of seconds, in nanoseconds. Must be greater than or equal to 0 and less than or equal to 999,999,999."
+      },
+      "seconds": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Seconds of a minute. Must be greater than or equal to 0 and typically must be less than or equal to 59."
+      }
+    }
+  },
+  "UnifiedUpdatePolicy": {
+    "properties": {
+      "rules": {
+        "type": "array",
+        "items": {
+          "$ref": "Rule"
+        },
+        "description": "When the policy is evaluated for a given target, all rules which refer to that target are evaluated in sequence. The first rule for which the predicate evaluates to true is considered, and its outcome is used."
       }
     }
   },
@@ -2248,7 +2462,7 @@
         "items": {
           "$ref": "WifiSsid"
         },
-        "description": "List of Wi-Fi SSIDs that should be applied in the policy. This field must be non-empty when WifiSsidPolicyType is set to WIFI_SSID_ALLOWLIST."
+        "description": "List of Wi-Fi SSIDs that should be applied in the policy. This field must be non-empty when wifiSsidPolicyType is set to WIFI_SSID_ALLOWLIST."
       }
     }
   },
