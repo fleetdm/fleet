@@ -125,7 +125,7 @@ type Software struct {
 	// (e.g. "go1.26.1").
 	Release string `json:"release,omitempty" db:"release"`
 	// Vendor is the supplier of the software (e.g. "CentOS").
-	Vendor string `json:"vendor,omitempty" db:"vendor"`
+	Vendor string `json:"vendor" db:"vendor"`
 
 	// TODO: Remove this as part of the clean up of https://github.com/fleetdm/fleet/pull/7297
 	// DO NOT USE THIS, use 'Vendor' instead. We had to 'recreate' the vendor column because we
@@ -388,6 +388,29 @@ type SoftwareVersion struct {
 	// TitleID is used only as an auxiliary field and it's not part of the
 	// JSON response.
 	TitleID uint `db:"title_id" json:"-"`
+	// Vendor and VendorHostsCount pick the title's vendor. They're not part of the JSON response.
+	Vendor           string `db:"vendor" json:"-"`
+	VendorHostsCount uint   `db:"vendor_hosts_count" json:"-"`
+}
+
+// TitleVendor returns the vendor of the version installed on the most hosts. On a tie, the most
+// recently added version (the highest ID) wins. It returns "" when no version has hosts.
+func TitleVendor(versions []SoftwareVersion) string {
+	var best *SoftwareVersion
+	for i := range versions {
+		v := &versions[i]
+		if v.VendorHostsCount == 0 {
+			continue
+		}
+		if best == nil || v.VendorHostsCount > best.VendorHostsCount ||
+			(v.VendorHostsCount == best.VendorHostsCount && v.ID > best.ID) {
+			best = v
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.Vendor
 }
 
 // SoftwareTitleSummary contains a lightweight subset of the fields of a SoftwareTitle that are
@@ -516,6 +539,8 @@ type SoftwareTitle struct {
 	IconUrl *string `json:"icon_url" db:"icon_url"`
 	// Source is the source reported by osquery.
 	Source string `json:"source" db:"source"`
+	// Vendor is the vendor of the title's version on the most hosts in the fleet being viewed.
+	Vendor string `json:"vendor" db:"-"`
 	// ExtensionFor is the host software that this software is an extension for
 	ExtensionFor string `json:"extension_for" db:"extension_for"`
 	// HostsCount is the number of hosts that use this software title.
@@ -571,6 +596,8 @@ type SoftwareTitleListResult struct {
 	IconUrl *string `json:"icon_url" db:"-"`
 	// Source is the source reported by osquery.
 	Source string `json:"source" db:"source"`
+	// Vendor is the vendor of the title's version on the most hosts in the fleet being viewed.
+	Vendor string `json:"vendor" db:"-"`
 	// ExtensionFor is the host software that this software is an extension for
 	ExtensionFor string `json:"extension_for" db:"extension_for"`
 	// HostsCount is the number of hosts that use this software title.

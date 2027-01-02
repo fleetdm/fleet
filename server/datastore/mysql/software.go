@@ -4366,6 +4366,7 @@ type hostSoftware struct {
 	TitleBundleIdentifier     *string    `db:"title_bundle_identifier"`
 	Version                   *string    `db:"version"`
 	SoftwareRelease           *string    `db:"software_release"`
+	SoftwareVendor            *string    `db:"software_vendor"`
 	SoftwareID                *uint      `db:"software_id"`
 	SoftwareSource            *string    `db:"software_source"`
 	SoftwareExtensionFor      *string    `db:"software_extension_for"`
@@ -4411,6 +4412,7 @@ func hostInstalledSoftware(ds *Datastore, ctx context.Context, hostID uint) ([]*
 			software.extension_for AS software_extension_for,
 			software.version AS version,
 			software.release AS software_release,
+			software.vendor AS software_vendor,
 			software.bundle_identifier AS bundle_identifier,
 			software_titles.upgrade_code AS upgrade_code
 		FROM
@@ -5878,6 +5880,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 			BundleIdentifier: ptr.ValOrZero(software.BundleIdentifier),
 			Source:           ptr.ValOrZero(software.SoftwareSource),
 			Release:          ptr.ValOrZero(software.SoftwareRelease),
+			Vendor:           ptr.ValOrZero(software.SoftwareVendor),
 			LastOpenedAt:     software.LastOpenedAt,
 			LastInstalledAt:  software.LastInstalledAt,
 			SoftwareID:       softwareID,
@@ -8078,6 +8081,7 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 				hs.AppStoreApp.VersionName = hostVersion.Name
 			}
 		}
+		hs.Vendor = hs.InstalledVendor()
 		hs.Package = hs.SoftwarePackage
 		software = append(software, &hs.HostSoftwareWithInstaller)
 	}

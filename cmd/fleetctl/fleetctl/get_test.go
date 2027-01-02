@@ -1069,6 +1069,7 @@ spec:
   packages: null
   source: chrome_extensions
   extension_for: chrome
+  vendor: ""
   display_name: ""
   versions:
   - id: 0
@@ -1093,6 +1094,7 @@ spec:
   packages: null
   source: deb_packages
   extension_for: ""
+  vendor: ""
   display_name: ""
   versions:
   - id: 0
@@ -1111,6 +1113,7 @@ spec:
       "name": "foo",
       "source": "chrome_extensions",
       "extension_for": "chrome",
+      "vendor": "",
       "display_name": "",
       "hosts_count": 2,
       "icon_url": null,
@@ -1148,6 +1151,7 @@ spec:
       "source": "deb_packages",
       "display_name": "",
       "extension_for": "",
+      "vendor": "",
       "hosts_count": 0,
       "icon_url": null,
       "versions_count": 1,
@@ -1225,6 +1229,7 @@ spec:
   name: foo
   source: chrome_extensions
   extension_for: chrome
+  vendor: ""
   display_name: ""
   version: 0.0.1
   vulnerabilities:
@@ -1241,6 +1246,7 @@ spec:
   version: 0.0.2
   extension_id: xyz
   extension_for: edge
+  vendor: ""
   display_name: ""
   vulnerabilities: null
 - generated_cpe: someothercpewithoutvulns
@@ -1248,6 +1254,7 @@ spec:
   name: foo
   source: chrome_extensions
   extension_for: chrome
+  vendor: ""
   display_name: ""
   version: 0.0.3
   vulnerabilities: null
@@ -1258,6 +1265,7 @@ spec:
   name: bar
   source: deb_packages
   extension_for: ""
+  vendor: ""
   display_name: ""
   version: 0.0.3
   vulnerabilities: null
@@ -1274,6 +1282,7 @@ spec:
       "version": "0.0.1",
       "source": "chrome_extensions",
 	  "extension_for": "chrome",
+	  "vendor": "",
 	  "display_name": "",
       "generated_cpe": "somecpe",
       "vulnerabilities": [
@@ -1296,6 +1305,7 @@ spec:
       "source": "chrome_extensions",
       "extension_id": "xyz",
 	  "extension_for": "edge",
+	  "vendor": "",
 	  "display_name": "",
       "generated_cpe": "",
       "vulnerabilities": null
@@ -1306,6 +1316,7 @@ spec:
       "version": "0.0.3",
       "source": "chrome_extensions",
 	  "extension_for": "chrome",
+	  "vendor": "",
 	  "display_name": "",
       "generated_cpe": "someothercpewithoutvulns",
       "vulnerabilities": null
@@ -1318,6 +1329,7 @@ spec:
       "source": "deb_packages",
       "display_name": "",
 	  "extension_for": "",
+	  "vendor": "",
       "generated_cpe": "",
       "vulnerabilities": null,
       "last_opened_at": "2022-01-01T00:00:00Z"

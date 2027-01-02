@@ -1,0 +1,1 @@
+- Added `vendor` to software titles and host software in the API, and made `vendor` always present wherever the API returns software. A title's vendor comes from its version on the most hosts in the fleet being viewed.
