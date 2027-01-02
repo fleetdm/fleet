@@ -1,0 +1,1 @@
+* The fleetd `ai_tools` table now reports AI desktop apps that aren't in its list of known apps when the app's name, bundle ID, or package name carries an AI vendor name (for example DeepSeek, OpenAI, Anthropic, or Qwen), on macOS, Windows, and Linux.
