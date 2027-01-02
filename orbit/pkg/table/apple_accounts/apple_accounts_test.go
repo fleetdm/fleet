@@ -41,7 +41,8 @@ INSERT INTO ZACCOUNTTYPE (Z_PK, ZACCOUNTTYPEDESCRIPTION, ZIDENTIFIER) VALUES
   (1, 'iCloud', 'com.apple.account.AppleAccount'),
   (2, 'Apple ID Authentication', 'com.apple.account.AppleIDAuthentication'),
   (3, 'iMessage', 'com.apple.account.IdentityServices'),
-  (4, 'Google', 'com.apple.account.Google');`
+  (4, 'Google', 'com.apple.account.Google'),
+  (5, 'IDMS', 'com.apple.account.idms');`
 
 // archivedTrue and archivedFalse are NSKeyedArchiver plists of a boolean, as
 // accountsd stores account properties such as primaryAccount, copied from a
@@ -162,7 +163,8 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
   (2, 1, 1, 2, 'alice@example.com'),
   (3, 1, 1, 3, 'alice@example.com'),
   (4, 1, 1, 4, 'alice@gmail.com'),
-  (5, 1, 1, 1, 'alice@icloud.com');
+  (5, 1, 1, 1, 'alice@icloud.com'),
+  (6, 1, 1, 5, 'alice@example.com');
 INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
   (1, 'primaryAccount', `+archivedTrue+`),
   (1, 'isManagedAppleID', `+archivedTrue+`),
@@ -190,12 +192,76 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 	rows, err := Generate(t.Context(), table.QueryContext{})
 	require.NoError(t, err)
 	assert.Equal(t, []map[string]string{
-		{"uid": me, "username": "alice", "apple_account": "alice@example.com", "active": "1", "authenticated": "1", "is_primary": "1", "is_managed": "1", "path": alicePath},
-		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "is_primary": "0", "is_managed": "0", "path": alicePath},
-		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "is_primary": "", "is_managed": "", "path": bobPath},
+		{"uid": me, "username": "alice", "apple_account": "alice@example.com", "active": "1", "authenticated": "1", "is_primary": "1", "is_managed": "1", "icloud": "1", "path": alicePath},
+		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "is_primary": "0", "is_managed": "0", "icloud": "1", "path": alicePath},
+		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "is_primary": "", "is_managed": "", "icloud": "1", "path": bobPath},
 	}, rows)
 
 	assert.Equal(t, bobBefore, dirContents(t, filepath.Dir(bobPath)), "querying changed the live database directory")
+}
+
+// Accounts signed in without iCloud are returned only if the query asks for
+// them, because policies treat any row as an iCloud account.
+func TestGenerateWithoutICloud(t *testing.T) {
+	requireSQLite(t)
+	root := t.TempDir()
+
+	organization := "X'" + hex.EncodeToString(archive(1, ascii("$null"), ascii("Example Inc."))) + "'"
+
+	// alice is signed in to iCloud, with a different Apple Account signed in
+	// elsewhere on the Mac.
+	alice := filepath.Join(root, "alice")
+	alicePath := writeAccountsDB(t, alice, `
+INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
+  (1, 1, 1, 1, 'alice@example.com'),
+  (2, 1, 1, 5, 'Alice@Example.com'),
+  (3, 1, 0, 5, 'alice@icloud.com');`, "")
+
+	// bob is signed in to a Managed Apple Account, but not to iCloud.
+	bob := filepath.Join(root, "bob")
+	bobPath := writeAccountsDB(t, bob, `
+INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
+  (1, 1, 1, 2, 'bob@example.com'),
+  (2, 1, 1, 5, 'bob@example.com'),
+  (3, 1, 1, 5, NULL),
+  (4, 0, 0, 1, NULL);
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (2, 'managedOrganizationName', `+organization+`);`, "")
+
+	setUsers(t,
+		localUser{UID: me, GID: myGID, Username: "alice", HomeDir: alice},
+		localUser{UID: me, GID: myGID, Username: "bob", HomeDir: bob},
+	)
+
+	icloud := func(op table.Operator, value string) table.QueryContext {
+		return table.QueryContext{Constraints: map[string]table.ConstraintList{
+			"icloud": {Constraints: []table.Constraint{{Operator: op, Expression: value}}},
+		}}
+	}
+
+	icloudRows := []map[string]string{
+		{"uid": me, "username": "alice", "apple_account": "alice@example.com", "active": "1", "authenticated": "1", "is_primary": "", "is_managed": "", "icloud": "1", "path": alicePath},
+	}
+	for name, qc := range map[string]table.QueryContext{
+		"no constraint": {},
+		"icloud = 1":    icloud(table.OperatorEquals, "1"),
+		"icloud > 0":    icloud(table.OperatorGreaterThan, "0"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := Generate(t.Context(), qc)
+			require.NoError(t, err)
+			assert.Equal(t, icloudRows, rows)
+		})
+	}
+
+	t.Run("icloud = 0", func(t *testing.T) {
+		rows, err := Generate(t.Context(), icloud(table.OperatorEquals, "0"))
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "0", "is_primary": "", "is_managed": "", "icloud": "0", "path": alicePath},
+			{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "1", "is_primary": "", "is_managed": "1", "icloud": "0", "path": bobPath},
+		}, rows)
+	})
 }
 
 func TestGenerateColumnsMatchSchema(t *testing.T) {
@@ -369,7 +435,7 @@ func TestReadUserTimeout(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var calls atomic.Int32
-	readAccounts = func(context.Context, localUser) ([]appleAccount, error) {
+	readAccounts = func(context.Context, localUser, bool) ([]appleAccount, error) {
 		calls.Add(1)
 		<-release
 		return nil, nil
@@ -377,7 +443,7 @@ func TestReadUserTimeout(t *testing.T) {
 
 	u := localUser{UID: me, GID: myGID, Username: "stuck", HomeDir: "/stuck"}
 	for range 3 {
-		_, err := readUser(t.Context(), u)
+		_, err := readUser(t.Context(), u, true)
 		require.ErrorContains(t, err, "timed out")
 	}
 	assert.Equal(t, int32(1), calls.Load())
@@ -390,27 +456,27 @@ func TestReadUserSharesConcurrentReads(t *testing.T) {
 
 		release := make(chan struct{})
 		var calls atomic.Int32
-		readAccounts = func(context.Context, localUser) ([]appleAccount, error) {
+		readAccounts = func(_ context.Context, _ localUser, icloud bool) ([]appleAccount, error) {
 			calls.Add(1)
 			<-release
-			return []appleAccount{{AppleAccount: "someone@icloud.com"}}, nil
+			return []appleAccount{{AppleAccount: "icloud " + boolColumn(icloud)}}, nil
 		}
 
 		u := localUser{UID: me, GID: myGID, Username: "someone", HomeDir: "/shared"}
-		results := make([][]appleAccount, 4)
+		results := make([][]appleAccount, 8)
 		errs := make([]error, len(results))
 		var wg sync.WaitGroup
 		for i := range results {
-			wg.Go(func() { results[i], errs[i] = readUser(t.Context(), u) })
+			wg.Go(func() { results[i], errs[i] = readUser(t.Context(), u, i%2 == 0) })
 		}
-		synctest.Wait() // every caller is now waiting on the one read
+		synctest.Wait() // every caller is now waiting on one of the two reads
 		close(release)
 		wg.Wait()
 		for i := range results {
 			require.NoError(t, errs[i])
-			assert.Len(t, results[i], 1)
+			assert.Equal(t, []appleAccount{{AppleAccount: "icloud " + boolColumn(i%2 == 0)}}, results[i])
 		}
-		assert.Equal(t, int32(1), calls.Load())
+		assert.Equal(t, int32(2), calls.Load())
 	})
 }
 
@@ -499,7 +565,7 @@ func TestMatchesConstraints(t *testing.T) {
 }
 
 func TestReadAppleAccountsNoDatabase(t *testing.T) {
-	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: t.TempDir()})
+	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: t.TempDir()}, true)
 	assert.ErrorIs(t, err, errNoDatabase)
 }
 
@@ -511,7 +577,7 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
   (1, 1, 1, 4, 'someone@gmail.com'),
   (2, 0, 0, 1, NULL);`, "")
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.NoError(t, err)
 	assert.Empty(t, accounts)
 }
@@ -526,7 +592,7 @@ func TestReadAppleAccountsWithoutWALFile(t *testing.T) {
 	require.NoError(t, os.RemoveAll(path+"-wal"))
 	require.NoError(t, os.RemoveAll(path+"-shm"))
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1"}}, accounts)
 }
@@ -541,7 +607,7 @@ func TestReadAppleAccountsRejectsLinkOutsideHome(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.Symlink(victimPath, filepath.Join(dir, "Accounts4.sqlite")))
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.ErrorContains(t, err, "outside the home directory")
 	assert.Empty(t, accounts)
 }
@@ -558,7 +624,7 @@ func TestReadAppleAccountsRejectsWALLink(t *testing.T) {
 	require.NoError(t, os.RemoveAll(path+"-wal")) // Apple's sqlite3 leaves an empty one
 	require.NoError(t, os.Symlink(victimPath+"-wal", path+"-wal"))
 
-	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.ErrorIs(t, err, syscall.ELOOP)
 }
 
@@ -571,7 +637,7 @@ func TestReadAppleAccountsRejectsOtherOwner(t *testing.T) {
 	writeAccountsDB(t, home, oneAppleAccount, "")
 
 	other := strconv.Itoa(os.Getuid() + 1)
-	_, err := readAppleAccounts(t.Context(), localUser{UID: other, GID: myGID, HomeDir: home})
+	_, err := readAppleAccounts(t.Context(), localUser{UID: other, GID: myGID, HomeDir: home}, true)
 	require.ErrorContains(t, err, "is not owned by uid "+other)
 }
 
@@ -583,7 +649,7 @@ func TestReadAppleAccountsRejectsFIFO(t *testing.T) {
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "Accounts4.sqlite"), 0o600))
 
 	err := withTimeout(t, func() error {
-		_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+		_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 		return err
 	})
 	require.ErrorContains(t, err, "is not a regular file")
@@ -597,7 +663,7 @@ func TestReadAppleAccountsRejectsOversizedFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, nil, 0o600))
 	require.NoError(t, os.Truncate(path, maxFileBytes+1)) // sparse, so cheap to create
 
-	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.ErrorContains(t, err, "is larger than")
 }
 
@@ -637,7 +703,7 @@ INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE) VALUES (1, 1);`,
 			home := t.TempDir()
 			writeRawDB(t, home, sql)
 
-			_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+			_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 			require.Error(t, err)
 			// Some sqlite3 builds refuse writefile() in a view while the
 			// schema check reads the view's columns, before Go sees the result.
@@ -658,7 +724,7 @@ func TestReadAppleAccountsOutputLimit(t *testing.T) {
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
   (1, 1, 1, 1, `+value+`), (2, 1, 1, 1, `+value+`), (3, 1, 1, 1, `+value+`);`, "")
 
-	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.ErrorContains(t, err, "output exceeded")
 }
 
@@ -672,9 +738,27 @@ INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
   (1, 'primaryAccount', zeroblob(`+strconv.Itoa(maxPropertyBytes+1)+`)),
   (1, 'isManagedAppleID', `+archivedTrue+`);`, "")
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1", IsPrimary: "", IsManaged: "1"}}, accounts)
+}
+
+func TestReadAppleAccountsSkipsOversizedOrganization(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	// A valid string whose two-byte length is maxPropertyBytes.
+	length := binary.BigEndian.AppendUint16([]byte{0x5F, 0x11}, maxPropertyBytes)
+	organization := bplist(0, append(length, strings.Repeat("x", maxPropertyBytes)...))
+	require.True(t, isNonEmptyStringProperty(hex.EncodeToString(organization)))
+	writeAccountsDB(t, home, `
+INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
+  (1, 1, 1, 5, 'someone@example.com');
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'managedOrganizationName', X'`+hex.EncodeToString(organization)+`');`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, false)
+	require.NoError(t, err)
+	assert.Equal(t, []appleAccount{{AppleAccount: "someone@example.com", Active: "1", Authenticated: "1"}}, accounts)
 }
 
 // length() counts characters for TEXT, so a TEXT value short in characters
@@ -687,7 +771,7 @@ INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
   (1, 'primaryAccount', CAST(`+archivedTrue+` AS TEXT)),
   (1, 'isManagedAppleID', replace(printf('%.`+strconv.Itoa(maxPropertyBytes)+`c', 'x'), 'x', char(128512)));`, "")
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1"}}, accounts)
 }
@@ -704,7 +788,7 @@ INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE)
   SELECT Z_PK, k.key, zeroblob(`+strconv.Itoa(maxPropertyBytes)+`) FROM ZACCOUNT,
     (SELECT 'primaryAccount' AS key UNION ALL SELECT 'isManagedAppleID') k;`, "")
 
-	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, true)
 	require.NoError(t, err)
 	assert.Len(t, accounts, maxAccounts)
 }
@@ -713,13 +797,15 @@ INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE)
 // crafted table hand osquery hundreds of thousands of rows.
 func TestReadAppleAccountsTooManyRows(t *testing.T) {
 	requireSQLite(t)
-	home := t.TempDir()
-	writeAccountsDB(t, home, `
+	for accountType, icloud := range map[string]bool{"1": true, "5": false} {
+		home := t.TempDir()
+		writeAccountsDB(t, home, `
 WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT `+strconv.Itoa(maxAccounts+1)+`)
-INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE, ZUSERNAME) SELECT x, 1, '' FROM n;`, "")
+INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE, ZUSERNAME) SELECT x, `+accountType+`, '' FROM n;`, "")
 
-	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
-	require.ErrorContains(t, err, "more than 100 Apple Accounts")
+		_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home}, icloud)
+		require.ErrorContains(t, err, "more than 100 Apple Accounts")
+	}
 }
 
 // When fleetd runs as root, sqlite3 must run as the database's owner, with
@@ -738,7 +824,7 @@ func TestReadAppleAccountsDropsPrivileges(t *testing.T) {
 		}
 	}
 
-	accounts, err := readAppleAccounts(t.Context(), owner)
+	accounts, err := readAppleAccounts(t.Context(), owner, true)
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
 
@@ -754,7 +840,7 @@ func TestReadAppleAccountsDropsPrivileges(t *testing.T) {
 	sqlite3Path = ids
 	t.Cleanup(func() { sqlite3Path = orig })
 
-	_, err = readAppleAccounts(t.Context(), owner)
+	_, err = readAppleAccounts(t.Context(), owner, true)
 	require.ErrorContains(t, err, "ids 65534 65534 65534")
 }
 
@@ -877,6 +963,27 @@ func TestBoolProperty(t *testing.T) {
 	}
 }
 
+func TestIsNonEmptyStringProperty(t *testing.T) {
+	enc := hex.EncodeToString
+	for name, tc := range map[string]struct {
+		value string
+		want  bool
+	}{
+		"archived string":       {enc(archive(1, ascii("$null"), ascii("Example"))), true},
+		"archived UTF-16":       {enc(archive(1, ascii("$null"), []byte{0x61, 0x00, 0xC9})), true},
+		"plain string":          {enc(bplist(0, ascii("Example"))), true},
+		"archived empty string": {enc(archive(1, ascii("$null"), ascii(""))), false},
+		"archived nil":          {enc(archive(0, ascii("$null"))), false},
+		"archived true":         {enc(archive(1, ascii("$null"), []byte{0x09})), false},
+		"missing":               {"", false},
+		"not hex":               {"zz", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, isNonEmptyStringProperty(tc.value))
+		})
+	}
+}
+
 // boolProperty reads bytes from a user-controlled database as root, so no
 // input may panic it.
 func FuzzBoolProperty(f *testing.F) {
@@ -890,5 +997,6 @@ func FuzzBoolProperty(f *testing.F) {
 		if got := boolProperty(hex.EncodeToString(data)); got != "" && got != "0" && got != "1" {
 			t.Fatalf("unexpected result %q", got)
 		}
+		isNonEmptyStringProperty(hex.EncodeToString(data))
 	})
 }
