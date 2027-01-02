@@ -157,7 +157,7 @@ type NotificationQuieter interface {
 const ssoWindowReopenInterval = 5 * time.Minute
 
 // ErrSSOWindowNotOpened is what the function set with SetOpenSSOWindowFunc returns when the end user authenticates somewhere
-// else for now. It isn't a failure, and the client asks again at the next retry.
+// else for now, or has no desktop to see the window on yet. It isn't a failure, and the client asks again at the next retry.
 var ErrSSOWindowNotOpened = errors.New("sso window not opened")
 
 // unauthenticatedReenrollGracePeriod is how long authenticated requests must keep failing with a 401 before orbit re-enrolls.

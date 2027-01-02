@@ -1401,6 +1401,30 @@ func TestSignInAccount(t *testing.T) {
 	}
 }
 
+func TestOOBEAccountSignedIn(t *testing.T) {
+	const computer = "DESKTOP-1"
+	for _, tc := range []struct {
+		name   string
+		user   string
+		domain string
+		want   bool
+	}{
+		{name: "Windows setup's account", user: "defaultuser0", domain: "DESKTOP-1", want: true},
+		{name: "in another case", user: "DefaultUser0", domain: "desktop-1", want: true},
+		{name: "another Windows setup account", user: "defaultuser100000", domain: "DESKTOP-1", want: true},
+		{name: "nobody signed in"},
+		{name: "local account", user: "jane", domain: "DESKTOP-1"},
+		{name: "Entra account", user: "JaneDoe", domain: "AzureAD"},
+		{name: "account whose name only starts like setup's", user: "defaultuser1", domain: "DESKTOP-1"},
+		{name: "domain account named like setup's", user: "defaultuser0", domain: "CONTOSO"},
+		{name: "Entra account named like setup's", user: "defaultuser100000", domain: "AzureAD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, oobeAccountSignedIn(tc.user, tc.domain, computer))
+		})
+	}
+}
+
 func TestUsernameFromIdPUsername(t *testing.T) {
 	for in, want := range map[string]string{
 		"jane.doe@acme.example":                "jane.doe",

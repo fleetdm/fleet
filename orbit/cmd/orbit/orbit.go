@@ -1512,8 +1512,12 @@ func orbitAction(c *cli.Context) error {
 				return fleetclient.ErrSSOWindowNotOpened
 			}
 		}
-		if err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
-			orbitHostInfo.HardwareUUID); err != nil {
+		switch err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
+			orbitHostInfo.HardwareUUID); {
+		case errors.Is(err, errWindowsSetupAtConsole):
+			log.Debug().Msg("windows setup is in progress, not opening a browser for end user authentication")
+			return fleetclient.ErrSSOWindowNotOpened
+		case err != nil:
 			return fmt.Errorf("opening browser: %w", err)
 		}
 		return nil
@@ -2101,7 +2105,12 @@ func orbitAction(c *cli.Context) error {
 		}
 		// My Device page
 		browserURL := deviceClient.BrowserDeviceURL(token)
-		return openBrowserWindow(browserURL)
+		err = openBrowserWindow(browserURL)
+		if errors.Is(err, errWindowsSetupAtConsole) {
+			log.Info().Msg("windows setup is in progress, not launching my device page")
+			return nil
+		}
+		return err
 	}
 
 	if runSetupExperience {
@@ -3359,6 +3368,9 @@ func executeFleetDesktopWithPermanentError(desktopPath string, errorMessage stri
 	return nil
 }
 
+// errWindowsSetupAtConsole is what openBrowserWindow returns while Windows setup's account is signed in at the console.
+var errWindowsSetupAtConsole = errors.New("windows setup is in progress")
+
 func openBrowserWindow(browserURL string) error {
 	switch runtime.GOOS {
 	case "linux":
@@ -3391,6 +3403,10 @@ func openBrowserWindow(browserURL string) error {
 			return fmt.Errorf("opening browser with %s: %w", browserBin, err)
 		}
 	case "windows":
+		// The browser would open hidden behind Windows setup, or Windows would ask the end user for an app to open the link.
+		if zerotouch.OOBEAccountAtConsole() {
+			return errWindowsSetupAtConsole
+		}
 		unescapedAmpsRegex := regexp.MustCompile(`([^\\^])&`)
 		browserURL = unescapedAmpsRegex.ReplaceAllString(browserURL, "${1}^&")
 		cmdLine := fmt.Sprintf("/c start %s", browserURL)
