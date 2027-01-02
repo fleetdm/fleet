@@ -953,9 +953,11 @@ func WriteBrowserSecurityHeaders(w http.ResponseWriter, serveCSP, includeNonce b
 	// Referer.
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	if serveCSP {
+		// blob: in img-src is needed for images that the UI fetches from the API and shows with URL.createObjectURL, such as
+		// custom software icons.
 		// TODO Is https OK for img-src? We allow customers to upload their own images and we have to reach out to gravatar for others.
 		// NB: If default-src ever changes from 'none' make sure to add object-src 'none'
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'self'; connect-src 'self' www.gravatar.com ws: wss:; img-src 'self' www.gravatar.com data: https:; style-src 'self'"+nonceExtraParam+"; font-src 'self'; script-src 'self'"+nonceExtraParam)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'self'; connect-src 'self' www.gravatar.com ws: wss:; img-src 'self' www.gravatar.com data: blob: https:; style-src 'self'"+nonceExtraParam+"; font-src 'self'; script-src 'self'"+nonceExtraParam)
 	}
 	return nonce, nil
 }
