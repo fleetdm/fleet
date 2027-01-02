@@ -940,11 +940,24 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 				}
 			}
 
+			// Display name and category edits don't change what gets installed, so they
+			// must not reset the policy automation attempt counts.
+			onlyPresentationChanged := true
+			for field := range dirty {
+				if field != "DisplayName" && field != "Categories" {
+					onlyPresentationChanged = false
+					break
+				}
+			}
+			payload.KeepPolicyAutomationAttempts = onlyPresentationChanged
+
 			if err := svc.ds.SaveInstallerUpdates(ctx, payload); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "saving installer updates")
 			}
 
-			svc.resetInstallAttemptsForInstallers(ctx, []uint{payload.InstallerID})
+			if !onlyPresentationChanged {
+				svc.resetInstallAttemptsForInstallers(ctx, []uint{payload.InstallerID})
+			}
 
 			if dirty["Labels"] {
 				// Get the hosts that are now IN label scope (after the update)
