@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.8",
+      "version": "1.7.9",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.app.menubarx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.app.menubarx' AND version_compare(bundle_short_version, '1.7.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.app.menubarx' AND version_compare(bundle_short_version, '1.7.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.app.menubarx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://menubarx-1251679148.file.myqcloud.com/download/MenubarX-1.7.8.dmg",
+      "installer_url": "https://menubarx-1251679148.file.myqcloud.com/download/MenubarX-1.7.9.dmg",
       "install_script_ref": "aaf70f2b",
       "uninstall_script_ref": "88b22f63",
-      "sha256": "ff1b4f7454ba643e9c06d10accd0f1e8ff6c5aef23b971c9f6206faf017a7b5b",
+      "sha256": "3a7e84a4b340790704f59e9a82bc002f418a5c9824a247142df26903a2c29cfa",
       "default_categories": [
         "Utilities"
       ]
