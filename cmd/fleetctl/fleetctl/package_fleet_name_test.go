@@ -15,6 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl/testing_utils"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/packaging"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,27 +29,10 @@ func TestFleetNameForPackage(t *testing.T) {
 		return []*fleet.Team{
 			{ID: 1, Name: "Servers", Secrets: []*fleet.EnrollSecret{{Secret: "servers-secret"}}},
 			{ID: 2, Name: "\U0001F4BB Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "old-secret"}, {Secret: "workstations-secret"}}},
-			{ID: 3, Name: "Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "other-workstations-secret"}}},
+			{ID: 3, Name: "Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "other-workstations-secret  "}}},
 		}, nil
 	}
-	// Tokens for an observer, whose view of enroll secrets Fleet masks, and for an expired session.
-	observer := &fleet.User{ID: 9999, Name: "observer", Email: "observer@example.com", GlobalRole: new(fleet.RoleObserver)}
-	adminSession, adminUser := ds.SessionByKeyFunc, ds.UserByIDFunc
-	ds.SessionByKeyFunc = func(ctx context.Context, key string) (*fleet.Session, error) {
-		switch key {
-		case "expired-token":
-			return nil, &notFoundError{}
-		case "observer-token":
-			return &fleet.Session{CreatedAt: time.Now(), AccessedAt: time.Now(), UserID: observer.ID, Key: key}, nil
-		}
-		return adminSession(ctx, key)
-	}
-	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
-		if id == observer.ID {
-			return observer, nil
-		}
-		return adminUser(ctx, id)
-	}
+	mockObserverAndExpiredTokens(ds)
 
 	free, _ := testing_utils.RunServerWithMockedDS(t)
 
@@ -72,6 +56,12 @@ func TestFleetNameForPackage(t *testing.T) {
 			contexts: []fleetctlContext{{"default", premium.URL, "admin-token"}},
 			fleetURL: premium.URL, secret: "workstations-secret",
 			want: packageFleet{Name: "\U0001F4BB Workstations", ID: 2, Others: []packaging.Fleet{{ID: 1, Name: "Servers"}, {ID: 3, Name: "Workstations"}}},
+		},
+		{
+			name:     "stored secret with trailing spaces",
+			contexts: []fleetctlContext{{"default", premium.URL, "admin-token"}},
+			fleetURL: premium.URL, secret: "other-workstations-secret",
+			want: packageFleet{Name: "Workstations", ID: 3, Others: []packaging.Fleet{{ID: 1, Name: "Servers"}, {ID: 2, Name: "\U0001F4BB Workstations"}}},
 		},
 		{
 			name:     "URL spelled differently from the context address",
@@ -154,7 +144,8 @@ func TestFleetNameForPackage(t *testing.T) {
 
 			var errOut bytes.Buffer
 			start := time.Now()
-			require.Equal(t, tc.want, fleetForPackage(configPath, tc.fleetURL, tc.secret, &errOut))
+			require.Equal(t, tc.want, fleetForPackage(packageContexts(configPath, tc.fleetURL), tc.fleetURL, tc.secret,
+				time.Now().Add(fleetNameLookupTimeout), &errOut))
 			assert.Less(t, time.Since(start), 5*time.Second)
 			if tc.wantNote {
 				assert.Equal(t, "Note: the fleet's name was left out of the package's filename because the API token for "+tc.fleetURL+
@@ -167,9 +158,32 @@ func TestFleetNameForPackage(t *testing.T) {
 
 	t.Run("missing config file", func(t *testing.T) {
 		configPath := filepath.Join(t.TempDir(), "config")
-		require.Zero(t, fleetForPackage(configPath, premium.URL, "servers-secret", &bytes.Buffer{}))
+		require.Zero(t, fleetForPackage(packageContexts(configPath, premium.URL), premium.URL, "servers-secret",
+			time.Now().Add(fleetNameLookupTimeout), &bytes.Buffer{}))
 		require.NoFileExists(t, configPath)
 	})
+}
+
+// mockObserverAndExpiredTokens adds two tokens to the mocked server's admin token: "observer-token", for a global observer,
+// whose view of enroll secrets Fleet masks, and "expired-token", for a session that no longer exists.
+func mockObserverAndExpiredTokens(ds *mock.Store) {
+	observer := &fleet.User{ID: 9999, Name: "observer", Email: "observer@example.com", GlobalRole: new(fleet.RoleObserver)}
+	adminSession, adminUser := ds.SessionByKeyFunc, ds.UserByIDFunc
+	ds.SessionByKeyFunc = func(ctx context.Context, key string) (*fleet.Session, error) {
+		switch key {
+		case "expired-token":
+			return nil, &notFoundError{}
+		case "observer-token":
+			return &fleet.Session{CreatedAt: time.Now(), AccessedAt: time.Now(), UserID: observer.ID, Key: key}, nil
+		}
+		return adminSession(ctx, key)
+	}
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		if id == observer.ID {
+			return observer, nil
+		}
+		return adminUser(ctx, id)
+	}
 }
 
 func TestNormalizeServerURL(t *testing.T) {
