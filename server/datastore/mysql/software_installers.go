@@ -1260,51 +1260,63 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 		postInstallScriptID = &sid
 	}
 
-	var touchUploaded string
-	if payload.InstallerFile != nil {
-		// installer cannot be changed when associated with an FMA.
-		// The stored ETag described the URL's bytes, not the new file, so it can't
-		// be used for conditional downloads anymore.
-		touchUploaded = ", uploaded_at = NOW(6), http_etag = NULL"
-	}
-
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		stmt := fmt.Sprintf(`UPDATE software_installers SET
-			storage_id = ?,
-			filename = ?,
-			version = ?,
-			package_ids = ?,
+		// The service fills omitted fields and expands script variables before
+		// this transaction. Check that snapshot under the lock on every retry.
+		if prev := payload.ExpectedInstaller; prev != nil {
+			var id uint
+			err := sqlx.GetContext(ctx, tx, &id, `
+				SELECT id FROM software_installers
+				WHERE id = ? AND storage_id = ? AND package_ids = ? AND upgrade_code = ?
+					AND install_script_content_id = ? AND uninstall_script_content_id = ?
+					AND post_install_script_content_id <=> ?
+					AND CAST(COALESCE(pre_install_query, '') AS BINARY) = ?
+					AND self_service = ? AND install_script_edited = ? AND uninstall_script_edited = ?
+				FOR UPDATE`, payload.InstallerID, prev.StorageID, prev.PackageIDList, prev.UpgradeCode,
+				prev.InstallScriptContentID, prev.UninstallScriptContentID, prev.PostInstallScriptContentID,
+				prev.PreInstallQuery, prev.SelfService, prev.InstallScriptEdited, prev.UninstallScriptEdited)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fleet.ConflictError{Message: "The software package changed while you were editing it. Refresh and try again."}
+			}
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "check software installer before update")
+			}
+		}
+
+		stmt := `UPDATE software_installers SET
 			install_script_content_id = ?,
 			pre_install_query = ?,
 			post_install_script_content_id = ?,
 			uninstall_script_content_id = ?,
 			self_service = ?,
-			upgrade_code = ?,
 			user_id = ?,
 			user_name = (SELECT name FROM users WHERE id = ?),
 			user_email = (SELECT email FROM users WHERE id = ?),
 			install_script_edited = ?,
-			uninstall_script_edited = ?%s
-			WHERE id = ?`, touchUploaded)
-
-		args := []interface{}{
-			payload.StorageID,
-			payload.Filename,
-			payload.Version,
-			strings.Join(payload.PackageIDs, ","),
+			uninstall_script_edited = ?`
+		args := []any{
 			installScriptID,
 			*payload.PreInstallQuery,
 			postInstallScriptID,
 			uninstallScriptID,
 			*payload.SelfService,
-			payload.UpgradeCode,
 			payload.UserID,
 			payload.UserID,
 			payload.UserID,
 			payload.InstallScriptEdited,
 			payload.UninstallScriptEdited,
-			payload.InstallerID,
 		}
+
+		// A script edit may have read the old file before another request replaced it.
+		if payload.InstallerFile != nil {
+			// The stored ETag describes the previous file at the URL.
+			stmt += `, storage_id = ?, filename = ?, version = ?, package_ids = ?, upgrade_code = ?,
+				uploaded_at = NOW(6), http_etag = NULL`
+			args = append(args, payload.StorageID, payload.Filename, payload.Version,
+				strings.Join(payload.PackageIDs, ","), payload.UpgradeCode)
+		}
+		stmt += " WHERE id = ?"
+		args = append(args, payload.InstallerID)
 
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "update software installer")
