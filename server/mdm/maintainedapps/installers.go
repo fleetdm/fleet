@@ -2,6 +2,7 @@ package maintained_apps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -38,6 +39,7 @@ func DownloadInstaller(ctx context.Context, installerURL string, client *http.Cl
 	// (downloads.tableau.com) 403s any User-Agent without a known HTTP library
 	// token. Leading with fleet/<version> and keeping the Go token satisfies both.
 	req.Header.Set("User-Agent", installerUserAgent())
+	PrepareInstallerRequest(req)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -64,8 +66,36 @@ func DownloadInstaller(ctx context.Context, installerURL string, client *http.Cl
 	if err != nil {
 		return nil, "", ctxerr.Wrapf(ctx, err, "reading installer %q contents", installerURL)
 	}
+	if err := CheckInstallerNotEmpty(tfr); err != nil {
+		_ = tfr.Close()
+		return nil, "", ctxerr.Wrapf(ctx, err, "downloading installer from URL %s", installerURL)
+	}
 
 	return tfr, FilenameFromResponse(resp), nil
+}
+
+// ErrEmptyInstaller is returned when a server answers an installer download with
+// a success status and no content.
+var ErrEmptyInstaller = errors.New("server returned an empty file")
+
+// PrepareInstallerRequest asks for the installer's bytes as published. Without
+// an explicit Accept-Encoding, Go's transport requests gzip, and CDNs cache that
+// variant separately: Postman's has served an empty 200 for it while the
+// uncompressed variant at the same URL was intact.
+func PrepareInstallerRequest(req *http.Request) {
+	req.Header.Set("Accept-Encoding", "identity")
+}
+
+// CheckInstallerNotEmpty returns ErrEmptyInstaller if the downloaded file has no content.
+func CheckInstallerNotEmpty(tfr *fleet.TempFileReader) error {
+	info, err := tfr.Stat()
+	if err != nil {
+		return fmt.Errorf("checking installer size: %w", err)
+	}
+	if info.Size() == 0 {
+		return ErrEmptyInstaller
+	}
+	return nil
 }
 
 func installerUserAgent() string {

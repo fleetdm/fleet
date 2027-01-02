@@ -3573,6 +3573,7 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
+	maintained_apps.PrepareInstallerRequest(req)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -3630,6 +3631,10 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 			)
 		}
 		return nil, nil, fmt.Errorf("reading installer %q contents: %w", downloadURL, err)
+	}
+	if err := maintained_apps.CheckInstallerNotEmpty(tfr); err != nil {
+		_ = tfr.Close()
+		return nil, nil, ctxerr.Wrapf(ctx, err, "downloading %q", downloadURL)
 	}
 
 	return resp, tfr, nil
