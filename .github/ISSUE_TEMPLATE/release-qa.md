@@ -306,6 +306,7 @@ Reference: https://fleetdm.com/pricing
 **Progress**
 - [ ] Manual enrollment
 - [ ] Autopilot enrollment
+- [ ] Zero-touch enrollment
 - [ ] MDM migration flow
 - [ ] OS settings
 - [ ] Disk encryption
@@ -352,6 +353,28 @@ Reference: https://fleetdm.com/pricing
 **Blank enrollment**
 
 8. Enroll an Autopilot host into the "Unassigned" fleet with nothing configured and verify the ESP completes.
+
+</td>
+</tr>
+
+<tr>
+<td>Zero-touch enrollment</td>
+<td>Verify Windows zero-touch enrollment without Entra or Autopilot. One Windows 11 host of any brand is enough, but it can't be registered in Autopilot.</td>
+<td>
+
+**First setup**
+
+1. Connect an IdP for end users. In a fleet, add setup experience software and a configuration profile, enable the hidden `_fleetadmin` user, and turn on disk encryption (BitLocker).
+2. Prepare the host with the provisioning package and `Unattend.xml` from the [zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot), then turn it on and connect it to the internet.
+3. Verify setup stops at **Authentication required**, and that no software or profiles are delivered before the end user signs in.
+4. Sign in with the IdP and verify the software installs, the end user chooses a password, and Windows opens the desktop.
+5. In Fleet, verify MDM is on, the profile is verified, the disk encryption key is escrowed, and the end user is shown on Host details.
+
+**Reset and software failure**
+
+6. Add a setup experience software item that fails to install and turn on "Cancel setup if software fails".
+7. From Host details > Actions, Reset the host. Verify it returns to **Authentication required** without being prepared again, and that no duplicate host is created.
+8. Sign in with the IdP and verify **Device setup failed** is shown with the name of the failed software, and the end user can't reach the desktop.
 
 </td>
 </tr>

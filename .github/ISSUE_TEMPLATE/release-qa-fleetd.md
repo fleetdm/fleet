@@ -45,6 +45,7 @@ tests are failing, a release cannot proceed.
 
 **Progress**
 - [ ] Enrollment & versions
+- [ ] Windows zero-touch
 - [ ] Fleet Desktop / My device page
 - [ ] Scripts
 - [ ] Software
@@ -64,6 +65,18 @@ tests are failing, a release cannot proceed.
 
 1. Hosts can enroll and report the correct version of `fleetd` (Orbit, osquery, Fleet Desktop) on macOS, Windows, and Linux.
 2. Refetching host vitals completes and returns updated information.
+
+</td>
+</tr>
+
+<tr>
+<td>Windows zero-touch</td>
+<td>Verify the new <code>fleetd</code> sets up a Windows 11 host with zero-touch. One host of any brand is enough, but it can't be registered in Autopilot. If the Fleet release's zero-touch test already passed with this <code>fleetd</code>, only do steps 2 and 3.</td>
+<td>
+
+1. With an IdP connected and the hidden `_fleetadmin` user enabled for the fleet, prepare the host with the [zero-touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot), using a `--zero-touch` package built from the release candidate. Sign in with the IdP and verify the host reaches the desktop and reports the new `fleetd` version.
+2. From Host details > Actions, Reset the host. Verify it returns to **Authentication required** without being prepared again.
+3. Wait until **Actions > Show managed account** shows the `_fleetadmin` password in Fleet. Then press Ctrl + Shift + X on the host and verify `_fleetadmin` can sign in with that password.
 
 </td>
 </tr>
