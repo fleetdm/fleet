@@ -159,13 +159,13 @@ const SoftwareOSTable = ({
 
   const softwareTableHeaders = useMemo(() => {
     if (!data) return [];
-    return generateTableConfig(teamId, router, {
+    return generateTableConfig(teamId, {
       includeName: true,
       includeVulnerabilities: true,
       includeIcon: true,
       disableVersionSort: platform === "all",
     });
-  }, [data, router, teamId, platform]);
+  }, [data, teamId, platform]);
 
   const handleRowSelect = (row: IRowProps) => {
     const path = getPathWithQueryParams(

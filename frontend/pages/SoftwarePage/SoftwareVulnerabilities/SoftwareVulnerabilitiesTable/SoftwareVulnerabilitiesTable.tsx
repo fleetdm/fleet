@@ -149,7 +149,6 @@ const SoftwareVulnerabilitiesTable = ({
     if (!data) return [];
     return generateTableConfig(
       isPremiumTier,
-      router,
       {
         includeName: true,
         includeVulnerabilities: true,
@@ -157,7 +156,7 @@ const SoftwareVulnerabilitiesTable = ({
       },
       teamId
     );
-  }, [data, isPremiumTier, router, teamId]);
+  }, [data, isPremiumTier, teamId]);
 
   const handleExploitedVulnFilterDropdownChange = (
     isFilterExploited: string

@@ -1,9 +1,13 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import createMockUser from "__mocks__/userMock";
 import { createMockVulnerabilitiesResponse } from "__mocks__/vulnerabilitiesMock";
-import { createCustomRenderer, createMockRouter } from "test/test-utils";
+import {
+  createCustomRenderer,
+  createMockRouter,
+  WithRouterContext,
+} from "test/test-utils";
 
 import SoftwareVulnerabilitiesTable from "./SoftwareVulnerabilitiesTable";
 
@@ -344,5 +348,47 @@ describe("Software Vulnerabilities table", () => {
         screen.getByText(/Available in Fleet Premium./i)
       ).toBeInTheDocument();
     });
+  });
+
+  it("lets the link handle clicks, so a Cmd/Ctrl-click does not navigate the current tab", async () => {
+    const router = createMockRouter({ push: jest.fn() });
+    const render = createCustomRenderer({
+      context: {
+        app: {
+          isGlobalAdmin: true,
+          currentUser: createMockUser(),
+        },
+      },
+    });
+
+    render(
+      <WithRouterContext router={router}>
+        <SoftwareVulnerabilitiesTable
+          router={router}
+          isSoftwareEnabled
+          data={createMockVulnerabilitiesResponse()}
+          query=""
+          perPage={20}
+          orderDirection="asc"
+          orderKey="hosts_count"
+          showExploitedVulnerabilitiesOnly={false}
+          currentPage={0}
+          teamId={1}
+          isLoading={false}
+        />
+      </WithRouterContext>
+    );
+    const link = screen.getByText("CVE-2018-16463");
+
+    [{ metaKey: true }, { ctrlKey: true }].forEach((modifier) => {
+      fireEvent.click(link, modifier);
+    });
+    expect(router.push).not.toHaveBeenCalled();
+
+    fireEvent.click(link);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith(
+      "/software/vulnerabilities/CVE-2018-16463?fleet_id=1"
+    );
   });
 });

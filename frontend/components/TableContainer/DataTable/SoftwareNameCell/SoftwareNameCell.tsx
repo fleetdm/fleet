@@ -341,7 +341,6 @@ const SoftwareNameCell = ({
   const onClickSoftware = (e: React.MouseEvent) => {
     // Allows for button to be clickable in a clickable row
     e.stopPropagation();
-    router.push(path);
   };
 
   return (

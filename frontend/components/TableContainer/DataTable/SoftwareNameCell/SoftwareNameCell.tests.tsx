@@ -2,7 +2,11 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
-import { createCustomRenderer, createMockRouter } from "test/test-utils";
+import {
+  createCustomRenderer,
+  createMockRouter,
+  WithRouterContext,
+} from "test/test-utils";
 import { internationalTimeOnlyFormat } from "utilities/helpers";
 
 import SoftwareNameCell from "./SoftwareNameCell";
@@ -443,5 +447,45 @@ describe("SoftwareNameCell icon rendering", () => {
         })
       ).toBeInTheDocument();
     });
+  });
+});
+
+describe("SoftwareNameCell link clicks", () => {
+  it("navigates in the current tab on a plain click", async () => {
+    const router = createMockRouter({ push: jest.fn() });
+    const render = createCustomRenderer({ withBackendMock: true });
+    render(
+      <WithRouterContext router={router}>
+        <SoftwareNameCell {...defaultProps} router={router} />
+      </WithRouterContext>
+    );
+    await userEvent.click(screen.getByText("Fleet Desktop"));
+    expect(router.push).toHaveBeenCalledWith("/software/1");
+  });
+
+  it("does not navigate the current tab on a Cmd/Ctrl-click", async () => {
+    const router = createMockRouter({ push: jest.fn() });
+    const render = createCustomRenderer({ withBackendMock: true });
+    render(
+      <WithRouterContext router={router}>
+        <SoftwareNameCell {...defaultProps} router={router} />
+      </WithRouterContext>
+    );
+    const link = screen.getByText("Fleet Desktop");
+    link.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+      })
+    );
+    link.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      })
+    );
+    expect(router.push).not.toHaveBeenCalled();
   });
 });
