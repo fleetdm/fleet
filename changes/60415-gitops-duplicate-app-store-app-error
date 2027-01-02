@@ -1,0 +1,1 @@
+- Improved the GitOps error when the same App Store app is listed more than once for a platform without versions.
