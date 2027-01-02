@@ -1,0 +1,1 @@
+- Windows zero-touch: the setup experience now also starts for a device that enrolls in Windows MDM more than 24 hours after the end user signed in with the IdP, and setup waits for the device's configuration profiles no matter how long ago the sign-in was.

@@ -339,12 +339,8 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, mdmOff: true},
 		{name: "another host owns the enrollment", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, otherOwner: true},
 		{name: "signed in moments ago", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, wantProfiles: true},
-		// fleetd fails setup at the time limit, on its own clock, so the profiles must still be listed then.
-		{
-			name: "past the profiles time limit", status: fleet.WindowsZeroTouchSettingUp,
-			signedInAgo: fleet.WindowsZeroTouchSetupTimeLimit + time.Minute, wantProfiles: true,
-		},
-		{name: "past the setup window", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: fleet.WindowsZeroTouchSetupWindow},
+		// No time limit: fleetd times setup on its own clock, which stops while the device is off.
+		{name: "signed in days ago", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: 72 * time.Hour, wantProfiles: true},
 		{name: "not enrolled in Windows MDM", status: fleet.WindowsZeroTouchSettingUp, signedInAgo: time.Minute, notInMDM: true},
 		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
 		{name: "completed", status: fleet.WindowsZeroTouchCompleted, signedInAgo: time.Minute},

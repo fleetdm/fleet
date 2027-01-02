@@ -540,6 +540,21 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 		return err
 	})
 	require.False(t, enqueue(signedInLongAgo))
+
+	// fleetd starts setup once the device is enrolled in Windows MDM, which can be long after the sign-in. The window then runs
+	// from the enrollment, and past the few minutes in which any Windows host counts as just enrolled.
+	windowsEnroll(t, ds, signedInLongAgo)
+	enrolledAgo := func(ago time.Duration) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET created_at = NOW() - INTERVAL ? SECOND WHERE host_uuid = ?`,
+				int(ago.Seconds()), signedInLongAgo.UUID)
+			return err
+		})
+	}
+	enrolledAgo(time.Hour)
+	require.True(t, enqueue(signedInLongAgo))
+	enrolledAgo(25 * time.Hour)
+	require.False(t, enqueue(signedInLongAgo))
 }
 
 func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {

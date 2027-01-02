@@ -419,6 +419,8 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
+	// waitingForMDMLogged is set once this run logged that setup waits for the device's MDM enrollment.
+	waitingForMDMLogged bool
 	// mdmAttemptPending is set while it isn't known what became of the enrollment that an interrupted attempt was making.
 	// mdmResolveDelay and mdmResolveNextAttempt pace trying again after a failure.
 	mdmAttemptPending     bool
@@ -889,8 +891,9 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
+	enrollmentID, enrollmentChecked := "", false
 	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
-		r.bindMDMEnrollment(cfg, received, now)
+		enrollmentID, enrollmentChecked = r.bindMDMEnrollment(cfg, received, now)
 	}
 
 	// The sign-in page's wait for the update check counts from Fleet's first answer, also during Windows setup.
@@ -912,7 +915,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
-		return false, r.setup(now)
+		return false, r.setup(now, enrollmentID, enrollmentChecked)
 	case PhaseSetupFailed:
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
@@ -1220,7 +1223,20 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	return r.keepBroker()
 }
 
-func (r *Runner) setup(now time.Time) error {
+func (r *Runner) setup(now time.Time, enrollmentID string, enrollmentChecked bool) error {
+	// Fleet installs setup software and enforces settings over MDM, so nothing starts, and the password step doesn't open, on a
+	// device Fleet can't manage yet. A setup that already started goes on, saved or not.
+	if !r.state.SetupStarted && r.setupInit == nil && !r.mdmEnrollmentReady(enrollmentID, enrollmentChecked) {
+		if !r.waitingForMDMLogged {
+			log.Info().Msg("windows zero-touch: end user signed in, setup waits for the device's mdm enrollment")
+			r.waitingForMDMLogged = true
+		}
+		return r.showSetup()
+	}
+	if r.waitingForMDMLogged {
+		log.Info().Msg("windows zero-touch: the device is enrolled in mdm, starting setup")
+		r.waitingForMDMLogged = false
+	}
 	if r.disableSetupExperience {
 		// Also after a stop between the two saves: there's nothing to wait for in Fleet.
 		if !r.state.SetupStarted {
@@ -1302,6 +1318,27 @@ func (r *Runner) setup(now time.Time) error {
 	default:
 		return r.setPhase(PhaseReady)
 	}
+}
+
+// mdmEnrollmentReady reports whether Fleet can manage the device over MDM. This step must have found the device's enrollment,
+// which it doesn't look for while the setup account's attempt runs or while one that was cut off may have left a dead
+// enrollment, and Fleet must have taken the report of its move to SYSTEM, which it refuses from a host with no enrollment in Fleet.
+// enrollmentID and checked are what bindMDMEnrollment returned in this step: an enrollment an earlier step saw may be gone.
+func (r *Runner) mdmEnrollmentReady(enrollmentID string, checked bool) bool {
+	if !checked {
+		return false
+	}
+	if enrollmentID != "" {
+		return enrollmentID == r.state.BoundEnrollmentID
+	}
+	// One that fleetd doesn't move, an Entra ID enrollment, has nothing to report. The setup account's is one it moves: it showed
+	// up after this step looked.
+	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment")
+		return false
+	}
+	return enrolled && !asSetupAccount
 }
 
 // showSetup keeps the setup tile, the progress page and the broker.
@@ -1423,6 +1460,7 @@ func (r *Runner) signInAgain() error {
 	log.Info().Str("from", string(r.state.Phase)).Msg("windows zero-touch: Fleet holds this host again, back to the IdP sign-in")
 	r.state = st
 	r.setupInit, r.setupClock, r.lastStatusCheck, r.waitingForFleetLogged = nil, time.Time{}, time.Time{}, false
+	r.waitingForMDMLogged = false
 	r.failedReportDelay, r.failedReportNextAttempt = 0, time.Time{}
 	return nil
 }
@@ -1940,38 +1978,39 @@ func (r *Runner) keepBroker() error {
 
 // bindMDMEnrollment moves the Windows MDM enrollment to SYSTEM and tells Fleet, once per enrollment. Only on a host that
 // Fleet sets up with zero-touch: Fleet refuses SYSTEM from any other host, and would keep sending user-scoped profiles to an
-// enrollment that can't apply them. Errors are logged and retried.
-func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) {
+// enrollment that can't apply them. Errors are logged and retried. It returns the enrollment it found, "" for none that fleetd
+// moves, and whether it looked.
+func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) (enrollmentID string, checked bool) {
 	if cfg == nil && (received || !r.state.FleetHeld) {
-		return
+		return "", false
 	}
 	// The enrollment moves once the attempt that made it ended, and not while it's unknown what an interrupted attempt left.
 	if r.mdmEnrollment != nil || r.mdmAttemptPending {
-		return
+		return "", false
 	}
 	id, err := r.sys.BindMDMEnrollmentToSystem()
 	if err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
-		return
+		return "", false
 	}
 	r.enrollmentChecked = true
 	if id != "" {
 		r.seenEnrollmentID = id
 	}
 	if id == "" || id == r.state.BoundEnrollmentID {
-		return
+		return id, true
 	}
 	if id != r.reportingEnrollmentID {
 		r.reportingEnrollmentID, r.reportDelay, r.reportNextAttempt = id, 0, time.Time{}
 	}
 	if now.Before(r.reportNextAttempt) {
-		return
+		return id, true
 	}
 	if err := r.client.ReportWindowsMDMEnrollmentAccount(fleet.WindowsSystemAccountSID); err != nil {
 		r.reportDelay = min(max(2*r.reportDelay, reportRetryMinDelay), reportRetryMaxDelay)
 		r.reportNextAttempt = now.Add(r.reportDelay)
 		log.Error().Err(err).Dur("retry_in", r.reportDelay).Msg("windows zero-touch: report mdm enrollment moved to system")
-		return
+		return id, true
 	}
 	log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system")
 	r.reportDelay, r.reportNextAttempt = 0, time.Time{}
@@ -1979,6 +2018,7 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+	return id, true
 }
 
 // reportSetupFailed tells Fleet that setup failed, once, so that Fleet cancels the steps still pending and IT sees it. Errors are

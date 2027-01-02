@@ -273,8 +273,7 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
-	if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp || zt.HoldEndedAt == nil ||
-		svc.clock.Now().Sub(*zt.HoldEndedAt) >= fleet.WindowsZeroTouchSetupWindow {
+	if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp {
 		return nil, nil
 	}
 	// Without Windows MDM, nothing delivers the profiles.
