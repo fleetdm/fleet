@@ -50,16 +50,25 @@ const validate = (formData: IChangeManagementFormData) => {
   return errs;
 };
 
-const ChangeManagement = () => {
+interface IChangeManagementProps {
+  appConfig: IConfig;
+}
+
+const ChangeManagement = ({ appConfig }: IChangeManagementProps) => {
   const { setConfig } = useContext(AppContext);
 
-  const [formData, setFormData] = useState<IChangeManagementFormData>({
-    // dummy values, will be populated with fresh config API response
-    gitOpsModeEnabled: false,
-    repoURL: "",
-    exceptLabels: false,
-    exceptSoftware: false,
-    exceptSecrets: true,
+  const [formData, setFormData] = useState<IChangeManagementFormData>(() => {
+    // Start from the config the page already loaded so remounting this card
+    // (e.g. when switching tabs) doesn't flash the dummy defaults while the
+    // fresh config response is in flight.
+    const { gitops } = appConfig;
+    return {
+      gitOpsModeEnabled: gitops?.gitops_mode_enabled ?? false,
+      repoURL: gitops?.repository_url ?? "",
+      exceptLabels: gitops?.exceptions?.labels ?? false,
+      exceptSoftware: gitops?.exceptions?.software ?? false,
+      exceptSecrets: gitops?.exceptions?.secrets ?? true,
+    };
   });
   const [formErrors, setFormErrors] = useState<IChangeManagementFormErrors>({});
   const [isUpdating, setIsUpdating] = useState(false);

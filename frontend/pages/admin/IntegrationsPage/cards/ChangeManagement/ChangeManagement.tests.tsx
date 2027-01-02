@@ -1,8 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render as rtlRender, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
+import { QueryClient, QueryClientProvider } from "react-query";
 
 import createMockConfig from "__mocks__/configMock";
+import { AppContext } from "context/app";
 import { IConfig } from "interfaces/config";
 import mockServer from "test/mock-server";
 import { createCustomRenderer, baseUrl } from "test/test-utils";
@@ -45,11 +47,64 @@ describe("ChangeManagement", () => {
     },
   });
 
+  const appConfig = createMockConfig();
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   describe("GitOps mode checkbox", () => {
+    it("keeps the saved values when the card remounts before the refetch lands", async () => {
+      // Regression: switching tabs remounts this card while the ["integrations"]
+      // query is still cached. The form used to flash the dummy defaults until
+      // the fresh response arrived.
+      const savedConfig = createMockConfig({
+        gitops: {
+          gitops_mode_enabled: true,
+          repository_url: "https://github.com/org/repo",
+          exceptions: { labels: true, software: false, secrets: false },
+        },
+      });
+      mockServer.use(createGetConfigHandler(savedConfig));
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const wrapper = ({ children }: { children?: React.ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <AppContext.Provider
+            value={{ isPremiumTier: true, setConfig: jest.fn() } as never}
+          >
+            {children}
+          </AppContext.Provider>
+        </QueryClientProvider>
+      );
+
+      // First mount: the query resolves and populates the cache.
+      const first = rtlRender(<ChangeManagement appConfig={savedConfig} />, {
+        wrapper,
+      });
+      await screen.findByRole("checkbox", { name: "gitOpsModeEnabled" });
+      first.unmount();
+
+      // Second mount (the tab switch): the refetch is in flight, but the form
+      // must show the values from the previous response right away.
+      rtlRender(<ChangeManagement appConfig={savedConfig} />, { wrapper });
+
+      expect(
+        screen.getByRole("checkbox", { name: "gitOpsModeEnabled" })
+      ).toHaveAttribute("aria-checked", "true");
+      expect(
+        screen.getByRole("checkbox", { name: "exceptLabels" })
+      ).toHaveAttribute("aria-checked", "true");
+      expect(
+        screen.getByRole("checkbox", { name: "exceptSecrets" })
+      ).not.toHaveAttribute("aria-checked", "true");
+      expect(
+        screen.getByDisplayValue("https://github.com/org/repo")
+      ).toBeInTheDocument();
+    });
+
     it("is checked when API returns gitops_mode_enabled: true", async () => {
       mockServer.use(
         createGetConfigHandler({
@@ -61,7 +116,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(
@@ -81,7 +136,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(
@@ -103,7 +158,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       expect(
         await screen.findByDisplayValue("https://github.com/org/repo")
@@ -121,7 +176,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(screen.getByLabelText(/git repository url/i)).toBeDisabled();
@@ -139,7 +194,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(screen.getByLabelText(/git repository url/i)).not.toBeDisabled();
@@ -159,7 +214,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      const { user } = render(<ChangeManagement />);
+      const { user } = render(<ChangeManagement appConfig={appConfig} />);
 
       const saveButton = await screen.findByRole("button", { name: /save/i });
       await user.click(saveButton);
@@ -186,7 +241,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(
@@ -212,7 +267,7 @@ describe("ChangeManagement", () => {
         })
       );
 
-      render(<ChangeManagement />);
+      render(<ChangeManagement appConfig={appConfig} />);
 
       await waitFor(() => {
         expect(
@@ -242,7 +297,7 @@ describe("ChangeManagement", () => {
         createPatchConfigHandler(patchSpy)
       );
 
-      const { user } = render(<ChangeManagement />);
+      const { user } = render(<ChangeManagement appConfig={appConfig} />);
 
       // Wait for form to load with API data
       await screen.findByRole("checkbox", { name: "exceptLabels" });
@@ -284,7 +339,7 @@ describe("ChangeManagement", () => {
         createPatchConfigHandler(patchSpy)
       );
 
-      const { user } = render(<ChangeManagement />);
+      const { user } = render(<ChangeManagement appConfig={appConfig} />);
 
       const urlInput = await screen.findByDisplayValue(
         "https://github.com/org/repo"
