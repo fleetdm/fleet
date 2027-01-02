@@ -1,0 +1,9 @@
+- name: Collect Windows Security Center status
+  automations_enabled: false
+  description: Collects the security products registered with Windows Security Center (antivirus, firewall, antispyware) and their state. Sent to Vanta as antivirus evidence for Windows hosts.
+  discard_data: false
+  interval: 3600
+  logging: snapshot
+  observer_can_run: true
+  platform: windows
+  query: SELECT type, name, state, signatures_up_to_date FROM windows_security_products;
