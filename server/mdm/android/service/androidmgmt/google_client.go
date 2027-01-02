@@ -36,6 +36,7 @@ var _ Client = &GoogleClient{}
 func NewGoogleClient(ctx context.Context, logger *slog.Logger, getenv dev_mode.GetEnv) Client {
 	androidServiceCredentials := getenv("FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS")
 	if androidServiceCredentials == "" {
+		logger.ErrorContext(ctx, "FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS is empty, so the android management Google client was not created")
 		return nil
 	}
 

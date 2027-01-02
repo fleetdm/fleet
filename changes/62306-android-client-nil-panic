@@ -1,0 +1,1 @@
+- Fixed `fleet serve` panicking at startup when the Android Management API client can't be created. The server now exits with an error that names the setting to check.

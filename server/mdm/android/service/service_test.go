@@ -1,9 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/androidmanagement/v1"
@@ -91,4 +95,27 @@ func TestRedactOperationSensitiveFields(t *testing.T) {
 		redactOperationSensitiveFields(op)
 		assert.NotContains(t, string(op.Metadata), "secret")
 	})
+}
+
+func TestNewServiceWithoutAMAPIClient(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		credentials string
+		wantLog     string
+	}{
+		{name: "empty credentials", credentials: "", wantLog: "FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS is empty"},
+		{name: "credentials not JSON", credentials: "not json", wantLog: "unmarshaling android service credentials"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dev_mode.SetOverride("FLEET_DEV_ANDROID_GOOGLE_CLIENT", "1", t)
+			dev_mode.SetOverride("FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS", tc.credentials, t)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+			svc, err := NewService(t.Context(), logger, nil, "", nil, nil, config.AndroidAgentConfig{}, nil)
+			require.ErrorContains(t, err, "create Android Management API Google client: check FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS")
+			assert.Nil(t, svc)
+			assert.Contains(t, logs.String(), tc.wantLog)
+		})
+	}
 }

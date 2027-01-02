@@ -77,6 +77,12 @@ func NewService(
 	opts ...ServiceOption,
 ) (android.Service, error) {
 	client := NewAMAPIClient(ctx, logger, licenseKey)
+	if client == nil {
+		if useGoogleAMAPIClient(dev_mode.Env) {
+			return nil, ctxerr.New(ctx, "create Android Management API Google client: check FLEET_DEV_ANDROID_GOOGLE_SERVICE_CREDENTIALS (see the error logged above)")
+		}
+		return nil, ctxerr.New(ctx, "create Android Management API proxy client: check FLEET_DEV_ANDROID_PROXY_ENDPOINT (see the error logged above)")
+	}
 	opts = append([]ServiceOption{WithKeyValueStore(keyValueStore)}, opts...)
 	return NewServiceWithClient(logger, ds, client, fleetDS, newActivity, androidAgentConfig, opts...)
 }
@@ -151,12 +157,18 @@ func NewServiceWithClient(
 func NewAMAPIClient(ctx context.Context, logger *slog.Logger, licenseKey string) androidmgmt.Client {
 	var client androidmgmt.Client
 	getEnv := dev_mode.Env
-	if getEnv("FLEET_DEV_ANDROID_GOOGLE_CLIENT") == "1" || strings.ToUpper(getEnv("FLEET_DEV_ANDROID_GOOGLE_CLIENT")) == "ON" {
+	if useGoogleAMAPIClient(getEnv) {
 		client = androidmgmt.NewGoogleClient(ctx, logger, getEnv)
 	} else {
 		client = androidmgmt.NewProxyClient(ctx, logger, licenseKey, getEnv)
 	}
 	return androidmgmt.NewRetryClient(client, logger)
+}
+
+// useGoogleAMAPIClient reports whether FLEET_DEV_ANDROID_GOOGLE_CLIENT selects the Google client over the proxy.
+func useGoogleAMAPIClient(getEnv dev_mode.GetEnv) bool {
+	v := getEnv("FLEET_DEV_ANDROID_GOOGLE_CLIENT")
+	return v == "1" || strings.ToUpper(v) == "ON"
 }
 
 func newErrResponse(err error) android.DefaultResponse {
