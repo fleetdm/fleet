@@ -952,7 +952,7 @@ New engineers are added to the on-call rotation by their manager after they have
 **First-line response**
 - Community pull requests
 
-All PRs from the community are routed through the on-call engineer. Follow the process to [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
+PRs from the community are assigned to Engineering Managers automatically. The on-call engineer only assigns the PRs listed as unassigned in the Monday post in `#help-engineering`. Follow the process to [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 > There is a small script to help show community PRs and issues in [oncall/oncall.sh](https://github.com/fleetdm/fleet/blob/main/tools/oncall/oncall.sh).
 
@@ -1325,7 +1325,7 @@ Thus, to ensure consistency, completeness, and secure development practices, no 
 
 The goal is to not go more than one business day without responding to the contributor and routing the PR to the right team. This applies to PRs from Fleeties, open source contributors, members of the Customer Success team, etc.
 
-1. **On-call triage**: All community PRs are first reviewed by the on-call engineer, who assigns the PR to the owning product group's Engineering Manager (EM). Fleeties who already know the owning team can assign the EM directly.
+1. **Assignment**: Every hour, a [workflow](https://github.com/fleetdm/fleet/blob/main/.github/workflows/assign-community-prs.yml) assigns new community PRs to the owning product group's Engineering Manager (EM). It uses the product group label on the linked issue, then the changed files. If it picks the wrong EM, that EM reassigns the PR. PRs it can't match stay unassigned and are listed first in the Monday post in `#help-engineering`. Fleeties who already know the owning team can assign the EM directly.
 
 2. **Classification** (EM): The Engineering Manager (EM) of the owning product group determines what type of change this is: bug fix, reliability improvement, product change, or something else. If it's a product change, the EM assigns the PR to the Product Designer (PD). Otherwise, the EM keeps it.
 
