@@ -116,6 +116,7 @@ go run cmd/maintained-apps/main.go --slug="<token>/<platform>" --debug
 | Squirrel / per-user only | `exe` | as the signed-in user, via a scheduled task | as the owning user | `signal_*.ps1` |
 | MSIX | `msix` | provision + register per user | remove provisioned + registered | `slack_*.ps1` ([windows-scripts.md](references/windows-scripts.md#msix)) |
 | Zip wrapping an installer | `zip` (+ `nested_installer_type`) | extract, then the inner framework's switches | inner framework | `agent-ransack_install.ps1` |
+| Portable zip, no installer (CLI tools) | `zip` + `nested_installer_type: portable` | extract to `Program Files`, add to the system PATH, write the ARP key | remove the folder, PATH entry, and key | `1password-cli_*.ps1` ([windows-scripts.md](references/windows-scripts.md#portable-apps-and-cli-tools)) |
 
 Script paths are under `ee/maintained-apps/inputs/winget/scripts/`. Any custom script that runs an installer treats `0`, `3010`, and `1641` as success, and must never drop `/norestart`-style switches: Fleet installs must not reboot the host.
 
@@ -196,7 +197,7 @@ A green run means the installer downloaded, installed, registered under the exis
 | `token` (homebrew) | The cask token to fetch. Can differ from the slug token. |
 | `unique_identifier` | Windows registry DisplayName / macOS CFBundleIdentifier. Changing it on a Windows app changes its software title key: GitOps deletes and re-adds the installer for existing fleets. |
 | `installer_format` (homebrew) | What the download actually is: `dmg`, `pkg`, or `zip`. |
-| `install_script_path` / `uninstall_script_path` | Repo-relative custom script, embedded verbatim. Custom winget uninstall scripts get `$PACKAGE_ID` substituted, nothing else. |
+| `install_script_path` / `uninstall_script_path` | Repo-relative custom script, embedded verbatim. Custom winget uninstall scripts get `$PACKAGE_ID` substituted, and winget install scripts get `$PACKAGE_VERSION` (the version the patched query compares, single-quoted), nothing else. |
 | `pre_uninstall_scripts` / `post_uninstall_scripts` (homebrew) | Lines wrapped around the generated uninstall. Not allowed with `uninstall_script_path`. |
 | `parenthesized_build_version` (homebrew) | `true` when `CFBundleShortVersionString` has a build in parentheses and `CFBundleVersion` doesn't match the cask version. The patched query then compares `regex_match(bundle_short_version, '^[^ (]*', 0)`, the release before the parentheses. |
 | `cask_path` (homebrew) | Internal: points at `custom-tap/`. Not a way to add FMAs (ground rule 4). |
@@ -208,7 +209,7 @@ A green run means the installer downloaded, installed, registered under the exis
 | `use_display_version_when_listed` (winget) | Same, but keeps `PackageVersion` when the manifest has no DisplayVersion (winget lists one only when it differs). For vendors whose registry version only sometimes differs (MySQL Workbench `26.10.0.1` registers `26.10.1`). |
 | `installer_scope` (winget) | Must match a `Scope` in the manifest (an installer with no scope accepts the input's). It selects the manifest entry; it doesn't make the installer honor that scope. Always set it. |
 | `installer_locale` (winget) | Only match installers with this `InstallerLocale` (unset matches any, so a manifest whose only installer is `ko-KR` gets picked silently). A root-level locale isn't read. |
-| `nested_installer_type` (winget) | Pick among zip installers that differ only by what's inside (Paint.NET: `wix`). |
+| `nested_installer_type` (winget) | Pick among zip installers that differ only by what's inside (Paint.NET: `wix`). `portable` is a zip with no installer; with no `Scope` in the manifest it matches either `installer_scope`. |
 | `uninstall_type` (winget) | `msi`, with machine scope, gives a non-MSI `installer_type` the generated MSI uninstall (by upgrade code when the manifest has one). |
 | `ignore_upgrade_code` (winget) | For vendors that mint a new UpgradeCode every build (QGIS). The title then links by `unique_identifier`, which must be distinct. |
 | `ignore_hash` (winget) | SHA becomes `no_check`, for rolling URLs. It doesn't fix version drift ([validator-failures.md](references/validator-failures.md#rolling-latest-urls)). |
