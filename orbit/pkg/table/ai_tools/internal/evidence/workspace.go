@@ -15,7 +15,9 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 	var out []Workspace
 	seen := map[string]struct{}{}
 
-	emit := func(d fsutil.WalkedDir) {
+	// label names the tool a known tool home belongs to; empty for a project
+	// directory, which is named after itself.
+	emit := func(d fsutil.WalkedDir, label string) {
 		root := filepath.Clean(d.Path)
 		if _, dup := seen[root]; root == "" || dup {
 			return
@@ -32,8 +34,10 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 		}
 		name := filepath.Base(root)
 		// Map known tool-home basenames to stable agent labels (avoid ".grok" rows).
-		if label, ok := toolHomeLabel(name); ok {
+		if label != "" {
 			name = label
+		} else if l, ok := toolHomeLabel(name); ok {
+			name = l
 		}
 		out = append(out, Workspace{
 			UID:      h.UID,
@@ -51,14 +55,14 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 	for _, k := range knownToolHomes {
 		p := filepath.Join(h.Dir, filepath.FromSlash(k.dir))
 		if d, ok := fsutil.ListDir(p); ok {
-			emit(d)
+			emit(d, k.name)
 		}
 	}
 
 	for _, d := range dirs {
 		// Only evaluate dirs that look promising to keep cost down.
 		if d.Project && hasQuickHint(d) {
-			emit(d)
+			emit(d, "")
 		}
 	}
 	return out

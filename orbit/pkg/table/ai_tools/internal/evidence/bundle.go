@@ -219,6 +219,11 @@ func AgentCandidates(h homes.Home, snap *proc.Snapshot, b *Bundle) []AgentCandid
 				if !p.MatchesBin(bin) {
 					continue
 				}
+				// A name this short ("pi", "cn") also names unrelated programs, so
+				// the process must run from the candidate's directory or binary.
+				if len(bin) < 3 && !runsFrom(p, a.c.Path) && !runsFrom(p, a.c.BinaryPath) {
+					continue
+				}
 				// Prefer binary path alignment when we have one.
 				if a.c.BinaryPath != "" {
 					baseWant := strings.ToLower(filepath.Base(a.c.BinaryPath))
@@ -278,4 +283,29 @@ func underHome(path, home string) bool {
 	}
 	sep := string(filepath.Separator)
 	return strings.HasPrefix(path, home+sep)
+}
+
+// runsFrom reports whether the process's executable or command line names
+// path, or something under it. A longer name that only starts with path
+// ("agent-old" for "agent") is another path.
+func runsFrom(p proc.Process, path string) bool {
+	if path == "" {
+		return false
+	}
+	path = strings.ToLower(path)
+	for _, s := range []string{strings.ToLower(p.ExePath()), strings.ToLower(p.Cmdline)} {
+		for from := 0; ; {
+			i := strings.Index(s[from:], path)
+			if i < 0 {
+				break
+			}
+			rest := s[from+i+len(path):]
+			if rest == "" || strings.ContainsRune(`/\ "'`, rune(rest[0])) ||
+				strings.HasPrefix(rest, ".exe") || strings.HasPrefix(rest, ".cmd") || strings.HasPrefix(rest, ".bat") {
+				return true
+			}
+			from += i + 1
+		}
+	}
+	return false
 }
