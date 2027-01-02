@@ -27,7 +27,9 @@ Configure your EDR to trust binaries signed by Fleet's publisher, or exclude Fle
 
 Most enterprise EDRs support this option through exclusions, exceptions, or trusted application settings.
 
-**Publisher**: Add `Fleet Device Management Inc` as an exclusion rule.
+**Publisher**: Add these publishers as exclusion rules:
+- `Fleet Device Management Inc`
+- `OSQUERY A Series of LF Projects, LLC` (signs `osqueryd`)
 
 **Binary paths**: Use a recursive path exclusion for:
 - macOS/Linux: `/opt/orbit/`
@@ -112,6 +114,12 @@ Parent image filename: .*\\Program\s+Files\\Orbit\\bin\\orbit\\.*orbit\.exe
 While this check is blocked, the host's details may stop updating in Fleet, a refetch may stay pending, and your EDR may log a new detection every few seconds as Fleet asks again. In one deployment, disk encryption key escrow and configuration profiles also didn't complete until the exclusion was in place.
 
 If your fleet runs scripts, add the script exclusion above as well. The two exclusions match different command lines, so one doesn't cover the other.
+
+### osquery keychain copies (macOS)
+
+osquery 5.23.0 and later copies keychain files from `/Library/Keychains` and `~/Library/Keychains` to a temporary `osquery-kc-*` folder to read them for the `certificates` table. Some EDRs flag this as credential collection.
+
+The flagged process is `osqueryd`, so the [osquery publisher exclusion](#option-1-allowlist-by-publisher-or-binary-path) may resolve it. If alerts continue, ask your EDR vendor for a behavioral exclusion scoped to `osqueryd` and the `osquery-kc-*` folder.
 
 ## Contact Fleet and your EDR vendor
 
