@@ -301,6 +301,11 @@ func resolveSystemBinary(p string) string {
 // same home (fsutil.LinkTargetWithin), so the scanner never opens anything
 // through a user-controlled link.
 func resolveInstall(home, p, versionsDir string) (path, version string) {
+	// A version manager's shim (mise, asdf, Scoop) links to the manager's own
+	// dispatcher, which is not the agent's install.
+	if filepath.Base(filepath.Dir(p)) == "shims" {
+		return p, ""
+	}
 	target := resolveSystemBinary(p)
 	if target == p && home != "" {
 		if t, ok := fsutil.LinkTargetWithin(home, p); ok {
@@ -322,6 +327,14 @@ func resolveInstall(home, p, versionsDir string) (path, version string) {
 }
 
 func agentBinDirs(home string, _ paths.Roots) []string {
+	return agentBinDirsFor(runtime.GOOS, home)
+}
+
+// agentBinDirsFor lists where an agent binary or its package-manager shim can
+// sit: the per-user tool dirs every platform shares, then each platform's
+// package managers and system dirs. pnpm put its shims in PNPM_HOME itself
+// before moving them to PNPM_HOME/bin, so both are listed.
+func agentBinDirsFor(goos, home string) []string {
 	dirs := []string{
 		filepath.Join(home, ".local", "bin"),
 		filepath.Join(home, "bin"),
@@ -331,11 +344,40 @@ func agentBinDirs(home string, _ paths.Roots) []string {
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".npm-global", "bin"),
 		filepath.Join(home, "go", "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".asdf", "shims"),
+		filepath.Join(home, ".local", "share", "mise", "shims"),
 	}
-	if runtime.GOOS == "windows" {
-		dirs = append(dirs, filepath.Join(home, "AppData", "Roaming", "npm"))
-	} else {
-		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin")
+	switch goos {
+	case "windows":
+		local := filepath.Join(home, "AppData", "Local")
+		dirs = append(dirs,
+			filepath.Join(home, "AppData", "Roaming", "npm"),
+			filepath.Join(home, "scoop", "shims"),
+			filepath.Join(local, "Microsoft", "WinGet", "Links"),
+			filepath.Join(local, "Volta", "bin"),
+			filepath.Join(local, "pnpm"),
+			filepath.Join(local, "pnpm", "bin"),
+			filepath.Join(local, "mise", "shims"),
+		)
+		// The Node installer puts npm's shims beside node.exe. Only
+		// admin-writable machine dirs belong here: any user can create
+		// C:\ProgramData\chocolatey before Chocolatey is installed, and a
+		// binary planted there would be reported for every account.
+		if d := paths.MachineNodeDir(); d != "" {
+			dirs = append(dirs, d)
+		}
+	case "darwin":
+		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
+			filepath.Join(home, "Library", "pnpm"),
+			filepath.Join(home, "Library", "pnpm", "bin"))
+	default:
+		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
+			// Not /home/linuxbrew/.linuxbrew/bin: Homebrew on Linux gives that
+			// tree to the user who installed it, so it is no system dir.
+			"/snap/bin",
+			filepath.Join(home, ".local", "share", "pnpm"),
+			filepath.Join(home, ".local", "share", "pnpm", "bin"))
 	}
 	return dirs
 }
