@@ -1,0 +1,1 @@
+- Fixed false-positive Babel JavaScript compiler vulnerabilities, such as CVE-2026-49356, being reported for the Python Babel package. It now matches its own CPE (pocoo:babel).

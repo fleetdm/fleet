@@ -1383,6 +1383,26 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:google:brotli:1.0.9:*:*:*:*:python:*:*",
 		},
 		{
+			// The Python "babel" package is the Pallets i18n library, which NVD files under
+			// pocoo:babel. Without a translation it matched babel:babel, the JavaScript compiler,
+			// and inherited its CVEs (CVE-2026-49356).
+			software: fleet.Software{
+				Name:             "babel",
+				Source:           "python_packages",
+				Version:          "2.16.0",
+				Vendor:           "",
+				BundleIdentifier: "",
+			}, cpe: "cpe:2.3:a:pocoo:babel:2.16.0:*:*:*:*:python:*:*",
+		},
+		{
+			// On Ubuntu, Debian and RHEL, Fleet ingests Python packages with a "python3-" prefix.
+			software: fleet.Software{
+				Name:    "python3-babel",
+				Source:  "python_packages",
+				Version: "2.16.0",
+			}, cpe: "cpe:2.3:a:pocoo:babel:2.16.0:*:*:*:*:python:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "brotli",
 				Source:  "homebrew_packages",
