@@ -1,0 +1,1 @@
+- Fixed false positive vulnerabilities for CVEs whose NVD record uses a date instead of a version as its version bound (CVE-2022-0354 on Lenovo System Update, CVE-2023-4039 on GCC, and CVE-2025-25468 / CVE-2025-25469 on FFmpeg), which previously matched every installed version.

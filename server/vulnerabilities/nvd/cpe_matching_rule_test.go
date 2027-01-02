@@ -385,4 +385,23 @@ func TestGetKnownNVDBugRules(t *testing.T) {
 	cpeMetaLinux, err := wfn.Parse("cpe:2.3:a:libtiff:libtiff:4.0.0:*:*:*:*:linux:*:*")
 	require.NoError(t, err)
 	require.True(t, rule.CPEMatches(cpeMetaLinux))
+
+	// Date-as-version-bound false positives: each of these CVEs uses a calendar date as
+	// its NVD version bound, so Fleet can't compare it against a product version and every
+	// installed version matches. They are ignored entirely. See #60724.
+	for _, tc := range []struct {
+		cve string
+		cpe string
+	}{
+		{"CVE-2022-0354", "cpe:2.3:a:lenovo:system_update:5.08.04.85:*:*:*:*:*:*:*"},
+		{"CVE-2023-4039", "cpe:2.3:a:gnu:gcc:13.2.0:*:*:*:*:*:arm64:*"},
+		{"CVE-2025-25468", "cpe:2.3:a:ffmpeg:ffmpeg:7.1:*:*:*:*:*:*:*"},
+		{"CVE-2025-25469", "cpe:2.3:a:ffmpeg:ffmpeg:7.1:*:*:*:*:*:*:*"},
+	} {
+		rule, ok = cpeMatchingRules.FindMatch(tc.cve)
+		require.True(t, ok, "%s should have a known-NVD-bug rule", tc.cve)
+		cpeMeta, err := wfn.Parse(tc.cpe)
+		require.NoError(t, err)
+		require.False(t, rule.CPEMatches(cpeMeta), "%s should be ignored (date version bound)", tc.cve)
+	}
 }
