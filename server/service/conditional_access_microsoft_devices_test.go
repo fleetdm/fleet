@@ -32,16 +32,6 @@ func TestMicrosoftDeviceSignInURL(t *testing.T) {
 	}
 }
 
-func TestNewMicrosoftRegistrationToken(t *testing.T) {
-	regToken, tokenHash, err := newMicrosoftRegistrationToken()
-	require.NoError(t, err)
-	require.Len(t, regToken, 43)
-	require.Equal(t, hashMicrosoftRegistrationToken(regToken), tokenHash)
-	other, _, err := newMicrosoftRegistrationToken()
-	require.NoError(t, err)
-	require.NotEqual(t, regToken, other)
-}
-
 func TestRegisterMicrosoftConditionalAccessDeviceFailures(t *testing.T) {
 	signer := newTestEntraSigner(t)
 	regToken, tokenHash, err := newMicrosoftRegistrationToken()

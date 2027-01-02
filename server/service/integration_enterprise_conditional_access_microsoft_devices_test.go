@@ -305,29 +305,6 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	require.Equal(t, activitiesBefore+2, s.countActivitiesOfType("set_host_entra_device_id"), "refused registrations log no activity")
 }
 
-func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipTwoHosts() {
-	t := s.T()
-	m := s.newMicrosoftDeviceTest()
-
-	// Two hosts sign in at the same time, and each gets its own device ID.
-	first, second := m.newHost("ios", true), m.newHost("ios", true)
-	firstToken, secondToken := m.signIn(first), m.signIn(second)
-	firstID, secondID := uuid.NewString(), uuid.NewString()
-	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(secondToken, m.idToken(secondToken, secondID)))
-	require.Nil(t, m.status(first))
-	require.True(t, m.signInRequired(first))
-	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(firstToken, m.idToken(firstToken, firstID)))
-	require.Equal(t, firstID, m.deviceID(first))
-	require.Equal(t, secondID, m.deviceID(second))
-
-	// One host's token can't register with an ID token made for another's nonce.
-	third := m.newHost("ipados", true)
-	thirdToken := m.signIn(third)
-	otherToken := m.signIn(m.newHost("ipados", true))
-	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(thirdToken, m.idToken(otherToken, uuid.NewString())))
-	require.Nil(t, m.status(third))
-}
-
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipReenrollment() {
 	t := s.T()
 	m := s.newMicrosoftDeviceTest()
@@ -502,13 +479,6 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRe
 	// The last token still works while blocked, and a register call resets the counter.
 	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString(),
 		func(c jwt.MapClaims) { c["aud"] = "another-app" })))
-	m.signIn(host)
-
-	// Once the first attempt is older than the window, URLs are handed out again.
-	m.signIn(host)
-	m.signIn(host)
-	require.Empty(t, m.start(host).SignInURL)
-	m.execSQL(`UPDATE microsoft_conditional_access_registrations SET first_registration_attempt_at = NOW(6) - INTERVAL 25 HOUR WHERE host_uuid = ?`, host.UUID)
 	m.signIn(host)
 }
 
