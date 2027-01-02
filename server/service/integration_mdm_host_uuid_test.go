@@ -287,6 +287,83 @@ func (s *integrationMDMTestSuite) TestEnrollmentNextToMDMHostUUIDStillAllowed() 
 	})
 }
 
+func (s *integrationMDMTestSuite) TestLinuxInstanceIdentifierNextToMDMHostUUID() {
+	t := s.T()
+	ctx := t.Context()
+	s.setSkipWorkerJobs(t)
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	secret := uuid.NewString()
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: secret, TeamID: &team.ID}}))
+
+	// osquery enrolls with its instance ID as identifier, and still reports the hardware UUID and serial.
+	osqueryEnroll := func(t *testing.T, platform, instanceID, hardwareUUID, serial string, wantStatus int) *fleet.Host {
+		res := s.postNoAuth(t, "/api/osquery/enroll", contract.EnrollOsqueryAgentRequest{
+			EnrollSecret:   secret,
+			HostIdentifier: instanceID,
+			HostDetails: map[string]map[string]string{
+				"os_version":   {"platform": platform},
+				"osquery_info": {"instance_id": instanceID},
+				"system_info":  {"uuid": hardwareUUID, "hardware_serial": serial},
+			},
+		}, wantStatus)
+		if wantStatus != http.StatusOK {
+			return nil
+		}
+		var enrollResp contract.EnrollOsqueryAgentResponse
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&enrollResp))
+		host, err := s.ds.LoadHostByNodeKey(ctx, enrollResp.NodeKey)
+		require.NoError(t, err)
+		return host
+	}
+	orbitEnroll := func(t *testing.T, platform, hostUUID, osqueryID, serial string) *fleet.Host {
+		res := s.postNoAuth(t, "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
+			EnrollSecret: secret, HardwareUUID: hostUUID, HardwareSerial: serial, Platform: platform, OsqueryIdentifier: osqueryID,
+		}, http.StatusOK)
+		var enrollResp enrollOrbitResponse
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&enrollResp))
+		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, enrollResp.OrbitNodeKey)
+		require.NoError(t, err)
+		return host
+	}
+
+	t.Run("windows turns on MDM after the linux host enrolled", func(t *testing.T) {
+		hardwareUUID, serial, instanceID := uuid.NewString(), mdmtest.RandSerialNumber(), uuid.NewString()
+		linux := osqueryEnroll(t, "ubuntu", instanceID, hardwareUUID, serial, http.StatusOK)
+		require.Equal(t, instanceID, linux.UUID)
+
+		windows := orbitEnroll(t, "windows", hardwareUUID, "", serial)
+		enrollWindowsHostInMDMViaOrbit(t, windows, s.ds, s.server.URL)
+		s.requireOnlyHostWithUUID(t, windows)
+	})
+
+	mac, _ := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+	windows, _ := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	for _, mdmHost := range []*fleet.Host{mac, windows} {
+		t.Run("next to a "+mdmHost.Platform+" MDM host", func(t *testing.T) {
+			t.Run("fleetd enrolls first", func(t *testing.T) {
+				instanceID := uuid.NewString()
+				linux := orbitEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.HardwareSerial)
+				joined := osqueryEnroll(t, "ubuntu", instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
+				require.Equal(t, linux.ID, joined.ID)
+				require.Equal(t, instanceID, joined.UUID)
+			})
+			t.Run("osquery enrolls first", func(t *testing.T) {
+				instanceID := uuid.NewString()
+				linux := osqueryEnroll(t, "ubuntu", instanceID, mdmHost.UUID, mdmHost.HardwareSerial, http.StatusOK)
+				joined := orbitEnroll(t, "ubuntu", instanceID, instanceID, mdmHost.HardwareSerial)
+				require.Equal(t, linux.ID, joined.ID)
+				require.Equal(t, instanceID, joined.UUID)
+			})
+			// Only Linux is known by its instance ID. Another serial, because an agent with a Mac's serial and UUID enrolls as that Mac.
+			windowsInstanceID := uuid.NewString()
+			osqueryEnroll(t, "windows", windowsInstanceID, mdmHost.UUID, mdmtest.RandSerialNumber(), http.StatusUnauthorized)
+			s.requireOnlyHostWithUUID(t, mdmHost)
+		})
+	}
+}
+
 // postNoAuth sends an unauthenticated POST and requires wantStatus. Unlike the suite's request helpers, a mismatch fails
 // only t, so the remaining subtests still run.
 func (s *integrationMDMTestSuite) postNoAuth(t *testing.T, path string, params any, wantStatus int) *http.Response {

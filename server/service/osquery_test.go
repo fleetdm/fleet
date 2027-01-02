@@ -4452,6 +4452,32 @@ func TestGetHostIdentifier(t *testing.T) {
 	}
 }
 
+func TestOsqueryEnrollHostUUID(t *testing.T) {
+	t.Parallel()
+
+	const hardwareUUID, instanceID = "4c4c4544-0051-3610-8052-b4c04f4d5433", "0d1e3c5a-9b1f-4a70-9a57-6d6f0a1f2b3c"
+	for _, tc := range []struct {
+		name, option, provided, platform, want string
+		noInstanceID                           bool
+	}{
+		{name: "linux identified by its instance ID", option: "provided", provided: instanceID, platform: "ubuntu", want: instanceID},
+		{name: "linux, and the server picks the instance ID too", option: "instance", provided: instanceID, platform: "rhel", want: instanceID},
+		{name: "linux identified by its hardware UUID", option: "provided", provided: hardwareUUID, platform: "ubuntu", want: hardwareUUID},
+		{name: "linux enrolled by the server under its UUID", option: "uuid", provided: instanceID, platform: "ubuntu", want: hardwareUUID},
+		{name: "linux without an instance ID", option: "provided", platform: "ubuntu", noInstanceID: true, want: hardwareUUID},
+		{name: "macOS identified by its instance ID", option: "provided", provided: instanceID, platform: "darwin", want: hardwareUUID},
+		{name: "windows identified by its instance ID", option: "provided", provided: instanceID, platform: "windows", want: hardwareUUID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			details := map[string](map[string]string){"osquery_info": {"instance_id": instanceID}}
+			if tc.noInstanceID {
+				details = nil
+			}
+			assert.Equal(t, tc.want, osqueryEnrollHostUUID(tc.option, tc.provided, tc.platform, hardwareUUID, details))
+		})
+	}
+}
+
 func TestDistributedQueriesLogsManyErrors(t *testing.T) {
 	buf := new(bytes.Buffer)
 	logger := slog.New(slog.NewJSONHandler(buf, nil))

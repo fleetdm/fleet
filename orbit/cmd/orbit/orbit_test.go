@@ -920,3 +920,28 @@ func TestOsqueryFlagsAfterFlagfile(t *testing.T) {
 		})
 	}
 }
+
+func TestUseInstanceHostIdentifier(t *testing.T) {
+	const (
+		hardwareUUID = "4C4C4544-0051-3610-8052-B4C04F4D5433"
+		instanceID   = "0d1e3c5a-9b1f-4a70-9a57-6d6f0a1f2b3c"
+	)
+	for _, tc := range []struct {
+		name       string
+		goos       string
+		instanceID string
+		wantUUID   string
+	}{
+		{name: "linux reports the instance ID as its UUID", goos: "linux", instanceID: instanceID, wantUUID: instanceID},
+		{name: "linux keeps the hardware UUID without an instance ID", goos: "linux", wantUUID: hardwareUUID},
+		{name: "macOS keeps the hardware UUID", goos: "darwin", instanceID: instanceID, wantUUID: hardwareUUID},
+		{name: "windows keeps the hardware UUID", goos: "windows", instanceID: instanceID, wantUUID: hardwareUUID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hostInfo := fleet.OrbitHostInfo{HardwareUUID: hardwareUUID}
+			useInstanceHostIdentifier(&hostInfo, tc.instanceID, tc.goos)
+			assert.Equal(t, tc.instanceID, hostInfo.OsqueryIdentifier)
+			assert.Equal(t, tc.wantUUID, hostInfo.HardwareUUID)
+		})
+	}
+}

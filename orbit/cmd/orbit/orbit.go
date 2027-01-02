@@ -1169,7 +1169,7 @@ func orbitAction(c *cli.Context) error {
 	// Only send osquery's `instance_id` if the user is running orbit with `--host-identifier=instance`.
 	// When not set, orbit and osquery will be matched using the hardware UUID (orbitHostInfo.HardwareUUID).
 	if c.String("host-identifier") == "instance" {
-		orbitHostInfo.OsqueryIdentifier = osqueryHostInfo.InstanceID
+		useInstanceHostIdentifier(&orbitHostInfo, osqueryHostInfo.InstanceID, runtime.GOOS)
 	}
 
 	var (
@@ -2886,6 +2886,16 @@ func (d *desktopRunner) processLog(log string) {
 	if _, ok := d.errorsReported[msg]; !ok {
 		d.errorsReported[msg] = struct{}{}
 		d.errorNotifyCh <- msg
+	}
+}
+
+// useInstanceHostIdentifier identifies the host to Fleet by osquery's instance ID. On Linux the instance ID also stands in for the
+// hardware UUID in everything orbit sends, so installations that share hardware (dual boot, cloned VMs) are unrelated hosts in Fleet.
+// macOS and Windows keep the hardware UUID because MDM identifies the device by it.
+func useInstanceHostIdentifier(hostInfo *fleet.OrbitHostInfo, instanceID, goos string) {
+	hostInfo.OsqueryIdentifier = instanceID
+	if goos == "linux" && instanceID != "" {
+		hostInfo.HardwareUUID = instanceID
 	}
 }
 
