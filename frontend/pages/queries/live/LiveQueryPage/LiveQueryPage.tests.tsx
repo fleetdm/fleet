@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
+import { ErrorBoundary } from "react-error-boundary";
+import { QueryClient, QueryClientProvider } from "react-query";
 
 import createMockConfig from "__mocks__/configMock";
 import createMockHost from "__mocks__/hostMock";
@@ -176,5 +178,40 @@ describe.each([
     );
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(router.push).toHaveBeenLastCalledWith(`/${kind}/1`);
+  });
+});
+
+describe("LiveQueryPage - missing report (#61359)", () => {
+  it("does not retry the report request after a 404", async () => {
+    let reportCalls = 0;
+    mockServer.use(
+      http.get(baseUrl("/reports/999"), () => {
+        reportCalls += 1;
+        return new HttpResponse(null, { status: 404 });
+      })
+    );
+    // The shared test renderer turns retries off, so use a client with React
+    // Query's default retries, as the app does.
+    renderPage(
+      <QueryClientProvider client={new QueryClient()}>
+        <ErrorBoundary fallback={<div>error page</div>}>
+          <QueryProvider>
+            <LiveQueryPage
+              router={createMockRouter()}
+              params={{ id: "999" }}
+              location={{
+                pathname: "/reports/999/live",
+                query: {},
+                search: "",
+              }}
+            />
+          </QueryProvider>
+        </ErrorBoundary>
+      </QueryClientProvider>
+    );
+    // React Query's first default retry only comes after 1s, so this times out
+    // unless the 404 is surfaced right away.
+    expect(await screen.findByText("error page")).toBeInTheDocument();
+    expect(reportCalls).toBe(1);
   });
 });

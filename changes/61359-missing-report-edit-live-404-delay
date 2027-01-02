@@ -1,0 +1,1 @@
+Fixed a delay of several seconds before the 404 page showed when opening the edit or live page of a report that doesn't exist.
