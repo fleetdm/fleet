@@ -84,39 +84,82 @@ describe("Software library table", () => {
     expect(screen.getByText("Self service only")).toBeInTheDocument();
   });
 
-  it("Renders the empty search state and self-service toggle when self-service filter is applied", () => {
-    const render = createCustomRenderer({
-      context: {
-        app: {
-          isGlobalAdmin: true,
-          currentUser: createMockUser(),
+  describe("when a search or filter has no matches", () => {
+    const renderNoMatches = (
+      filters: { query: string; selfServiceOnly: boolean },
+      isGlobalAdmin = true
+    ) => {
+      const router = createMockRouter();
+      const render = createCustomRenderer({
+        context: {
+          app: {
+            isGlobalAdmin,
+            currentUser: createMockUser({
+              global_role: isGlobalAdmin ? "admin" : "observer",
+            }),
+          },
         },
-      },
-    });
+      });
 
-    render(
-      <SoftwareLibraryTable
-        router={mockRouter}
-        isSoftwareEnabled
-        data={createMockSoftwareTitlesResponse({
-          counts_updated_at: null,
-          software_titles: [],
-        })}
-        query=""
-        perPage={50}
-        orderDirection="asc"
-        orderKey="hosts_count"
-        selfServiceOnly
-        currentPage={0}
-        teamId={1}
-        isLoading={false}
-      />
+      const { user } = render(
+        <SoftwareLibraryTable
+          router={router}
+          isSoftwareEnabled
+          data={createMockSoftwareTitlesResponse({
+            count: 0,
+            counts_updated_at: null,
+            software_titles: [],
+          })}
+          perPage={50}
+          orderDirection="asc"
+          orderKey="hosts_count"
+          currentPage={0}
+          teamId={4}
+          isLoading={false}
+          {...filters}
+        />
+      );
+
+      return { router, user };
+    };
+
+    it.each([
+      ["a search", { query: "zzz", selfServiceOnly: false }],
+      ["the self-service filter", { query: "", selfServiceOnly: true }],
+      ["both", { query: "zzz", selfServiceOnly: true }],
+    ])(
+      "Prompts to add software when nothing matches %s",
+      async (_, filters) => {
+        const { router, user } = renderNoMatches(filters);
+
+        expect(
+          screen.getByText("No software matches your filters")
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText("Software added to your library shows up here.")
+        ).toBeInTheDocument();
+        expect(screen.getByText("Self service only")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Add software" }));
+        expect(router.push).toHaveBeenCalledWith(
+          "/software/add/fleet-maintained?fleet_id=4"
+        );
+      }
     );
 
-    expect(
-      screen.getByText("No items match the current search criteria")
-    ).toBeInTheDocument();
-    expect(screen.getByText("Self service only")).toBeInTheDocument();
+    it("Hides the Add software button from users who can't add software", () => {
+      renderNoMatches({ query: "zzz", selfServiceOnly: false }, false);
+
+      expect(
+        screen.getByText("No software matches your filters")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Software added to your library shows up here.")
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Add software" })
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("Navigates to the settings page when the Settings button is clicked", async () => {
