@@ -3600,19 +3600,6 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			software = result.Software
 		}
 
-		var tmID uint
-		if teamID != nil {
-			tmID = *teamID
-		}
-
-		if software.TitleID != nil {
-			displayName, err := ds.getSoftwareTitleDisplayName(ctx, tmID, *software.TitleID)
-			if err != nil && !fleet.IsNotFound(err) {
-				return nil, ctxerr.Wrap(ctx, err, "getting display name for software")
-			}
-			software.DisplayName = displayName
-		}
-
 		if result.CVE != nil {
 			cveID := *result.CVE
 			cve := fleet.CVE{
@@ -3629,6 +3616,20 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			}
 			software.Vulnerabilities = append(software.Vulnerabilities, cve)
 		}
+	}
+
+	// results has one row per CVE, but the display name only depends on the title and the team
+	var tmID uint
+	if teamID != nil {
+		tmID = *teamID
+	}
+
+	if software.TitleID != nil {
+		displayName, err := ds.getSoftwareTitleDisplayName(ctx, tmID, *software.TitleID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "getting display name for software")
+		}
+		software.DisplayName = displayName
 	}
 
 	return &software, nil
