@@ -334,6 +334,10 @@ spec:
             {{- toYaml . | nindent 12}}
           {{- end }}
           serviceAccountName: fleet
+          {{- with .Values.podSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumes:
             - name: tmp
               emptyDir:

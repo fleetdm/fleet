@@ -14,6 +14,12 @@ imageTag: v5.0.0 # Version of Fleet to deploy
 #   - name: docker
 #   - name: internal
 podAnnotations: {} # Additional annotations to add to the Fleet pod
+# Pod-level securityContext for the Fleet Deployment, migration Job and vulnprocessing CronJob.
+# For the Pod Security Standards "restricted" profile, set:
+# podSecurityContext:
+#   seccompProfile:
+#     type: RuntimeDefault
+podSecurityContext: {}
 serviceAnnotations: {} # Additional annotations to add to the Fleet service
 serviceAccountAnnotations: {} # Additional annotations to add to the Fleet service account
 resources:
@@ -132,6 +138,7 @@ fleet:
   extraVolumes: []
   extraVolumeMounts: []
   # Currently only passes readOnlyRootFilesystem, runAsNonRoot, runAsUser, runAsGroup
+  # For pod-level settings such as seccompProfile, see podSecurityContext
   securityContext:
     readOnlyRootFilesystem: true
     runAsNonRoot: true
