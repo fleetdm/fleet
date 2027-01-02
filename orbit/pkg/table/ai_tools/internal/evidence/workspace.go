@@ -20,6 +20,7 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 		if _, dup := seen[root]; root == "" || dup {
 			return
 		}
+		d.Home = h.Dir
 		markers := detectMarkers(d)
 		if len(markers) == 0 {
 			return
@@ -136,7 +137,7 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 	}
 	// MCP config
 	for _, f := range mcpConfigMarkers {
-		if d.Exists(f) && fileMentionsMCP(filepath.Join(root, f)) {
+		if d.Exists(f) && markerMentionsMCP(d, f) {
 			m = append(m, "mcp_config")
 			break
 		}
@@ -144,7 +145,7 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 	// Also bare mcpServers in claude json at root. Presence alone is not the
 	// signal: an unrelated .claude.json would otherwise lend a project enough
 	// workspace shape to emit an agent row on its own.
-	if d.Exists(".claude.json") && fileMentionsMCP(filepath.Join(root, ".claude.json")) {
+	if d.Exists(".claude.json") && markerMentionsMCP(d, ".claude.json") {
 		m = append(m, "mcp_config")
 	}
 	// Loop / harness config

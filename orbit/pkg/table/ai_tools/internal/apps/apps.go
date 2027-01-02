@@ -29,6 +29,7 @@ type App struct {
 	SHA256         string // hash of the app's primary executable (best-effort, diffable identity)
 
 	execPath string // resolved executable file, set per-platform; hashed in Scan
+	execRoot string // when set, execPath is hashed only if it stays inside this directory
 }
 
 type knownApp struct {
@@ -81,7 +82,9 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		markRunning(&out[i], k, snap)
 		// Hash the primary executable (best-effort): per-platform execPath first,
 		// falling back to Path when it points directly at a file.
-		if h := fsutil.SHA256(out[i].execPath); h != "" {
+		if out[i].execRoot != "" {
+			out[i].SHA256 = fsutil.SHA256Within(out[i].execRoot, out[i].execPath, nil)
+		} else if h := fsutil.SHA256(out[i].execPath); h != "" {
 			out[i].SHA256 = h
 		} else {
 			out[i].SHA256 = fsutil.SHA256(out[i].Path)
