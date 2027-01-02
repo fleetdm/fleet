@@ -5,10 +5,15 @@
 package googleworkspace
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
@@ -17,6 +22,7 @@ import (
 	"golang.org/x/oauth2/google"
 	"golang.org/x/oauth2/jwt"
 	directory "google.golang.org/api/admin/directory/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 )
 
@@ -30,18 +36,23 @@ const (
 
 // Field projections limiting each listing to what Fleet reads, so the API doesn't
 // serialize and Fleet doesn't parse the rest of the resource (a user carries
-// thumbnails, custom schemas, phones, addresses, aliases, SSH keys and more).
+// thumbnails, aliases, SSH keys and more).
 //
-// nextPageToken must be present or Pages() cannot advance. name, organizations, and
-// emails are requested whole rather than sub-selected: the Admin SDK types the latter
-// two as `any`, and a sub-selection that doesn't match the response shape would
-// silently yield empty departments or emails instead of failing. Keep in sync with
-// mapUser, groupDisplayName, and the member filter in Directory.ListGroups.
+// nextPageToken must be present or Pages() cannot advance. name and the fields the
+// Admin SDK types as `any` (organizations, emails, externalIds, relations, addresses,
+// phones) are requested whole rather than sub-selected: a sub-selection that doesn't
+// match the response shape would silently yield empty values instead of failing. customSchemas is
+// only returned with usersProjection. Keep in sync with mapUser, groupDisplayName,
+// and the member filter in Directory.ListGroups.
 const (
-	usersFields   = "nextPageToken,users(id,primaryEmail,suspended,archived,name,organizations,emails)"
+	usersFields   = "nextPageToken,users(id,primaryEmail,suspended,archived,name,organizations,emails,externalIds,relations,addresses,phones,customSchemas)"
 	groupsFields  = "nextPageToken,groups(id,name,email)"
 	membersFields = "nextPageToken,members(id,type)"
 )
+
+// usersProjection makes users.list return the fields of every custom schema. The
+// default projection returns none, and the other one needs the schemas named.
+const usersProjection = "full"
 
 // tokenURIKey is the key holding the OAuth2 token endpoint in a service-account
 // JSON. Real Google service-account JSON always includes it. It is only honored
@@ -167,6 +178,7 @@ func (d *Directory) log() *slog.Logger {
 func (d *Directory) ListUsers(ctx context.Context) ([]*fleet.ScimUser, error) {
 	logger := d.log()
 	var out []*fleet.ScimUser
+	usersWithSkipped := 0
 	err := d.api.ListUsers(ctx, d.domain, func(users []*directory.User) error {
 		for _, u := range users {
 			// A user with no ID or primary email cannot be linked to a host, so skip it.
@@ -175,13 +187,18 @@ func (d *Directory) ListUsers(ctx context.Context) ([]*fleet.ScimUser, error) {
 					"id", u.Id, "primary_email", u.PrimaryEmail)
 				continue
 			}
-			su := mapUser(u)
+			su, skipped := mapUser(u)
+			if len(skipped) > 0 {
+				usersWithSkipped++
+			}
 			logger.DebugContext(ctx, "ingested google workspace user",
 				"external_id", u.Id,
 				"user_name", su.UserName,
 				"active", derefBool(su.Active),
 				"department", derefString(su.Department),
 				"num_emails", len(su.Emails),
+				"num_custom_attributes", len(su.CustomAttributes),
+				"skipped_custom_attributes", skipped,
 				// Raw organizations as returned by the Directory API, to diagnose
 				// missing department values (empty/absent means the API returned none).
 				"raw_organizations", rawJSON(u.Organizations),
@@ -194,6 +211,11 @@ func (d *Directory) ListUsers(ctx context.Context) ([]*fleet.ScimUser, error) {
 		// Never return what was mapped before the failure: the sync deletes every
 		// scim user missing from the pull.
 		return nil, ctxerr.Wrap(ctx, err, "list google workspace users")
+	}
+	if usersWithSkipped > 0 {
+		// One line per sync: the same users are over the limits on every pass.
+		logger.InfoContext(ctx, "skipped custom attributes of google workspace users that are over Fleet's limits; see debug logs",
+			"users", usersWithSkipped)
 	}
 	return out, nil
 }
@@ -272,8 +294,9 @@ func rawJSON(v any) string {
 }
 
 // mapUser maps a Google Directory user onto a Fleet ScimUser. ExternalID is the
-// Google user ID; group membership is resolved separately from ListGroups.
-func mapUser(u *directory.User) *fleet.ScimUser {
+// Google user ID; group membership is resolved separately from ListGroups. It also
+// returns the custom attributes that are over Fleet's limits, which are left out.
+func mapUser(u *directory.User) (*fleet.ScimUser, []fleet.SkippedScimUserCustomAttribute) {
 	active := !u.Suspended && !u.Archived
 	su := &fleet.ScimUser{
 		ExternalID: &u.Id,
@@ -292,7 +315,157 @@ func mapUser(u *directory.User) *fleet.ScimUser {
 		su.Department = new(dept)
 	}
 	su.Emails = mapEmails(u.PrimaryEmail, parseEmails(u.Emails))
-	return su
+	// Applying the limits here bounds what a sync holds in memory for each user, and
+	// lets the sync compare a user with what is stored.
+	var skipped []fleet.SkippedScimUserCustomAttribute
+	su.CustomAttributes, skipped = fleet.NormalizeScimUserCustomAttributes(
+		append(mapBuiltInFields(u), mapCustomSchemas(u.CustomSchemas)...))
+	return su, skipped
+}
+
+// addressFields are the fields of a Google address Fleet collects, which have the
+// names of the sub-attributes of a SCIM address.
+var addressFields = []string{"country", "formatted", "locality", "postalCode", "region", "streetAddress"}
+
+// typeRegexp is what the type of an address or phone must match to be part of an
+// attribute's name: the parts of the name are joined with "_", as for SCIM.
+var typeRegexp = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+
+// mapBuiltInFields maps the fields of Google's own user profile that Fleet has no
+// field for onto custom attributes, with the names they have when they come from
+// SCIM so that a variable or a label works with any IdP. They are sorted by name and
+// come before the custom schemas, so they are the ones kept on a name collision.
+func mapBuiltInFields(u *directory.User) []fleet.ScimUserCustomAttribute {
+	var out []fleet.ScimUserCustomAttribute
+	add := func(name string, v any) {
+		if value, ok := customFieldValue(v); ok && strings.TrimSpace(value) != "" {
+			out = append(out, fleet.ScimUserCustomAttribute{Name: name, Value: strings.TrimSpace(value)})
+		}
+	}
+
+	orgs := parseObjects(u.Organizations)
+	add("costCenter", primaryField(orgs, "costCenter"))
+	add("title", primaryField(orgs, "title"))
+	// The employee ID in the Admin console is the external ID of type "organization".
+	add("employeeNumber", firstOfType(parseObjects(u.ExternalIds), "organization")["value"])
+	// The manager is their email address.
+	add("manager", firstOfType(parseObjects(u.Relations), "manager")["value"])
+
+	for _, list := range []struct {
+		attribute string
+		entries   []map[string]any
+	}{{"addresses", parseObjects(u.Addresses)}, {"phoneNumbers", parseObjects(u.Phones)}} {
+		// Of two entries of one type the first is kept, and an entry of a custom type
+		// is skipped.
+		seen := make(map[string]struct{})
+		for _, entry := range list.entries {
+			entryType, _ := entry["type"].(string)
+			if _, dup := seen[strings.ToLower(entryType)]; dup || entryType == "custom" || !typeRegexp.MatchString(entryType) {
+				continue
+			}
+			seen[strings.ToLower(entryType)] = struct{}{}
+			if list.attribute == "phoneNumbers" {
+				add(list.attribute+"_"+entryType, entry["value"])
+				continue
+			}
+			for _, field := range addressFields {
+				add(list.attribute+"_"+entryType+"_"+field, entry[field])
+			}
+		}
+	}
+
+	slices.SortFunc(out, func(a, b fleet.ScimUserCustomAttribute) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// primaryField returns a field of the primary entry, falling back to the first
+// entry that has it.
+func primaryField(entries []map[string]any, field string) any {
+	var fallback any
+	for _, entry := range entries {
+		value, _ := entry[field].(string)
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		if primary, _ := entry["primary"].(bool); primary {
+			return value
+		}
+		if fallback == nil {
+			fallback = value
+		}
+	}
+	return fallback
+}
+
+func firstOfType(entries []map[string]any, entryType string) map[string]any {
+	for _, entry := range entries {
+		if t, _ := entry["type"].(string); t == entryType {
+			return entry
+		}
+	}
+	return nil
+}
+
+func parseObjects(raw any) []map[string]any {
+	var out []map[string]any
+	jsonRoundTrip(raw, &out)
+	return out
+}
+
+// mapCustomSchemas maps the fields of a user's custom schemas onto custom attributes
+// named by the field, with the schema they are in. They are in the order of schema
+// then field, which decides the one that is kept when two schemas have a field of
+// the same name.
+func mapCustomSchemas(schemas map[string]googleapi.RawMessage) []fleet.ScimUserCustomAttribute {
+	var out []fleet.ScimUserCustomAttribute
+	for _, schema := range slices.Sorted(maps.Keys(schemas)) {
+		var fields map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(schemas[schema]))
+		// Keep numbers as Google wrote them: a float64 loses digits of a long ID.
+		decoder.UseNumber()
+		if err := decoder.Decode(&fields); err != nil {
+			continue
+		}
+		for _, field := range slices.Sorted(maps.Keys(fields)) {
+			// Fleet never collects passwords, whatever the IdP.
+			if strings.EqualFold(strings.TrimSpace(field), "password") {
+				continue
+			}
+			if value, ok := customFieldValue(fields[field]); ok {
+				out = append(out, fleet.ScimUserCustomAttribute{SchemaURN: schema, Name: field, Value: value})
+			}
+		}
+	}
+	return out
+}
+
+// customFieldValue returns what Fleet stores for the value of a custom field. A
+// multi-valued field is a list of {"type": ..., "value": ...}, stored as its values
+// joined by commas, like a user's groups.
+func customFieldValue(v any) (string, bool) {
+	switch v := v.(type) {
+	case string:
+		return v, true
+	case json.Number:
+		return v.String(), true
+	case bool:
+		return strconv.FormatBool(v), true
+	case []any:
+		values := make([]string, 0, len(v))
+		for _, element := range v {
+			entry, ok := element.(map[string]any)
+			if !ok {
+				return "", false
+			}
+			value, ok := customFieldValue(entry["value"])
+			if _, multiValued := entry["value"].([]any); !ok || multiValued {
+				return "", false
+			}
+			values = append(values, value)
+		}
+		return strings.Join(values, ","), true
+	}
+	return "", false
 }
 
 func groupDisplayName(g *directory.Group) string {
@@ -473,7 +646,7 @@ func (a *googleAPI) checkListLimits(ctx context.Context, records, pages int, has
 
 func (a *googleAPI) ListUsers(ctx context.Context, domain string, forEachPage func(users []*directory.User) error) error {
 	pages, records := 0, 0
-	err := a.service.Users.List().Domain(domain).MaxResults(usersPageSize).Fields(usersFields).Pages(ctx, func(page *directory.Users) error {
+	err := a.service.Users.List().Domain(domain).MaxResults(usersPageSize).Projection(usersProjection).Fields(usersFields).Pages(ctx, func(page *directory.Users) error {
 		pages++
 		records += len(page.Users)
 		// Check before handing the page over, so an over-limit page isn't mapped.

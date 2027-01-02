@@ -42,14 +42,28 @@ export type LabelHostVitalsIdpCriterion =
 export const CUSTOM_HOST_VITAL_CRITERION = "custom_host_vital" as const;
 export type LabelHostVitalsCustomCriterion = typeof CUSTOM_HOST_VITAL_CRITERION;
 
+// A custom IdP attribute is selected by its name, as the IdP sends it. Like
+// the custom host vital path, the `vital` is a single sentinel.
+export const IDP_CUSTOM_ATTRIBUTE_CRITERION = "end_user_idp_custom_attribute" as const;
+export type LabelHostVitalsIdpCustomAttributeCriterion = typeof IDP_CUSTOM_ATTRIBUTE_CRITERION;
+
 export type LabelHostVitalsCriterion =
   | LabelHostVitalsIdpCriterion
+  | LabelHostVitalsIdpCustomAttributeCriterion
   | LabelHostVitalsCustomCriterion;
 
 // An IdP-based leaf: the vital enum self-identifies which vital, so no id.
 type LabelIdpLeafCriterion = {
   vital: LabelHostVitalsIdpCriterion;
   value: string; // from user input
+  custom_host_vital_id?: never;
+  idp_custom_attribute?: never;
+};
+
+type LabelIdpCustomAttributeLeafCriterion = {
+  vital: LabelHostVitalsIdpCustomAttributeCriterion;
+  value: string; // from user input
+  idp_custom_attribute: string;
   custom_host_vital_id?: never;
 };
 
@@ -59,10 +73,12 @@ type LabelCustomLeafCriterion = {
   vital: LabelHostVitalsCustomCriterion;
   value: string; // from user input
   custom_host_vital_id: number;
+  idp_custom_attribute?: never;
 };
 
 export type LabelLeafCriterion =
   | LabelIdpLeafCriterion
+  | LabelIdpCustomAttributeLeafCriterion
   | LabelCustomLeafCriterion;
 
 type LabelAndCriterion = {

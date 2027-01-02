@@ -212,6 +212,47 @@ func TestGoogleWorkspaceSyncIsIdempotent(t *testing.T) {
 	assert.Equal(t, "success", r.lastRequest.Status)
 }
 
+func TestGoogleWorkspaceSyncCustomAttributes(t *testing.T) {
+	attr := func(schema, name, value string) fleet.ScimUserCustomAttribute {
+		return fleet.ScimUserCustomAttribute{SchemaURN: schema, Name: name, Value: value}
+	}
+	stored := []fleet.ScimUserCustomAttribute{
+		{ScimUserID: 1, SchemaURN: "Employment", Name: "badgeId", Value: "B-1"},
+		{ScimUserID: 1, SchemaURN: "Employment", Name: "costCenter", Value: "4410"},
+	}
+	for _, tc := range []struct {
+		name     string
+		pulled   []fleet.ScimUserCustomAttribute
+		replaced bool
+	}{
+		{"unchanged, in another order and case", []fleet.ScimUserCustomAttribute{attr("Employment", "CostCenter", "4410"), attr("Employment", "badgeId", "B-1")}, false},
+		{"value changed", []fleet.ScimUserCustomAttribute{attr("Employment", "costCenter", "9999"), attr("Employment", "badgeId", "B-1")}, true},
+		{"moved to another schema", []fleet.ScimUserCustomAttribute{attr("Finance", "costCenter", "4410"), attr("Employment", "badgeId", "B-1")}, true},
+		{"renamed", []fleet.ScimUserCustomAttribute{attr("Employment", "costCentre", "4410"), attr("Employment", "badgeId", "B-1")}, true},
+		{"added", append([]fleet.ScimUserCustomAttribute{attr("Employment", "floor", "3")}, stored...), true},
+		{"removed", []fleet.ScimUserCustomAttribute{attr("Employment", "badgeId", "B-1")}, true},
+		{"all removed", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := scimUser("g1", "alice@example.com", "Engineering", true)
+			existing.ID = 1
+			existing.CustomAttributes = stored
+			r := newSyncRecorder(gwAppConfig(), []fleet.ScimUser{existing}, nil)
+
+			pulled := gwUser("g1", "alice@example.com", "Engineering", true)
+			pulled.CustomAttributes = tc.pulled
+			require.NoError(t, runSync(t, r, &fakeDirectory{users: []*fleet.ScimUser{pulled}}))
+			assert.Empty(t, r.createdUsers)
+			if !tc.replaced {
+				assert.Empty(t, r.replacedUsers)
+				return
+			}
+			require.Len(t, r.replacedUsers, 1)
+			assert.Equal(t, tc.pulled, r.replacedUsers[0].CustomAttributes)
+		})
+	}
+}
+
 func TestGoogleWorkspaceSyncDeletesRemovedUser(t *testing.T) {
 	keep := scimUser("g1", "alice@example.com", "Engineering", true)
 	keep.ID = 1
@@ -644,4 +685,40 @@ func TestGoogleWorkspaceSyncReplacedGroupMySQL(t *testing.T) {
 		require.Equal(t, "grpNew", *groups[0].ExternalID, "run %d", i)
 		require.Equal(t, "Sales", groups[0].DisplayName, "run %d", i)
 	}
+}
+
+// What is stored comes back sorted and with the user's ID, so check against MySQL
+// that a second sync sees an unchanged user as unchanged.
+func TestGoogleWorkspaceSyncCustomAttributesMySQL(t *testing.T) {
+	ds := mysqltest.CreateMySQLDS(t)
+	ctx := t.Context()
+	intg := gwAppConfig().Integrations.GoogleWorkspace[0]
+
+	pull := func(costCenter string) *fleet.ScimUser {
+		user := gwUser("g1", "alice@example.com", "Engineering", true)
+		user.CustomAttributes = []fleet.ScimUserCustomAttribute{
+			{SchemaURN: "Employment", Name: "languages", Value: "en,pt"},
+			{SchemaURN: "Employment", Name: "costCenter", Value: costCenter},
+		}
+		return user
+	}
+	sync := func(user *fleet.ScimUser) fleet.ScimUser {
+		dir := &fakeDirectory{users: []*fleet.ScimUser{user}}
+		require.NoError(t, syncGoogleWorkspaceDirectory(ctx, ds, fakeFactory(dir, nil), intg, slog.New(slog.DiscardHandler)))
+		stored, err := listAllScimUsers(ctx, ds)
+		require.NoError(t, err)
+		require.Len(t, stored, 1)
+		return stored[0]
+	}
+
+	stored := sync(pull("4410"))
+	require.Equal(t, []fleet.ScimUserCustomAttribute{
+		{ScimUserID: stored.ID, SchemaURN: "Employment", Name: "costCenter", Value: "4410"},
+		{ScimUserID: stored.ID, SchemaURN: "Employment", Name: "languages", Value: "en,pt"},
+	}, stored.CustomAttributes)
+	require.False(t, scimUserNeedsUpdate(&stored, pull("4410")))
+
+	stored = sync(pull("9999"))
+	require.Equal(t, "9999", stored.CustomAttributes[0].Value)
+	require.False(t, scimUserNeedsUpdate(&stored, pull("9999")))
 }

@@ -32,11 +32,25 @@ type OperationValidator struct {
 
 	schema  schema.Schema
 	schemas map[string]schema.Schema
+
+	// passUnknown makes the validator accept a target that the schemas don't define, and return its value as given.
+	passUnknown bool
 }
 
 // NewValidator creates an OperationValidator based on the given JSON string and reference schemas.
 // Returns an error if patchReq is not valid.
 func NewValidator(patchReq []byte, s schema.Schema, extensions ...schema.Schema) (OperationValidator, error) {
+	return newValidator(patchReq, false, s, extensions...)
+}
+
+// NewValidatorPassingUnknown is like NewValidator, but the validator accepts operations on attributes that the
+// reference schemas don't define. Validate returns the value of such an operation as given. A sub-attribute or value
+// filter on an attribute that is defined is still validated.
+func NewValidatorPassingUnknown(patchReq []byte, s schema.Schema, extensions ...schema.Schema) (OperationValidator, error) {
+	return newValidator(patchReq, true, s, extensions...)
+}
+
+func newValidator(patchReq []byte, passUnknown bool, s schema.Schema, extensions ...schema.Schema) (OperationValidator, error) {
 	var operation struct {
 		Op    string
 		Path  string
@@ -70,39 +84,65 @@ func NewValidator(patchReq []byte, s schema.Schema, extensions ...schema.Schema)
 		delete(v, key)
 	}
 
-	var path *filter.Path
-	if operation.Path != "" {
-		validator, err := f.NewPathValidator(operation.Path, s, extensions...)
-		if err != nil {
-			return OperationValidator{}, err
-		}
-		if err := validator.Validate(); err != nil {
-			return OperationValidator{}, err
-		}
-		p := validator.Path()
-		path = &p
-	}
-
 	schemas := map[string]schema.Schema{
 		s.ID: s,
 	}
 	for _, e := range extensions {
 		schemas[e.ID] = e
 	}
-	return OperationValidator{
+	v := OperationValidator{
 		Op:    Op(operation.Op),
-		Path:  path,
 		value: operation.Value,
 
 		schema:  s,
 		schemas: schemas,
-	}, nil
+
+		passUnknown: passUnknown,
+	}
+
+	if operation.Path != "" {
+		validator, err := f.NewPathValidator(operation.Path, s, extensions...)
+		if err != nil {
+			return OperationValidator{}, err
+		}
+		p := validator.Path()
+		if !v.passes(p.AttributePath) {
+			if err := validator.Validate(); err != nil {
+				return OperationValidator{}, err
+			}
+		}
+		v.Path = &p
+	}
+	return v, nil
+}
+
+// passes reports whether an operation on the given attribute path skips validation, because the validator passes
+// unknown attributes and no reference schema defines this one.
+func (v OperationValidator) passes(attrPath filter.AttributePath) bool {
+	if !v.passUnknown {
+		return false
+	}
+	refSchema := v.schema
+	if uri := attrPath.URI(); uri != "" {
+		var ok bool
+		if refSchema, ok = v.schemas[uri]; !ok {
+			return true
+		}
+	}
+	_, defined := refSchema.Attributes.ContainsAttribute(attrPath.AttributeName)
+	return !defined
 }
 
 // Validate validates the PATCH operation. Unknown attributes in complex values are ignored. The returned interface
 // contains a (sanitised) version of given value based on the attribute it targets. Multi-valued attributes will always
 // be returned wrapped in a slice, even if it is just one value that was defined within the operation.
 func (v OperationValidator) Validate() (interface{}, error) {
+	if v.Path != nil && v.passes(v.Path.AttributePath) {
+		switch v.Op {
+		case OperationAdd, OperationReplace, OperationRemove:
+			return v.value, nil
+		}
+	}
 	switch v.Op {
 	case OperationAdd, OperationReplace:
 		return v.validateUpdate()
@@ -183,6 +223,26 @@ func (v OperationValidator) validateEmptyPath() (interface{}, error) {
 
 	rootValue := map[string]interface{}{}
 	for p, value := range attributes {
+		// A key that is the ID of an extension holds that extension's attributes (RFC 7643 Section 3.3).
+		if extSchema, ok := v.schemas[p]; ok && v.passUnknown && p != v.schema.ID {
+			extAttributes, ok := value.(map[string]interface{})
+			if !ok {
+				return nil, fmt.Errorf("the value of %s should be a complex attribute", p)
+			}
+			extValue, err := OperationValidator{
+				Op:          v.Op,
+				value:       extAttributes,
+				schema:      extSchema,
+				schemas:     v.schemas,
+				passUnknown: v.passUnknown,
+			}.validateEmptyPath()
+			if err != nil {
+				return nil, err
+			}
+			rootValue[p] = extValue
+			continue
+		}
+
 		path, err := filter.ParsePath([]byte(p))
 		if err != nil {
 			return nil, fmt.Errorf("invalid attribute path: %s", p)
@@ -193,6 +253,8 @@ func (v OperationValidator) validateEmptyPath() (interface{}, error) {
 			value:   value,
 			schema:  v.schema,
 			schemas: v.schemas,
+
+			passUnknown: v.passUnknown,
 		}
 		v, err := validator.Validate()
 		if err != nil {

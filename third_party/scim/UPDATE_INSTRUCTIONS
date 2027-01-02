@@ -1,8 +1,17 @@
 These are instructions for pulling in the latest changes from the upstream version of this library.
 The `UPSTREAM_COMMIT` file tracks the upstream version that we last synced with.
 
-Fleet changes: none yet. This is the same commit the root go.mod pinned before the library was vendored
-(v0.0.0-20240320110924-172bf2aee9c8). List every Fleet change here when you make one.
+Fleet changes (list every one here when you make it). Both are opt-in, so the library behaves as upstream does
+unless a caller uses them, and upstream's tests are unchanged. Their tests are in `pass_unknown_attributes_test.go`.
+
+- `ResourceType.PassUnknownAttributes`: gives the handler the attributes that no registered schema defines, where
+  upstream drops them from POST and PUT requests and rejects a PATCH request that targets one. Fleet uses it to
+  collect custom IdP attributes. Touches `ResourceType.validate` and `validatePatch` in `resource_type.go`, and
+  `internal/patch/patch.go` (`NewValidatorPassingUnknown`). With the option set, a PATCH without a path also accepts
+  a registered extension's URI as a key holding that extension's attributes, which upstream added for every caller
+  in 2641426a1539; drop Fleet's version of it when merging past that commit.
+- `Resource.Schemas`: lets the handler set the `schemas` attribute of a response, which upstream always builds from
+  the registered extensions (`Resource.response` in `resource_handler.go`).
 
 _Notes:_
 - Update `/path/to/your/monorepo` below to your fleet repo location

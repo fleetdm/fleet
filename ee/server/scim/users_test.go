@@ -2,10 +2,13 @@ package scim
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/elimity-com/scim"
@@ -1541,7 +1544,7 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 
 		deptPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":department"))
 		require.NoError(t, err)
-		unknownPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":employeeNumber"))
+		unknownPath, err := filter.ParsePath([]byte("password"))
 		require.NoError(t, err)
 
 		_, err = handler.Patch(req, "1", []scim.PatchOperation{
@@ -1565,8 +1568,8 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 				Op:   scim.PatchOperationReplace,
 				Path: nil,
 				Value: map[string]any{
-					enterpriseExtURN + ":department":     "Sales",
-					enterpriseExtURN + ":employeeNumber": "EMP-2",
+					enterpriseExtURN + ":department": "Sales",
+					"password":                       "EMP-2",
 				},
 			},
 		})
@@ -1612,7 +1615,7 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 		handler := mocks.newTestHandler()
 		req := httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil)
 
-		unknownPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":employeeNumber"))
+		unknownPath, err := filter.ParsePath([]byte("password"))
 		require.NoError(t, err)
 
 		_, err = handler.Patch(req, "1", []scim.PatchOperation{
@@ -1633,8 +1636,8 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 				Op:   scim.PatchOperationReplace,
 				Path: nil,
 				Value: map[string]any{
-					enterpriseExtURN + ":employeeNumber": "EMP-1",
-					enterpriseExtURN + ":costCenter":     "CC-1",
+					"password":     "EMP-1",
+					"phoneNumbers": []any{map[string]any{"value": "555"}},
 				},
 			},
 		})
@@ -1649,7 +1652,7 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 		handler := mocks.newTestHandler()
 		req := httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil)
 
-		unknownPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":employeeNumber"))
+		unknownPath, err := filter.ParsePath([]byte("password"))
 		require.NoError(t, err)
 
 		_, err = handler.Patch(req, "1", []scim.PatchOperation{
@@ -1666,7 +1669,7 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 		handler := mocks.newTestHandler()
 		req := httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil)
 
-		unknownPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":costCenter"))
+		unknownPath, err := filter.ParsePath([]byte("password"))
 		require.NoError(t, err)
 
 		_, err = handler.Patch(req, "1", []scim.PatchOperation{
@@ -1681,7 +1684,7 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 		handler := mocks.newTestHandler()
 		req := httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil)
 
-		unknownPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":employeeNumber"))
+		unknownPath, err := filter.ParsePath([]byte("password"))
 		require.NoError(t, err)
 		deptPath, err := filter.ParsePath([]byte(enterpriseExtURN + ":department"))
 		require.NoError(t, err)
@@ -1695,5 +1698,477 @@ func TestUserHandlerPatchUnknownAttributes(t *testing.T) {
 		require.NotNil(t, *saved)
 		require.NotNil(t, (*saved).Department)
 		assert.Equal(t, "Sales", *(*saved).Department)
+	})
+}
+
+func TestUserHandlerCustomAttributes(t *testing.T) {
+	const (
+		enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+		customURN     = "urn:ietf:params:scim:schemas:extension:CustomExtensionName:2.0:User"
+	)
+	attr := func(urn, name, value string) fleet.ScimUserCustomAttribute {
+		return fleet.ScimUserCustomAttribute{SchemaURN: urn, Name: name, Value: value}
+	}
+
+	t.Run("POST and PUT attributes", func(t *testing.T) {
+		handler := newTestMocks().newTestHandler()
+		user, err := handler.createUserFromAttributes(t.Context(), scim.ResourceAttributes{
+			"userName":   "user@example.com",
+			"externalId": "ext-1",
+			"active":     true,
+			"name":       map[string]any{"givenName": "Ada", "familyName": "Lovelace"},
+			"emails":     []any{map[string]any{"value": "user@example.com"}},
+			// Core attributes Fleet has no field for.
+			"title":        "Engineer",
+			"displayName":  "Ada L.",
+			"password":     "secret",
+			"phoneNumbers": []any{map[string]any{"value": "555"}},
+			"addresses":    map[string]any{"locality": "London"},
+			enterpriseURN: map[string]any{
+				"department":     "Eng",
+				"costCenter":     json.Number("4410"),
+				"employeeNumber": "",
+				"manager":        map[string]any{"value": "boss-id", "displayName": "The Boss", "$ref": "../Users/9"},
+			},
+			customURN: map[string]any{
+				"badgeId":   "B-1",
+				"remote":    true,
+				"floor":     json.Number("3"),
+				"languages": []any{"en", "pt"},
+				"nested":    map[string]any{"a": "b"},
+				"mixed":     []any{map[string]any{"a": "b"}},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "Eng", *user.Department)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr("", "displayName", "Ada L."),
+			attr("", "title", "Engineer"),
+			attr(customURN, "badgeId", "B-1"),
+			attr(customURN, "floor", "3"),
+			attr(customURN, "languages", "en,pt"),
+			attr(customURN, "remote", "true"),
+			attr(enterpriseURN, "costCenter", "4410"),
+			// Unset; the datastore drops it.
+			attr(enterpriseURN, "employeeNumber", ""),
+			attr(enterpriseURN, "manager", "The Boss"),
+		}, user.CustomAttributes)
+
+		// The manager falls back to its value, whether sent as an object or, as Entra does, a string.
+		for _, manager := range []any{map[string]any{"value": "boss-id"}, "boss-id"} {
+			user, err := handler.createUserFromAttributes(t.Context(), scim.ResourceAttributes{
+				"userName":    "user@example.com",
+				"name":        map[string]any{"givenName": "Ada", "familyName": "Lovelace"},
+				enterpriseURN: map[string]any{"manager": manager},
+			})
+			require.NoError(t, err)
+			require.Equal(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "boss-id")}, user.CustomAttributes)
+		}
+	})
+
+	t.Run("response", func(t *testing.T) {
+		resource := createUserResource(&fleet.ScimUser{
+			ID:         1,
+			UserName:   "user@example.com",
+			Department: new("Eng"),
+			CustomAttributes: []fleet.ScimUserCustomAttribute{
+				attr("", "title", "Engineer"),
+				attr(customURN, "badgeId", "B-1"),
+				attr(enterpriseURN, "costCenter", "4410"),
+				attr(enterpriseURN, "manager", "The Boss"),
+			},
+		})
+		assert.Equal(t, []string{userSchemaID, enterpriseURN, customURN}, resource.Schemas)
+		assert.Equal(t, "Engineer", resource.Attributes["title"])
+		assert.Equal(t, scim.ResourceAttributes{"badgeId": "B-1"}, resource.Attributes[customURN])
+		assert.Equal(t, scim.ResourceAttributes{"department": "Eng", "costCenter": "4410"}, resource.Attributes[enterpriseURN])
+
+		resource = createUserResource(&fleet.ScimUser{ID: 1, UserName: "user@example.com"})
+		assert.Equal(t, []string{userSchemaID, enterpriseURN}, resource.Schemas)
+	})
+
+	patch := func(t *testing.T, existing []fleet.ScimUserCustomAttribute, ops ...scim.PatchOperation) (*fleet.ScimUser, bool) {
+		t.Helper()
+		mocks := newTestMocks()
+		existingUser := newTestScimUser(&scimUserOpts{active: new(true), givenName: "John", familyName: "Doe"})
+		existingUser.CustomAttributes = existing
+		mocks.ds.ScimUserByIDFunc = func(ctx context.Context, id uint) (*fleet.ScimUser, error) {
+			return existingUser, nil
+		}
+		var saved *fleet.ScimUser
+		mocks.ds.ReplaceScimUserFunc = func(ctx context.Context, user *fleet.ScimUser) ([]fleet.ActivityTypeResentCertificate, error) {
+			saved = user
+			return nil, nil
+		}
+		_, err := mocks.newTestHandler().Patch(httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil), "1", ops)
+		require.NoError(t, err)
+		return saved, mocks.ds.ReplaceScimUserFuncInvoked
+	}
+	op := func(t *testing.T, op, path string, value any) scim.PatchOperation {
+		t.Helper()
+		p, err := filter.ParsePath([]byte(path))
+		require.NoError(t, err)
+		return scim.PatchOperation{Op: op, Path: &p, Value: value}
+	}
+
+	t.Run("PATCH with paths", func(t *testing.T) {
+		// A request with nothing but custom attributes is saved.
+		saved, ok := patch(t, nil,
+			op(t, scim.PatchOperationAdd, customURN+":badgeId", "B-1"),
+			op(t, scim.PatchOperationAdd, enterpriseURN+":costCenter", json.Number("4410")),
+			op(t, scim.PatchOperationReplace, "title", "Engineer"),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr(customURN, "badgeId", "B-1"),
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr("", "title", "Engineer"),
+		}, saved.CustomAttributes)
+
+		// Names are matched without case; remove, null and an empty string all unset.
+		existing := func() []fleet.ScimUserCustomAttribute {
+			return []fleet.ScimUserCustomAttribute{
+				attr(customURN, "badgeId", "B-1"),
+				attr(enterpriseURN, "costCenter", "4410"),
+				attr("", "title", "Engineer"),
+				attr(customURN, "site", "Lisbon"),
+			}
+		}
+		saved, ok = patch(t, existing(),
+			op(t, scim.PatchOperationReplace, customURN+":BADGEID", "B-2"),
+			op(t, scim.PatchOperationRemove, enterpriseURN+":costCenter", nil),
+			op(t, scim.PatchOperationReplace, "title", nil),
+			op(t, scim.PatchOperationReplace, customURN+":site", ""),
+			// Not the stored attribute: same name, other schema.
+			op(t, scim.PatchOperationRemove, enterpriseURN+":badgeId", nil),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr(customURN, "badgeId", "B-2")}, saved.CustomAttributes)
+
+		// The department is set, not collected, when the IdP sends its name or schema in another case.
+		for _, path := range []string{enterpriseURN + ":Department", strings.ToLower(enterpriseURN) + ":department"} {
+			saved, ok = patch(t, nil, op(t, scim.PatchOperationReplace, path, "Eng"))
+			require.True(t, ok)
+			require.Equal(t, "Eng", *saved.Department)
+			require.Empty(t, saved.CustomAttributes)
+		}
+		// The enterprise and core schemas are stored in one form whatever their case.
+		saved, ok = patch(t, nil,
+			op(t, scim.PatchOperationAdd, strings.ToLower(enterpriseURN)+":costCenter", "4410"),
+			op(t, scim.PatchOperationAdd, userSchemaID+":title", "Engineer"),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr("", "title", "Engineer"),
+		}, saved.CustomAttributes)
+
+		// A path that is a whole schema carries that schema's attributes.
+		saved, ok = patch(t, nil,
+			op(t, scim.PatchOperationReplace, enterpriseURN, map[string]any{"department": "Ops", "costCenter": "4410"}),
+			op(t, scim.PatchOperationReplace, customURN, map[string]any{"badgeId": "B-1"}),
+		)
+		require.True(t, ok)
+		require.Equal(t, "Ops", *saved.Department)
+		require.ElementsMatch(t, []fleet.ScimUserCustomAttribute{
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr(customURN, "badgeId", "B-1"),
+		}, saved.CustomAttributes)
+
+		// Never collected: built-in attributes and the password under any schema, schemas that aren't URNs, and
+		// values that aren't scalars.
+		_, ok = patch(t, nil,
+			op(t, scim.PatchOperationReplace, "UserName", "other"),
+			op(t, scim.PatchOperationReplace, userSchemaID+":userName", "other"),
+			op(t, scim.PatchOperationReplace, "password", "secret"),
+			op(t, scim.PatchOperationReplace, userSchemaID+":password", "secret"),
+			op(t, scim.PatchOperationReplace, customURN+":Password", "secret"),
+			op(t, scim.PatchOperationReplace, userSchemaID, map[string]any{"password": "secret", "userName": "other"}),
+			op(t, scim.PatchOperationReplace, "userName:x", "boom"),
+			op(t, scim.PatchOperationReplace, enterpriseURN, "not an object"),
+			op(t, scim.PatchOperationReplace, customURN+":thing", map[string]any{"a": "b"}),
+			op(t, scim.PatchOperationReplace, `certifications[type eq "work"].value`, "555"),
+			op(t, scim.PatchOperationReplace, `phoneNumbers[type eq "work"].primary`, true),
+			op(t, scim.PatchOperationReplace, `phoneNumbers[value eq "555"].type`, "work"),
+			op(t, scim.PatchOperationAdd, "phoneNumbers", []any{map[string]any{"value": "555"}}),
+			op(t, scim.PatchOperationAdd, customURN+":nested.sub", "x"),
+		)
+		require.False(t, ok)
+	})
+
+	t.Run("PATCH schema that doesn't end in User", func(t *testing.T) {
+		const profileURN = "urn:example:params:scim:schemas:extension:hr:2.0:Profile"
+		// Known as a schema from the attributes the user already has.
+		for name, o := range map[string]scim.PatchOperation{
+			"path":    op(t, scim.PatchOperationReplace, profileURN, map[string]any{"badgeId": "B-2"}),
+			"no path": {Op: scim.PatchOperationReplace, Value: map[string]any{profileURN: map[string]any{"badgeId": "B-2"}}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				saved, ok := patch(t, []fleet.ScimUserCustomAttribute{attr(profileURN, "badgeId", "B-1")}, o)
+				require.True(t, ok)
+				require.Equal(t, []fleet.ScimUserCustomAttribute{attr(profileURN, "badgeId", "B-2")}, saved.CustomAttributes)
+			})
+		}
+	})
+
+	t.Run("PATCH manager", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			ops  []scim.PatchOperation
+			want string
+		}{
+			"string, as Entra sends it": {
+				ops:  []scim.PatchOperation{op(t, scim.PatchOperationAdd, enterpriseURN+":manager", "boss-id")},
+				want: "boss-id",
+			},
+			"object": {
+				ops: []scim.PatchOperation{op(t, scim.PatchOperationAdd, enterpriseURN+":manager",
+					map[string]any{"value": "boss-id", "displayName": "The Boss"})},
+				want: "The Boss",
+			},
+			"value only": {
+				ops:  []scim.PatchOperation{op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id")},
+				want: "boss-id",
+			},
+			"displayName wins when sent first": {
+				ops: []scim.PatchOperation{
+					op(t, scim.PatchOperationReplace, enterpriseURN+":manager.displayName", "The Boss"),
+					op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id"),
+				},
+				want: "The Boss",
+			},
+			"displayName wins when sent last": {
+				ops: []scim.PatchOperation{
+					op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id"),
+					op(t, scim.PatchOperationReplace, enterpriseURN+":manager.displayName", "The Boss"),
+				},
+				want: "The Boss",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				saved, ok := patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")}, tc.ops...)
+				require.True(t, ok)
+				require.Equal(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", tc.want)}, saved.CustomAttributes)
+			})
+		}
+
+		saved, ok := patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")},
+			op(t, scim.PatchOperationRemove, enterpriseURN+":manager", nil))
+		require.True(t, ok)
+		require.Empty(t, saved.CustomAttributes)
+
+		_, ok = patch(t, nil, op(t, scim.PatchOperationReplace, enterpriseURN+":manager.$ref", "../Users/9"))
+		require.False(t, ok)
+
+		// Removing the manager drops the display name set before it.
+		saved, ok = patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")},
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.displayName", "The Boss"),
+			op(t, scim.PatchOperationRemove, enterpriseURN+":manager", nil),
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id"))
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "boss-id")}, saved.CustomAttributes)
+
+		// An empty display name leaves the manager as it is.
+		saved, ok = patch(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "Old Boss")},
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.value", "boss-id"),
+			op(t, scim.PatchOperationReplace, enterpriseURN+":manager.displayName", ""),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr(enterpriseURN, "manager", "boss-id")}, saved.CustomAttributes)
+	})
+
+	t.Run("PATCH without a path", func(t *testing.T) {
+		saved, ok := patch(t, []fleet.ScimUserCustomAttribute{attr(customURN, "site", "Lisbon")},
+			scim.PatchOperation{Op: scim.PatchOperationReplace, Value: map[string]any{
+				"title":                       "Engineer",
+				"password":                    "secret",
+				customURN + ":badgeId":        "B-1",
+				customURN + ":site":           nil,
+				enterpriseURN + ":costCenter": "4410",
+				enterpriseURN + ":manager":    map[string]any{"value": "boss-id"},
+			}})
+		require.True(t, ok)
+		require.ElementsMatch(t, []fleet.ScimUserCustomAttribute{
+			attr("", "title", "Engineer"),
+			attr(customURN, "badgeId", "B-1"),
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr(enterpriseURN, "manager", "boss-id"),
+		}, saved.CustomAttributes)
+
+		// Schemas sent as objects holding their attributes.
+		saved, ok = patch(t, nil, scim.PatchOperation{Op: scim.PatchOperationAdd, Value: map[string]any{
+			enterpriseURN: map[string]any{"Department": "Eng", "costCenter": "4410", "manager": "boss-id"},
+			customURN:     map[string]any{"badgeId": "B-1", "nested": map[string]any{"a": "b"}},
+		}})
+		require.True(t, ok)
+		require.Equal(t, "Eng", *saved.Department)
+		require.ElementsMatch(t, []fleet.ScimUserCustomAttribute{
+			attr(customURN, "badgeId", "B-1"),
+			attr(enterpriseURN, "costCenter", "4410"),
+			attr(enterpriseURN, "manager", "boss-id"),
+		}, saved.CustomAttributes)
+
+		_, ok = patch(t, nil, scim.PatchOperation{Op: scim.PatchOperationAdd, Value: map[string]any{
+			"password":                 "secret",
+			userSchemaID + ":password": "secret",
+			userSchemaID:               map[string]any{"password": "secret", "id": "1"},
+			"phoneNumbers":             []any{map[string]any{"value": "555"}},
+			customURN:                  map[string]any{"nested": map[string]any{"a": "b"}, "password": "secret"},
+			// An object under an attribute is a complex value, not a schema.
+			customURN + ":thing": map[string]any{"a": "b"},
+		}})
+		require.False(t, ok)
+	})
+
+	t.Run("multi-valued core attributes", func(t *testing.T) {
+		// POST and PUT: one attribute per type and sub-attribute. A value without a type is skipped.
+		handler := newTestMocks().newTestHandler()
+		user, err := handler.createUserFromAttributes(t.Context(), scim.ResourceAttributes{
+			"userName": "user@example.com",
+			"name":     map[string]any{"givenName": "Ada", "familyName": "Lovelace"},
+			"Addresses": []any{
+				map[string]any{"type": "work", "country": "ES", "locality": "Madrid", "primary": true, "postalCode": json.Number("28001")},
+				map[string]any{"type": "home", "country": "PT", "region": ""},
+				map[string]any{"country": "FR"},
+				map[string]any{"type": "not_a_type", "country": "IT"},
+			},
+			"phoneNumbers": []any{
+				map[string]any{"type": "mobile", "value": "555", "display": "555"},
+				// Of two values of one type, the first is kept.
+				map[string]any{"type": "Mobile", "value": "666"},
+			},
+			"ims":    nil,
+			"emails": []any{map[string]any{"type": "work", "value": "user@example.com"}},
+		})
+		require.NoError(t, err)
+		want := []fleet.ScimUserCustomAttribute{
+			attr("", "addresses_home_country", "PT"),
+			attr("", "addresses_work_country", "ES"),
+			attr("", "addresses_work_locality", "Madrid"),
+			attr("", "addresses_work_postalCode", "28001"),
+			attr("", "phoneNumbers_mobile", "555"),
+		}
+		require.Equal(t, want, user.CustomAttributes)
+
+		// They go back to the IdP in the form they came in.
+		resource := scim.ResourceAttributes{}
+		addCustomAttributesToResource(resource, append(want, attr("", "title", "Engineer")))
+		require.Equal(t, scim.ResourceAttributes{
+			"addresses": []map[string]any{
+				{"type": "home", "country": "PT"},
+				{"type": "work", "country": "ES", "locality": "Madrid", "postalCode": "28001"},
+			},
+			"phoneNumbers": []map[string]any{{"type": "mobile", "value": "555"}},
+			"title":        "Engineer",
+		}, resource)
+
+		// PATCH on one sub-attribute, as Entra sends it, with a path or as a key.
+		saved, ok := patch(t, slices.Clone(want),
+			op(t, scim.PatchOperationReplace, `addresses[type eq "home"].country`, "Spain"),
+			op(t, scim.PatchOperationAdd, `addresses[type eq "other"].locality`, "Porto"),
+			op(t, scim.PatchOperationRemove, `Addresses[Type eq "WORK"].locality`, nil),
+			scim.PatchOperation{Op: scim.PatchOperationAdd, Value: map[string]any{`phoneNumbers[type eq "work"].value`: "777"}},
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr("", "addresses_home_country", "Spain"),
+			attr("", "addresses_work_country", "ES"),
+			attr("", "addresses_work_postalCode", "28001"),
+			attr("", "phoneNumbers_mobile", "555"),
+			attr("", "addresses_other_locality", "Porto"),
+			attr("", "phoneNumbers_work", "777"),
+		}, saved.CustomAttributes)
+
+		// PATCH on the value of one type: replace drops its other sub-attributes, add keeps them, remove drops all.
+		saved, ok = patch(t, slices.Clone(want),
+			op(t, scim.PatchOperationReplace, `addresses[type eq "work"]`, map[string]any{"country": "DE"}),
+			op(t, scim.PatchOperationAdd, `addresses[type eq "home"]`, map[string]any{"locality": "Lisbon"}),
+			op(t, scim.PatchOperationRemove, `phoneNumbers[type eq "mobile"]`, nil),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr("", "addresses_home_country", "PT"),
+			attr("", "addresses_work_country", "DE"),
+			attr("", "addresses_home_locality", "Lisbon"),
+		}, saved.CustomAttributes)
+
+		// PATCH on the whole attribute: replace drops every type, add keeps the others, remove drops all.
+		saved, ok = patch(t, slices.Clone(want),
+			op(t, scim.PatchOperationReplace, "addresses", []any{map[string]any{"type": "other", "country": "DE"}}),
+			op(t, scim.PatchOperationAdd, "phoneNumbers", []any{map[string]any{"type": "work", "value": "777"}}),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr("", "phoneNumbers_mobile", "555"),
+			attr("", "addresses_other_country", "DE"),
+			attr("", "phoneNumbers_work", "777"),
+		}, saved.CustomAttributes)
+		saved, ok = patch(t, slices.Clone(want), op(t, scim.PatchOperationRemove, "addresses", nil))
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr("", "phoneNumbers_mobile", "555")}, saved.CustomAttributes)
+
+		// A null value unsets, and the whole core schema can be the path.
+		saved, ok = patch(t, slices.Clone(want),
+			op(t, scim.PatchOperationReplace, "addresses", nil),
+			op(t, scim.PatchOperationReplace, `phoneNumbers[type eq "mobile"]`, nil),
+			op(t, scim.PatchOperationAdd, userSchemaID, map[string]any{"roles": []any{map[string]any{"type": "it", "value": "admin"}}}),
+		)
+		require.True(t, ok)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{attr("", "roles_it", "admin")}, saved.CustomAttributes)
+
+		// A type that only differs by case is the same value in the response.
+		resource = scim.ResourceAttributes{}
+		addCustomAttributesToResource(resource, []fleet.ScimUserCustomAttribute{
+			attr("", "addresses_Work_country", "ES"), attr("", "addresses_work_locality", "Madrid"),
+		})
+		require.Equal(t, scim.ResourceAttributes{
+			"addresses": []map[string]any{{"type": "Work", "country": "ES", "locality": "Madrid"}},
+		}, resource)
+
+		// Forms that aren't collected.
+		_, ok = patch(t, nil,
+			op(t, scim.PatchOperationAdd, `addresses[type eq "work" and primary eq true].country`, "ES"),
+			op(t, scim.PatchOperationAdd, `addresses[type ne "work"].country`, "ES"),
+			op(t, scim.PatchOperationAdd, `addresses[type eq "wo_rk"].country`, "ES"),
+			op(t, scim.PatchOperationAdd, `addresses[type eq "work"].country`, map[string]any{"a": "b"}),
+			op(t, scim.PatchOperationAdd, "addresses.country", "ES"),
+			op(t, scim.PatchOperationAdd, "addresses", "ES"),
+			op(t, scim.PatchOperationAdd, "addresses", []any{map[string]any{"country": "ES"}}),
+			op(t, scim.PatchOperationAdd, userSchemaID, map[string]any{"addresses": "ES"}),
+		)
+		require.False(t, ok)
+	})
+
+	t.Run("passwords are kept out of errors", func(t *testing.T) {
+		mocks := newTestMocks()
+		mocks.ds.ScimUserByIDFunc = func(ctx context.Context, id uint) (*fleet.ScimUser, error) {
+			return newTestScimUser(&scimUserOpts{active: new(true), givenName: "John", familyName: "Doe"}), nil
+		}
+		_, err := mocks.newTestHandler().Patch(httptest.NewRequest(http.MethodPatch, "/scim/v2/Users/1", nil), "1",
+			[]scim.PatchOperation{{Op: scim.PatchOperationReplace, Value: map[string]any{
+				"password":   "s3cret",
+				customURN:    map[string]any{"Password": "s3cret"},
+				"emails":     []any{map[string]any{"value": "not an email"}},
+				"externalId": "ext-1",
+			}}})
+		require.Error(t, err)
+		require.Contains(t, fmt.Sprintf("%+v", err), "not an email")
+		require.NotContains(t, fmt.Sprintf("%+v", err), "s3cret")
+	})
+
+	t.Run("POST and PUT never collect built-in attributes or passwords", func(t *testing.T) {
+		user, err := newTestMocks().newTestHandler().createUserFromAttributes(t.Context(), scim.ResourceAttributes{
+			"userName":                     "user@example.com",
+			"name":                         map[string]any{"givenName": "Ada", "familyName": "Lovelace"},
+			userSchemaID:                   map[string]any{"password": "secret", "userName": "other", "title": "Engineer"},
+			strings.ToLower(enterpriseURN): map[string]any{"department": "wrong case", "costCenter": "4410"},
+			customURN:                      map[string]any{"password": "secret"},
+			"userName:x":                   "boom",
+		})
+		require.NoError(t, err)
+		require.Equal(t, "user@example.com", user.UserName)
+		require.Equal(t, []fleet.ScimUserCustomAttribute{
+			attr("", "title", "Engineer"),
+			attr(enterpriseURN, "costCenter", "4410"),
+		}, user.CustomAttributes)
 	})
 }

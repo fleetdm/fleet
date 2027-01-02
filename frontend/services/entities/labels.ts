@@ -3,6 +3,7 @@
 import { IHost } from "interfaces/host";
 import {
   CUSTOM_HOST_VITAL_CRITERION,
+  IDP_CUSTOM_ATTRIBUTE_CRITERION,
   ILabel,
   ILabelSummary,
 } from "interfaces/label";
@@ -90,6 +91,10 @@ const generateCreateLabelBody = (formData: INewLabelFormData) => {
           formData.customHostVitalId != null &&
           Number.isFinite(formData.customHostVitalId)
             ? { custom_host_vital_id: formData.customHostVitalId }
+            : {}),
+          ...(formData.vital === IDP_CUSTOM_ATTRIBUTE_CRITERION &&
+          formData.idpCustomAttribute
+            ? { idp_custom_attribute: formData.idpCustomAttribute }
             : {}),
         },
       };

@@ -22,3 +22,17 @@ func (svc *Service) ScimDetails(ctx context.Context) (fleet.ScimDetails, error) 
 	svc.authz.SkipAuthorization(ctx)
 	return fleet.ScimDetails{}, fleet.ErrMissingLicense
 }
+
+func getScimCustomAttributesEndpoint(ctx context.Context, _ any, svc fleet.Service) (fleet.Errorer, error) {
+	attributes, err := svc.ScimCustomAttributes(ctx)
+	if err != nil {
+		return contract.ScimCustomAttributesResponse{Err: err}, nil
+	}
+	return contract.ScimCustomAttributesResponse{CustomAttributes: attributes}, nil
+}
+
+func (svc *Service) ScimCustomAttributes(ctx context.Context) ([]fleet.ScimCustomAttribute, error) {
+	// skipauth: No authorization check needed due to implementation returning only license error.
+	svc.authz.SkipAuthorization(ctx)
+	return nil, fleet.ErrMissingLicense
+}

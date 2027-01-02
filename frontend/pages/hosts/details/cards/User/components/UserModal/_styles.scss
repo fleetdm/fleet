@@ -1,0 +1,66 @@
+.user-modal {
+  // One grid for both sections, so that the label column fits the longest
+  // name and the values of both sections stay aligned.
+  &__sections {
+    display: grid;
+    grid-template-columns: minmax(160px, max-content) 1fr;
+  }
+
+  &__section,
+  &__list {
+    display: contents;
+  }
+
+  &__section-title {
+    grid-column: 1 / -1;
+    font-size: $small;
+    font-weight: $bold;
+    margin: 0 0 $pad-medium;
+  }
+
+  &__section + &__section &__section-title {
+    margin-top: $pad-xxlarge;
+  }
+
+  &__list {
+    // Let each row's dt/dd become direct children of the grid above,
+    // instead of being laid out inside their own .data-set flex box.
+    .data-set {
+      display: contents;
+    }
+
+    .data-set dt,
+    .data-set dd {
+      margin: 0;
+      padding: 10px 0;
+      border-bottom: 1px solid $ui-fleet-black-10;
+      overflow-wrap: anywhere;
+    }
+
+    // IdPs choose the custom attribute names, so only a very long one wraps.
+    .data-set dt {
+      box-sizing: content-box;
+      max-width: 320px;
+      padding-right: $pad-large;
+    }
+
+    .data-set dd {
+      min-width: 0;
+    }
+
+    .data-set:first-child {
+      dt,
+      dd {
+        padding-top: 0;
+      }
+    }
+
+    .data-set:last-child {
+      dt,
+      dd {
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+    }
+  }
+}

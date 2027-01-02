@@ -1,0 +1,1 @@
+{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","value":{"name.formatted":"Foosh Barh","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber":"1234567","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department":"South"}}]}

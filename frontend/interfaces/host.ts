@@ -389,6 +389,12 @@ export interface IHostIssues {
   failing_unhidden_policies_count?: number; // Premium
   hidden_policies_count?: number; // Premium
 }
+export interface IHostEndUserIdpCustomAttribute {
+  /** The attribute's name as the IdP sends it, without the schema URN. */
+  name: string;
+  value: string;
+}
+
 export interface IHostEndUser {
   idp_id?: string;
   idp_username?: string;
@@ -396,6 +402,8 @@ export interface IHostEndUser {
   idp_info_updated_at: string | null;
   idp_groups?: string[];
   idp_department?: string;
+  /** Fleet Premium only. */
+  idp_custom_attributes?: IHostEndUserIdpCustomAttribute[];
   other_emails?: Array<{
     email: string;
     source: string;

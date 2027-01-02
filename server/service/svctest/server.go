@@ -279,6 +279,8 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 		require.NoError(t, scim.RegisterSCIM(rootMux, ds, svc, logger, &cfg))
 		rootMux.Handle("/api/v1/fleet/scim/details", apiHandler)
 		rootMux.Handle("/api/latest/fleet/scim/details", apiHandler)
+		rootMux.Handle("/api/v1/fleet/scim/custom_attributes", apiHandler)
+		rootMux.Handle("/api/latest/fleet/scim/custom_attributes", apiHandler)
 	}
 
 	server := httptest.NewUnstartedServer(rootMux)

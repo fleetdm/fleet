@@ -45,6 +45,9 @@ type Resource struct {
 	Attributes ResourceAttributes
 	// Meta contains dates and the version of the resource.
 	Meta Meta
+	// Schemas is the value of the "schemas" attribute of the resource. If it is nil, the attribute lists the schema
+	// of the resource type and every one of its schema extensions.
+	Schemas []string
 }
 
 func (r Resource) response(resourceType ResourceType) ResourceAttributes {
@@ -57,9 +60,12 @@ func (r Resource) response(resourceType ResourceType) ResourceAttributes {
 	if r.ExternalID.Present() {
 		response[schema.CommonAttributeExternalID] = r.ExternalID.Value()
 	}
-	schemas := []string{resourceType.Schema.ID}
-	for _, s := range resourceType.SchemaExtensions {
-		schemas = append(schemas, s.Schema.ID)
+	schemas := r.Schemas
+	if schemas == nil {
+		schemas = []string{resourceType.Schema.ID}
+		for _, s := range resourceType.SchemaExtensions {
+			schemas = append(schemas, s.Schema.ID)
+		}
 	}
 
 	response["schemas"] = schemas

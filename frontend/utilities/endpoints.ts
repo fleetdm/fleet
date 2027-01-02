@@ -371,6 +371,7 @@ export default {
 
   // idp endpoints
   SCIM_DETAILS: `/${API_VERSION}/fleet/scim/details`,
+  SCIM_CUSTOM_ATTRIBUTES: `/${API_VERSION}/fleet/scim/custom_attributes`,
 
   // configuration profile endpoints
   CONFIG_PROFILE: (uuid: string) =>
