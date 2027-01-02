@@ -1,0 +1,1 @@
+- Fixed every `fleetctl gitops` run setting all Android configuration profiles back to Pending and re-sending them to every Android host. Now only added, edited or removed profiles are sent.
