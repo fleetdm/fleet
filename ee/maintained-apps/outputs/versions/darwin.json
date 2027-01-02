@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.0.5",
+      "version": "3.0.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.versionsapp.v3';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.versionsapp.v3' AND version_compare(bundle_short_version, '3.0.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.versionsapp.v3' AND version_compare(bundle_short_version, '3.0.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.versionsapp.v3' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.versionsapp.com/v3/prod/Versions-3.0.5-3012.zip",
+      "installer_url": "https://updates.versionsapp.com/v3/prod/Versions-3.0.6-3016.zip",
       "install_script_ref": "513b4173",
       "uninstall_script_ref": "a71ecc23",
-      "sha256": "f9dd52326c4d3923081a3b4647c82fc1703789900350074b61ac8eb620c0769c",
+      "sha256": "033710a154f5b3031ff492ba3e0d382b6628e002fef7d588a120413e5a390574",
       "default_categories": [
         "Productivity"
       ]

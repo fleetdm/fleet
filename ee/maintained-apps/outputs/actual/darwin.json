@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.12.0",
+      "version": "27.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.actualbudget.actual';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.actualbudget.actual' AND version_compare(bundle_short_version, '26.12.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.actualbudget.actual' AND version_compare(bundle_short_version, '27.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.actualbudget.actual' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/actualbudget/actual/releases/download/v26.12.0/Actual-mac-arm64.dmg",
+      "installer_url": "https://github.com/actualbudget/actual/releases/download/v27.1.0/Actual-mac-arm64.dmg",
       "install_script_ref": "1cbec77a",
       "uninstall_script_ref": "47e5252f",
-      "sha256": "50cf44e1c2dfbf2b09e19c4f8ea5a863424932ade77f5a67969822b0f4838acd",
+      "sha256": "dec43697387a2941c9d28fa01fc76132afcbbf83bc208611297bc877966940c4",
       "default_categories": [
         "Productivity"
       ]
