@@ -102,6 +102,12 @@ jobs:
           fi
           echo "FLEET_VERSION=$VERSION" >> $GITHUB_OUTPUT
 
+      # QEMU is only used to run the few RUN steps of the arm64 image; the binary is cross-compiled.
+      - name: Install arm64 cross-compiler and QEMU
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc-aarch64-linux-gnu qemu-user-static binfmt-support
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@90a3faa9d0182683851fbfa97ca1a2cb983bfca3 # v6.2.1
         with:
@@ -141,7 +147,7 @@ jobs:
             --vex="${{ steps.generate_vex_files.outputs.VEX_FILES }}" \
             --format=json \
             --output=trivy-results.json \
-            fleetdm/fleet:${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }} || trivy_exit_code=$?
+            fleetdm/fleet:${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }}-amd64 || trivy_exit_code=$?
           # Print a human-readable table to the job log for debugging.
           ./trivy convert --format table trivy-results.json
           exit "${trivy_exit_code:-0}"
@@ -152,7 +158,7 @@ jobs:
         uses: docker/scout-action@381b657c498a4d287752e7f2cfb2b41823f566d9 # v1.17.1
         with:
           command: cves
-          image: fleetdm/fleet:${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }}
+          image: fleetdm/fleet:${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }}-amd64
           only-severities: critical,high
           only-fixed: true
           only-vex-affected: true
@@ -160,9 +166,14 @@ jobs:
           vex-location: ./security/vex/fleet
           exit-code: true
 
-      # Explicitly push the docker images as GoReleaser will not do so in snapshot mode
+      # Explicitly push the docker images and create the multi-platform manifest
+      # as GoReleaser will not do so in snapshot mode
       - name: Publish Docker images
-        run: docker push fleetdm/fleet --all-tags
+        env:
+          TAG: ${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }}
+        run: |
+          docker push fleetdm/fleet --all-tags
+          docker buildx imagetools create -t "fleetdm/fleet:${TAG}" "fleetdm/fleet:${TAG}-amd64" "fleetdm/fleet:${TAG}-arm64"
 
       - name: List tags for push
         run: |
@@ -179,9 +190,8 @@ jobs:
         env:
           TAG: ${{ steps.sanitize_branch.outputs.DOCKER_IMAGE_TAG }}
         run: |
-          docker tag fleetdm/fleet:${TAG} quay.io/fleetdm/fleet:${TAG}
           for i in {1..5}; do
-            docker push quay.io/fleetdm/fleet:${TAG} && break || sleep 10
+            docker buildx imagetools create -t quay.io/fleetdm/fleet:${TAG} fleetdm/fleet:${TAG} && break || sleep 10
           done
 
       - name: Extract CVE list for Slack notification

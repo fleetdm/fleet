@@ -1,0 +1,1 @@
+- Added Linux arm64 builds of the Fleet server: the `fleetdm/fleet` Docker image for releases is now multi-platform (amd64 and arm64), and releases include a `fleet_v*_linux_arm64.tar.gz` archive.

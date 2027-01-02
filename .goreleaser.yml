@@ -20,10 +20,13 @@ builds:
     binary: fleet
     env:
       - CGO_ENABLED=1
+      # go-sqlite3 needs cgo, so arm64 needs a C cross-compiler.
+      - CC={{ if eq .Arch "arm64" }}aarch64-linux-gnu-gcc{{ else }}gcc{{ end }}
     goos:
       - linux
     goarch:
       - amd64
+      - arm64
     flags:
       - -tags=full,fts5,netgo
       - -trimpath
@@ -99,7 +102,8 @@ archives:
   - id: fleet
     builds:
       - fleet
-    name_template: fleet_v{{.Version}}_{{- if eq .Os "darwin" }}macos{{- else }}{{ .Os }}{{ end }}
+    # The amd64 archive has no arch suffix because existing scripts expect that filename.
+    name_template: fleet_v{{.Version}}_{{- if eq .Os "darwin" }}macos{{- else }}{{ .Os }}{{ end }}{{ if eq .Arch "arm64" }}_arm64{{ end }}
     format_overrides:
       - goos: windows
         format: zip
@@ -125,13 +129,23 @@ dockers:
     goarch: amd64
     ids:
       - fleet
-      - fleetctl
     dockerfile: tools/fleet-docker/Dockerfile
     build_flag_templates:
+      - "--platform=linux/amd64"
       - "--build-arg=FLEET_VERSION={{.Version}}"
     image_templates:
-      - "fleetdm/fleet:{{ .Tag }}"
-      - "fleetdm/fleet:v{{ .Major }}"
+      - "fleetdm/fleet:{{ .Tag }}-amd64"
+
+  - goos: linux
+    goarch: arm64
+    ids:
+      - fleet
+    dockerfile: tools/fleet-docker/Dockerfile
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--build-arg=FLEET_VERSION={{.Version}}"
+    image_templates:
+      - "fleetdm/fleet:{{ .Tag }}-arm64"
 
   - goos: linux
     goarch: amd64
@@ -143,6 +157,17 @@ dockers:
     image_templates:
       - "fleetdm/fleetctl:{{ .Tag }}"
       - "fleetdm/fleetctl:v{{ .Major }}"
+
+docker_manifests:
+  - name_template: "fleetdm/fleet:{{ .Tag }}"
+    image_templates:
+      - "fleetdm/fleet:{{ .Tag }}-amd64"
+      - "fleetdm/fleet:{{ .Tag }}-arm64"
+
+  - name_template: "fleetdm/fleet:v{{ .Major }}"
+    image_templates:
+      - "fleetdm/fleet:{{ .Tag }}-amd64"
+      - "fleetdm/fleet:{{ .Tag }}-arm64"
 
 checksum:
   name_template: "checksums.txt"
