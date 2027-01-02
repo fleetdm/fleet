@@ -1,0 +1,1 @@
+- Fixed `GET /api/v1/fleet/vulnerabilities` without `per_page` loading every vulnerability at once, which could run the Fleet server out of memory on large inventories. It now returns at most 10,000 per page, like the software versions endpoint.

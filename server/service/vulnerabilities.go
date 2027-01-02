@@ -9,6 +9,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
 var freeValidVulnSortColumns = []string{
@@ -36,6 +37,9 @@ func (p cveNotFoundError) IsClientError() bool {
 
 type listVulnerabilitiesRequest struct {
 	fleet.VulnListOptions
+	// PerPage records whether per_page was sent, because the list options parser
+	// fills in a page size of 20 when only page is set.
+	PerPage *uint `query:"per_page,optional"`
 }
 
 type listVulnerabilitiesResponse struct {
@@ -53,6 +57,13 @@ func (r listVulnerabilitiesResponse) Error() error { return r.Err }
 
 func listVulnerabilitiesEndpoint(ctx context.Context, req interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	request := req.(*listVulnerabilitiesRequest)
+
+	// fleet.DefaultPerPage is effectively unbounded, and loading every
+	// vulnerability at once can exhaust the server's memory on large inventories.
+	if request.PerPage == nil {
+		request.VulnListOptions.ListOptions.PerPage = platform_http.MaxPerPage
+	}
+
 	vulns, meta, err := svc.ListVulnerabilities(ctx, request.VulnListOptions)
 	if err != nil {
 		return listVulnerabilitiesResponse{Err: err}, nil

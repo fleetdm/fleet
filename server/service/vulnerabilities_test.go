@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +52,34 @@ func TestListVulnerabilities(t *testing.T) {
 		_, _, err = svc.ListVulnerabilities(ctx, opts)
 		require.NoError(t, err)
 	})
+}
+
+func TestListVulnerabilitiesEndpointPerPage(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	var gotPerPage uint
+	ds.ListVulnerabilitiesFunc = func(ctx context.Context, opt fleet.VulnListOptions) ([]fleet.VulnerabilityWithMetadata, *fleet.PaginationMetadata, error) {
+		gotPerPage = opt.ListOptions.PerPage
+		return nil, &fleet.PaginationMetadata{}, nil
+	}
+	ds.CountVulnerabilitiesFunc = func(ctx context.Context, opt fleet.VulnListOptions) (uint, error) {
+		return 0, nil
+	}
+
+	// Without per_page the list is bounded instead of returning every vulnerability.
+	resp, err := listVulnerabilitiesEndpoint(ctx, &listVulnerabilitiesRequest{}, svc)
+	require.NoError(t, err)
+	require.NoError(t, resp.Error())
+	require.EqualValues(t, platform_http.MaxPerPage, gotPerPage)
+
+	req := &listVulnerabilitiesRequest{PerPage: new(uint(25))}
+	req.ListOptions.PerPage = 25
+	resp, err = listVulnerabilitiesEndpoint(ctx, req, svc)
+	require.NoError(t, err)
+	require.NoError(t, resp.Error())
+	require.EqualValues(t, 25, gotPerPage)
 }
 
 func TestVulnerabilitesAuth(t *testing.T) {
@@ -179,5 +209,24 @@ func TestVulnerabilitesAuth(t *testing.T) {
 			_, _, err = svc.Vulnerability(ctx, "CVE-2019-1234", ptr.Uint(1), false)
 			checkAuthErr(t, tc.shouldFailTeamRead, err)
 		})
+	}
+}
+
+func TestListVulnerabilitiesRequestDecodePerPage(t *testing.T) {
+	decode := makeDecoder(listVulnerabilitiesRequest{}, 1<<20)
+
+	for _, tc := range []struct {
+		query   string
+		omitted bool
+	}{
+		{"", true},
+		{"?page=1", true},
+		{"?per_page=25", false},
+		{"?page=1&per_page=25", false},
+	} {
+		r := httptest.NewRequest("GET", "/api/latest/fleet/vulnerabilities"+tc.query, nil)
+		req, err := decode(t.Context(), r)
+		require.NoError(t, err, tc.query)
+		require.Equal(t, tc.omitted, req.(*listVulnerabilitiesRequest).PerPage == nil, tc.query)
 	}
 }
