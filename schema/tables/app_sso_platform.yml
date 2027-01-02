@@ -8,6 +8,12 @@ examples: |-
   ```
   SELECT device_id, user_principal_name FROM app_sso_platform WHERE extension_identifier = 'com.microsoft.CompanyPortalMac.ssoextension' AND realm = 'KERBEROS.MICROSOFTONLINE.COM'; 
   ```
+
+  Check Platform SSO registration for an identity provider that doesn't use a Kerberos realm (e.g. Okta).
+
+  ```
+  SELECT registration_completed, login_type FROM app_sso_platform WHERE extension_identifier = 'com.okta.mobile.auth-service-extension';
+  ```
 columns:
   - name: extension_identifier
     type: text
@@ -15,8 +21,8 @@ columns:
     description: Extension identifier of the Platform SSO extension (e.g. "com.microsoft.CompanyPortalMac.ssoextension").
   - name: realm
     type: text
-    required: true
-    description: Realm of the user that logged via Platform SSO (e.g. "KERBEROS.MICROSOFTONLINE.COM").
+    required: false
+    description: Kerberos realm of the user that logged via Platform SSO (e.g. "KERBEROS.MICROSOFTONLINE.COM"). Empty if the identity provider doesn't use Kerberos (e.g. Okta). If set in the `WHERE` clause, only hosts with a matching realm report a `user_principal_name`.
   - name: device_id
     type: text
     required: false
@@ -24,7 +30,7 @@ columns:
   - name: user_principal_name
     type: text
     required: false
-    description: User principal name of the user that logged in via Platform SSO.
+    description: User principal name of the user that logged in via Platform SSO. Only available if the identity provider uses Kerberos.
   - name: registration_completed
     type: integer
     required: false

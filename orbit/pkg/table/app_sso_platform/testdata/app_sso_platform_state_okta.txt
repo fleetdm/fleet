@@ -1,0 +1,44 @@
+Time: 2026-12-29 03:51:04 +0000
+
+Device Configuration:
+ {
+  "accountDisplayName" : "Okta Verify",
+  "created" : "2026-12-29T03:51:04Z",
+  "extensionIdentifier" : "com.okta.mobile.auth-service-extension",
+  "extensionTeamIdentifier" : "B7F62B65BN",
+  "loginType" : "POLoginTypePassword (1)",
+  "registrationCompleted" : true,
+  "sharedDeviceKeys" : true,
+  "temporaryAccountCredentials" : {
+
+  },
+  "version" : 1
+}
+
+Login Configuration:
+ {
+  "audience" : "https://example.okta.com",
+  "clientID" : "<REDACTED>",
+  "issuer" : "https://example.okta.com"
+}
+
+User Configuration:
+ {
+  "created" : "2026-12-29T03:51:04Z",
+  "lastLoginDate" : "2026-12-29T02:11:43Z",
+  "loginType" : "POLoginTypePassword (1)",
+  "state" : "POUserStateNormal (0)",
+  "uniqueIdentifier" : "<REDACTED>",
+  "userLoginConfiguration" : {
+    "created" : "2026-12-29T03:51:04Z",
+    "loginUserName" : "f***@example.com"
+  },
+  "version" : 1
+}
+
+SSO Tokens:
+Received:
+2026-12-29T02:11:43Z
+Expiration:
+2026-12-29T02:16:43Z (Expired)
+

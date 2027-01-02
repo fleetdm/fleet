@@ -27,6 +27,9 @@ var (
 
 	//go:embed testdata/app_sso_platform_state_configured_not_registered.txt
 	configuredNotRegistered string
+
+	//go:embed testdata/app_sso_platform_state_okta.txt
+	okta1 string
 )
 
 func TestParseAppSSOPlatformCommandOutput(t *testing.T) {
@@ -94,6 +97,47 @@ func TestParseAppSSOPlatformCommandOutput(t *testing.T) {
 	require.Equal(t, "KERBEROS.MICROSOFTONLINE.COM", data.realm)
 	require.Equal(t, "", data.userPrincipalName)
 	require.Equal(t, "POLoginTypeUserSecureEnclaveKey (2)", data.loginType)
+}
+
+func TestParseAppSSOPlatformCommandOutputWithoutRealm(t *testing.T) {
+	const entra = "com.microsoft.CompanyPortalMac.ssoextension"
+	const okta = "com.okta.mobile.auth-service-extension"
+
+	for _, tc := range []struct {
+		name, output, extension string
+		want                    *appSSOPlatformData
+	}{
+		{"okta", okta1, okta, &appSSOPlatformData{
+			extensionIdentifier:   okta,
+			registrationCompleted: true,
+			loginType:             "POLoginTypePassword (1)",
+		}},
+		{"okta, other extension requested", okta1, entra, nil},
+		{"entra reports its realm and UPN", sample1, entra, &appSSOPlatformData{
+			extensionIdentifier:   entra,
+			deviceID:              "34b1ba9a-3b2d-4c6c-ab4b-615f4b143eab",
+			registrationCompleted: true,
+			loginType:             "POLoginTypeUserSecureEnclaveKey (2)",
+			realm:                 "KERBEROS.MICROSOFTONLINE.COM",
+			userPrincipalName:     "foobar@contoso.onmicrosoft.com",
+		}},
+		{"configured, not registered", configuredNotRegistered, entra, &appSSOPlatformData{
+			extensionIdentifier: entra,
+			loginType:           "POLoginTypeUserSecureEnclaveKey (2)",
+		}},
+		{"not configured", empty, okta, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := parseAppSSOPlatformCommandOutput([]byte(tc.output), tc.extension, "")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, data)
+		})
+	}
+
+	// Asking for a realm still excludes hosts that don't have one.
+	data, err := parseAppSSOPlatformCommandOutput([]byte(okta1), okta, "KERBEROS.MICROSOFTONLINE.COM")
+	require.NoError(t, err)
+	require.Nil(t, data)
 }
 
 func TestGenerateErrors(t *testing.T) {
@@ -166,21 +210,6 @@ func TestGenerateErrors(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	// Missing realm value.
-	_, err = Generate(context.Background(), table.QueryContext{
-		Constraints: map[string]table.ConstraintList{
-			"extension_identifier": {
-				Constraints: []table.Constraint{
-					{
-						Operator:   table.OperatorEquals,
-						Expression: "extension_identifier_value",
-					},
-				},
-			},
-		},
-	})
-	require.Error(t, err)
-
 	// Not using equality on extension_identifier.
 	_, err = Generate(context.Background(), table.QueryContext{
 		Constraints: map[string]table.ConstraintList{
@@ -243,29 +272,6 @@ func TestGenerateErrors(t *testing.T) {
 					{
 						Operator:   table.OperatorEquals,
 						Expression: "realm_value",
-					},
-				},
-			},
-		},
-	})
-	require.Error(t, err)
-
-	// Empty realm.
-	_, err = Generate(context.Background(), table.QueryContext{
-		Constraints: map[string]table.ConstraintList{
-			"extension_identifier": {
-				Constraints: []table.Constraint{
-					{
-						Operator:   table.OperatorEquals,
-						Expression: "extension_identifier_value",
-					},
-				},
-			},
-			"realm": {
-				Constraints: []table.Constraint{
-					{
-						Operator:   table.OperatorEquals,
-						Expression: "",
 					},
 				},
 			},
