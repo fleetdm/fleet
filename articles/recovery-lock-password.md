@@ -23,7 +23,7 @@ Fleet automatically generates, encrypts, and stores the password server-side. Ad
 3. Check **Turn on Recovery Lock password**.
 4. Click **Save**
 
-Fleet will begin setting passwords on eligible hosts automatically in the current fleet. Progress appears on each host's **Controls** tab.
+Fleet will begin setting passwords on eligible hosts automatically in the current fleet. Progress appears on each host's **Controls** tab. Fleet logs an activity each time it sets a new password on a host, including when a Mac gets a new password after re-enrolling in MDM.
 
 ### GitOps
 
@@ -71,7 +71,9 @@ PATCH /api/latest/fleet/fleets/{fleet_id}
 2. Click **Actions > Show Recovery Lock password**.
 3. The password is displayed in the modal.
 
-This action is logged as a activities visible on the host's and the global activity feed.
+The password is available once the Mac confirms it. If a rotation is pending or fails, Fleet still shows the last password the Mac confirmed.
+
+Viewing the password is logged as an activity on the host's and the global activity feed.
 
 ### API
 

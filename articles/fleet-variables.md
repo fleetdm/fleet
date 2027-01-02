@@ -14,7 +14,7 @@ Each type works in different places. Learn more in [Where variables work](#where
 
 For macOS configuration profiles, you can also use any of Apple's [built-in variables](https://support.apple.com/en-my/guide/deployment/dep04666af94/1/web/1.0) in [Automated Certificate Management Environment (ACME)](https://developer.apple.com/documentation/devicemanagement/acmecertificate), [Simple Certificate Enrolment Protocol (SCEP)](https://developer.apple.com/documentation/devicemanagement/scep), or [VPN](https://developer.apple.com/documentation/devicemanagement/vpn) payloads.
 
-Scripts use a variable's current value each time they run. When a value changes, Fleet resends the configuration profiles and managed app configurations that use it. Resending Windows profiles when a custom variable changes is [coming soon](https://github.com/fleetdm/fleet/issues/44852).
+Scripts use a variable's current value each time they run. When a value changes, Fleet resends the configuration profiles and App Store apps' managed app configurations that use it. In-house (`.ipa`) apps aren't resent. They get the new value the next time they're installed. Resending Windows profiles when a custom variable changes is [coming soon](https://github.com/fleetdm/fleet/issues/44852).
 
 ## Built-in variables
 
@@ -51,6 +51,8 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 > Profiles that use IdP variables will trigger a resend when the IdP user is removed from the host, but will fail sending a new profile due to missing variables, leaving the old one on the device. Once the host has a new IdP user it will be resent again with fresh values.
 
+> Apple TVs (tvOS) enroll without end user authentication, so no IdP user is linked to them at enrollment. Profiles that use IdP variables fail on an Apple TV unless an admin links an IdP user to the host, either on **Host details > User card > Add user** or with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint.
+
 > The host vital and IdP variables listed above are also accepted in the DigiCert CA fields `certificate_common_name`, `certificate_seat_id`, and `certificate_user_principal_names` in `org_settings.certificate_authorities.digicert[]`, and in the EJBCA CA fields `certificate_common_name`, `username_template`, and `certificate_user_principal_names` in `org_settings.certificate_authorities.ejbca[]` (Apple hosts only). When these values change, or when the CA fields are edited, Fleet reissues the certificate.
 
 > If Fleet can't fill in a variable in an app's managed configuration, Fleet doesn't send the app or its configuration to that host. Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#variables).
@@ -63,16 +65,16 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 | Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
 | Windows configuration profiles (`.xml`) | ✅ | ✅ | ✅ |
 | Android configuration profiles (`.json`) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
-| iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
+| iOS, iPadOS, and tvOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ✅ |
 | Android [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
 | [Host name templates](https://fleetdm.com/guides/rename-hosts-with-a-naming-template) (macOS, iOS, and iPadOS) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ✅ |
 | DigiCert and EJBCA certificate authority fields | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ❌ |
 
 `$FLEET_VAR_HOST_*` are the host and IdP variables: `$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`, and the `$FLEET_VAR_HOST_END_USER_IDP_*` variables.
 
-Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with two exceptions. Fleet doesn't block custom host vitals in iOS and iPadOS managed app configurations, or custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
+Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with one exception. Fleet doesn't block custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
 
-If you use a custom variable that doesn't exist in an iOS or iPadOS managed app configuration, Fleet doesn't show an error when you save it. Instead, Fleet sends the variable to the host as written, without a value. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
+If you use a custom variable that doesn't exist in an iOS, iPadOS, or tvOS managed app configuration, Fleet doesn't show an error when you save it. Instead, Fleet sends the variable to the host as written, without a value. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
 
 
 <meta name="category" value="guides">

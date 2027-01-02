@@ -2,7 +2,7 @@
 
 The Fleet server does much of its work on a timer. It checks for vulnerabilities every hour, sends policy webhooks once a day, and syncs the Fleet-maintained app catalog hourly. Usually that's fine, but sometimes you can't wait. Maybe you just set up a failing-policy webhook and want to test it now, not tomorrow. `fleetctl trigger` starts a cron schedule's next run right away. This guide covers how to use it, every schedule name you can trigger, how often each one runs, and when triggering helps.
 
-The names and intervals below match Fleet 5.0. Schedules come and go between releases, so ask your own server for its list (see [List the schedules your server runs](#list-the-schedules-your-server-runs)).
+The names and intervals below match Fleet 5.1. Schedules come and go between releases, so ask your own server for its list (see [List the schedules your server runs](#list-the-schedules-your-server-runs)).
 
 ## Core
 
@@ -42,10 +42,10 @@ Cleans up expired live report data in Redis.
 
 ### policy_membership_cleanup
 
-Removes policy results that a policy change invalidated, and results for deleted policies. A policy change also triggers it right away.
+Removes outdated policy results after you change a policy's query, platforms, labels, or automations, or reset its results. It also removes results for deleted policies. Fleet starts it right after each change.
 
 - **Default interval:** 1 hour
-- **Note:** Fleet 5.0 and later.
+- **Note:** Fleet 5.1 and later.
 
 ### query_results_cleanup
 

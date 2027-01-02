@@ -179,10 +179,11 @@ Once you `docker compose up` and are running the databases, you can build the co
 To start the Fleet server backed by the Docker development infrastructure, run the Fleet binary as follows:
 
 ```sh
+export FLEET_SERVER_PRIVATE_KEY=<your_private_key>
 ./build/fleet serve --dev
 ```
 
-> To develop Fleet's MDM features, you have to pass a `--fleet_server_private_key` in your `fleet serve --dev` command. Learn how to generate a private key in [Fleet's server configuration documentation](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
+> Fleet requires a server private key to start. Generate one with `openssl rand -base64 32` and keep using it. Fleet encrypts data in your dev database with this key, so a new key can't decrypt data saved with the old one. Learn more in [Fleet's server configuration documentation](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
 
 ### Customizing service ports
 

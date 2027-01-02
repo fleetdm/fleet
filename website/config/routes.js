@@ -1358,6 +1358,8 @@ module.exports.routes = {
   'GET /guides/seamless-mdm-migration': '/support',
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
+  'GET /guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide': '/guides/install-app-store-apps#microsoft-store-windows',
+  'GET /articles/build-your-own-windows-self-service-with-winget-and-script-only-packages': '/guides/install-app-store-apps#microsoft-store-windows',
   'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
@@ -1601,7 +1603,8 @@ module.exports.routes = {
   'GET /learn-more-about/deploy-self-service-to-ios': '/guides/software-self-service#deploy-self-service-on-ios-and-ipados',
   'GET /learn-more-about/android-software': '/guides/install-app-store-apps#google-play-android',
   'GET /learn-more-about/android-software-managed-configuration': '/guides/install-app-store-apps#managed-configuration',
-  'GET /learn-more-about/ios-software-managed-configuration': '/guides/install-app-store-apps#ios-and-ipados-managed-configuration',
+  'GET /learn-more-about/ios-software-managed-configuration': '/guides/install-app-store-apps#managed-configuration',
+  'GET /learn-more-about/app-managed-configuration': '/guides/install-app-store-apps#managed-configuration',
   'GET /learn-more-about/microsoft-entra-tenant-id': 'https://entra.microsoft.com/#home',
   'GET /learn-more-about/recovery-lock-passwords': 'https://developer.apple.com/documentation/devicemanagement/set-recovery-lock-command',
   'GET /learn-more-about/startup-security-macos': 'https://support.apple.com/guide/deployment/startup-security-dep5810e849c',
@@ -1636,7 +1639,7 @@ module.exports.routes = {
   'GET /learn-more-about/device-attestation': '/guides/what-is-device-attestation',
   'GET /learn-more-about/patching-end-user-experience': '/guides/patching-end-user-experience',
   'GET /learn-more-about/default-ab-token': '/guides/apple-mdm-setup#restrict-apple-account-sign-in-managed-apple-accounts',
-  'GET /learn-more-about/deleting-a-host': '/guides/enroll-hosts#delete-a-host',
+  'GET /learn-more-about/deleting-a-host': '/guides/delete-and-re-enroll-hosts#delete-a-host',
   'GET /learn-more-about/enrollment-troubleshooting': '/guides/enroll-hosts#debugging',
   'GET /learn-more-about/nixos-package-management': 'https://nixos.org/manual/nixos/stable/#sec-package-management',
   'GET /learn-more-about/rejected-automatic-enrollment': '/guides/setup-experience#rejected-automatic-enrollments',

@@ -1,6 +1,6 @@
 # Configuration profiles
 
-In Fleet you can use configuration profiles to enforce OS settings like security restrictions, screen lock, Wi-Fi, etc., on your macOS, iOS, iPadOS, Windows, and Android hosts.
+In Fleet you can use configuration profiles to enforce OS settings like security restrictions, screen lock, Wi-Fi, etc., on your macOS, iOS, iPadOS, tvOS, Windows, and Android hosts.
 
 ## Create configuration profile
 
@@ -119,6 +119,8 @@ Once the profile is saved, you can edit it. Hover over the profile row and selec
 
   Select **Update profile** to save your changes. Changing only the name or description doesn't resend the profile to hosts.
 
+> On Apple TVs (tvOS), a profile with a payload that tvOS doesn't support fails on the device. Learn more about [managing Apple TVs](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
+
 Fleet API: Use the [Create configuration profile endpoint](https://fleetdm.com/docs/rest-api/rest-api#create-configuration-profile) in the Fleet API.
 
 ### When the AI view isn't available
@@ -141,7 +143,7 @@ To turn off AI profile generation, turn off **Generative AI** in **Settings > Or
 
 ### Target hosts with labels
 
-A configuration profile only applies to hosts on the platform it's built for. A macOS, iOS, or iPadOS profile (`.mobileconfig` or `.json`) never installs on Windows or Android hosts, and a Windows profile (`.xml`) never installs on Apple hosts. You don't need a label to keep a profile on the right platform.
+A configuration profile only applies to hosts on the platform it's built for. A macOS, iOS, iPadOS, or tvOS profile (`.mobileconfig` or `.json`) never installs on Windows or Android hosts, and a Windows profile (`.xml`) never installs on Apple hosts. You don't need a label to keep a profile on the right platform.
 
 On Fleet Premium, you can use labels to scope a profile to a subset of those hosts. There are three targeting modes. Each profile can use one include mode (**Include all** or **Include any**), **Exclude any**, or one include mode combined with **Exclude any**:
 
@@ -175,7 +177,7 @@ Fleet API: pass the same fields to the [Create configuration profile endpoint](h
 
 When a configuration profile is removed from Fleet or a host changes fleets, Fleet reverses the settings that were applied by the profile:
 
-- **macOS, iOS, iPadOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
+- **macOS, iOS, iPadOS, tvOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
 
 - **Windows:** Fleet sends SyncML `<Delete>` commands to reverse the settings applied by the profile. This is best-effort: most common CSPs (Policy, VPNv2) support `<Delete>` and revert to their defaults, but some CSPs (e.g. Firewall, WDATP) only accept `<Replace>` and return an error for `<Delete>`. Fleet treats these errors as success since the profile is no longer managed. The setting remains on the device at its last configured value but is no longer enforced by Fleet.
 
@@ -183,7 +185,7 @@ If two Windows profiles configure the same setting (LocURI) and one is removed, 
 
 ### Device and user scope
 
-Currently, on macOS and Windows hosts, Fleet supports enforcing OS settings at the device (device scoped) and user (user scoped) levels. The iOS, iPadOS, and Android platforms only support device-scoped configuration profiles.
+Currently, on macOS and Windows hosts, Fleet supports enforcing OS settings at the device (device scoped) and user (user scoped) levels. The iOS, iPadOS, tvOS, and Android platforms only support device-scoped configuration profiles.
 
 If a macOS host is automatically enrolled (via [ADE](https://support.apple.com/en-us/102300)), user-scoped profiles are delivered to the user that was created during first time setup. For Macs that enrolled and turned on MDM manually, user-scoped profiles are delivered to the user that turned on MDM on the **Fleet Desktop > My device** page.
 
@@ -314,6 +316,8 @@ In the Fleet UI, head to the **Controls > OS settings** tab.
 
 To see the status of a specific setting, hover over the setting's row in the **Configuration profiles** table and select the information (**i**) icon.
 
+To find a profile, use **Search by name** above the table. To show only profiles scoped to certain labels, select the settings (gear) button and choose **Include labels** or **Exclude labels**. Filters are kept in the URL, so you can share a link to the filtered list.
+
 When editing a profile via Fleet's GitOps workflow, the profile's status will begin updating to "Pending" within 30 seconds. In larger installations, it may take a few minutes for the status to apply to all hosts.
 
 Editing a profile's labels sets the status to "Pending" for newly targeted hosts.
@@ -328,7 +332,7 @@ macOS declarations (DDM) profiles are verified with a [DDM StatusReport](https:/
 
 All Windows profiles are "Verified" after Fleet gets a [200 response](https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes) from the Windows MDM protocol.
 
-iOS and iPadOS hosts are "Verified" after they acknowledge all MDM commands to apply OS settings. Android hosts are "Verified" after Fleet verifies that the settings is applied in the next [status report](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices).
+iOS, iPadOS, and tvOS hosts are "Verified" after they acknowledge all MDM commands to apply OS settings. Android hosts are "Verified" after Fleet verifies that the settings is applied in the next [status report](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices).
 
 ### Verifying
 
@@ -340,9 +344,9 @@ Hosts that are running MDM commands or will run MDM commands to apply OS setting
 
 ### Failed
 
-> Apple MDM profiles and Android certificates are automatically attempted up to 4 times (1 initial attempt + 3 retries) before entering the "Failed" state.
+> Apple and Windows MDM profiles are automatically attempted up to 4 times (1 initial attempt + 3 retries) before entering the "Failed" state. Android certificates are automatically attempted up to 8 times (1 initial attempt + 7 retries).
 
-Hosts that failed to apply OS settings. For Windows profiles, status codes are listed in [Microsoft's OMA DM docs](https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes).
+Hosts that failed to apply OS settings. For Windows profiles, a failed profile's details on the host's **Controls** tab list each setting's LocURI, as written in the profile, with the status code Windows returned. Select **Learn more** in the details, or see [Microsoft's OMA DM docs](https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes), to find what each code means.
 
 macOS, iOS, or iPadOS hosts may display OS settings as "Failed" even when MDM is turned off. This can happen if MDM was previously enabled and the enrollment profile was deleted while the host was offline. Because Fleet never received [confirmation](https://developer.apple.com/documentation/devicemanagement/check-out) that the enrollment profile was removed, it continues sending MDM commands and checking their status, which always fails. 
 
@@ -427,7 +431,7 @@ Android then asks the end user to set a work profile lock. Until they set it, An
 
 If one or more labels included in the profile's scope are deleted, the profile will not apply to new hosts that enroll.
 
-On macOS, iOS, iPadOS, and Windows, a broken profile will not remove the enforcement of the OS settings applied to existing hosts. To enforce the OS setting on new hosts, delete it and upload it again.
+On macOS, iOS, iPadOS, tvOS, and Windows, a broken profile will not remove the enforcement of the OS settings applied to existing hosts. To enforce the OS setting on new hosts, delete it and upload it again.
 
 On Android hosts, a broken profile will remove the enforcement of the OS settings for existing hosts. To enforce the OS setting on existing and new hosts, delete it and upload it again.
 

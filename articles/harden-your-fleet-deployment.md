@@ -81,7 +81,7 @@ Then set the option:
 
 Fleet binds each secret to the host's hardware UUID and serial number, so it can't enroll another device. Fleet also refuses a global or fleet-level enroll secret for a Mac that has MDM turned on. The same applies to a Mac assigned to Fleet in Apple Business. The setting covers every Mac that has MDM turned on, whether it enrolled through Apple Business or with a manual enrollment profile.
 
-> **Note:** If you delete a Mac that has MDM turned on, Fleet also deletes its one-time enroll secret. See [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host) for how to enroll it again.
+> **Note:** If you delete a Mac that has MDM turned on, Fleet also deletes its one-time enroll secret. See [Delete a host](https://fleetdm.com/guides/delete-and-re-enroll-hosts#if-you-use-one-time-enroll-secrets) for how to enroll it again.
 
 Learn more in the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) reference.
 

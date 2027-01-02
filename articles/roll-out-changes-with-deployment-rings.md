@@ -177,7 +177,7 @@ policies:
   - name: macOS - Slack up to date
     type: patch
     fleet_maintained_app_slug: slack/darwin
-    install_software: true
+    force_patch: true
     labels_include_any:
       - Ring 1 - IT
       - Pinned canaries

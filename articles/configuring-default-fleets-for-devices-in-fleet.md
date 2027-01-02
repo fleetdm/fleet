@@ -1,6 +1,6 @@
-# Configuring default fleets for macOS, iOS, and iPadOS devices in Fleet
+# Configuring default fleets for macOS, iOS, iPadOS, and tvOS devices in Fleet
 
-Fleet allows you to configure default fleets for macOS, iOS, and iPadOS devices as they automatically enroll in your instance. This ensures that hosts receive the appropriate apps and configuration profiles at enrollment.
+Fleet allows you to configure default fleets for macOS, iOS, iPadOS, and tvOS devices as they automatically enroll in your instance. This ensures that hosts receive the appropriate apps and configuration profiles at enrollment.
 
 ## Why configure default fleets?
 
@@ -20,7 +20,7 @@ Follow these steps to assign default fleets to your devices:
 
 3. **Assign default fleets**:
 
-   - In the modal, use the dropdowns to select the appropriate default fleet for each platform (macOS, iOS, and iPadOS).
+   - In the modal, use the dropdowns to select the appropriate default fleet for each platform (macOS, iOS, iPadOS, and tvOS).
 
 4. **Save your changes**: 
 
@@ -38,7 +38,7 @@ Configuring default fleets simplifies the enrollment and management of Apple dev
 
 For organizations managing a large number of macOS, iOS, or iPadOS devices, this feature plays a crucial role in automating routine tasks, increasing efficiency, and improving the overall deployment experience. It enables teams to focus on more critical tasks and be confident that newly enrolled devices are correctly configured. For more information on using Fleet, please refer to the [Fleet documentation](https://fleetdm.com/docs) and [guides](https://fleetdm.com/guides).
 
-<meta name="articleTitle" value="Configuring default fleets for macOS, iOS, and iPadOS devices in Fleet">
+<meta name="articleTitle" value="Configuring default fleets for macOS, iOS, iPadOS, and tvOS devices in Fleet">
 <meta name="authorFullName" value="JD Strong">
 <meta name="authorGitHubUsername" value="spokanemac">
 <meta name="category" value="guides">

@@ -1,10 +1,12 @@
 # Apple MDM setup
 
-To turn on macOS, iOS, and iPadOS MDM features, follow the instructions on this page to connect Fleet to Apple Push Notification service (APNs).
+To turn on macOS, iOS, iPadOS, and tvOS MDM features, follow the instructions on this page to connect Fleet to Apple Push Notification service (APNs).
 
-To use automatic enrollment (aka zero-touch) features on macOS, iOS, and iPadOS, follow instructions to connect Fleet with Apple Business (AB).
+To use automatic enrollment (aka zero-touch) features on macOS, iOS, iPadOS, and tvOS, follow instructions to connect Fleet with Apple Business (AB).
 
 To turn on MDM features on other platforms, head to the [Windows MDM setup](https://fleetdm.com/guides/windows-mdm-setup) or [Android MDM setup](https://fleetdm.com/guides/android-mdm-setup) guides. Migrating from another MDM solution? See the [macOS](https://fleetdm.com/guides/mdm-migration), [Windows](https://fleetdm.com/guides/windows-mdm-setup#automatic-windows-mdm-migration), and [Android BYOD](https://fleetdm.com/guides/android-byod-mdm-migration) migration guides.
+
+To manage Apple TVs after you finish setup, see [Manage Apple TVs with Fleet](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
 
 ## Turn on Apple MDM
 
@@ -18,7 +20,7 @@ How to connect Fleet to APNs:
 
 1. In Fleet, navigate to the **Settings > Integrations > MDM** page.
 
-2. Select **Turn on** for Apple (macOS, iOS, iPadOS) MDM.
+2. Select **Turn on** for Apple (macOS, iOS, iPadOS, tvOS) MDM.
 
 3. Select **Download CSR** to download a certificate signing request (CSR) for Apple Push Notification service (APNs).
 
@@ -44,22 +46,17 @@ How to connect Fleet to APNs:
 
 7. Upload the APNs certificate (.pem file) in Fleet.
 
+> Fleet rejects a certificate whose CN doesn't match the current one. This usually means the certificate was made with **Create a Certificate** instead of **Renew**. Go back to Apple Push Certificates Portal and select **Renew** on the certificate with the matching CN. To switch to a new certificate, turn off Apple MDM first, then download a new CSR and use it to create the certificate.
+
 ## Apple Business (AB)
 
 > Available in Fleet Premium
 
-Connect Fleet to your AB to allow automatic enrollment for company-owned and [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account) for personal (BYOD) macOS, iOS, and iPadOS hosts.
+Connect Fleet to your AB to allow automatic enrollment for company-owned and [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account) for personal (BYOD) macOS, iOS, and iPadOS hosts. Apple TVs (tvOS) enroll through automatic enrollment only.
 
 ### Re-enrolling AB hosts
 
-When an AB host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an AB host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing AB MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
+You don't need to delete an AB host from Fleet before it re-enrolls through automatic enrollment (ADE), for example after a wipe. Fleet resets the host automatically. Macs that migrate from another MDM solution aren't reset. Learn what's cleared and what's kept in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts#apple-hosts-that-re-enroll-through-ade).
 
 ### To connect Fleet to AB, you have to add an AB token to Fleet. To add an AB token:
 
@@ -81,10 +78,10 @@ How to connect Fleet to AB:
 
 8. Download the service token and select **Done**.
 
-9. In the **Default Device Assignment** section, assign the newly created server as the default for your Macs, iPhones, and iPads. Then select **Save**.
+9. In the **Default Device Assignment** section, assign the newly created server as the default for your Macs, iPhones, iPads, and Apple TVs. Then select **Save**.
 10. In Fleet, upload the service token (.p7m file) downloaded in step 8.
 
-macOS, iOS, and iPadOS hosts listed in AB and assigned to a Fleet will sync to Fleet and appear in the Hosts view with the **MDM status** label set to "Pending".
+macOS, iOS, iPadOS, and tvOS hosts listed in AB and assigned to a Fleet will sync to Fleet and appear in the Hosts view with the **MDM status** label set to "Pending".
 
 When one of your uploaded AB tokens has expired or is within 30 days of expiring, you will see a warning banner at the top of page reminding you to renew your token.
 
@@ -128,7 +125,7 @@ On manually enrolled hosts, Apple blocks Managed Apple Account sign-in if:
 
 ### Set a default fleet for hosts that automatically enroll
 
-Hosts that automatically enroll are assigned to a default fleet. To configure the default fleet for macOS, iOS, and iPadOS hosts:
+Hosts that automatically enroll are assigned to a default fleet. To configure the default fleet for macOS, iOS, iPadOS, and tvOS hosts:
 
 1. Create a fleet, if you have not already, following [this guide](https://fleetdm.com/guides/fleets).
 
@@ -138,13 +135,13 @@ Hosts that automatically enroll are assigned to a default fleet. To configure th
 
 4. Select the default fleet for each platform, and select **Save** to save your selections.
 
-> If no default fleet is set for a host platform (macOS, iOS, or iPadOS), then newly enrolled hosts of that platform will be placed in "Unassigned".
+> If no default fleet is set for a host platform (macOS, iOS, iPadOS, or tvOS), then newly enrolled hosts of that platform will be placed in "Unassigned".
 
  > A host can be transferred to a new (not default) fleet before it enrolls. In the Fleet UI, go to **Hosts**, select the host's checkbox, and select **Transfer**.
 
 ### Default automatic enrollment profile
 
-When macOS, iOS, or iPadOS hosts automatically enroll through Apple Business, Fleet sends an automatic enrollment (ADE) profile to Apple that controls how the Setup Assistant behaves. If no custom profile is uploaded for a fleet, Fleet uses a built-in default profile.
+When macOS, iOS, iPadOS, or tvOS hosts automatically enroll through Apple Business, Fleet sends an automatic enrollment (ADE) profile to Apple that controls how the Setup Assistant behaves. If no custom profile is uploaded for a fleet, Fleet uses a built-in default profile.
 
 The default profile sets options such as whether enrollment is mandatory, which Setup Assistant panes are skipped, and whether the MDM profile is removable. See the [Setup Assistant pane options](https://fleetdm.com/learn-more-about/apple-setup-assistant).
 
@@ -371,19 +368,6 @@ for details.
 
 > **Note:** Releasing a host from Apple Business does not unenroll it from Fleet or wipe it. 
 > Admins must manually unenroll or wipe the host after releasing.
-
-### Re-enrolling Apple Business hosts
-
-When an Apple Business host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an Apple Business host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing Apple Business MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
-
-> For AB hosts, you do not need to delete the host from Fleet before re-enrolling. Fleet automatically clears pending and completed commands, scripts, software installs, and labels when the host re-enrolls. See [Re-enrolling AB hosts](#re-enrolling-ab-hosts).
 
 ### Re-enrolling after a logic board replacement
 

@@ -136,6 +136,7 @@ Keep in mind:
 - An IdP username set manually on the Host details page takes precedence. Clearing it brings the join user back on the next detail refresh.
 - Hosts enrolled in Fleet MDM don't get vitals from the join user. Their user comes from the MDM enrollment or end user authentication. A join user recorded before the host enrolled is removed on the next detail refresh.
 - The join user comes from the device and isn't verified against Entra ID. This is the same level of trust as the Google Chrome profiles that Fleet collects. Use these vitals for labels, not as proof of identity.
+- Fleet only uses the join user for IdP host vitals and labels. It doesn't use it to fill in [IdP variables](https://fleetdm.com/guides/fleet-variables) in configuration profiles, scripts, and certificate templates, or as the host's end user identity when the host requests a certificate. To use IdP variables on these hosts, set the host's IdP username on the **Host details** page or turn on [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 ## Google Workspace
 
@@ -190,6 +191,14 @@ Fleet syncs your directory shortly after you save, and then on a schedule. You c
 #### Step 4: Map users and groups to hosts in Fleet
 
 Fleet maps each Google Workspace user to a host using the end user's IdP email collected during MDM enrollment. After a host is mapped, its IdP username, groups, and department are available on host details. To verify the mapping, see [Verify connection](#verify-connection) below.
+
+#### Groups with matching names
+
+Google Workspace only requires group emails to be unique, but Fleet requires unique group names. Fleet compares names without case or accents, so `Infrastructure` and `infrastructure` count as the same name.
+
+Fleet still syncs both groups. A group that's already in Fleet keeps its name, and Fleet adds the other group's Google group ID to its name, for example `infrastructure (03x8tuzt1mvfb9z)`. The group keeps that name until the conflict goes away.
+
+To find a group's name in Fleet, open the **Host details** page for a host whose end user is in the group, and check **Groups (IdP)**. Use that name in [host vitals labels](https://fleetdm.com/guides/managing-labels-in-fleet#label-types). A label that uses the shared name matches only the group that kept it. To avoid the added ID, rename one of the groups in Google Workspace.
 
 #### Troubleshooting
 

@@ -74,6 +74,7 @@ ExecStart=/usr/local/bin/fleet serve \
   --redis_address=127.0.0.1:6379 \
   --server_cert=/tmp/server.cert \
   --server_key=/tmp/server.key \
+  --server_private_key=<your_private_key> \
   --logging_json
 
 [Install]
@@ -572,6 +573,10 @@ envs:
 - key: FLEET_REDIS_USE_TLS
   scope: RUN_AND_BUILD_TIME
   value: "true"
+- key: FLEET_SERVER_PRIVATE_KEY
+  scope: RUN_TIME
+  type: SECRET
+  value: <your_private_key>
 jobs:
 - envs:
   - key: DATABASE_URL

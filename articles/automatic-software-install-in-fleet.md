@@ -24,7 +24,7 @@ SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Reader' AND version_comp
 
 Once the software is installed, Fleet will automatically refetch the host's vitals and update the software inventory.
 
-Policy automation software installs are automatically attempted up to 3 total times per policy run. Each time the policy runs and fails, Fleet triggers the software install again, up to a total of 3 attempts. If the host passes the policy, the retry count resets. Across policy runs, Fleet attempts the install up to 10 times per host, then waits 24 hours before retrying.
+Policy automation software installs are automatically attempted up to 3 total times per policy run. Each time the policy runs and fails, Fleet triggers the software install again, up to a total of 3 attempts. If the host passes the policy, Fleet resets the retry count. Across policy runs, Fleet attempts the install up to 10 times per host, for each software package, counting both successful and failed installs. Fleet tries again 24 hours after the last attempt.
 
 If the software install still fails after all attempts, you can reset a software automation and trigger the install on all targeted hosts again. To do this, open the policy's details page and select **Reset policy** in the **Automation runs** section. This clears the policy's pass and fail results, and the software automation runs again on hosts that fail the policy at their next check-in.
 
@@ -35,7 +35,7 @@ If software has a custom target (labels), it will only be installed on hosts wit
 * After configuring Fleet to auto-install a specific software the rest will be done automatically.
 * The policy check mechanism runs on a typical one-hour cadence on all online hosts.
 * Fleet will send install requests to the hosts on the first policy failure (first "No" result for the host) or if a policy goes from "Yes" to "No". By default, Fleet will not send an install request if a policy is already failing and continues to fail ("No" -> "No"). See the following flowchart for details.
-* To send an install request on _every_ failing result, including consecutive failures ("No" -> "No"), set `continuous_automations_enabled` to `true` on the policy (_Available in Fleet Premium_). Because this can retry an install that doesn't resolve the policy, it may cause a retry loop.
+* To send an install request on _every_ failing result, including consecutive failures ("No" -> "No"), set `continuous_automations_enabled` to `true` on the policy (_Available in Fleet Premium_). Because this can retry an install that doesn't resolve the policy, it might cause a retry loop. To limit the loop, Fleet waits one policy update interval (`osquery.policy_update_interval`, 1 hour by default) after a successful install before it installs the software again. Fleet also stops after 10 installs per host, for each software package, whether they succeed or fail. Fleet resets this count 24 hours after the last attempt, and can then install the software again.
 
 ![Flowchart](../website/assets/images/articles/automatic-software-install-workflow-674x189@2x.png)
 *Detailed flowchart*
