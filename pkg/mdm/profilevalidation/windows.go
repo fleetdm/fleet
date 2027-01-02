@@ -15,6 +15,12 @@ type WindowsTemplatesVersion struct {
 	GeneratedAt string `json:"generated_at"`
 }
 
+// WindowsLearnVersion pins the scrape of Microsoft Learn the profile generator ships.
+type WindowsLearnVersion struct {
+	SHA256      string `json:"sha256"`
+	GeneratedAt string `json:"generated_at"`
+}
+
 // WindowsNode is one LocURI, keyed in the schema by its declared path. Dynamic segments (an empty
 // NodeName in the DDF) are "*". Interior nodes have format "node"; the rest are settings.
 type WindowsNode struct {
@@ -36,7 +42,8 @@ type WindowsNode struct {
 	MinBuild   []string           `json:"min_build,omitempty"`
 	Deprecated *WindowsDeprecated `json:"deprecated,omitempty"`
 
-	// Source is "windows" for Microsoft's DDF nodes or "admx_template" for template policies.
+	// Source is "windows" for Microsoft's DDF nodes, "learn" for nodes documented on Microsoft Learn
+	// that the DDF drop lacks, or "admx_template" for template policies.
 	Source   string `json:"source,omitempty"`
 	Override string `json:"override,omitempty"`
 }
@@ -55,6 +62,7 @@ const (
 
 const (
 	WindowsSourceWindows      = "windows"
+	WindowsSourceLearn        = "learn"
 	WindowsSourceADMXTemplate = "admx_template"
 )
 

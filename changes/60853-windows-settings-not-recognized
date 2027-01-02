@@ -1,0 +1,1 @@
+- Fixed AI-generated Windows configuration profiles being rejected with "isn't a valid Windows setting" for settings that Microsoft documents.

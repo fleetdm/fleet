@@ -115,6 +115,7 @@ func TestParse(t *testing.T) {
 		{name: "only windows-sourced nodes count toward floor", mutate: func(doc map[string]any) {
 			removeOne(doc, "windows", mustHaveWindowsNodes[0])
 			section(doc, "windows")["./Device/Vendor/MSFT/Policy/Config/App~Policy~cat/Template"] = map[string]any{"format": "chr", "source": "admx_template"}
+			section(doc, "windows")["./Device/Vendor/MSFT/Example/Learn"] = map[string]any{"format": "chr", "source": "learn"}
 			section(doc, "windows")["./Device/Vendor/MSFT/Example/NoSource"] = map[string]any{"format": "chr"}
 		}, wantErr: "windows has 3999 settings, want at least 4000"},
 		{name: "missing must-have windows node", mutate: func(doc map[string]any) {

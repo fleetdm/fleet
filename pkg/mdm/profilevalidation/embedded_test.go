@@ -2,7 +2,11 @@ package profilevalidation
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,7 +125,11 @@ func TestEmbeddedSchemaWindows(t *testing.T) {
 	assert.Regexp(t, `^[0-9a-f]{64}$`, tv.SHA256)
 	assert.NotEmpty(t, tv.GeneratedAt)
 
-	var settings, interior, templates int
+	lv := s.Version.WindowsLearn
+	assert.Regexp(t, `^[0-9a-f]{64}$`, lv.SHA256)
+	assert.NotEmpty(t, lv.GeneratedAt)
+
+	var settings, interior, templates, learn int
 	for locURI, n := range s.Windows {
 		if n.XSD != "" {
 			assert.NotEmpty(t, s.WindowsXSDs[n.XSD], "%s references a missing xsd", locURI)
@@ -129,6 +137,8 @@ func TestEmbeddedSchemaWindows(t *testing.T) {
 		switch {
 		case n.Source == WindowsSourceADMXTemplate:
 			templates++
+		case n.Source == WindowsSourceLearn:
+			learn++
 		case n.Source != WindowsSourceWindows:
 			t.Errorf("%s has unexpected source %q", locURI, n.Source)
 		case slices.Equal(n.Format, WindowsFormats{WindowsFormatNode}):
@@ -149,6 +159,8 @@ func TestEmbeddedSchemaWindows(t *testing.T) {
 	if tv.SHA256 == "c834b85a777dcbbcf66943daa97012c0d6da9780fd8f71176c81071e711f5559" {
 		assert.Equal(t, 2570, templates)
 	}
+
+	assert.NotZero(t, learn)
 
 	node := func(locURI string) *WindowsNode {
 		n := s.WindowsNode(locURI)
@@ -207,6 +219,51 @@ func TestEmbeddedSchemaWindows(t *testing.T) {
 		assert.Greater(t, lists, 1000, "backported builds are kept as lists")
 		assert.NotZero(t, deprecated)
 	})
+}
+
+// TestEmbeddedSchemaKnowsOfferedWindowsNodes checks that strict validation accepts every node the AI
+// profile generator can offer, so the generator never writes a setting Fleet then calls unknown.
+func TestEmbeddedSchemaKnowsOfferedWindowsNodes(t *testing.T) {
+	s, err := Parse(profileValidationSchemaRaw)
+	require.NoError(t, err)
+	placeholder := regexp.MustCompile(`\{[^}]+\}`)
+
+	for _, file := range []string{"windows-csp-nodes.json", "windows-admx-templates.json"} {
+		t.Run(file, func(t *testing.T) {
+			data, err := os.ReadFile("../../profilegenerator/schema/" + file)
+			require.NoError(t, err)
+			var offered struct {
+				Nodes []struct {
+					LocURI string   `json:"locUri"`
+					Scopes []string `json:"scopes"`
+					Format string   `json:"format"`
+				} `json:"nodes"`
+			}
+			require.NoError(t, json.Unmarshal(data, &offered))
+			require.NotEmpty(t, offered.Nodes)
+
+			var profile strings.Builder
+			for _, n := range offered.Nodes {
+				locURI := placeholder.ReplaceAllString(n.LocURI, "example")
+				locURIs := []string{locURI}
+				// A node in both scopes is listed once, under ./Device.
+				if rest, ok := strings.CutPrefix(locURI, "./Device/"); ok && slices.Contains(n.Scopes, "User") {
+					locURIs = append(locURIs, "./User/"+rest)
+				}
+				for _, u := range locURIs {
+					fmt.Fprintf(&profile, `<Replace><Item><Target><LocURI>%s</LocURI></Target><Meta><Format>%s</Format></Meta></Item></Replace>`, u, n.Format)
+				}
+			}
+			findings, err := s.ValidateWindowsProfile([]byte(profile.String()), ModeStrict)
+			require.NoError(t, err)
+			for _, f := range findings[:min(len(findings), 10)] {
+				t.Errorf("%s %s", f.Code, f.KeyPath)
+			}
+			if len(findings) > 0 {
+				t.Errorf("the schema rejects %d offered nodes; regenerate it with go run ./tools/profile-schema-gen -fetch-pinned", len(findings))
+			}
+		})
+	}
 }
 
 func mustJSON(t *testing.T, pt *ApplePayloadType) []byte {

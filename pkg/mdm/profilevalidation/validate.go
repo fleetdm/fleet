@@ -7,7 +7,7 @@ const (
 	// ModeLenient reports only wrong-type values on documented keys.
 	ModeLenient Mode = iota
 	// ModeStrict also reports unknown types, unknown keys, envelope problems, and for Windows a
-	// <Meta><Format> or scope that disagrees with the DDF.
+	// <Meta><Format> or scope that disagrees with the schema.
 	ModeStrict
 )
 
