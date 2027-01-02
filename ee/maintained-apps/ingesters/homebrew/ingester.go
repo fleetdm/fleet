@@ -615,6 +615,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat(a.path, '/Contents/Applications/%%.app/Contents/MacOS/%%')) WHERE a.bundle_identifier = '%s' AND a.bundle_executable != '');",
 			out.UniqueIdentifier,
 		)
+	case "google-ads-editor":
+		// The launcher exits once it starts the editor nested in Contents/Versions/<build>.
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat(a.path, '/Contents/Versions/%%/Google Ads Editor.app/Contents/MacOS/Google Ads Editor')) WHERE a.bundle_identifier = '%s' AND a.bundle_executable != '');",
+			out.UniqueIdentifier,
+		)
 	case "mindmanager":
 		// Match every major's bundle ID, like the patched query, so a running older major
 		// defers patching too.

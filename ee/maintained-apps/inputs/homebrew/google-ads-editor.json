@@ -1,0 +1,12 @@
+{
+  "name": "Google Ads Editor",
+  "slug": "google-ads-editor/darwin",
+  "unique_identifier": "com.google.googleadseditorlauncher",
+  "token": "google-ads-editor",
+  "installer_format": "dmg",
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/google-ads-editor-install.sh",
+  "pre_uninstall_scripts": [
+    "quit_application 'com.google.googleadseditor' || exit 1"
+  ],
+  "default_categories": ["Productivity"]
+}

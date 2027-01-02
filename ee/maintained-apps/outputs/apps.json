@@ -4336,6 +4336,13 @@
     },
     {
       "name": "Google Ads Editor",
+      "slug": "google-ads-editor/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.google.googleadseditorlauncher",
+      "description": "Google Ads Editor is a free application for managing Google Ads campaigns."
+    },
+    {
+      "name": "Google Ads Editor",
       "slug": "google-ads-editor/windows",
       "platform": "windows",
       "unique_identifier": "Google Ads Editor",
