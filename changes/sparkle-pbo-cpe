@@ -1,0 +1,1 @@
+- Fixed false-positive vulnerabilities from the Sparkle macOS update framework, such as CVE-2026-137938, being reported for the "sparkle" Python package (Sparkle PbO). It no longer matches a CPE, since NVD has none for it.
