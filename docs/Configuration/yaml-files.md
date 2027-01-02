@@ -1374,6 +1374,7 @@ org_settings:
     google_workspace:
       - api_key_json: $GOOGLE_WORKSPACE_API_KEY_JSON
         domain: fleetdm.com
+        customer_id: C0123abcd
         impersonated_user_email: admin@example.com
     google_conditional_access:
       customer_id: C01234abc
@@ -1426,7 +1427,8 @@ _Available in Fleet Premium._
 Connecting Google Workspace populates identity provider (IdP) host vitals directly from your directory. While Google Workspace is configured, SCIM provisioning (Okta, Entra ID, etc.) is ignored; configure one or the other, not both.
 
 - `api_key_json` is the contents of the JSON file downloaded when you create your Google Workspace service account API key. The service account must have domain-wide delegation enabled (default: `""`).
-- `domain` is your Google Workspace primary domain (default: `""`).
+- `domain` is your Google Workspace primary domain (default: `""`). Required unless `customer_id` is set.
+- `customer_id` is your Google Workspace customer ID, with the leading `C`, for example `C0123abcd` (default: `""`). Find it in the Google Admin console under **Account > Account settings**. When set, Fleet syncs users and groups in every domain of the Workspace, not just the primary domain. Passing the domain to Google as well wouldn't widen the listing, so with `customer_id` Fleet lists by customer alone, and `domain`, if set, only names the integration in the UI and activities.
 - `impersonated_user_email` is a Google Workspace admin the service account impersonates via domain-wide delegation (default: `""`).
 
 Can be configured for "All fleets" (`org_settings`).

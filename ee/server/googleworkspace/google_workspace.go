@@ -124,17 +124,28 @@ const (
 // streaming groups would mean issuing a members.list for every group in the middle of
 // an in-flight groups.list pagination.
 type lowLevelAPI interface {
-	ListUsers(ctx context.Context, domain string, forEachPage func(users []*directory.User) error) error
-	ListGroups(ctx context.Context, domain string) ([]*directory.Group, error)
+	ListUsers(ctx context.Context, scope listScope, forEachPage func(users []*directory.User) error) error
+	ListGroups(ctx context.Context, scope listScope) ([]*directory.Group, error)
 	ListGroupMembers(ctx context.Context, groupKey string) ([]*directory.Member, error)
+}
+
+/*
+listScope is what users.list and groups.list cover: with a customer ID, every domain of the Workspace, otherwise the one domain.
+
+With a customer ID, only the customer is passed to Google: passing the domain as well wouldn't widen the listing, and the domain keeps its other role, the integration's name in activities and the UI.
+*/
+type listScope struct {
+	customerID string
+	domain     string
 }
 
 // Directory implements fleet.GoogleWorkspaceDirectory.
 type Directory struct {
-	api    lowLevelAPI
-	domain string
-	logger *slog.Logger
-	limits Limits
+	api        lowLevelAPI
+	domain     string
+	customerID string
+	logger     *slog.Logger
+	limits     Limits
 }
 
 // NewDirectory builds a Directory that talks to the real Admin SDK Directory API
@@ -144,7 +155,7 @@ func NewDirectory(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, l
 	if err != nil {
 		return nil, err
 	}
-	return &Directory{api: api, domain: intg.Domain, logger: logger, limits: limits}, nil
+	return &Directory{api: api, domain: intg.Domain, customerID: intg.CustomerID, logger: logger, limits: limits}, nil
 }
 
 // NewDirectoryFactory returns a NewDirectory bound to limits, for injecting into
@@ -155,6 +166,10 @@ func NewDirectoryFactory(limits Limits) func(context.Context, *fleet.GoogleWorks
 	}
 }
 
+func (d *Directory) scope() listScope {
+	return listScope{customerID: d.customerID, domain: d.domain}
+}
+
 func (d *Directory) log() *slog.Logger {
 	if d.logger == nil {
 		return slog.New(slog.DiscardHandler)
@@ -162,12 +177,13 @@ func (d *Directory) log() *slog.Logger {
 	return d.logger
 }
 
-// ListUsers returns every user in the configured domain mapped to a ScimUser. Each
-// page is mapped as it arrives so the raw Directory objects can be collected.
+// ListUsers returns every user in the configured domain, or with a customer ID in
+// every domain of the Workspace, mapped to a ScimUser. Each page is mapped as it
+// arrives so the raw Directory objects can be collected.
 func (d *Directory) ListUsers(ctx context.Context) ([]*fleet.ScimUser, error) {
 	logger := d.log()
 	var out []*fleet.ScimUser
-	err := d.api.ListUsers(ctx, d.domain, func(users []*directory.User) error {
+	err := d.api.ListUsers(ctx, d.scope(), func(users []*directory.User) error {
 		for _, u := range users {
 			// A user with no ID or primary email cannot be linked to a host, so skip it.
 			if u.Id == "" || u.PrimaryEmail == "" {
@@ -198,10 +214,10 @@ func (d *Directory) ListUsers(ctx context.Context) ([]*fleet.ScimUser, error) {
 	return out, nil
 }
 
-// ListGroups returns every group in the configured domain with its members'
-// external IDs (Google user IDs).
+// ListGroups returns every group in the configured domain, or with a customer ID in
+// every domain of the Workspace, with its members' external IDs (Google user IDs).
 func (d *Directory) ListGroups(ctx context.Context) ([]*fleet.GoogleWorkspaceGroup, error) {
-	groups, err := d.api.ListGroups(ctx, d.domain)
+	groups, err := d.api.ListGroups(ctx, d.scope())
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "list google workspace groups")
 	}
@@ -471,9 +487,15 @@ func (a *googleAPI) checkListLimits(ctx context.Context, records, pages int, has
 	return nil
 }
 
-func (a *googleAPI) ListUsers(ctx context.Context, domain string, forEachPage func(users []*directory.User) error) error {
+func (a *googleAPI) ListUsers(ctx context.Context, scope listScope, forEachPage func(users []*directory.User) error) error {
 	pages, records := 0, 0
-	err := a.service.Users.List().Domain(domain).MaxResults(usersPageSize).Fields(usersFields).Pages(ctx, func(page *directory.Users) error {
+	call := a.service.Users.List()
+	if scope.customerID != "" {
+		call = call.Customer(scope.customerID)
+	} else {
+		call = call.Domain(scope.domain)
+	}
+	err := call.MaxResults(usersPageSize).Fields(usersFields).Pages(ctx, func(page *directory.Users) error {
 		pages++
 		records += len(page.Users)
 		// Check before handing the page over, so an over-limit page isn't mapped.
@@ -488,10 +510,16 @@ func (a *googleAPI) ListUsers(ctx context.Context, domain string, forEachPage fu
 	return nil
 }
 
-func (a *googleAPI) ListGroups(ctx context.Context, domain string) ([]*directory.Group, error) {
+func (a *googleAPI) ListGroups(ctx context.Context, scope listScope) ([]*directory.Group, error) {
 	var groups []*directory.Group
 	pages := 0
-	err := a.service.Groups.List().Domain(domain).MaxResults(groupsPageSize).Fields(groupsFields).Pages(ctx, func(page *directory.Groups) error {
+	call := a.service.Groups.List()
+	if scope.customerID != "" {
+		call = call.Customer(scope.customerID)
+	} else {
+		call = call.Domain(scope.domain)
+	}
+	err := call.MaxResults(groupsPageSize).Fields(groupsFields).Pages(ctx, func(page *directory.Groups) error {
 		pages++
 		// Check before retaining the page, so a breach doesn't hold groups past the limit.
 		if err := a.checkListLimits(ctx, len(groups)+len(page.Groups), pages, page.NextPageToken != "", a.limits.MaxGroups, "groups", maxGroupsSetting); err != nil {

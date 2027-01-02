@@ -21,7 +21,7 @@ type fakeAPI struct {
 
 // ListUsers delivers the fake's users in two pages when there is more than one, so
 // callers are exercised across page boundaries.
-func (f *fakeAPI) ListUsers(_ context.Context, _ string, forEachPage func([]*directory.User) error) error {
+func (f *fakeAPI) ListUsers(_ context.Context, _ listScope, forEachPage func([]*directory.User) error) error {
 	if f.usersErr != nil {
 		return f.usersErr
 	}
@@ -35,7 +35,7 @@ func (f *fakeAPI) ListUsers(_ context.Context, _ string, forEachPage func([]*dir
 	return forEachPage(f.users[split:])
 }
 
-func (f *fakeAPI) ListGroups(_ context.Context, _ string) ([]*directory.Group, error) {
+func (f *fakeAPI) ListGroups(_ context.Context, _ listScope) ([]*directory.Group, error) {
 	return f.groups, f.groupsErr
 }
 
