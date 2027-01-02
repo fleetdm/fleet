@@ -440,44 +440,38 @@ func TestMDMAppleCommanderDeviceLockPushNotificationFailure(t *testing.T) {
 		return false, nil
 	}
 
-	// Configure push provider to fail on conflict scenario
+	// Configure push provider to fail on every attempt (new lock, existing lock, and conflict)
 	var pushAttempts int
 	pushProvider.PushFunc = func(ctx context.Context, pushes []*mdm.Push) (map[string]*push.Response, error) {
 		pushAttempts++
-
-		switch pushAttempts {
-		case 1:
-			// First request - push succeeds
-			return mockSuccessfulPush(ctx, pushes)
-		case 2:
-			// Second request during conflict handling - push fails
-			// This simulates a network error or push service issue
-			return nil, errors.New("push notification service unavailable")
-		default:
-			t.Fatalf("Unexpected push attempt: %d", pushAttempts)
-			return nil, nil
-		}
+		return nil, errors.New("push notification service unavailable")
 	}
 
-	// First request - should succeed normally
+	// First request (new lock) - command is enqueued, should still return PIN despite push failure
 	pin1, err := cmdr.DeviceLock(ctx, host, "cmd-uuid-1")
-	require.NoError(t, err)
+	require.NoError(t, err, "Should not return error when push notification fails after enqueuing new lock")
 	require.NotEmpty(t, pin1)
 	require.Len(t, pin1, 6)
 
-	// Reset request count for second request
+	// Reset request count for second request (conflict race)
 	requestCount = 1
 
-	// Second concurrent request - should get conflict but still return PIN despite push failure
+	// Second concurrent request - should get conflict and still return PIN despite push failure
 	pin2, err := cmdr.DeviceLock(ctx, host, "cmd-uuid-2")
-	require.NoError(t, err, "Should not return error even when push notification fails")
+	require.NoError(t, err, "Should not return error even when push notification fails after lock race")
 	require.NotEmpty(t, pin2)
 	require.Equal(t, pin1, pin2, "Should return the same PIN as first request")
 
+	// Third request (existing pending lock) - should still return existing PIN despite push failure
+	requestCount = 2
+	pin3, err := cmdr.DeviceLock(ctx, host, "cmd-uuid-3")
+	require.NoError(t, err, "Should not return error when push notification fails for existing pending lock")
+	require.Equal(t, pin1, pin3, "Should return the existing PIN")
+
 	// Verify the expected number of calls
 	require.Equal(t, 2, enqueueCalls, "Should have attempted to enqueue twice")
-	require.Equal(t, 2, pushAttempts, "Should have attempted push twice")
-	require.Equal(t, 3, requestCount, "Should have called GetPendingLockCommand three times")
+	require.Equal(t, 3, pushAttempts, "Should have attempted push three times")
+	require.Equal(t, 3, requestCount, "Should have called GetPendingLockCommand three times in the third scenario")
 }
 
 func newMockAPNSPushProviderFactory() (*svcmock.APNSPushProviderFactory, *svcmock.APNSPushProvider) {

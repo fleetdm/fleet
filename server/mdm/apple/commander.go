@@ -117,8 +117,9 @@ func (svc *MDMAppleCommander) DeviceLock(ctx context.Context, host *fleet.Host, 
 
 	// If a pending lock command exists, just send a push notification and return the existing PIN
 	if existingCmd != nil {
-		if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-			return "", ctxerr.Wrap(ctx, err, "sending notifications for existing DeviceLock")
+		if pushErr := svc.SendNotifications(ctx, []string{host.UUID}); pushErr != nil {
+			// Log the push error but still return the PIN since the command is already enqueued
+			ctxerr.Handle(ctx, ctxerr.Wrap(ctx, pushErr, "sending notifications for existing DeviceLock"))
 		}
 		return existingPIN, nil
 	}
@@ -178,8 +179,9 @@ func (svc *MDMAppleCommander) DeviceLock(ctx context.Context, host *fleet.Host, 
 		return "", ctxerr.Wrap(ctx, err, "enqueuing for DeviceLock")
 	}
 
-	if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-		return "", ctxerr.Wrap(ctx, err, "sending notifications for DeviceLock")
+	if pushErr := svc.SendNotifications(ctx, []string{host.UUID}); pushErr != nil {
+		// Log the push error but still return the PIN since the command is already enqueued
+		ctxerr.Handle(ctx, ctxerr.Wrap(ctx, pushErr, "sending notifications for DeviceLock"))
 	}
 
 	return unlockPIN, nil

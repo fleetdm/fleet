@@ -1,0 +1,1 @@
+- Fixed locking a macOS host returning an error and not logging the "locked host" activity when the lock command was queued but the APNs push failed.
