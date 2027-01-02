@@ -2751,13 +2751,13 @@ CREATE TABLE `microsoft_conditional_access_registrations` (
   `registration_token_expires_at` datetime(6) DEFAULT NULL,
   `registration_attempts` int unsigned NOT NULL DEFAULT '0',
   `first_registration_attempt_at` datetime(6) DEFAULT NULL,
-  `created_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6),
-  `updated_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `web_clip_secret_hash` binary(32) DEFAULT NULL,
   `web_clip_secret_encrypted` varbinary(255) DEFAULT NULL,
+  `created_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`host_uuid`),
   UNIQUE KEY `idx_microsoft_ca_registrations_token_hash` (`registration_token_hash`)
-) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
