@@ -298,6 +298,27 @@ func TestValidateUserRoles(t *testing.T) {
 	}
 }
 
+func TestValidateAddedTeamRole(t *testing.T) {
+	require.NoError(t, ValidateAddedTeamRole(nil, RoleMaintainer))
+	require.NoError(t, ValidateAddedTeamRole(new(""), RoleMaintainer))
+	for globalRole := range globalRoles {
+		err := ValidateAddedTeamRole(new(globalRole), RoleObserver)
+		var fleetErr *Error
+		require.ErrorAs(t, err, &fleetErr, globalRole)
+		if fleetErr == nil {
+			t.Fatalf("expected *Error for %s", globalRole)
+		}
+		assert.Equal(t, ErrNoRoleNeeded, fleetErr.Code)
+		assert.Equal(t, "Cannot specify both global and fleet-scoped roles", fleetErr.Message)
+	}
+	var fleetErr *Error
+	require.ErrorAs(t, ValidateAddedTeamRole(nil, "foobar"), &fleetErr)
+	if fleetErr == nil {
+		t.Fatal("expected *Error for invalid role")
+	}
+	assert.Equal(t, ErrNoRoleNeeded, fleetErr.Code)
+}
+
 func TestTeamMDMCopy(t *testing.T) {
 	t.Run("nil receiver", func(t *testing.T) {
 		var tm *TeamMDM
