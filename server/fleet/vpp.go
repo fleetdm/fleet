@@ -223,6 +223,7 @@ type HostVPPSoftwareInstallLite struct {
 	InstallCommandUUID string `db:"command_uuid"`
 	HostID             uint   `db:"host_id"`
 	RetryCount         int    `db:"retry_count"`
+	Failed             bool   `db:"failed"`
 }
 
 // HostAndroidVPPSoftwareInstall represents the payload needed to
@@ -498,12 +499,12 @@ func findUnsupportedFleetVar(v any) (string, bool) {
 	return "", false
 }
 
-// VPPInstallReleaseInfo carries the per-install data the cancel path needs to
-// decide whether (and how) to release a previously-reserved VPP license seat
-// for a canceled install. AssociatedEventID is set only when this install was
+// VPPInstallReleaseInfo carries the per-install data needed to decide whether
+// (and how) to release a previously-reserved VPP license seat for a canceled or
+// failed install. AssociatedEventID is set only when this install was
 // the one that called AssociateAssets; HasOtherActiveInstall is true when
 // another non-canceled, non-failed install for the same (host, adam_id) is
-// still in flight and would still need the seat.
+// waiting, in flight or installed and would still need the seat.
 type VPPInstallReleaseInfo struct {
 	AdamID                string
 	AssociatedEventID     string

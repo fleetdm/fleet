@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	nanodep_client "github.com/fleetdm/fleet/v4/server/mdm/nanodep/client"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mdmmock "github.com/fleetdm/fleet/v4/server/mock/mdm"
 	servicemock "github.com/fleetdm/fleet/v4/server/mock/service"
@@ -822,4 +824,52 @@ func TestAPNsJobsCapTheirRunTime(t *testing.T) {
 			require.WithinDuration(t, before.Add(apnsMaxRunTime), deadline, time.Minute)
 		})
 	}
+}
+
+func TestAppleMDMWorkerRecordsFailedAppInstalls(t *testing.T) {
+	ds := new(mock.Store)
+	ds.LockFunc = func(context.Context, string, string, time.Duration) (bool, error) { return true, nil }
+	ds.UnlockFunc = func(context.Context, string, string) error { return nil }
+	ds.GetLatestCronStatsFunc = func(context.Context, string) ([]fleet.CronStats, error) { return nil, nil }
+	ds.InsertCronStatsFunc = func(context.Context, fleet.CronStatsType, string, string, fleet.CronStatsStatus) (int, error) {
+		return 1, nil
+	}
+	ds.UpdateCronStatsFunc = func(context.Context, int, fleet.CronStatsStatus, *fleet.CronScheduleErrors) error { return nil }
+	var polled atomic.Pointer[[]string]
+	args := json.RawMessage(`{"host_uuid": "host-uuid", "command_uuid": "cmd-uuid"}`)
+	ds.GetFilteredQueuedJobsFunc = func(_ context.Context, _ int, _ time.Time, jobNames []string) ([]*fleet.Job, error) {
+		if !polled.CompareAndSwap(nil, &jobNames) {
+			return nil, nil
+		}
+		return []*fleet.Job{{ID: 1, Name: fleet.FailedAppInstallJobName, Args: &args, State: fleet.JobStateQueued}}, nil
+	}
+	ds.UpdateJobFunc = func(_ context.Context, _ uint, job *fleet.Job) (*fleet.Job, error) { return job, nil }
+	ds.MaybeUpdateSetupExperienceVPPStatusFunc = func(context.Context, string, string, fleet.SetupExperienceStatusResultStatus) (bool, error) {
+		return true, nil
+	}
+	ds.GetPastActivityDataForVPPAppInstallFunc = func(_ context.Context, result *mdm.CommandResults) (*fleet.User, *fleet.ActivityInstalledAppStoreApp, error) {
+		return nil, &fleet.ActivityInstalledAppStoreApp{CommandUUID: result.CommandUUID}, nil
+	}
+	recorded := make(chan fleet.ActivityDetails, 1)
+	newActivity := func(_ context.Context, _ *fleet.User, act fleet.ActivityDetails) error {
+		recorded <- act
+		return nil
+	}
+
+	s, err := newAppleMDMWorkerSchedule(t.Context(), "instance", ds, slog.New(slog.DiscardHandler), nil, nil, nil, nil, newActivity)
+	require.NoError(t, err)
+	s.Start()
+	require.Eventually(t, func() bool {
+		_, triggered, err := s.Trigger(t.Context())
+		return err == nil && triggered
+	}, 10*time.Second, 10*time.Millisecond)
+
+	select {
+	case act := <-recorded:
+		require.Equal(t, &fleet.ActivityInstalledAppStoreApp{CommandUUID: "cmd-uuid"}, act)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the worker didn't record the failed install")
+	}
+	// One worker has to run both, so that a failed setup experience install is recorded after its step has the command UUID.
+	require.ElementsMatch(t, []string{"apple_mdm", fleet.FailedAppInstallJobName}, *polled.Load())
 }

@@ -2,6 +2,7 @@ package apple_mdm
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -333,6 +334,73 @@ func TestSubstituteFleetVarsInAppConfig(t *testing.T) {
 		require.Contains(t, s, "ABC123")
 		require.Contains(t, s, "<string>"+host.Platform+"</string>")
 	})
+}
+
+func TestBuildInstallApplicationCommandForHost(t *testing.T) {
+	host := AppConfigSubstitutionHost{HostID: 42, UUID: "host-uuid-1", Platform: "ios"}
+	const (
+		vitalConfiguration = `<dict><key>$FLEET_HOST_VITAL_7</key><string>v</string></dict>`
+		bothConfiguration  = `<dict><key>User</key><string>$FLEET_VAR_HOST_END_USER_IDP_USERNAME</string><key>$FLEET_HOST_VITAL_7</key><string>v</string></dict>`
+	)
+	dbErr := errors.New("connection reset")
+	missingVital := &fleet.MissingCustomHostVitalValueError{MissingIDs: []uint{7}, MissingNames: []string{"Asset tag"}}
+
+	cases := []struct {
+		name           string
+		configuration  string
+		idpErr         error
+		vital          string
+		vitalErr       error
+		unresolvable   bool
+		expectedErr    error
+		expectedReason string
+	}{
+		{name: "the host has every value", configuration: bothConfiguration, vital: "ServerURL"},
+		{
+			name: "the host has no value", configuration: bothConfiguration, vitalErr: missingVital, unresolvable: true,
+			expectedReason: missingVital.Error(),
+		},
+		{
+			name: "the host's value makes the configuration invalid", configuration: vitalConfiguration, vital: "Command", unresolvable: true,
+			expectedReason: `The app's configuration isn't valid: "Command" must be a dict`,
+		},
+		{name: "database error reading the IdP user", configuration: bothConfiguration, idpErr: dbErr, expectedErr: dbErr},
+		{name: "database error reading the vitals", configuration: bothConfiguration, vitalErr: dbErr, expectedErr: dbErr},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.HostIDsByIdentifierFunc = func(context.Context, fleet.TeamFilter, []string) ([]uint, error) { return []uint{42}, nil }
+			ds.ScimUserByHostIDFunc = func(context.Context, uint) (*fleet.HostScimUser, error) {
+				if c.idpErr != nil {
+					return nil, c.idpErr
+				}
+				return &fleet.HostScimUser{UserName: "alice@example.com"}, nil
+			}
+			ds.ListHostDeviceMappingFunc = func(context.Context, uint) ([]*fleet.HostDeviceMapping, error) { return nil, nil }
+			ds.ExpandCustomHostVitalsFunc = func(_ context.Context, _ uint, document string) (string, error) {
+				return strings.ReplaceAll(document, "$FLEET_HOST_VITAL_7", c.vital), c.vitalErr
+			}
+
+			cmd, err := BuildInstallApplicationCommandForHost(t.Context(), ds, InstallApplicationParams{
+				CommandUUID:   "cmd-1",
+				ITunesStoreID: "1001",
+				Configuration: []byte(c.configuration),
+			}, host)
+			switch {
+			case c.unresolvable:
+				require.ErrorIs(t, err, ErrUnresolvableAppConfigVar)
+				require.Equal(t, c.expectedReason, UnresolvableAppConfigFailureReason(err))
+			case c.expectedErr != nil:
+				require.ErrorIs(t, err, c.expectedErr)
+				require.NotErrorIs(t, err, ErrUnresolvableAppConfigVar)
+			default:
+				require.NoError(t, err)
+				require.Contains(t, string(cmd), "<string>alice@example.com</string>")
+				require.Contains(t, string(cmd), "<key>ServerURL</key>")
+			}
+		})
+	}
 }
 
 // Ensure the result of substitution slots into BuildInstallApplicationCommand

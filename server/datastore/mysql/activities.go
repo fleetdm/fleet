@@ -3,12 +3,14 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -1438,14 +1440,14 @@ WHERE command_uuid = ?
 // ActivateNextUpcomingActivityForHost activates the next upcoming activity for the given host.
 // fromCompletedExecID is the execution ID of the activity that just completed (if any).
 //
-// NOTE: this intentionally does not use a transaction wrapper. The original
-// call site in NewActivity (now in the activity bounded context) also called
-// activateNextUpcomingActivity outside a transaction. See @mna's comment in
-// cab7cc15bef (2025-10-28) explaining that this non-transactional approach is
-// accepted and consistent with how other critical state updates work in Fleet.
+// NOTE: this is not in the same transaction as the result of the completed
+// activity. See @mna's comment in cab7cc15bef (2025-10-28) explaining that this
+// is accepted and consistent with how other critical state updates work in Fleet.
 func (ds *Datastore) ActivateNextUpcomingActivityForHost(ctx context.Context, hostID uint, fromCompletedExecID string) error {
-	_, err := ds.activateNextUpcomingActivity(ctx, ds.writer(ctx), hostID, fromCompletedExecID)
-	return err
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		_, err := ds.activateNextUpcomingActivity(ctx, tx, hostID, fromCompletedExecID)
+		return err
+	})
 }
 
 // maxHostIDsPerActivationTx is small because activating an install locks its installer until commit, and a GitOps apply
@@ -1521,6 +1523,9 @@ func (ds *Datastore) activateNextUpcomingActivityForBatchOfHosts(ctx context.Con
 //     and the next few upcoming activities are all of this type, they are
 //     batch-activated together (up to a limit) to reduce the processing
 //     latency and number of push notifications to send to this host.
+//   - If the host can't get the configuration of an app install, such as when
+//     a custom host vital in it has no value, that install fails and the next
+//     activities are activated instead.
 //
 // When called after receiving results for an activity, the fromCompletedExecID
 // argument identifies that completed activity.
@@ -1638,6 +1643,13 @@ WHERE
 		return nil, ctxerr.Errorf(ctx, "unsupported activity type %s", actType)
 	}
 	if err := fn(ctx, tx, hostID, activatedExecIDs); err != nil {
+		if unresolvable, ok := errors.AsType[*unresolvableInstallsError](err); ok {
+			if err := ds.failUnresolvableInstalls(ctx, tx, hostID, toActivate[0].ActivityType, unresolvable.Installs); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "fail app installs with an unresolvable configuration")
+			}
+			// Each pass removes at least one queued install, so this ends.
+			return ds.activateNextUpcomingActivity(ctx, tx, hostID, "")
+		}
 		return nil, ctxerr.Wrap(ctx, err, "activate next activities")
 	}
 
@@ -1918,6 +1930,15 @@ func (ds *Datastore) activateNextVPPAppInstallActivity(ctx context.Context, tx s
 		return nil
 	}
 
+	// This comes first because it writes nothing if the host can't get a configuration.
+	if err := ds.nanoEnqueueVPPInstall(ctx, tx, hostID, execIDs); err != nil {
+		return err
+	}
+	return insertHostVPPInstallsDB(ctx, tx, hostID, execIDs)
+}
+
+// insertHostVPPInstallsDB creates the install rows of queued App Store app installs.
+func insertHostVPPInstallsDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	const insStmt = `
 INSERT INTO
 	host_vpp_software_installs
@@ -1953,20 +1974,11 @@ ORDER BY
 	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 		return ctxerr.Wrap(ctx, err, "insert to activate vpp apps")
 	}
-
-	return ds.nanoEnqueueVPPInstall(ctx, tx, hostID, execIDs)
+	return nil
 }
 
-// activateNextInHouseAppInstallActivity is the single fan-in point for every
-// InstallApplication command Fleet sends for an in-house (.ipa) app. All of:
-//
-//   - manual install from host details > software > library (including admin reinstall)
-//   - self-service install
-//
-// land here. Configuration is fetched and per-host $FLEET_VAR_* substitution
-// is performed inside this function so every send path inherits the latest
-// stored config.
-func (ds *Datastore) activateNextInHouseAppInstallActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
+// insertHostInHouseInstallsDB creates the install rows of queued in-house app installs.
+func insertHostInHouseInstallsDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	const insStmt = `
 INSERT INTO
 	host_in_house_software_installs
@@ -1990,7 +2002,150 @@ WHERE
 ORDER BY
 	ua.priority DESC, ua.created_at ASC
 `
+	stmt, args, err := sqlx.In(insStmt, hostID, execIDs)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "prepare insert to activate in-house apps")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "insert to activate in-house apps")
+	}
+	return nil
+}
 
+// unresolvableInstallsError is returned by the activation of app installs, before it writes anything, when the host can't get
+// the configuration of one or more of them. It matches apple_mdm.ErrUnresolvableAppConfigVar.
+type unresolvableInstallsError struct {
+	Installs []unresolvableInstall
+}
+
+type unresolvableInstall struct {
+	ExecutionID string
+	Err         error
+}
+
+func (e *unresolvableInstallsError) Error() string { return errors.Join(e.Unwrap()...).Error() }
+
+func (e *unresolvableInstallsError) Unwrap() []error {
+	errs := make([]error, 0, len(e.Installs))
+	for _, inst := range e.Installs {
+		errs = append(errs, inst.Err)
+	}
+	return errs
+}
+
+// buildInstallApplicationCommandDB builds the command of an app install with the host's values, which it reads through tx, even
+// if ctx requires the primary. A replica that lags would fail the install for good, and with a second connection to the primary,
+// activations that run at the same time can use up the pool and wait for each other.
+func (ds *Datastore) buildInstallApplicationCommandDB(ctx context.Context, tx sqlx.ExtContext, params apple_mdm.InstallApplicationParams,
+	host apple_mdm.AppConfigSubstitutionHost,
+) ([]byte, error) {
+	txDS := &Datastore{primary: ds.primary, replica: txReader{tx}, logger: ds.logger}
+	return apple_mdm.BuildInstallApplicationCommandForHost(ctxdb.RequirePrimary(ctx, false), txDS, params, host)
+}
+
+// txReader lets the read methods of a Datastore run in a transaction.
+type txReader struct{ sqlx.ExtContext }
+
+func (r txReader) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	p, ok := r.ExtContext.(sqlx.PreparerContext)
+	if !ok {
+		return nil, ctxerr.Errorf(ctx, "%T can't prepare statements", r.ExtContext)
+	}
+	return p.PrepareContext(ctx, query)
+}
+
+func (r txReader) Close() error { return nil }
+
+func (r txReader) Rebind(query string) string { return sqlx.Rebind(sqlx.QUESTION, query) }
+
+// failUnresolvableInstalls records queued app installs as failed and removes them from the queue. The job it queues for each
+// one records the failed activity, because the datastore can't, and fails the setup experience step.
+func (ds *Datastore) failUnresolvableInstalls(ctx context.Context, tx sqlx.ExtContext, hostID uint, activityType string,
+	installs []unresolvableInstall,
+) error {
+	insertInstalls, swType := insertHostVPPInstallsDB, softwareTypeVPP
+	if activityType == "in_house_app_install" {
+		insertInstalls, swType = insertHostInHouseInstallsDB, softwareTypeInHouseApp
+	}
+
+	const loadStmt = `
+SELECT
+	h.uuid AS host_uuid,
+	ua.priority = ? AS from_setup_experience,
+	COALESCE(JSON_EXTRACT(ua.payload, '$.from_auto_update') = 1, 0) AS from_auto_update,
+	COALESCE(JSON_EXTRACT(ua.payload, '$.from_configuration_resend') = 1, 0) AS from_configuration_resend,
+	vaua.policy_id
+FROM
+	upcoming_activities ua
+	INNER JOIN hosts h ON h.id = ua.host_id
+	LEFT JOIN vpp_app_upcoming_activities vaua ON vaua.upcoming_activity_id = ua.id
+WHERE
+	ua.host_id = ? AND ua.execution_id = ?`
+	failStmt := fmt.Sprintf(`UPDATE %s SET verification_failed_at = CURRENT_TIMESTAMP(6) WHERE command_uuid = ?`,
+		swType.getInstallMappingTableName())
+	const deleteStmt = `DELETE FROM upcoming_activities WHERE host_id = ? AND execution_id = ?`
+
+	for _, inst := range installs {
+		var queued struct {
+			HostUUID                string `db:"host_uuid"`
+			FromSetupExperience     bool   `db:"from_setup_experience"`
+			FromAutoUpdate          bool   `db:"from_auto_update"`
+			FromConfigurationResend bool   `db:"from_configuration_resend"`
+			PolicyID                *uint  `db:"policy_id"`
+		}
+		if err := sqlx.GetContext(ctx, tx, &queued, loadStmt, fleet.SetupExperienceActivityPriority, hostID, inst.ExecutionID); err != nil {
+			return ctxerr.Wrap(ctx, err, "load queued app install to fail")
+		}
+		if err := insertInstalls(ctx, tx, hostID, []string{inst.ExecutionID}); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, failStmt, inst.ExecutionID); err != nil {
+			return ctxerr.Wrap(ctx, err, "set queued app install as failed")
+		}
+		if _, err := tx.ExecContext(ctx, deleteStmt, hostID, inst.ExecutionID); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete failed app install from upcoming activities")
+		}
+		if queued.PolicyID != nil {
+			err := incrementHostPolicyAutomationRunCountDB(ctx, tx, *queued.PolicyID, hostID, fleet.ActivityInstalledAppStoreApp{}, false)
+			if err != nil {
+				return err
+			}
+		}
+
+		args, err := json.Marshal(fleet.FailedAppInstallJobArgs{
+			HostUUID:                queued.HostUUID,
+			CommandUUID:             inst.ExecutionID,
+			InHouse:                 swType == softwareTypeInHouseApp,
+			FailureReason:           apple_mdm.UnresolvableAppConfigFailureReason(inst.Err),
+			FromSetupExperience:     queued.FromSetupExperience,
+			FromAutoUpdate:          queued.FromAutoUpdate,
+			FromConfigurationResend: queued.FromConfigurationResend,
+		})
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "marshal failed app install job")
+		}
+		job := &fleet.Job{
+			Name:  fleet.FailedAppInstallJobName,
+			Args:  (*json.RawMessage)(&args),
+			State: fleet.JobStateQueued,
+		}
+		if _, err := insertJobDB(ctx, tx, job); err != nil {
+			return ctxerr.Wrap(ctx, err, "queue failed app install job")
+		}
+	}
+	return nil
+}
+
+// activateNextInHouseAppInstallActivity is the single fan-in point for every
+// InstallApplication command Fleet sends for an in-house (.ipa) app. All of:
+//
+//   - manual install from host details > software > library (including admin reinstall)
+//   - self-service install
+//
+// land here. Configuration is fetched and per-host $FLEET_VAR_* substitution
+// is performed inside this function so every send path inherits the latest
+// stored config.
+func (ds *Datastore) activateNextInHouseAppInstallActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	// is_user_enrollment must reflect the actual MDM enrollment channel, NOT
 	// host_mdm.is_personal_enrollment: the latter is also set for
 	// manual-profile BYOD, which is device-channel and must install
@@ -2051,15 +2206,6 @@ ORDER BY
 		return ctxerr.Wrap(ctx, err, "get host info for in-house install")
 	}
 
-	// insert the host in-house app row
-	stmt, args, err := sqlx.In(insStmt, hostID, execIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "prepare insert to activate in-house apps")
-	}
-	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "insert to activate in-house apps")
-	}
-
 	appConfig, err := appConfigDB(ctx, tx)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "activate in house app install: get app config")
@@ -2090,7 +2236,7 @@ WHERE
 		InHouseAppID  uint   `db:"in_house_app_id"`
 		SoftwareTitle uint   `db:"software_title_id"`
 	}
-	stmt, args, err = sqlx.In(pendingStmt, hostID, execIDs)
+	stmt, args, err := sqlx.In(pendingStmt, hostID, execIDs)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "prepare pending in-house install lookup")
 	}
@@ -2123,40 +2269,47 @@ WHERE
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,
 	}
+	var unresolvable []unresolvableInstall
+	tokens := make([]string, 0, len(pending))
 	insValues := make([]string, 0, len(pending))
 	insArgs := make([]any, 0, len(pending)*4)
 	for _, p := range pending {
-		// Mint inside this tx so the token rolls back with the nano_commands
-		// row on activation failure.
 		token := uuid.NewString()
-		if err := ds.CreateInHouseAppInstallToken(ctx, tx, token, p.SoftwareTitle, tid, hostID); err != nil {
-			return ctxerr.Wrap(ctx, err, "mint in-house app install token")
-		}
 		// The device fetches this itself, so it has to be the URL Apple devices
 		// reach Fleet on, which is a separate hostname when apple_server_url is set.
 		manifestURL := fmt.Sprintf(
 			"%s/api/latest/fleet/software/titles/%d/in_house_app/manifest/%s",
 			appConfig.MDMUrl(), p.SoftwareTitle, token)
-		cfg := configsByAppID[p.InHouseAppID]
-		if len(cfg) > 0 {
-			substituted, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, ds, cfg, subHost)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "substitute fleet variables in in-house app configuration")
-			}
-			cfg = substituted
-		}
-		cmdBytes, err := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		cmdBytes, err := ds.buildInstallApplicationCommandDB(ctx, tx, apple_mdm.InstallApplicationParams{
 			CommandUUID:      p.ExecutionID,
-			HostPlatform:     hostData.Platform,
 			ManifestURL:      manifestURL,
-			Configuration:    cfg,
+			Configuration:    configsByAppID[p.InHouseAppID],
 			IsUserEnrollment: hostData.IsUserEnrollment,
-		})
-		if err != nil {
+		}, subHost)
+		switch {
+		case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
+			unresolvable = append(unresolvable, unresolvableInstall{ExecutionID: p.ExecutionID, Err: err})
+			continue
+		case err != nil:
 			return ctxerr.Wrap(ctx, err, "build InstallApplication command for in-house app")
 		}
+		tokens = append(tokens, token)
 		insValues = append(insValues, "(?, 'InstallApplication', ?, ?)")
 		insArgs = append(insArgs, p.ExecutionID, string(cmdBytes), mdm.CommandSubtypeNone)
+	}
+	if len(unresolvable) > 0 {
+		return &unresolvableInstallsError{Installs: unresolvable}
+	}
+
+	if err := insertHostInHouseInstallsDB(ctx, tx, hostID, execIDs); err != nil {
+		return err
+	}
+	// Mint inside this tx so the tokens roll back with the nano_commands
+	// rows on activation failure.
+	for i, p := range pending {
+		if err := ds.CreateInHouseAppInstallToken(ctx, tx, tokens[i], p.SoftwareTitle, tid, hostID); err != nil {
+			return ctxerr.Wrap(ctx, err, "mint in-house app install token")
+		}
 	}
 	insCmdStmt := `INSERT INTO nano_commands (command_uuid, request_type, command, subtype) VALUES ` +
 		strings.Join(insValues, ", ")

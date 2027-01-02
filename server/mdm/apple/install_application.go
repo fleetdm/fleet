@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -50,6 +51,33 @@ func (e *UnresolvableAppConfigVarError) Error() string {
 // callers that just want the sentinel check.
 func (e *UnresolvableAppConfigVarError) Is(target error) bool {
 	return target == ErrUnresolvableAppConfigVar
+}
+
+// fleetVarInErrRe matches the $FLEET_VAR_* token embedded in the error
+// returned by SubstituteFleetVarsInAppConfig, so we can name the
+// offending variable in the failure reason shown to the admin.
+var fleetVarInErrRe = regexp.MustCompile(`\$FLEET_VAR_[A-Z_]+`)
+
+// UnresolvableAppConfigFailureReason builds the user-facing reason surfaced in
+// the activity feed and Install Details modal when a managed app configuration
+// references a Fleet variable that can't be resolved for the host. Prefers the
+// typed per-variable detail (same wording configuration-profile delivery uses)
+// and falls back to a generic sentence that names the variable.
+func UnresolvableAppConfigFailureReason(err error) string {
+	// All current call sites gate on errors.Is(err, …ErrUnresolvableAppConfigVar)
+	// before invoking, so err is non-nil in practice. Defensive nil-guard so
+	// nilaway can prove this and to keep the helper safe if reused.
+	if err == nil {
+		return ""
+	}
+	var typed *UnresolvableAppConfigVarError
+	if errors.As(err, &typed) && typed.Detail != "" {
+		return typed.Detail
+	}
+	if v := fleetVarInErrRe.FindString(err.Error()); v != "" {
+		return fmt.Sprintf("The app's managed configuration references %s, which Fleet couldn't populate for this host.", v)
+	}
+	return "The app's managed configuration references a Fleet variable that can't be resolved for this host."
 }
 
 // AppConfigSubstitutionHost carries the host context needed to substitute the
@@ -177,14 +205,36 @@ type InstallApplicationParams struct {
 	ManifestURL string
 
 	// Configuration is the stored managed-app-configuration <dict>...</dict>
-	// bytes. Caller is responsible for any per-host substitution before
-	// passing it in.
+	// bytes. Callers of BuildInstallApplicationCommand must do any
+	// per-host substitution before passing it in.
 	Configuration []byte
 
 	// IsUserEnrollment indicates this command targets an Account-Driven User
 	// Enrolled (BYOD) host. When true, ChangeManagementState is omitted because
 	// Apple rejects it on the User Enrollment channel.
 	IsUserEnrollment bool
+}
+
+// BuildInstallApplicationCommandForHost fills in the Fleet variables and custom host vitals in params.Configuration with the
+// host's values and builds the command. The error matches ErrUnresolvableAppConfigVar when the host has no value for one of
+// them or its values make the configuration invalid. Any other error, such as a database error, says nothing about the host.
+func BuildInstallApplicationCommandForHost(
+	ctx context.Context,
+	ds fleet.Datastore,
+	params InstallApplicationParams,
+	host AppConfigSubstitutionHost,
+) ([]byte, error) {
+	substituted, err := SubstituteFleetVarsInAppConfig(ctx, ds, params.Configuration, host)
+	if err != nil {
+		return nil, err
+	}
+	params.Configuration = substituted
+	params.HostPlatform = host.Platform
+	cmd, err := BuildInstallApplicationCommand(params)
+	if err != nil {
+		return nil, &UnresolvableAppConfigVarError{Detail: fmt.Sprintf("The app's configuration isn't valid: %s", err)}
+	}
+	return cmd, nil
 }
 
 // BuildInstallApplicationCommand returns the XML plist for the given host's

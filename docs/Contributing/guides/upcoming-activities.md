@@ -28,6 +28,8 @@ The core of the unified queue lives in the `server/datastore/mysql` package and 
 
 Something similar happens when an activity gets a (terminal state) result - regardless of if it succeeded or failed, as long as that state is terminal, the next activity, if there is one, will be "activated". Again, this is mostly transparent to the service layer: to use the same example of a script execution, when `Datastore.SetHostScriptExecutionResult` is called, the corresponding activity will be deleted (as it is not a pending activity anymore) and if there is a subsequent activity waiting, it will be "activated".
 
+If Fleet can't build the configuration of an App Store or in-house app install when its turn comes (for example, the host no longer has a value for a custom host vital in it), `activateNextUpcomingActivity` records the install as failed, queues a `failed_app_install` job to create its past activity and fail its setup experience step, and activates what comes next. The caller doesn't get an error.
+
 When an activity is ready to execute (to become "active"), it is updated in `upcoming_activities` to set a NON-NULL timestamp in the `activated_at` field, and in the same transaction, it is inserted in the proper table specific to the activity type, to then be picked up by the same flow that existed pre-unified queue to process those activities, that is:
 
 * For scripts, it inserts a pending execution row in `host_script_results` with the same `execution_id` as the upcoming activity, and `fleetd` (orbit) will pick it up via its notifications;
