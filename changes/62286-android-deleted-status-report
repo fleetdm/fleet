@@ -1,0 +1,1 @@
+- Fixed company-owned Android hosts staying MDM "On" after unenroll until the hourly device reconciler ran. Fleet now accepts Android DELETED notices that do not include software or memory info.
