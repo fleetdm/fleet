@@ -5,17 +5,20 @@ import DataSet from "components/DataSet";
 import Modal from "components/Modal";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import { IHostCertificate } from "interfaces/certificates";
+import { isWindows } from "interfaces/platform";
 import { monthDayYearFormat } from "utilities/date_format";
 
 const baseClass = "certificate-details-modal";
 
 interface ICertificateDetailsModalProps {
   certificate: IHostCertificate;
+  hostPlatform: string;
   onExit: () => void;
 }
 
 const CertificateDetailsModal = ({
   certificate,
+  hostPlatform,
   onExit,
 }: ICertificateDetailsModalProps) => {
   // Destructure the certificate object so we can check for presence of values
@@ -75,6 +78,8 @@ const CertificateDetailsModal = ({
   const showKeyInfoSection = Boolean(
     key_algorithm || key_strength || key_usage || serial
   );
+  // osquery doesn't report whether a certificate is a CA on Windows.
+  const showBasicConstraintsSection = !isWindows(hostPlatform);
   const showSignatureSection = Boolean(signing_algorithm);
 
   return (
@@ -225,21 +230,22 @@ const CertificateDetailsModal = ({
             </dl>
           </div>
         )}
-        {/* will always show this section */}
-        <div className={`${baseClass}__section`}>
-          <h3>Basic constraints</h3>
-          <dl>
-            <DataSet
-              title="Certificate authority"
-              value={
-                <TooltipTruncatedText
-                  value={certificate_authority ? "Yes" : "No"}
-                />
-              }
-              orientation="horizontal"
-            />
-          </dl>
-        </div>
+        {showBasicConstraintsSection && (
+          <div className={`${baseClass}__section`}>
+            <h3>Basic constraints</h3>
+            <dl>
+              <DataSet
+                title="Certificate authority"
+                value={
+                  <TooltipTruncatedText
+                    value={certificate_authority ? "Yes" : "No"}
+                  />
+                }
+                orientation="horizontal"
+              />
+            </dl>
+          </div>
+        )}
         {showSignatureSection && (
           <div className={`${baseClass}__section`}>
             <h3>Signature</h3>
