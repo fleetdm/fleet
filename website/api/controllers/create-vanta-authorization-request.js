@@ -108,7 +108,10 @@ module.exports = {
 
 
     // Check the fleet instance url and API key provided
-    let responseFromFleetInstance = await sails.helpers.http.get(inputs.fleetInstanceUrl+'/api/v1/fleet/me',{},{'Authorization': 'Bearer ' +inputs.fleetApiKey})
+    let responseFromFleetInstance = await sails.helpers.sendRequestToFleetInstance.with({
+      url: inputs.fleetInstanceUrl+'/api/v1/fleet/me',
+      headers: {'Authorization': 'Bearer ' +inputs.fleetApiKey},
+    })
     .intercept('requestFailed', 'fleetInstanceNotResponding')
     .intercept({raw: {statusCode: 401}}, 'invalidToken')
     .intercept({raw: {statusCode: 403}}, 'requestToFleetInstanceForbidden')
@@ -134,7 +137,10 @@ module.exports = {
     }
 
     // Send a request to the provided Fleet instance's /config endpoint to check their license tier.
-    let configResponse = await sails.helpers.http.get(inputs.fleetInstanceUrl+'/api/v1/fleet/config', {}, {'Authorization': 'Bearer ' +inputs.fleetApiKey})
+    let configResponse = await sails.helpers.sendRequestToFleetInstance.with({
+      url: inputs.fleetInstanceUrl+'/api/v1/fleet/config',
+      headers: {'Authorization': 'Bearer ' +inputs.fleetApiKey},
+    })
     .intercept('requestFailed','fleetInstanceNotResponding')
     .intercept({raw: {statusCode: 401}}, 'invalidToken')
     .intercept({raw: {statusCode: 403}}, 'requestToFleetInstanceForbidden')
